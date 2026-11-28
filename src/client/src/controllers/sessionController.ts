@@ -1187,6 +1187,17 @@ export class SessionController {
     }
   }
 
+  /**
+   * Store a session display name. Rejects on failure so the rename dialog can
+   * show the error and stay open; the daemon publishes the stored name to every
+   * client, so only this client's row is updated optimistically.
+   */
+  async renameSession(session: SessionInfo, name: string, machineId = selectedMachineId(this.getState())): Promise<SessionInfo> {
+    const renamed = { ...session, name: (await this.api.setSessionName(session, name, machineId)).name };
+    this.replaceSession(renamed);
+    return renamed;
+  }
+
   async detachParent(session = this.getState().selectedSession) {
     if (session?.parentSessionPath === undefined) return;
     const machineId = selectedMachineId(this.getState());

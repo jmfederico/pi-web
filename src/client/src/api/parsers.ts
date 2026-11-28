@@ -2215,6 +2215,14 @@ export function parseReloaded(value: unknown): { reloaded: true } {
   return { reloaded: true };
 }
 
+/** The name the session reports after PI WEB normalized and stored it. */
+export function parseSessionNamed(value: unknown): { name: string } {
+  const record = requireRecord(value);
+  const name = record["name"];
+  if (typeof name !== "string" || name === "") throw new Error("Expected a session name");
+  return { name };
+}
+
 function optionalBoolean(record: Record<string, unknown>, key: string): boolean | undefined {
   const value = record[key];
   if (value === undefined) return undefined;

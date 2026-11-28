@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type { ExtensionCommandContextActions } from "../../piSdk.js";
 import type { SessionUiEvent } from "../../shared/apiTypes.js";
+import { normalizeSessionDisplayName } from "../../shared/sessionDisplayName.js";
 import type { ClientCommandResult, ClientSession, ClientSessionTreeSnapshot } from "../types.js";
 import { isBuiltinCommand } from "./builtinCommands.js";
 
@@ -166,8 +167,10 @@ export class SessionCommandService<TSession extends CommandSession = CommandSess
     return { type: "done", message: "Session forked", presentation: { kind: "commandResult", feedback: { code: "forked" } }, session: clientSessionFromRuntime(active.runtime), ...promptDraft(result.selectedText) };
   }
 
-  private nameSession(active: CommandActiveSession<TSession>, name: string): ClientCommandResult {
-    if (name === "") return { type: "unsupported", message: "Usage: /name <session name>", presentation: { kind: "commandResult", feedback: { code: "nameUsage" } } };
+  private nameSession(active: CommandActiveSession<TSession>, rawName: string): ClientCommandResult {
+    // Shared with the rename route so `/name` and the dialog store identical labels.
+    const name = normalizeSessionDisplayName(rawName);
+    if (name === undefined) return { type: "unsupported", message: "Usage: /name <session name>", presentation: { kind: "commandResult", feedback: { code: "nameUsage" } } };
     active.runtime.session.setSessionName(name);
     this.publishSessionName(active.runtime.session);
     return { type: "done", message: `Session named: ${name}`, presentation: { kind: "commandResult", feedback: { code: "named", name } }, session: clientSessionFromRuntime(active.runtime) };

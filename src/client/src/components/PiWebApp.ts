@@ -94,6 +94,7 @@ import "./ProjectList";
 import "./WorkspaceList";
 import { sessionNavigationCandidates, unreadSessionCount } from "./SessionList";
 import "./SessionCleanupDialog";
+import "./SessionRenameDialog";
 import "./RestartDialog";
 import type { RestartDialog } from "./RestartDialog";
 import "./SessionTreeNavigator";
@@ -206,6 +207,8 @@ export class PiWebApp extends LitElement {
   @state() private machineNameEditTarget: Machine | undefined;
   /** Bound to the machine that listed the project, so a later machine switch cannot redirect the rename. */
   @state() private projectSettingsTarget: { projectId: string; machineId: string } | undefined;
+  /** Captured at open time for the same reason: the dialog must rename the session it listed. */
+  @state() private sessionRenameTarget: { session: SessionInfo; machineId: string } | undefined;
   @state() private questionActions: QuestionActions | undefined;
   private readonly handleQuestionActionsChange = (actions: QuestionActions | undefined) => { this.questionActions = actions; };
   private readonly handleChatMode = () => { this.promptEditor?.focusInput(); };
@@ -2417,6 +2420,7 @@ export class PiWebApp extends LitElement {
     archivedCollapsed: () => { void this.sessions.clearSelectionAfterArchivedCollapse(); },
     startSession: () => { this.startSessionFromNavigation(); },
     selectSession: (session: SessionInfo) => this.selectNavigationItem("sessions", "chat", () => this.selectSessionFromNavigation(session)),
+    renameSession: (session: SessionInfo) => { this.sessionRenameTarget = { session, machineId: selectedMachineId(this.state) }; },
     markSessionRead: (session: SessionInfo) => { this.markSessionsRead([session]); },
     markSessionUnread: (session: SessionInfo) => { void this.markSessionUnread(session); },
     markSessionsRead: (sessions: SessionInfo[]) => { this.markSessionsRead(sessions); },
@@ -2572,6 +2576,7 @@ export class PiWebApp extends LitElement {
         .onArchivedCollapsed=${this.navigationActions.archivedCollapsed}
         .onStartSession=${this.navigationActions.startSession}
         .onSelectSession=${this.navigationActions.selectSession}
+        .onRenameSession=${this.navigationActions.renameSession}
         .onMarkSessionRead=${this.navigationActions.markSessionRead}
         .onMarkSessionUnread=${this.navigationActions.markSessionUnread}
         .onMarkSessionsRead=${this.navigationActions.markSessionsRead}
@@ -3835,6 +3840,25 @@ export class PiWebApp extends LitElement {
     }
   }
 
+  private renderSessionRename(): TemplateResult | null {
+    const target = this.sessionRenameTarget;
+    if (target === undefined) return null;
+    const { session, machineId } = target;
+    const close = () => {
+      if (this.sessionRenameTarget === target) this.sessionRenameTarget = undefined;
+    };
+    return html`${keyed(target, html`
+      <session-rename-dialog
+        .initialName=${session.name ?? ""}
+        .onSubmit=${async (name: string) => {
+          await this.sessions.renameSession(session, name, machineId);
+          close();
+        }}
+        .onCancel=${close}
+      ></session-rename-dialog>
+    `)}`;
+  }
+
   private renderProjectSettings(): TemplateResult | null {
     const target = this.projectSettingsTarget;
     if (target === undefined) return null;
@@ -4746,6 +4770,7 @@ export class PiWebApp extends LitElement {
         ${this.renderSessionTreeNavigator(state)}
         ${state.projectDialogOpen ? html`<project-dialog .machineId=${selectedMachineId(state)} .onSubmit=${(path: string, create: boolean, trust: ProjectTrustChoice | undefined) => this.projects.addProject(path, create, trust)} .onCancel=${() => { this.setState({ projectDialogOpen: false }); }}></project-dialog>` : null}
         ${this.renderProjectSettings()}
+        ${this.renderSessionRename()}
         ${state.machineDialogOpen ? html`<machine-dialog .machine=${this.machineNameEditTarget} .error=${state.error} .onSubmit=${(input: MachineDialogSubmit) => this.submitMachineDialog(input)} .onCancel=${() => { this.setState({ machineDialogOpen: false }); }}></machine-dialog>` : null}
         <restart-dialog .activityForMachine=${(machineId: string) => {
           const snapshot = state.machineStatusSnapshots[machineId];

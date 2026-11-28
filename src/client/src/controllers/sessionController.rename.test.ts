@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { initialAppState } from "../appState";
+import { InMemorySessionSelectionMemory } from "./sessionSelection";
+import { defaultApi, FakeSocket, oldSession, workspace, type AppState } from "./sessionController.testSupport";
+import { SessionController } from "./sessionController";
+
+const otherSession = { ...oldSession, id: "other-session", path: "/sessions/other.jsonl" };
+
+function controllerWith(
+  state: () => AppState,
+  setState: (patch: Partial<AppState>) => void,
+  setSessionName: typeof defaultApi.setSessionName,
+): SessionController {
+  return new SessionController(state, setState, () => undefined, new InMemorySessionSelectionMemory(), {
+    api: { ...defaultApi, setSessionName },
+    socket: new FakeSocket(),
+  });
+}
+
+describe("SessionController rename", () => {
+  it("renames on the machine that listed the session and updates only that row", async () => {
+    let state: AppState = {
+      ...initialAppState(),
+      selectedWorkspace: workspace,
+      selectedSession: oldSession,
+      sessions: [oldSession, otherSession],
+    };
+    const calls: { sessionId: string; name: string; machineId: string | undefined }[] = [];
+    const controller = controllerWith(() => state, (patch) => { state = { ...state, ...patch }; }, (session, name, machineId) => {
+      calls.push({ sessionId: session.id, name, machineId });
+      // The server normalizes the label it stores; the controller must display
+      // that value rather than the raw input.
+      return Promise.resolve({ name: "Release notes" });
+    });
+
+    await expect(controller.renameSession(oldSession, "  Release \n notes ", "remote-a")).resolves.toEqual({ ...oldSession, name: "Release notes" });
+
+    expect(calls).toEqual([{ sessionId: oldSession.id, name: "  Release \n notes ", machineId: "remote-a" }]);
+    expect(state.sessions.find((session) => session.id === oldSession.id)).toEqual({ ...oldSession, name: "Release notes" });
+    expect(state.selectedSession).toEqual({ ...oldSession, name: "Release notes" });
+    expect(state.sessions.find((session) => session.id === otherSession.id)).toBe(otherSession);
+  });
+
+  it("propagates the failure without changing the row, so the dialog can report and retry it", async () => {
+    let state: AppState = {
+      ...initialAppState(),
+      selectedWorkspace: workspace,
+      sessions: [oldSession],
+    };
+    const controller = controllerWith(() => state, (patch) => { state = { ...state, ...patch }; }, () => Promise.reject(new Error("Session not found")));
+
+    await expect(controller.renameSession(oldSession, "Release notes")).rejects.toThrow("Session not found");
+
+    expect(state.sessions).toEqual([oldSession]);
+  });
+});
