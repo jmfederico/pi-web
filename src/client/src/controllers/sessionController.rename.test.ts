@@ -50,6 +50,28 @@ describe("SessionController rename", () => {
     expect(state.sessions.find((session) => session.id === otherSession.id)).toBe(otherSession);
   });
 
+  it("keeps a name from another client that arrived while the request was pending", async () => {
+    let state: AppState = {
+      ...initialAppState(),
+      selectedWorkspace: workspace,
+      selectedSession: oldSession,
+      sessions: [oldSession],
+    };
+    const renamed = deferred<{ name: string }>();
+    const controller = controllerWith(() => state, (patch) => { state = { ...state, ...patch }; }, () => renamed.promise);
+
+    const pending = controller.renameSession(oldSession, "This client");
+    // Another client stores its own name while this request is in flight; the
+    // session.name event has already reached this browser.
+    const newerRow: SessionInfo = { ...oldSession, name: "Another client" };
+    state = { ...state, sessions: [newerRow], selectedSession: newerRow };
+    renamed.resolve({ name: "This client" });
+
+    await expect(pending).resolves.toEqual(newerRow);
+    expect(state.sessions).toEqual([newerRow]);
+    expect(state.selectedSession).toEqual(newerRow);
+  });
+
   it("returns the stored name without touching another machine's list after a machine switch", async () => {
     let state: AppState = {
       ...initialAppState(),

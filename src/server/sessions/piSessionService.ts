@@ -3234,6 +3234,9 @@ export class PiSessionService implements SessionRouteService {
     const session = await this.getOrOpen(ref, { writableOnly: true });
     // Archival may finish after preflight; getOrOpen can then open the archived transcript.
     await this.assertWritable(ref);
+    // An archival that starts now captures the record name while this rename is
+    // still allowed, which would report success and keep the old archived name.
+    if (this.isTreeExclusiveOperationActive(session)) throw new Error("Cannot rename the session while a session lifecycle operation is active");
     await this.runSessionEntryMutation(session, "rename the session", () => {
       session.setSessionName(name);
     });

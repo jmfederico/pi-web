@@ -1198,6 +1198,9 @@ export class SessionController {
     // it is now keeps fields that advanced while the dialog was open.
     if (selectedMachineId(this.getState()) !== machineId) return { ...session, name: stored };
     const latest = this.getState().sessions.find((candidate) => candidate.id === session.id) ?? session;
+    // A name from another client that arrived while this request was pending is
+    // newer than this response, so it must not be reverted to the stored name.
+    if (latest.name !== session.name && latest.name !== stored) return latest;
     const renamed = { ...latest, name: stored };
     this.replaceSession(renamed);
     return renamed;
