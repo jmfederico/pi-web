@@ -5,7 +5,7 @@ import { CapturingSessionEventHub, fakeRuntime, runtimeCreator, sessionGateway, 
 
 const TEST_AGENT_DIR = "/tmp/pi-web-test-agent";
 
-function createService(options: { archived?: boolean } = {}) {
+function createService(options: { archived?: boolean; archiveStore?: NonNullable<PiSessionServiceDependencies["archiveStore"]> } = {}) {
   const fake = fakeRuntime("rename-session");
   const events = new CapturingSessionEventHub();
   const createAgentRuntime = vi.fn(runtimeCreator(fake.runtime));
@@ -13,7 +13,9 @@ function createService(options: { archived?: boolean } = {}) {
     agentDir: TEST_AGENT_DIR,
     modelRuntime: testModelRuntime,
     createAgentRuntime,
-    ...(options.archived === true ? { archiveStore: archivedStore("rename-session") } : {}),
+    ...(options.archiveStore === undefined
+      ? (options.archived === true ? { archiveStore: archivedStore("rename-session") } : {})
+      : { archiveStore: options.archiveStore }),
     sessionManager: sessionGateway([sessionRecord("rename-session")]),
     heartbeatIntervalMs: 60_000,
   });
@@ -57,6 +59,37 @@ describe("PiSessionService session names", () => {
     // Validation must not load a session as a side effect of a rejected name.
     expect(createAgentRuntime).not.toHaveBeenCalled();
     expect(events.globalEvents).toEqual([]);
+    await service.dispose();
+  });
+
+  it("refuses to rename while archival owns the session", async () => {
+    let markArchiveStarted: () => void = () => undefined;
+    const archiveStarted = new Promise<void>((resolve) => { markArchiveStarted = resolve; });
+    let releaseArchive: () => void = () => undefined;
+    const archiveGate = new Promise<void>((resolve) => { releaseArchive = resolve; });
+    const { service, fake } = createService({
+      archiveStore: {
+        list: () => Promise.resolve([]),
+        get: () => Promise.resolve(undefined),
+        archive: async (input) => {
+          markArchiveStarted();
+          await archiveGate;
+          return { sessionId: input.sessionId, cwd: input.cwd, archivedAt: "2026-01-02T00:00:00.000Z", archivePath: "/archive/rename-session.jsonl" };
+        },
+        restore: () => Promise.resolve(),
+        isArchived: () => Promise.resolve(false),
+      },
+    });
+
+    const archiving = service.archive(sessionRef("rename-session"));
+    await archiveStarted;
+
+    await expect(service.setSessionName(sessionRef("rename-session"), "Release notes"))
+      .rejects.toThrow("session lifecycle operation is active");
+    expect(fake.session.sessionName).toBeUndefined();
+
+    releaseArchive();
+    await archiving;
     await service.dispose();
   });
 
