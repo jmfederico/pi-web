@@ -1193,7 +1193,12 @@ export class SessionController {
    * client, so only this client's row is updated optimistically.
    */
   async renameSession(session: SessionInfo, name: string, machineId = selectedMachineId(this.getState())): Promise<SessionInfo> {
-    const renamed = { ...session, name: (await this.api.setSessionName(session, name, machineId)).name };
+    const stored = (await this.api.setSessionName(session, name, machineId)).name;
+    // The dialog captured a row snapshot; merging the stored name into the row as
+    // it is now keeps fields that advanced while the dialog was open.
+    if (selectedMachineId(this.getState()) !== machineId) return { ...session, name: stored };
+    const latest = this.getState().sessions.find((candidate) => candidate.id === session.id) ?? session;
+    const renamed = { ...latest, name: stored };
     this.replaceSession(renamed);
     return renamed;
   }
