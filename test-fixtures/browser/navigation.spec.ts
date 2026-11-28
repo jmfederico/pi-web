@@ -88,8 +88,9 @@ test("session rename opens from the row menu, saves the label, and discards Esca
   await expect(submit).toBeDisabled();
   await name.fill("Billing review");
   await expect(submit).toBeEnabled();
-  await submit.click();
+  await name.press("Enter");
   await expect(panel).toHaveCount(0);
+  await expect(trigger).toBeFocused();
   await expect(label).toHaveText("Billing review");
 
   // Reopening starts from the stored name; Escape discards the edit.
@@ -100,6 +101,7 @@ test("session rename opens from the row menu, saves the label, and discards Esca
   await name.fill("Discarded name");
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
+  await expect(trigger).toBeFocused();
   await expect(label).toHaveText("Billing review");
 });
 

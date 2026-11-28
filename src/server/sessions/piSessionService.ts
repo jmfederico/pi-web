@@ -3227,24 +3227,19 @@ export class PiSessionService implements SessionRouteService {
    * and it counts as session work for the self-archival checks. Validation runs
    * before the session opens so a rejected name cannot load a runtime.
    */
-  async setSessionName(ref: PiSessionRef, value: unknown): Promise<{ name: string }> {
+  async setSessionName(ref: PiSessionRef, value: unknown): Promise<void> {
     const name = normalizeSessionDisplayName(value);
     if (name === undefined) throw new Error("Session name cannot be empty");
     await this.assertWritable(ref);
     const session = await this.getOrOpen(ref, { writableOnly: true });
-    // Archival may finish after preflight; getOrOpen can then open the archived transcript.
+    // Recheck after opening: archival or runtime replacement can occur while awaiting admission.
     await this.assertWritable(ref);
-    // A runtime replaced while the writability check awaited would take the rename
-    // while the session moved on; report it instead of naming the stale runtime.
     if (!this.isCurrentActiveSession(session)) throw new Error("Session changed before the rename. Retry the rename.");
-    // An archival that starts now captures the record name while this rename is
-    // still allowed, which would report success and keep the old archived name.
     if (this.isTreeExclusiveOperationActive(session)) throw new Error("Cannot rename the session while a session lifecycle operation is active");
     await this.runSessionEntryMutation(session, "rename the session", () => {
       session.setSessionName(name);
+      this.publishSessionName(session);
     });
-    this.publishSessionName(session);
-    return { name };
   }
 
   async commands(ref: PiSessionRef): Promise<ClientCommand[]> {

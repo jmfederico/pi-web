@@ -428,7 +428,6 @@ const catalogs: Record<string, Record<string, string>> = {
     "reload": "Recargar desde el disco",
     "pin": "Fijar sesión",
     "rename": "Renombrar sesión…",
-    "renameTitle": "Renombrar sesión",
     "unpin": "Desfijar sesión",
     "moveUp": "Subir",
     "moveDown": "Bajar",
@@ -445,7 +444,7 @@ const catalogs: Record<string, Record<string, string>> = {
   // src/client/src/components/sessionRename.messages.ts
   "core.sessionRename": {
     "title": "Renombrar sesión",
-    "closeRename": "Cerrar el cambio de nombre de la sesión",
+    "closeRename": "Cerrar el cuadro de diálogo",
     "nameLabel": "Nombre de la sesión",
     "nameHelp": "Se muestra en la lista de sesiones en lugar del primer mensaje.",
     "cancel": "Cancelar",

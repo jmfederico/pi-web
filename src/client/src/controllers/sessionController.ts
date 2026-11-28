@@ -1187,23 +1187,11 @@ export class SessionController {
     }
   }
 
-  /**
-   * Store a session display name. Rejects on failure so the rename dialog can
-   * show the error and stay open; the daemon publishes the stored name to every
-   * client, so only this client's row is updated optimistically.
-   */
-  async renameSession(session: SessionInfo, name: string, machineId = selectedMachineId(this.getState())): Promise<SessionInfo> {
-    const stored = (await this.api.setSessionName(session, name, machineId)).name;
-    // The dialog captured a row snapshot; merging the stored name into the row as
-    // it is now keeps fields that advanced while the dialog was open.
-    if (selectedMachineId(this.getState()) !== machineId) return { ...session, name: stored };
-    const latest = this.getState().sessions.find((candidate) => candidate.id === session.id) ?? session;
-    // A name from another client that arrived while this request was pending is
-    // newer than this response, so it must not be reverted to the stored name.
-    if (latest.name !== session.name && latest.name !== stored) return latest;
-    const renamed = { ...latest, name: stored };
-    this.replaceSession(renamed);
-    return renamed;
+  async renameSession(session: SessionRef, name: string, machineId: string): Promise<void> {
+    await this.api.setSessionName(session, name, machineId);
+    // Live events update connected clients; refresh the listing in case we missed
+    // the event. A failed refresh must not make a successful save look like it failed.
+    if (selectedMachineId(this.getState()) === machineId) void this.refreshCurrentWorkspaceSessions(machineId);
   }
 
   async detachParent(session = this.getState().selectedSession) {

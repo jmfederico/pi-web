@@ -22,12 +22,12 @@ describe("session rename dialog", () => {
     // The stored name is unchanged after normalization: nothing to submit.
     expect(submitButton(dialog).disabled).toBe(true);
 
-    await type(dialog, "  New \n name ");
+    await type(dialog, "  New  name ");
     expect(submitButton(dialog).disabled).toBe(false);
     submitButton(dialog).click();
     await settleRenderedDialog(dialog);
 
-    expect(onSubmit).toHaveBeenCalledExactlyOnceWith("New name");
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith("New  name");
   });
 
   it("cannot submit an empty name", async () => {

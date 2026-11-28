@@ -763,7 +763,6 @@ const catalogs: Record<string, Record<string, string>> = {
     "reload": "Läs om från disk",
     "pin": "Fäst session",
     "rename": "Byt namn på session…",
-    "renameTitle": "Byt namn på session",
     "unpin": "Lossa session",
     "moveUp": "Flytta upp",
     "moveDown": "Flytta ned",
@@ -780,7 +779,7 @@ const catalogs: Record<string, Record<string, string>> = {
   // src/client/src/components/sessionRename.messages.ts
   "core.sessionRename": {
     "title": "Byt namn på session",
-    "closeRename": "Stäng namnbytet för sessionen",
+    "closeRename": "Stäng dialogrutan",
     "nameLabel": "Sessionens namn",
     "nameHelp": "Visas i sessionslistan i stället för det första meddelandet.",
     "cancel": "Avbryt",

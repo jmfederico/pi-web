@@ -2,11 +2,8 @@ import { describe, expect, it } from "vitest";
 import { normalizeSessionDisplayName } from "./sessionDisplayName";
 
 describe("session display names", () => {
-  it("trims a name and collapses the whitespace a single-line row cannot show", () => {
-    expect(normalizeSessionDisplayName("Release   notes ")).toBe("Release notes");
-    expect(normalizeSessionDisplayName("line one\nline two")).toBe("line one line two");
-    expect(normalizeSessionDisplayName("\ttabbed\u00a0name\u3000")).toBe("tabbed name");
-    expect(normalizeSessionDisplayName("two\u0000controls\u007f")).toBe("two controls");
+  it("trims the edges without rewriting the name's interior", () => {
+    expect(normalizeSessionDisplayName("\tRelease   notes\u3000")).toBe("Release   notes");
   });
 
   it("reports names that cannot be stored as a label", () => {

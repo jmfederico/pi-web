@@ -49,7 +49,6 @@ export default {
   reload: message("Reload from disk", "Reload session action"),
   pin: message("Pin session", "Pin session action"),
   rename: message("Rename session…", "Session menu action that opens the rename dialog"),
-  renameTitle: message("Rename session", "Rename session action tooltip"),
   unpin: message("Unpin session", "Unpin session action"),
   moveUp: message("Move up", "Move pinned session earlier"),
   moveDown: message("Move down", "Move pinned session later"),

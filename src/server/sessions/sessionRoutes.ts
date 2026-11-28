@@ -355,8 +355,8 @@ export function registerSessionRoutes(app: FastifyInstance, sessions: SessionRou
   app.post<{ Params: { sessionId: string }; Body: { cwd?: unknown; name?: unknown } | undefined }>(`${prefix}/sessions/:sessionId/name`, async (request, reply) => {
     try {
       const body = optionalRecord(request.body);
-      // The service normalizes the name, so this route accepts exactly what `/name` accepts.
-      return await sessions.setSessionName(sessionRefFromBody(request.params.sessionId, body), body["name"]);
+      await sessions.setSessionName(sessionRefFromBody(request.params.sessionId, body), body["name"]);
+      return { accepted: true };
     } catch (error) {
       return reply.code(mutationErrorStatus(error)).send({ error: errorMessage(error) });
     }

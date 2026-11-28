@@ -2,7 +2,7 @@ import { message } from "../localization/service";
 
 export default {
   title: message("Rename session", "Session rename dialog title and accessible name"),
-  closeRename: message("Close rename session", "Close the session rename dialog"),
+  closeRename: message("Close rename dialog", "Close the session rename dialog"),
   nameLabel: message("Session name", "Session rename input label"),
   nameHelp: message("Shown in the session list instead of the first message.", "Session rename guidance"),
   cancel: message("Cancel", "Session rename dialog cancel action"),

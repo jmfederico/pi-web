@@ -37,13 +37,13 @@ describe("PiSessionService session names", () => {
   it("stores the normalized name and publishes it to the session and every client", async () => {
     const { service, events, fake } = createService();
 
-    await expect(service.setSessionName(sessionRef("rename-session"), "  Release \n notes ")).resolves.toEqual({ name: "Release notes" });
+    await service.setSessionName(sessionRef("rename-session"), "  Release notes ");
     expect(fake.session.sessionName).toBe("Release notes");
     expect(events.sessionEvents).toContainEqual({ sessionId: "rename-session", event: { type: "session.name", sessionId: "rename-session", name: "Release notes" } });
     expect(events.globalEvents).toContainEqual({ type: "session.name", sessionId: "rename-session", name: "Release notes" });
 
     // A second rename publishes the new name rather than repeating the first.
-    await expect(service.setSessionName(sessionRef("rename-session"), "Release notes v2")).resolves.toEqual({ name: "Release notes v2" });
+    await service.setSessionName(sessionRef("rename-session"), "Release notes v2");
     expect(events.globalEvents.filter((event) => event.type === "session.name")).toEqual([
       { type: "session.name", sessionId: "rename-session", name: "Release notes" },
       { type: "session.name", sessionId: "rename-session", name: "Release notes v2" },

@@ -101,11 +101,7 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
 
   private readonly detailCopy = new DetailCopyController(this);
   @state() private openMenuSessionId: string | undefined;
-  readonly actionMenu = createActionMenuController(this, () => {
-    if (this.openMenuSessionId === undefined) return undefined;
-    const row = [...this.renderRoot.querySelectorAll<HTMLElement>("[data-session-id]")].find((item) => item.dataset["sessionId"] === this.openMenuSessionId);
-    return row?.querySelector<HTMLElement>(".action-menu-toggle") ?? undefined;
-  }, () => { this.openMenuSessionId = undefined; });
+  readonly actionMenu = createActionMenuController(this, () => this.menuTrigger(), () => { this.openMenuSessionId = undefined; });
   @state() private archivedExpanded = false;
   @state() private selectionScopes: ReadonlySet<SessionSelectionScope> = new Set();
   @state() private selectedSessionIds: ReadonlySet<string> = new Set();
@@ -568,6 +564,21 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
     `;
   }
 
+  private menuTrigger(): HTMLElement | undefined {
+    if (this.openMenuSessionId === undefined) return undefined;
+    const row = [...this.renderRoot.querySelectorAll<HTMLElement>("[data-session-id]")].find((item) => item.dataset["sessionId"] === this.openMenuSessionId);
+    return row?.querySelector<HTMLElement>(".action-menu-toggle") ?? undefined;
+  }
+
+  private openRename(session: SessionInfo): void {
+    // Dismiss the native popover before setting the modal's focus return target.
+    const trigger = this.menuTrigger();
+    this.actionMenu.close();
+    this.openMenuSessionId = undefined;
+    trigger?.focus({ preventScroll: true });
+    this.onRename?.(session);
+  }
+
   private renderOpenSessionMenu(descendantCounts: ReadonlyMap<string, number> | undefined) {
     if (this.openMenuSessionId === undefined) return null;
     const { currentRows, archivedRows } = this.visibleSessionTree();
@@ -596,7 +607,7 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
             : canDeleteTransient
               ? html`<button class="ui-button ui-menu-item" title=${sessionNavigationMessages.t("deleteTransient")} @click=${() => { this.openMenuSessionId = undefined; this.onDelete?.(session); }}>${sessionNavigationMessages.t("delete")}</button>`
               : html`
-                <button class="ui-button ui-menu-item" title=${sessionNavigationMessages.t("renameTitle")} @click=${() => { this.openMenuSessionId = undefined; this.onRename?.(session); }}>${sessionNavigationMessages.t("rename")}</button>
+                ${this.onRename === undefined ? null : html`<button class="ui-button ui-menu-item" @click=${() => { this.openRename(session); }}>${sessionNavigationMessages.t("rename")}</button>`}
                 ${this.unreadSessionIds.has(session.id) ? html`<button class="ui-button ui-menu-item" title=${sessionNavigationMessages.t("markReadTitle")} @click=${() => { this.openMenuSessionId = undefined; this.onMarkRead?.(session); }}>${sessionNavigationMessages.t("markAsRead")}</button>` : session.agentSubsession !== true ? html`<button class="ui-button ui-menu-item" title=${sessionNavigationMessages.t("markUnreadTitle")} @click=${() => { this.openMenuSessionId = undefined; this.onMarkUnread?.(session); }}>${sessionNavigationMessages.t("markAsUnread")}</button>` : null}
                 ${canArchive ? html`
                   <button class="ui-button ui-menu-item" title=${sessionNavigationMessages.t("archiveTitle")} @click=${() => { this.openMenuSessionId = undefined; this.onArchive?.(session); }}>${sessionNavigationMessages.t("archive")}</button>

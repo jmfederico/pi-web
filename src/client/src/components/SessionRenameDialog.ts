@@ -2,7 +2,7 @@ import { LocalizationController } from "../localization/browser";
 import { sessionRenameMessages as messages } from "../sessionRenameMessages";
 import { stylesheetIntegrationCapability } from "../plugins/styles";
 import { LitElement, css, html, type PropertyValues } from "lit";
-import { customElement, property, query, state } from "lit/decorators.js";
+import { customElement, property, state } from "lit/decorators.js";
 import { normalizeSessionDisplayName } from "../../../shared/sessionDisplayName";
 import "./ModalSurface";
 import { uiDialogStyles, uiFormStyles } from "./ui/dialogStyles";
@@ -32,17 +32,19 @@ export class SessionRenameDialog extends LitElement {
   @state() private name = "";
   @state() private submitting = false;
   @state() private saveError: string | undefined;
-  @query("input") private nameInput?: HTMLInputElement;
 
   protected override willUpdate(changed: PropertyValues<this>): void {
     if (changed.has("initialName")) this.name = this.initialName;
   }
 
-  protected override firstUpdated(): void {
-    // Typing replaces the stored name; Enter still resubmits it unchanged, which
-    // stays a no-op because an unchanged name cannot be submitted.
-    this.nameInput?.select();
-  }
+  private readonly selectInitialName = {
+    once: true,
+    handleEvent(event: FocusEvent): void {
+      // Safari may focus a text field on select(). Let the modal capture its
+      // return target before selecting the name.
+      if (event.currentTarget instanceof HTMLInputElement) event.currentTarget.select();
+    },
+  };
 
   private submittedName(): string | undefined {
     const name = normalizeSessionDisplayName(this.name);
@@ -81,7 +83,7 @@ export class SessionRenameDialog extends LitElement {
             ${this.saveError === undefined ? null : html`<div class="ui-form-error" role="alert">${messages.t("renameFailed", { error: this.saveError })}</div>`}
             <div class="ui-form-field">
               <label for="session-name">${messages.t("nameLabel")}</label>
-              <input class="ui-input" id="session-name" name="name" type="text" dir="auto" autocomplete="off" aria-describedby="session-name-help" ?readonly=${this.submitting} .value=${this.name} @input=${(event: InputEvent) => { if (event.target instanceof HTMLInputElement) this.name = event.target.value; }} />
+              <input class="ui-input" id="session-name" name="name" type="text" dir="auto" autocomplete="off" aria-describedby="session-name-help" ?readonly=${this.submitting} .value=${this.name} @focus=${this.selectInitialName} @input=${(event: InputEvent) => { if (event.target instanceof HTMLInputElement) this.name = event.target.value; }} />
               <small id="session-name-help" class="hint">${messages.t("nameHelp")}</small>
             </div>
           </div>

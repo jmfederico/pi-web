@@ -1085,12 +1085,10 @@ describe("session routes", () => {
 
     try {
       const requestCwd = resolve("/repo");
-      // The route forwards the raw value: normalization belongs to the service so
-      // `/name` and this route store identical labels.
       const renameResponse = await routeApp.inject({ method: "POST", url: "/sessions/session-1/name", payload: { cwd: requestCwd, name: "  Release \n notes " } });
 
       expect(renameResponse.statusCode).toBe(200);
-      expect(renameResponse.json()).toEqual({ name: "  Release \n notes " });
+      expect(renameResponse.json()).toEqual({ accepted: true });
       expect(routeService.setSessionNameCalls).toEqual([{ lookup: { id: "session-1", cwd: requestCwd }, name: "  Release \n notes " }]);
 
       routeService.setSessionNameError = new Error("Session name cannot be empty");
@@ -1580,10 +1578,10 @@ class CapturingRouteSessionService implements SessionRouteService {
     return Promise.resolve();
   }
 
-  setSessionName(lookup: SessionRouteRef, name: unknown): Promise<{ name: string }> {
+  setSessionName(lookup: SessionRouteRef, name: unknown): Promise<void> {
     this.setSessionNameCalls.push({ lookup, name });
     if (this.setSessionNameError !== undefined) return Promise.reject(this.setSessionNameError);
-    return Promise.resolve({ name: typeof name === "string" ? name : "" });
+    return Promise.resolve();
   }
 
   dispose(): Promise<void> {
