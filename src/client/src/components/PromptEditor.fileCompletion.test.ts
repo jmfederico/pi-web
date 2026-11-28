@@ -100,6 +100,24 @@ describe("PromptEditor file completions", () => {
     expect(menu.items).toEqual([]);
   });
 
+  it("keeps cached child suggestions visible when a directory is picked", async () => {
+    const files = vi.spyOn(api, "files")
+      .mockResolvedValueOnce([{ path: "src/index.ts", kind: "tracked" }])
+      .mockResolvedValueOnce([{ path: "src/", kind: "tracked" }]);
+    const { editor, view, menu, type } = await mountEditor();
+    type("@src/");
+    await vi.advanceTimersByTimeAsync(150);
+    type("@sr");
+    await vi.advanceTimersByTimeAsync(150);
+    expect(menu.items.map((item) => item.insertText)).toEqual(["@src/"]);
+
+    view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    await editor.updateComplete;
+    expect(view.state.doc.toString()).toBe("@src/");
+    expect(menu.items.map((item) => item.insertText)).toEqual(["@src/index.ts"]);
+    expect(files).toHaveBeenCalledTimes(2);
+  });
+
   it("reuses exact queries with fresh replacement ranges, but not across scopes, workspaces, or after expiry", async () => {
     const files = vi.spyOn(api, "files").mockResolvedValue([{ path: "src/", kind: "tracked" }]);
     const { editor, menu, type } = await mountEditor();
