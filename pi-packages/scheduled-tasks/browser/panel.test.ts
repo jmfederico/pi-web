@@ -269,6 +269,30 @@ describe("Scheduled tasks dashboard", () => {
     expect(target.request).toHaveBeenCalledWith("execution", { executionId: execution.id }, expect.anything());
     expect(target.root.querySelector("script")).toBeNull();
   });
+  it("keeps the current task prompt open and loaded while paging and filtering its runs", async () => {
+    const target = setup(); await ready(target);
+    button(target.root, `View task: ${task.name}`).click();
+    await vi.waitFor(() => { expect(button(target.root, "Older runs").disabled).toBe(false); });
+    const disclosure = target.root.querySelector<HTMLDetailsElement>(".detail-heading .prompt");
+    if (!disclosure) throw new Error("Missing current task prompt");
+    const pending = deferred();
+    target.request.mockImplementationOnce(() => pending.promise);
+    disclosure.open = true;
+    disclosure.dispatchEvent(new Event("toggle"));
+    const signal = target.request.mock.calls.at(-1)?.[2]?.signal;
+    expect(signal).toBeDefined();
+    button(target.root, "Older runs").click();
+    expect(signal?.aborted).toBe(false);
+    pending.resolve({ prompt: "Current instructions" });
+    await vi.waitFor(() => { expect(disclosure.querySelector(".prompt-text")?.textContent).toBe("Current instructions"); });
+    const outcome = target.root.querySelector<HTMLSelectElement>(".history-filters select");
+    if (!outcome) throw new Error("Missing outcome filter");
+    outcome.value = "completed";
+    outcome.dispatchEvent(new Event("change"));
+    await target.element.updateComplete;
+    expect(disclosure.open).toBe(true);
+    expect(disclosure.querySelector(".prompt-text")?.textContent).toBe("Current instructions");
+  });
   it("aborts a pending prompt when leaving details and rejects malformed prompt content", async () => {
     const target = setup(); await ready(target);
     button(target.root, `View task: ${task.name}`).click();

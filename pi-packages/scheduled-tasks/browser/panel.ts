@@ -65,9 +65,12 @@ export class ScheduledTasksPanel extends LitElement {
   private issue: "unavailable" | "loadFailed" | "invalidResponse" | "navigationFailed" | undefined;
   private diagnostic: string | undefined;
   private readonly prompts = new Map<string, { controller: AbortController; text?: string; error?: "loadFailed" | "invalidResponse" }>();
-  private clearPrompts(): void {
-    for (const prompt of this.prompts.values()) prompt.controller.abort();
-    this.prompts.clear();
+  private clearPrompts(kind?: "execution"): void {
+    for (const [key, prompt] of this.prompts) {
+      if (kind === "execution" && !key.startsWith("execution:")) continue;
+      prompt.controller.abort();
+      this.prompts.delete(key);
+    }
   }
   private readonly stop = () => { this.pending?.abort(); this.clearPrompts(); };
 
@@ -210,7 +213,7 @@ export class ScheduledTasksPanel extends LitElement {
   }
   private changeFilters(filters: Partial<HistoryFilters>): void {
     Object.assign(this.history.filters, filters);
-    this.clearPrompts();
+    this.clearPrompts("execution");
     this.resetHistory();
     void this.load();
   }
@@ -233,9 +236,11 @@ export class ScheduledTasksPanel extends LitElement {
     const button = [...this.renderRoot.querySelectorAll<HTMLButtonElement>("[data-task-id]")].find((control) =>
       control.dataset["taskId"] === taskId && control.dataset["runId"] === runId);
     const heading = this.renderRoot.querySelector<HTMLElement>(scrollTop === undefined ? "#run-history-title" : ".view-title");
-    (button ?? heading)?.focus({ preventScroll: scrollTop !== undefined });
     const body = this.renderRoot.querySelector(".body");
     if (body && scrollTop !== undefined) body.scrollTop = scrollTop;
+    // Reopened lists may be shorter when run disclosures were previously expanded.
+    button?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    (button ?? heading)?.focus({ preventScroll: scrollTop !== undefined });
   }
   private showTask(taskId: string, runId?: string): void {
     if (this.view === "task") return;
@@ -259,7 +264,7 @@ export class ScheduledTasksPanel extends LitElement {
   private async page(offset: number): Promise<void> {
     const state = this.history;
     const view = this.view;
-    this.clearPrompts();
+    this.clearPrompts("execution");
     state.offset = offset; state.page = undefined;
     const pending = this.load();
     const request = this.pending;

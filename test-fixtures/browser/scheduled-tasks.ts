@@ -32,7 +32,7 @@ const request = (operation: string, input: JsonValue): Promise<JsonValue> => {
       const offset = "offset" in input && input["offset"] === 20 ? 20 : 0;
       const executions = Array.from({ length: 20 }, (_, index) => ({
         ...execution, id: `run-${String(offset + index)}`,
-        latestReport: { summary: `Review number ${String(offset + index + 1)}` },
+        latestReport: { summary: `Review number ${String(offset + index + 1)}` + (index === 15 ? "\nAdditional findings.".repeat(100) : "") },
       }));
       return Promise.resolve({ executions, nextOffset: offset === 0 ? 20 : null, snapshot: 40 });
     }

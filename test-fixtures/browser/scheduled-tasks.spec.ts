@@ -140,6 +140,19 @@ test("long history restores the filtered page, scroll and exact run link after v
   await expect(panel.getByLabel("From date")).toHaveValue("2026-10-01");
   await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBe(scroll);
   expect(await body.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+
+  // Closing an expanded report above the return target changes its position.
+  const report = panel.locator("article").filter({ hasText: "Review number 36" });
+  await report.getByText("Full report", { exact: true }).click();
+  await taskLink.click();
+  await panel.getByRole("button", { name: "Back to run history" }).click();
+  await expect(taskLink).toBeFocused();
+  const restoredLink = await taskLink.boundingBox();
+  const scrollArea = await body.boundingBox();
+  if (!restoredLink || !scrollArea) throw new Error("Missing history geometry");
+  expect(restoredLink.y).toBeGreaterThanOrEqual(scrollArea.y);
+  expect(restoredLink.y + restoredLink.height).toBeLessThanOrEqual(scrollArea.y + scrollArea.height);
+
   await panel.getByRole("button", { name: "Newer runs" }).click();
   await expect(panel.getByText("Page 1", { exact: true })).toBeVisible();
   await expect(panel.getByRole("heading", { name: "Run history" })).toBeFocused();
