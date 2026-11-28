@@ -657,13 +657,16 @@ describe("session API compatibility", () => {
 });
 
 describe("machine-scoped file suggestion API", () => {
-  it("uses the workspace-scoped route", async () => {
+  it("uses the workspace-scoped route and forwards cancellation to fetch", async () => {
     const fetchMock = stubJsonFetch([]);
+    const { signal } = new AbortController();
 
-    await filesApi.files("README", { projectId: "p 1", workspaceId: "w/1", scope: "tracked", machineId: "remote a" });
+    await filesApi.files("README", { projectId: "p 1", workspaceId: "w/1", scope: "tracked", machineId: "remote a" }, { signal });
 
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(fetchCall(fetchMock, 0)[0]).toBe("https://pi.example.test/api/machines/remote%20a/projects/p%201/workspaces/w%2F1/files?q=README&scope=tracked");
+    const [url, init] = fetchCall(fetchMock, 0);
+    expect(url).toBe("https://pi.example.test/api/machines/remote%20a/projects/p%201/workspaces/w%2F1/files?q=README&scope=tracked");
+    expect(init?.signal).toBe(signal);
   });
 });
 

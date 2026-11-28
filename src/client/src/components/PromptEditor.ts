@@ -29,6 +29,11 @@ import { thinkingGauge, thinkingLevelLabel } from "../../../shared/thinkingLevel
 import "./AutocompleteMenu";
 
 const COMMAND_COMPLETION_CACHE_MS = 60_000;
+const FILE_COMPLETION_DEBOUNCE_MS = 150;
+const FILE_COMPLETION_CACHE_MS = 5_000;
+const MAX_FILE_COMPLETION_CACHE_ENTRIES = 32;
+
+type FileCompletionTrigger = Extract<PromptCompletionTrigger, { kind: "file" }>;
 
 interface CommandCompletionLookup {
   result?: { commands: SlashCommand[]; expiresAt: number };
@@ -123,6 +128,9 @@ export class PromptEditor extends LitElement {
   });
   private attachmentSeq = 0;
   private requestVersion = 0;
+  private fileCompletionTimer: ReturnType<typeof setTimeout> | undefined;
+  private fileCompletionRequest: AbortController | undefined;
+  private readonly fileCompletionCache = new Map<string, { files: FileSuggestion[]; expiresAt: number }>();
   private commandCompletionLookup: CommandCompletionLookup | undefined;
   private commandCompletionActive = false;
   private editor: EditorView | undefined;
@@ -139,8 +147,13 @@ export class PromptEditor extends LitElement {
   protected override willUpdate(changed: PropertyValues<this>) {
     const conversationChanged = changed.has("sessionId") || changed.has("machineId");
     if (this.busy || conversationChanged) this.attachSourceOpen = false;
-    if (conversationChanged || changed.has("cwd")) this.commandCompletionLookup = undefined;
-    if (conversationChanged || (this.commandCompletionActive && (changed.has("cwd") || this.disabled))) this.closeCompletions();
+    const cwdChanged = changed.has("cwd");
+    const workspaceChanged = changed.has("machineId") || changed.has("projectId") || changed.has("workspaceId") || cwdChanged;
+    if (conversationChanged || cwdChanged) this.commandCompletionLookup = undefined;
+    if (workspaceChanged) this.fileCompletionCache.clear();
+    if (conversationChanged
+      || (this.commandCompletionActive && (cwdChanged || this.disabled))
+      || (this.hasFileCompletions() && (workspaceChanged || this.disabled))) this.closeCompletions();
     if (!conversationChanged) return;
     const previousSessionId = changed.has("sessionId") ? changed.get("sessionId") : this.sessionId;
     const previousMachineId = changed.has("machineId") ? changed.get("machineId") : this.machineId;
@@ -207,6 +220,7 @@ export class PromptEditor extends LitElement {
     this.focusWhenReady = false;
     this.closeCompletions();
     this.commandCompletionLookup = undefined;
+    this.fileCompletionCache.clear();
     this.editor?.destroy();
     this.editor = undefined;
     super.disconnectedCallback();
@@ -449,7 +463,7 @@ export class PromptEditor extends LitElement {
           EditorView.domEventHandlers({
             keyup: (event) => this.handleEditorKeyUp(event),
             blur: () => {
-              if (this.commandCompletionActive) this.closeCompletions();
+              if (this.commandCompletionActive || this.hasFileCompletions()) this.closeCompletions();
               return this.resetEditorModifierState();
             },
           }),
@@ -459,6 +473,7 @@ export class PromptEditor extends LitElement {
           this.readOnlyCompartment.of(EditorState.readOnly.of(this.disabled)),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) this.updateDraft(update.state.doc.toString());
+            else if (!update.startState.selection.eq(update.state.selection) && this.hasFileCompletions()) this.closeCompletions();
           }),
           keymap.of([
             { any: (view, event) => this.handleEditorKeyDown(event, view) },
@@ -510,7 +525,8 @@ export class PromptEditor extends LitElement {
     void this.refreshCompletions();
   }
 
-  private async refreshCompletions() {
+  private async refreshCompletions(immediateFileLookup = false) {
+    this.cancelFileCompletionLookup();
     const trigger = this.currentTrigger();
     const version = ++this.requestVersion;
     this.selectedIndex = 0;
@@ -519,24 +535,19 @@ export class PromptEditor extends LitElement {
       return;
     }
     this.commandCompletionActive = false;
-    if (this.completions.length > 0 && (trigger === undefined || trigger.kind === "command" || this.completions[0]?.kind === "command")) this.completions = [];
+    if (this.completions.length > 0 && (trigger?.kind !== "model" || this.completions[0]?.kind !== "model")) this.completions = [];
     if (trigger === undefined) return;
-    if (trigger.kind === "file" && this.projectId !== undefined && this.workspaceId !== undefined) {
-      const files = await api.files(trigger.query, { scope: trigger.fileScope, machineId: this.machineId, projectId: this.projectId, workspaceId: this.workspaceId }).catch(emptyFileSuggestions);
-      if (version !== this.requestVersion) return;
-      this.completions = files
-        .slice(0, 12)
-        .map((file) => {
-          const insertText = fileCompletionInsertText(file.path, trigger.quoted === true, file.path.endsWith("/") ? trigger.allPrefix : undefined);
-          return {
-            kind: "file",
-            replaceFrom: trigger.from,
-            replaceTo: trigger.to,
-            insertText,
-            detail: file.kind,
-            ...(file.path.endsWith("/") && insertText.endsWith("\"") ? { cursorOffset: insertText.length - 1 } : {}),
-          };
-        });
+    if (trigger.kind === "file" && !this.disabled && this.projectId !== undefined && this.workspaceId !== undefined) {
+      const options = { scope: trigger.fileScope, machineId: this.machineId, projectId: this.projectId, workspaceId: this.workspaceId };
+      const cacheKey = JSON.stringify([options.machineId, options.projectId, options.workspaceId, this.cwd, options.scope, trigger.query]);
+      const cached = this.fileCompletionCache.get(cacheKey);
+      if (cached !== undefined && Date.now() < cached.expiresAt) {
+        this.showFileCompletions(trigger, cached.files);
+        return;
+      }
+      const lookup = () => this.loadFileCompletions(trigger, options, cacheKey);
+      if (immediateFileLookup) await lookup();
+      else this.fileCompletionTimer = setTimeout(() => { void lookup(); }, FILE_COMPLETION_DEBOUNCE_MS);
     } else if (trigger.kind === "model" && this.sessionId !== undefined && this.sessionId !== "" && this.cwd !== undefined && this.cwd !== "") {
       const models = await api.models({ id: this.sessionId, cwd: this.cwd }, this.machineId).then((response) => response.models).catch(emptySessionModels);
       if (version !== this.requestVersion) return;
@@ -547,6 +558,50 @@ export class PromptEditor extends LitElement {
         ...choice,
       }));
     }
+  }
+
+  private async loadFileCompletions(trigger: FileCompletionTrigger, options: Parameters<typeof api.files>[1], cacheKey: string) {
+    this.fileCompletionTimer = undefined;
+    const controller = new AbortController();
+    this.fileCompletionRequest = controller;
+    const files = await api.files(trigger.query, options, { signal: controller.signal }).catch(() => undefined);
+    if (controller.signal.aborted) return;
+    this.fileCompletionRequest = undefined;
+    if (files === undefined) return;
+
+    const visibleFiles = files.slice(0, 12);
+    this.fileCompletionCache.delete(cacheKey);
+    this.fileCompletionCache.set(cacheKey, { files: visibleFiles, expiresAt: Date.now() + FILE_COMPLETION_CACHE_MS });
+    if (this.fileCompletionCache.size > MAX_FILE_COMPLETION_CACHE_ENTRIES) {
+      const oldest = this.fileCompletionCache.keys().next();
+      if (oldest.done !== true) this.fileCompletionCache.delete(oldest.value);
+    }
+    this.showFileCompletions(trigger, visibleFiles);
+  }
+
+  private showFileCompletions(trigger: FileCompletionTrigger, files: FileSuggestion[]) {
+    this.completions = files.map((file) => {
+      const insertText = fileCompletionInsertText(file.path, trigger.quoted === true, file.path.endsWith("/") ? trigger.allPrefix : undefined);
+      return {
+        kind: "file",
+        replaceFrom: trigger.from,
+        replaceTo: trigger.to,
+        insertText,
+        detail: file.kind,
+        ...(file.path.endsWith("/") && insertText.endsWith("\"") ? { cursorOffset: insertText.length - 1 } : {}),
+      };
+    });
+  }
+
+  private hasFileCompletions(): boolean {
+    return this.fileCompletionTimer !== undefined || this.fileCompletionRequest !== undefined || this.completions[0]?.kind === "file";
+  }
+
+  private cancelFileCompletionLookup(): void {
+    clearTimeout(this.fileCompletionTimer);
+    this.fileCompletionTimer = undefined;
+    this.fileCompletionRequest?.abort();
+    this.fileCompletionRequest = undefined;
   }
 
   private async refreshCommandCompletions(trigger: Extract<PromptCompletionTrigger, { kind: "command" }>, session: SessionRef, machineId: string) {
@@ -608,7 +663,8 @@ export class PromptEditor extends LitElement {
   }
 
   private closeCompletions(): boolean {
-    const handled = this.completions.length > 0 || (this.commandCompletionActive && this.commandCompletionLookup?.result === undefined);
+    const handled = this.hasFileCompletions() || this.completions.length > 0 || (this.commandCompletionActive && this.commandCompletionLookup?.result === undefined);
+    this.cancelFileCompletionLookup();
     this.commandCompletionActive = false;
     this.requestVersion += 1;
     if (this.completions.length > 0) this.completions = [];
@@ -674,8 +730,8 @@ export class PromptEditor extends LitElement {
       return true;
     }
     const trigger = this.currentTrigger();
-    if (trigger?.kind === "file") {
-      void this.refreshCompletions();
+    if (trigger?.kind === "file" && !this.disabled) {
+      if (this.fileCompletionRequest === undefined) void this.refreshCompletions(true);
       return true;
     }
     return indentWithTab.run?.(view) ?? false;
@@ -787,10 +843,6 @@ function draftStorageKey(machineId: unknown, sessionId: unknown): string | undef
   if (typeof machineId !== "string" || machineId === "") return undefined;
   if (typeof sessionId !== "string" || sessionId === "") return undefined;
   return machineSessionKey(machineId, sessionId);
-}
-
-function emptyFileSuggestions(): FileSuggestion[] {
-  return [];
 }
 
 function emptySessionModels(): SessionModel[] {
