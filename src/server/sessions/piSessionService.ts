@@ -3231,7 +3231,9 @@ export class PiSessionService implements SessionRouteService {
     const name = normalizeSessionDisplayName(value);
     if (name === undefined) throw new Error("Session name cannot be empty");
     await this.assertWritable(ref);
-    const session = await this.getOrOpen(ref);
+    const session = await this.getOrOpen(ref, { writableOnly: true });
+    // Archival may finish after preflight; getOrOpen can then open the archived transcript.
+    await this.assertWritable(ref);
     await this.runSessionEntryMutation(session, "rename the session", () => {
       session.setSessionName(name);
     });
