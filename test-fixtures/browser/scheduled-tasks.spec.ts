@@ -44,6 +44,7 @@ test("overview hides configuration and history until requested; long task result
   expect(await body.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   await result.locator("summary").click();
   await expect(result.locator(".summary")).not.toBeVisible();
+  await history.getByText("Run details", { exact: true }).click();
   const technical = history.locator(".technical");
   await expect(technical.getByText("project-with-a-long-registered-id", { exact: false })).not.toBeVisible();
   await technical.locator("summary").click();
@@ -81,9 +82,9 @@ test("overview hides configuration and history until requested; long task result
     expect(buttonBox.y + buttonBox.height).toBeLessThanOrEqual(scrollBox.y + scrollBox.height);
   }
   expect(await body.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
-  await panel.getByRole("button", { name: "Overview", exact: true }).click();
+  await panel.getByRole("button", { name: "Back to tasks", exact: true }).click();
   await expect(taskLink).toBeFocused();
-  await panel.getByRole("button", { name: "All history", exact: true }).click();
+  await panel.getByRole("button", { name: "Run history", exact: true }).click();
   await expect(history).toHaveCount(1);
 });
 
@@ -95,13 +96,7 @@ test("task filters distinguish projects and workspaces while rows show their nam
   const selectedWorkspace = panel.getByRole("button", { name: `View task: ${taskName}` });
   await expect(panel.getByText("Dependency tools / Main", { exact: true })).toBeVisible();
   await expect(panel.getByText("PI WEB / Investigation", { exact: true })).toBeVisible();
-  const header = panel.locator("header");
-  const filters = header.getByRole("group", { name: "Filter tasks" });
-  const tabsBox = await filters.boundingBox();
-  const refreshBox = await header.getByRole("button", { name: "Refresh" }).boundingBox();
-  if (!tabsBox || !refreshBox) throw new Error("Missing toolbar controls");
-  expect(tabsBox.x + tabsBox.width).toBeLessThanOrEqual(refreshBox.x);
-  expect(tabsBox.y).toBe(refreshBox.y);
+  const filters = panel.getByRole("group", { name: "Filter tasks" });
   await filters.getByRole("button", { name: "Current project" }).click();
   await expect(otherProject).toHaveCount(0);
   await expect(otherWorkspace).toBeVisible();
@@ -110,12 +105,44 @@ test("task filters distinguish projects and workspaces while rows show their nam
   await expect(otherWorkspace).toHaveCount(0);
   await selectedWorkspace.click();
   await expect(panel.locator(".detail-heading").getByText("PI WEB / Main", { exact: true })).toBeVisible();
-  await panel.getByRole("button", { name: "Overview" }).click();
+  await panel.getByRole("button", { name: "Back to tasks" }).click();
   await expect(selectedWorkspace).toBeFocused();
   await expect(otherWorkspace).toHaveCount(0);
   await filters.getByRole("button", { name: "All tasks" }).click();
   await expect(otherProject).toBeVisible();
   expect(await panel.locator(".body").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+});
+
+test("long history restores the filtered page, scroll and exact run link after viewing a task", async ({ page }) => {
+  await page.goto("/scheduled-tasks.html?longHistory");
+  const panel = page.locator("pi-web-scheduled-tasks-panel");
+  await panel.getByRole("button", { name: "Current workspace" }).click();
+  await panel.getByRole("button", { name: "Run history", exact: true }).click();
+  await expect(panel.getByRole("button", { name: "Current workspace" })).toHaveAttribute("aria-pressed", "true");
+  await panel.getByLabel("Outcome").selectOption("completed");
+  await panel.getByLabel("From date").fill("2026-10-01");
+  await panel.getByLabel("Through date").fill("2026-10-01");
+  await panel.getByRole("button", { name: "Older runs" }).click();
+  await expect(panel.getByText("Page 2", { exact: true })).toBeVisible();
+  const row = panel.locator("article").filter({ hasText: "Review number 37" });
+  const taskLink = row.getByRole("button", { name: `View task: ${taskName}`, exact: true });
+  await taskLink.scrollIntoViewIfNeeded();
+  const body = panel.locator(".body");
+  const scroll = await body.evaluate((element) => element.scrollTop);
+  expect(scroll).toBeGreaterThan(0);
+  await taskLink.click();
+  await expect(panel.getByRole("heading", { name: taskName, exact: true })).toBeFocused();
+  await expect(panel.getByLabel("Outcome")).toHaveValue("");
+  await panel.getByRole("button", { name: "Back to run history" }).click();
+  await expect(taskLink).toBeFocused();
+  await expect(panel.getByText("Page 2", { exact: true })).toBeVisible();
+  await expect(panel.getByLabel("Outcome")).toHaveValue("completed");
+  await expect(panel.getByLabel("From date")).toHaveValue("2026-10-01");
+  await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBe(scroll);
+  expect(await body.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await panel.getByRole("button", { name: "Newer runs" }).click();
+  await expect(panel.getByText("Page 1", { exact: true })).toBeVisible();
+  await expect(panel.getByRole("heading", { name: "Run history" })).toBeFocused();
 });
 
 test("paused and archived tasks remain discoverable and controls work in narrow RTL layouts", async ({ page }) => {
@@ -131,7 +158,7 @@ test("paused and archived tasks remain discoverable and controls work in narrow 
   expect(await panel.locator(".body").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   await archived.click();
   await expect(panel.locator(".view-title")).toBeFocused();
-  const refresh = panel.locator("header button");
+  const refresh = panel.locator("header .ui-toolbar-group button");
   await refresh.click(); await expect(refresh).toBeEnabled();
   await panel.locator(".back").click();
   await expect(archived).toBeFocused();

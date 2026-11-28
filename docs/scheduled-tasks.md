@@ -118,7 +118,9 @@ The **Scheduled tasks** tab shows each task’s project, workspace, next schedul
 - **Needs attention** shows tasks that could not start, whose start was not confirmed, or whose agent reported a problem on the latest run. The tab badge counts these non-archived tasks on the selected machine, even when the tab is closed.
 - **Tasks** shows the other current tasks, with upcoming runs first. **Archived tasks** is collapsed by default.
 
-Read a short agent report directly in the overview. For longer reports, the tab previews the opening line and lets you expand **Full report** without leaving the task list. **Open conversation** takes you to the exact session for follow-up. Select the task name to see earlier runs, the prompt used, and technical details. Use **All history** to browse across tasks.
+Use **Tasks** for upcoming schedules and **Run history** to browse recorded runs across tasks. Both lists share the project/workspace scope. Run history shows 20 runs at a time, newest first. Use **Older runs** and **Newer runs**, or narrow the entire history by date and outcome. Dates include both endpoints and use your browser’s time zone. A scoped history includes runs recorded for that project or workspace, even if the task has since moved.
+
+Select a task name in either list to see its current schedule and its run history. Go back to resume browsing the list you came from. Short reports appear inline; longer reports have a preview and a **Full report** disclosure. **Run details** contains the prompt used and technical details. **Open conversation** takes you to the exact session for follow-up.
 
 The dashboard has no task-editing controls. Its collapsed help directs you to ask an agent in a conversation to create, change, pause, reschedule, or archive tasks. Agents also support manual dispatch. Workspace Tasks' separate **Tasks** tab runs terminal commands; it does not manage these schedules.
 

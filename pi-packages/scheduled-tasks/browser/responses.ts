@@ -28,7 +28,7 @@ export interface ExecutionView {
   thinkingLevel?: string;
 }
 export interface TaskOverview extends TaskView { latestExecution: ExecutionView | null }
-export interface HistoryPage { executions: ExecutionView[]; nextOffset: number | null }
+export interface HistoryPage { executions: ExecutionView[]; nextOffset: number | null; snapshot?: number }
 
 export function readTaskPrompt(value: unknown): string { return string(record(value)["prompt"]); }
 export function readExecutionPrompt(value: unknown): string { return readTaskPrompt(record(value)["task"]); }
@@ -44,7 +44,9 @@ export function readHistory(value: unknown): HistoryPage {
   const rows = data["executions"];
   const offset = data["nextOffset"];
   if (!Array.isArray(rows) || !(offset === null || (typeof offset === "number" && Number.isSafeInteger(offset) && offset >= 0))) throw new Error("Invalid history");
-  return { executions: rows.map(readExecution), nextOffset: offset };
+  const snapshot = data["snapshot"];
+  if (snapshot !== undefined && !(typeof snapshot === "number" && Number.isSafeInteger(snapshot) && snapshot >= 0)) throw new Error("Invalid history snapshot");
+  return { executions: rows.map(readExecution), nextOffset: offset, ...(snapshot === undefined ? {} : { snapshot }) };
 }
 function readTask(value: unknown): TaskView {
   const row = record(value);

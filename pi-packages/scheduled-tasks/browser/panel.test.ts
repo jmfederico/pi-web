@@ -199,12 +199,12 @@ describe("Scheduled tasks dashboard", () => {
     for (const value of [task.projectId, task.workspaceId, task.schedule.expression, task.timezone, execution.sessionId, "Diagnostic <failure>"]) {
       expect(runDetails.textContent).toContain(value);
     }
-    await vi.waitFor(() => { expect(button(target.root, "Next").disabled).toBe(false); });
-    expect(button(target.root, "Previous").disabled).toBe(true);
-    button(target.root, "Next").click();
+    await vi.waitFor(() => { expect(button(target.root, "Older runs").disabled).toBe(false); });
+    expect(button(target.root, "Newer runs").disabled).toBe(true);
+    button(target.root, "Older runs").click();
     await vi.waitFor(() => { expect(target.request).toHaveBeenCalledWith("history", { taskId: "task", limit: 20, offset: 20 }, expect.anything()); });
     await vi.waitFor(() => { expect(button(target.root, "Refresh").disabled).toBe(false); });
-    button(target.root, "Previous").click();
+    button(target.root, "Newer runs").click();
     await vi.waitFor(() => { expect(target.request.mock.calls.at(-1)?.[1]).toEqual({ taskId: "task", limit: 20, offset: 0 }); });
     await vi.waitFor(() => { expect(button(target.root, "Refresh").disabled).toBe(false); });
     target.request.mockImplementation((operation) => Promise.resolve(operation === "overview"
@@ -212,7 +212,7 @@ describe("Scheduled tasks dashboard", () => {
       : { executions: [{ ...execution, status: "completed", latestReport: { summary: "Corrected result" } }], nextOffset: null }));
     button(target.root, "Refresh").click();
     await vi.waitFor(() => { expect(target.root.querySelector('.history-entry [data-status="completed"]')).not.toBeNull(); });
-    expect(target.root.querySelector(".history-entry .summary")?.textContent).toBe("Corrected result");
+    expect(target.root.querySelector(".history-entry .report-preview")?.textContent).toBe("Corrected result");
     expect(target.root.querySelector(".pages")).toBeNull();
     expect(target.request.mock.calls.every(([operation]) => ["overview", "history"].includes(operation))).toBe(true);
   });
@@ -282,23 +282,52 @@ describe("Scheduled tasks dashboard", () => {
     const pending = deferred(); target.request.mockImplementationOnce(() => pending.promise);
     button(target.root, "Try again").click();
     const signal = target.request.mock.calls.at(-1)?.[2]?.signal;
-    button(target.root, "Overview").click();
+    button(target.root, "Back to tasks").click();
     expect(signal?.aborted).toBe(true);
     pending.resolve({ prompt: "Stale prompt" }); await pending.promise; await target.element.updateComplete;
     expect(target.root.textContent).not.toContain("Stale prompt");
   });
   it("opens global history on demand and returns to the overview without loading history again", async () => {
     const target = setup(); await ready(target);
-    button(target.root, "All history").click();
+    button(target.root, "Run history").click();
     await vi.waitFor(() => { expect(target.request).toHaveBeenCalledWith("history", { limit: 20, offset: 0 }, expect.anything()); });
     await vi.waitFor(() => { expect(target.root.querySelector(".history-entry")).not.toBeNull(); });
     expect(target.root.querySelector(".history-entry h3")?.textContent).toBe(task.name);
     const historyCalls = target.request.mock.calls.filter(([operation]) => operation === "history").length;
-    button(target.root, "Overview").click();
+    button(target.root, "Tasks").click();
     await vi.waitFor(() => { expect(target.root.querySelector(".task")).not.toBeNull(); });
     expect(target.root.querySelector(".history-entry")).toBeNull();
     expect(target.request.mock.calls.at(-1)?.[0]).toBe("overview");
     expect(target.request.mock.calls.filter(([operation]) => operation === "history")).toHaveLength(historyCalls);
+  });
+  it("sends scope, inclusive local dates and outcome to the history backend, then reuses its snapshot for paging", async () => {
+    const target = setup(vi.fn((operation) => Promise.resolve(operation === "overview"
+      ? { tasks: [{ ...task, latestExecution: execution }] }
+      : { executions: [execution], nextOffset: 20, snapshot: 42 })));
+    target.mount({ ...target.context, state: {
+      selectedProject: { id: task.projectId, name: "Project", path: "/project" },
+      selectedWorkspace: { id: task.workspaceId, projectId: task.projectId, label: "Main", path: "/project", isMain: true },
+    } });
+    await ready(target);
+    button(target.root, "Current workspace").click();
+    button(target.root, "Run history").click();
+    await vi.waitFor(() => { expect(target.root.querySelector(".history-entry")).not.toBeNull(); });
+    const change = async (selector: string, value: string) => {
+      const input = target.root.querySelector(selector);
+      if (!(input instanceof HTMLInputElement) && !(input instanceof HTMLSelectElement)) throw new Error("Missing history filter");
+      input.value = value;
+      input.dispatchEvent(new Event("change"));
+      await target.element.updateComplete;
+    };
+    await change('input[type="date"]', "2026-10-01");
+    await change('.history-filters label:nth-of-type(2) input', "2026-10-01");
+    await change(".history-filters select", "completed");
+    const query = { projectId: task.projectId, workspaceId: task.workspaceId, status: "completed",
+      from: new Date(2026, 9, 1).toISOString(), before: new Date(2026, 9, 2).toISOString(), limit: 20 };
+    await vi.waitFor(() => { expect(target.request).toHaveBeenCalledWith("history", { ...query, offset: 0 }, expect.anything()); });
+    await vi.waitFor(() => { expect(button(target.root, "Older runs").disabled).toBe(false); });
+    button(target.root, "Older runs").click();
+    expect(target.request).toHaveBeenCalledWith("history", { ...query, offset: 20, snapshot: 42 }, expect.anything());
   });
   it("ignores an obsolete overview refresh after opening task details", async () => {
     const target = setup(); await ready(target);
@@ -323,7 +352,7 @@ describe("Scheduled tasks dashboard", () => {
     button(target.root, `View task: ${task.name}`).click();
     await target.element.updateComplete;
     const historySignal = target.request.mock.calls.find(([operation]) => operation === "history")?.[2]?.signal;
-    button(target.root, "Overview").click();
+    button(target.root, "Back to tasks").click();
     await vi.waitFor(() => { expect(button(target.root, "Refresh").disabled).toBe(false); });
     expect(historySignal?.aborted).toBe(true);
     stale.reject(new Error("Obsolete history failure"));

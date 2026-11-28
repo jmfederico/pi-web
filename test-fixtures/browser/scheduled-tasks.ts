@@ -18,6 +18,7 @@ const workspace = { id: task.workspaceId, projectId: project.id, path: project.p
 const investigation = { ...workspace, id: "investigation-workspace", label: "Investigation", isMain: false };
 const otherWorkspace = { ...workspace, projectId: otherProject.id, path: otherProject.path };
 const execution = { id: "execution-review", task, trigger: "scheduled", createdAt: "2026-10-01T07:00:00Z", status: "completed", sessionId: "review-conversation", dispatchError: null, latestReport: { summary: "Reviewed 18 issues. Classified 4 new reports and recorded compatibility findings.\nShared notes: docs/compatibility.md\n" + "Detailed findings are available in the conversation. ".repeat(35) } };
+const longHistory = new URLSearchParams(location.search).has("longHistory");
 const request = (operation: string, input: JsonValue): Promise<JsonValue> => {
   if (operation === "overview") return Promise.resolve({ tasks: [
     { ...task, latestExecution: execution },
@@ -26,7 +27,17 @@ const request = (operation: string, input: JsonValue): Promise<JsonValue> => {
     { ...task, id: "paused", workspaceId: investigation.id, name: "One-off investigation", schedule: { kind: "once", at: "2026-10-03T08:00:00Z" }, paused: true, nextDue: null, latestExecution: null },
     { ...task, id: "archived", name: "Archived compatibility check", archived: true, latestExecution: null },
   ] });
-  if (operation === "history") return Promise.resolve({ executions: [{ ...execution, id: JSON.stringify(input) }], nextOffset: null });
+  if (operation === "history") {
+    if (longHistory && input !== null && typeof input === "object" && !Array.isArray(input) && !("taskId" in input)) {
+      const offset = "offset" in input && input["offset"] === 20 ? 20 : 0;
+      const executions = Array.from({ length: 20 }, (_, index) => ({
+        ...execution, id: `run-${String(offset + index)}`,
+        latestReport: { summary: `Review number ${String(offset + index + 1)}` },
+      }));
+      return Promise.resolve({ executions, nextOffset: offset === 0 ? 20 : null, snapshot: 40 });
+    }
+    return Promise.resolve({ executions: [execution], nextOffset: null });
+  }
   if (operation === "inspect") return Promise.resolve({ ...task, prompt: "Review new issues.\n" + "LongReference".repeat(60) });
   if (operation === "execution") return Promise.resolve({ ...execution, task: { ...task, prompt: "Review the issues saved for this run.\nRecord the findings." } });
   throw new Error(`Dashboard attempted non-read operation ${operation}`);
@@ -40,7 +51,7 @@ const context: ApplicationPanelContextV5 = {
 };
 const style = document.createElement("style");
 style.textContent = `body { margin:0; background:var(--pi-bg); color:var(--pi-text); font-family:system-ui; }
-#fixture { display:flex; width:min(100%, 420px); height:calc(100dvh - 48px); border-inline-end:1px solid var(--pi-border); }
+#fixture { display:flex; box-sizing:border-box; width:${longHistory ? "100%" : "min(100%, 420px)"}; height:calc(100dvh - 48px); border-inline-end:1px solid var(--pi-border); }
 #language { margin:8px; }`;
 document.head.append(style);
 const language = document.createElement("button"); language.id = "language"; language.textContent = "RTL";

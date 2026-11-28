@@ -7,9 +7,31 @@ import type { AttentionBadge } from "./attentionBadge.js";
 import { needsAttention, overviewGroups, reportPreview } from "./overview.js";
 import { loadTargetNames, type TargetNames } from "./targetNames.js";
 import { readTaskPrompt, readExecutionPrompt, readHistory, readOverview, type ExecutionView, type HistoryPage, type TaskOverview, type TaskView } from "./responses.js";
+import { EXECUTION_STATUSES, type ExecutionStatus } from "../executionStatus.js";
 
+const PAGE_SIZE = 20;
 const taskScopes = ["all", "project", "workspace"] as const;
 type TaskScope = typeof taskScopes[number];
+type ListView = "overview" | "history";
+type View = ListView | "task";
+interface HistoryFilters { from: string; through: string; status: ExecutionStatus | "" }
+
+interface HistoryState {
+  filters: HistoryFilters;
+  offset: number;
+  page: HistoryPage | undefined;
+  snapshot: number | undefined;
+}
+
+function newHistory(): HistoryState {
+  return { filters: { from: "", through: "", status: "" }, offset: 0, page: undefined, snapshot: undefined };
+}
+
+function dateBoundary(day: string, nextDay = false): string {
+  const date = new Date(`${day}T00:00:00`);
+  if (nextDay) date.setDate(date.getDate() + 1);
+  return date.toISOString();
+}
 
 export const panelTag = "pi-web-scheduled-tasks-panel";
 export interface PanelContent {
@@ -29,10 +51,14 @@ export class ScheduledTasksPanel extends LitElement {
   private tasks: TaskOverview[] = [];
   private scope: TaskScope = "all";
   private targetNames: TargetNames | undefined;
-  private history: HistoryPage = { executions: [], nextOffset: null };
+  private allRuns = newHistory();
+  private taskRuns = newHistory();
   private taskId: string | undefined;
-  private view: "overview" | "task" | "history" = "overview";
-  private offset = 0;
+  private view: View = "overview";
+  private listPosition = { overview: 0, history: 0 };
+  private taskOrigin: ListView = "overview";
+  private taskOriginRun: string | undefined;
+  private get history() { return this.view === "task" ? this.taskRuns : this.allRuns; }
   private archivedExpanded = false;
   private busy = false;
   private loaded = false;
@@ -59,7 +85,15 @@ export class ScheduledTasksPanel extends LitElement {
       const before = previous.state;
       const after = value.state;
       if (before.selectedProject !== after.selectedProject || before.selectedWorkspace !== after.selectedWorkspace) {
-        if (!this.canUseScope(this.scope)) this.scope = "all";
+        const scopeChanged = this.scope === "project" ? before.selectedProject?.id !== after.selectedProject?.id
+          : this.scope === "workspace" && (before.selectedWorkspace?.id !== after.selectedWorkspace?.id
+            || before.selectedWorkspace?.projectId !== after.selectedWorkspace?.projectId);
+        if (scopeChanged) {
+          if (!this.canUseScope(this.scope)) this.scope = "all";
+          this.resetHistory(this.allRuns);
+          this.listPosition = { overview: 0, history: 0 };
+          if (this.view === "history" && !this.invalidDateRange) { this.clearPrompts(); void this.load(); }
+        }
         this.requestUpdate();
       }
       return;
@@ -68,7 +102,8 @@ export class ScheduledTasksPanel extends LitElement {
     this.targetNames = undefined;
     this.pending?.abort();
     this.clearPrompts();
-    this.tasks = []; this.history = { executions: [], nextOffset: null }; this.taskId = undefined; this.view = "overview"; this.offset = 0; this.archivedExpanded = false; this.loaded = false;
+    this.tasks = []; this.allRuns = newHistory(); this.taskRuns = newHistory(); this.taskId = undefined; this.view = "overview";
+    this.listPosition = { overview: 0, history: 0 }; this.archivedExpanded = false; this.loaded = false;
     if (this.isConnected) void this.load();
   }
   override connectedCallback(): void {
@@ -107,17 +142,19 @@ export class ScheduledTasksPanel extends LitElement {
       if (!peer.request) throw new Error("Scheduled tasks backend does not support requests");
       const options = { signal: controller.signal };
       const updateBadge = this.contentValue.badge.beginOverview(context);
+      const state = this.history;
       const [overview, history] = await Promise.all([
         peer.request("overview", {}, options),
-        this.view === "overview" ? Promise.resolve(null) : peer.request("history", { ...(this.taskId === undefined ? {} : { taskId: this.taskId }), limit: 20, offset: this.offset }, options),
+        this.view === "overview" || this.invalidDateRange ? Promise.resolve(null) : peer.request("history", this.historyInput(), options),
       ]);
       if (controller.signal.aborted) return;
       try {
         const tasks = readOverview(overview);
-        const page = history === null ? { executions: [], nextOffset: null } : readHistory(history);
-        this.tasks = tasks; this.history = page; this.loaded = true;
+        const page = history === null ? undefined : readHistory(history);
+        this.tasks = tasks; this.loaded = true;
+        if (page) { state.page = page; state.snapshot = page.snapshot; }
         updateBadge(tasks.filter(needsAttention).length);
-        void this.refreshTargetNames(context, [...tasks, ...page.executions.map((execution) => execution.task)], controller.signal);
+        void this.refreshTargetNames(context, [...tasks, ...(page?.executions.map((execution) => execution.task) ?? [])], controller.signal);
       } catch { this.issue = "invalidResponse"; }
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -148,30 +185,91 @@ export class ScheduledTasksPanel extends LitElement {
       }
     }
   }
-  private showHistory(taskId?: string): void {
-    this.clearPrompts();
-    this.taskId = taskId; this.view = taskId === undefined ? "history" : "task";
-    this.offset = 0; this.history = { executions: [], nextOffset: null };
-    void this.load();
-    void this.focusView();
+  private historyInput() {
+    const { filters, offset, snapshot } = this.history;
+    const state = this.contextValue?.state;
+    const workspace = this.view === "history" && this.scope === "workspace" ? state?.selectedWorkspace : undefined;
+    const projectId = this.view === "history" && this.scope === "project" ? state?.selectedProject?.id : workspace?.projectId;
+    return {
+      limit: PAGE_SIZE, offset,
+      ...(snapshot === undefined ? {} : { snapshot }),
+      ...(this.taskId === undefined ? {} : { taskId: this.taskId }),
+      ...(projectId === undefined ? {} : { projectId }),
+      ...(workspace === undefined ? {} : { workspaceId: workspace.id }),
+      ...(filters.from === "" ? {} : { from: dateBoundary(filters.from) }),
+      ...(filters.through === "" ? {} : { before: dateBoundary(filters.through, true) }),
+      ...(filters.status === "" ? {} : { status: filters.status }),
+    };
   }
-  private async focusView(): Promise<void> {
-    await this.updateComplete;
-    this.renderRoot.querySelector<HTMLElement>(".view-title")?.focus();
+  private get invalidDateRange(): boolean {
+    const { from, through } = this.history.filters;
+    return from !== "" && through !== "" && from > through;
+  }
+  private resetHistory(state = this.history): void {
+    state.offset = 0; state.page = undefined; state.snapshot = undefined;
+  }
+  private changeFilters(filters: Partial<HistoryFilters>): void {
+    Object.assign(this.history.filters, filters);
+    this.clearPrompts();
+    this.resetHistory();
+    void this.load();
+  }
+  private changeScope(scope: TaskScope): void {
+    if (this.scope === scope) return;
+    this.scope = scope;
+    this.resetHistory(this.allRuns);
+    this.listPosition = { overview: 0, history: 0 };
     const body = this.renderRoot.querySelector(".body");
     if (body) body.scrollTop = 0;
+    if (this.view === "history") { this.clearPrompts(); void this.load(); }
+    else this.requestUpdate();
   }
-  private async showOverview(): Promise<void> {
-    this.clearPrompts();
-    const previous = this.taskId;
-    this.view = "overview"; this.taskId = undefined; this.offset = 0;
-    void this.load();
+  private saveListPosition(): void {
+    if (this.view !== "task") this.listPosition[this.view] = this.renderRoot.querySelector(".body")?.scrollTop ?? 0;
+  }
+  private async focusView(view: View, scrollTop: number | undefined, taskId?: string, runId?: string): Promise<void> {
     await this.updateComplete;
-    const control = [...this.renderRoot.querySelectorAll<HTMLButtonElement>("[data-task-id]")].find((button) => button.dataset["taskId"] === previous);
-    if (control) control.focus();
-    else await this.focusView();
+    if (this.view !== view) return;
+    const button = [...this.renderRoot.querySelectorAll<HTMLButtonElement>("[data-task-id]")].find((control) =>
+      control.dataset["taskId"] === taskId && control.dataset["runId"] === runId);
+    const heading = this.renderRoot.querySelector<HTMLElement>(scrollTop === undefined ? "#run-history-title" : ".view-title");
+    (button ?? heading)?.focus({ preventScroll: scrollTop !== undefined });
+    const body = this.renderRoot.querySelector(".body");
+    if (body && scrollTop !== undefined) body.scrollTop = scrollTop;
   }
-  private page(offset: number): void { this.offset = offset; this.history = { executions: [], nextOffset: null }; void this.load(); }
+  private showTask(taskId: string, runId?: string): void {
+    if (this.view === "task") return;
+    this.saveListPosition();
+    this.taskOrigin = this.view;
+    this.taskOriginRun = runId;
+    this.clearPrompts();
+    this.taskId = taskId; this.view = "task"; this.taskRuns = newHistory();
+    void this.load();
+    void this.focusView("task", 0);
+  }
+  private showList(view: ListView): void {
+    if (this.view === view) return;
+    this.saveListPosition();
+    this.clearPrompts();
+    const returnTask = this.view === "task" && this.taskOrigin === view ? this.taskId : undefined;
+    this.view = view; this.taskId = undefined;
+    void this.load();
+    void this.focusView(view, this.listPosition[view], returnTask, returnTask === undefined ? undefined : this.taskOriginRun);
+  }
+  private async page(offset: number): Promise<void> {
+    const state = this.history;
+    const view = this.view;
+    this.clearPrompts();
+    state.offset = offset; state.page = undefined;
+    const pending = this.load();
+    const request = this.pending;
+    await pending;
+    if (this.pending === request) await this.focusView(view, undefined);
+  }
+  private refresh(): void {
+    if (this.history.offset === 0 && this.view !== "overview") this.history.snapshot = undefined;
+    void this.load();
+  }
   private conversationUrl(execution: ExecutionView): string {
     const url = new URL(window.location.href);
     url.search = new URLSearchParams({
@@ -288,29 +386,31 @@ export class ScheduledTasksPanel extends LitElement {
       void this.openConversation(execution);
     }}>${messages.t("openConversation")}</a>`;
   }
-  private renderExecution(execution: ExecutionView) {
+  private renderRun(execution: ExecutionView, showDetails = false) {
     const messages = this.contentValue?.messages;
     if (!messages) return nothing;
-    return html`<div class="execution" data-status=${execution.status}>
-      <div class="heading"><strong class="outcome">${messages.t(execution.status)}</strong>
+    const help = execution.status === "uncertain" ? "uncertainHelp"
+      : showDetails && execution.status === "failed" ? "failedHelp"
+      : showDetails && execution.status === "errored" ? "erroredHelp" : undefined;
+    return html`<div class="execution">
+      <div class="run-line"><strong class="outcome" data-status=${execution.status}>${messages.t(execution.status)}</strong>
         <span class="meta">${messages.t("recordedAt", { at: this.time(execution.createdAt) })}</span></div>
+      ${this.renderReportPreview(execution)}
+      ${help ? html`<p class="meta">${messages.t(help)}</p>` : nothing}
       ${this.renderConversation(execution)}
-      ${execution.latestReport ? keyed(execution.id, html`<details class="result"><summary>${messages.t("result")}</summary>
-        <p class="summary">${execution.latestReport.summary}</p>
-      </details>`) : nothing}
-      ${execution.status === "uncertain" || execution.status === "failed" || execution.status === "errored"
-        ? html`<p class="meta">${messages.t(execution.status === "uncertain" ? "uncertainHelp" : execution.status === "failed" ? "failedHelp" : "erroredHelp")}</p>` : nothing}
-      ${this.renderNotices(execution)}
-      ${this.renderPrompt(execution.task, execution)}
-      ${this.renderTechnical(execution.task, execution)}
+      ${showDetails ? html`<details class="run-details"><summary>${messages.t("runDetails")}</summary>
+        ${this.renderNotices(execution)}
+        ${this.renderPrompt(execution.task, execution)}
+        ${this.renderTechnical(execution.task, execution)}
+      </details>` : nothing}
     </div>`;
   }
-  private renderTaskLink(task: TaskOverview) {
+  private renderTaskLink(task: TaskView, runId?: string) {
     const messages = this.contentValue?.messages;
     if (!messages) return nothing;
     return html`<button type="button" class="ui-button task-link" data-task-id=${task.id}
-      aria-label=${messages.t("viewTask", { name: task.name })}
-      @click=${() => { this.showHistory(task.id); }}>${task.name}</button>`;
+      data-run-id=${runId ?? nothing} aria-label=${messages.t("viewTask", { name: task.name })}
+      @click=${() => { this.showTask(task.id, runId); }}>${task.name}</button>`;
   }
   private renderReportPreview(execution: ExecutionView) {
     const messages = this.contentValue?.messages;
@@ -318,7 +418,7 @@ export class ScheduledTasksPanel extends LitElement {
     const { summary } = execution.latestReport;
     const preview = reportPreview(summary);
     return preview.truncated ? keyed(execution.id, html`<div class="overview-report">
-      <details><summary>${messages.t("readReport")}</summary>
+      <details class="result"><summary>${messages.t("readReport")}</summary>
         <p class="summary" dir="auto">${summary}</p>
       </details>
       <p class="report-preview" dir="auto">${preview.text}…</p>
@@ -334,22 +434,16 @@ export class ScheduledTasksPanel extends LitElement {
         <p class="next meta">${this.renderNext(task)}</p>
       </div>
       ${this.renderTargetNames(task)}
-      ${execution ? html`
-        <div class="run-line"><strong class="outcome" data-status=${execution.status}>${messages.t(execution.status)}</strong>
-          <span class="meta">${messages.t("recordedAt", { at: this.time(execution.createdAt) })}</span></div>
-        ${this.renderReportPreview(execution)}
-        ${execution.status === "uncertain" ? html`<p class="meta">${messages.t("uncertainHelp")}</p>` : nothing}
-        ${this.renderConversation(execution)}
-      ` : html`<p class="meta">${messages.t("noExecution")}</p>`}
+      ${execution ? this.renderRun(execution) : html`<p class="meta">${messages.t("noExecution")}</p>`}
     </article>`;
   }
   private renderScopeFilter() {
     const messages = this.contentValue?.messages;
     if (!messages) return nothing;
     const labels = { all: "scopeAll", project: "scopeProject", workspace: "scopeWorkspace" } as const;
-    return html`<div class="ui-tabs scope-filter" role="group" aria-label=${messages.t("filterTasks")}>
+    return html`<div class="ui-tabs scope-filter" role="group" aria-label=${messages.t(this.view === "history" ? "filterRuns" : "filterTasks")}>
       ${taskScopes.map((scope) => html`<button type="button" class="ui-button ui-tab" aria-pressed=${String(this.scope === scope)}
-        ?disabled=${!this.canUseScope(scope)} @click=${() => { this.scope = scope; this.requestUpdate(); }}>${messages.t(labels[scope])}</button>`)}
+        ?disabled=${!this.canUseScope(scope)} @click=${() => { this.changeScope(scope); }}>${messages.t(scope === "all" && this.view === "history" ? "scopeAllRuns" : labels[scope])}</button>`)}
     </div>`;
   }
   private renderOverview() {
@@ -371,23 +465,50 @@ export class ScheduledTasksPanel extends LitElement {
         ${repeat(groups.archived, (task) => task.id, (task) => this.renderOverviewTask(task))}
       </details>` : nothing}`;
   }
+  private renderHistoryFilters() {
+    const messages = this.contentValue?.messages;
+    if (!messages) return nothing;
+    const { from, through, status } = this.history.filters;
+    return html`<div class="history-filters" role="group" aria-label=${messages.t("filterRuns")}>
+      <label>${messages.t("runFrom")}<input class="ui-select" type="date" .value=${from} @change=${(event: Event) => {
+        if (event.currentTarget instanceof HTMLInputElement) this.changeFilters({ from: event.currentTarget.value });
+      }}></label>
+      <label>${messages.t("runThrough")}<input class="ui-select" type="date" .value=${through} @change=${(event: Event) => {
+        if (event.currentTarget instanceof HTMLInputElement) this.changeFilters({ through: event.currentTarget.value });
+      }}></label>
+      <label>${messages.t("runOutcome")}<select class="ui-select" .value=${status} @change=${(event: Event) => {
+        if (!(event.currentTarget instanceof HTMLSelectElement)) return;
+        const value = event.currentTarget.value;
+        this.changeFilters({ status: EXECUTION_STATUSES.find((candidate) => candidate === value) ?? "" });
+      }}><option value="">${messages.t("anyOutcome")}</option>${EXECUTION_STATUSES.map((outcome) => html`<option value=${outcome}>${messages.t(outcome)}</option>`)}</select></label>
+      ${from || through || status ? html`<button type="button" class="ui-button ui-button--action" @click=${() => { this.changeFilters({ from: "", through: "", status: "" }); }}>${messages.t("clearFilters")}</button>` : nothing}
+    </div>
+    ${this.invalidDateRange ? html`<p role="alert" class="error">${messages.t("invalidRunDates")}</p>` : nothing}`;
+  }
   private renderHistory() {
     const messages = this.contentValue?.messages;
     if (!messages) return nothing;
     const selected = this.tasks.find((task) => task.id === this.taskId);
+    const { offset, page, filters } = this.history;
+    const nextOffset = page?.nextOffset ?? null;
+    const filtered = !!(filters.from || filters.through || filters.status || (this.view === "history" && this.scope !== "all"));
     return html`
-      <div class="detail-heading"><h2 class="view-title" tabindex="-1">${selected?.name ?? messages.t("history")}</h2>
-        ${selected ? html`${this.renderTargetNames(selected)}<p class="next meta">${this.renderNext(selected)}</p>${this.renderPrompt(selected)}${this.renderTechnical(selected)}` : nothing}</div>
-      <section aria-label=${messages.t("history")}>
-        ${selected ? html`<h2>${messages.t("history")}</h2>` : nothing}
-        ${this.history.executions.length === 0 && !this.busy ? html`<p class="quiet">${messages.t(selected && this.offset === 0 ? "noExecution" : "emptyHistory")}</p>` : nothing}
-        ${this.history.executions.map((execution) => html`<article class="history-entry">
-          ${selected?.projectId === execution.task.projectId && selected.workspaceId === execution.task.workspaceId ? nothing : html`
-            ${selected ? nothing : html`<h3>${execution.task.name}</h3>`}${this.renderTargetNames(execution.task)}`}
-          ${this.renderExecution(execution)}</article>`)}
-        ${this.offset > 0 || this.history.nextOffset !== null ? html`<nav class="pages" aria-label=${messages.t("history")}>
-          <button type="button" class="ui-button ui-button--action" ?disabled=${this.busy || this.offset === 0} @click=${() => { this.page(Math.max(0, this.offset - 20)); }}>${messages.t("previous")}</button>
-          <button type="button" class="ui-button ui-button--action" ?disabled=${this.busy || this.history.nextOffset === null} @click=${() => { if (this.history.nextOffset !== null) this.page(this.history.nextOffset); }}>${messages.t("nextPage")}</button>
+      ${selected ? html`<div class="detail-heading">
+        <div class="task-heading"><h2 class="view-title" tabindex="-1">${selected.name}</h2><p class="next meta">${this.renderNext(selected)}</p></div>
+        ${this.renderTargetNames(selected)}${this.renderPrompt(selected)}${this.renderTechnical(selected)}
+      </div>` : nothing}
+      <section aria-labelledby="run-history-title">
+        <h2 id="run-history-title" class=${selected ? "" : "view-title"} tabindex="-1">${messages.t("history")}</h2>
+        ${this.renderHistoryFilters()}
+        ${page?.executions.length === 0 && !this.busy ? html`<p class="quiet">${messages.t(filtered ? "noMatchingRuns" : selected && offset === 0 ? "noExecution" : "emptyHistory")}</p>` : nothing}
+        ${repeat(page?.executions ?? [], (execution) => execution.id, (execution) => html`<article class="history-entry">
+          ${this.view === "history" ? html`<h3>${this.renderTaskLink(execution.task, execution.id)}</h3>` : nothing}
+          ${selected?.projectId === execution.task.projectId && selected.workspaceId === execution.task.workspaceId ? nothing : this.renderTargetNames(execution.task)}
+          ${this.renderRun(execution, true)}</article>`)}
+        ${offset > 0 || nextOffset !== null ? html`<nav class="pages" aria-label=${messages.t("runPages")}>
+          <button type="button" class="ui-button ui-button--action" ?disabled=${this.busy || offset === 0} @click=${() => this.page(Math.max(0, offset - PAGE_SIZE))}>${messages.t("previous")}</button>
+          <span class="meta">${messages.t("pageNumber", { page: Math.floor(offset / PAGE_SIZE) + 1 })}</span>
+          <button type="button" class="ui-button ui-button--action" ?disabled=${this.busy || nextOffset === null} @click=${() => nextOffset === null ? undefined : this.page(nextOffset)}>${messages.t("nextPage")}</button>
         </nav>` : nothing}
       </section>`;
   }
@@ -397,17 +518,20 @@ export class ScheduledTasksPanel extends LitElement {
     const { messages, localization } = content;
     return html`<div class="panel" dir=${localization.direction}>
       <header class="ui-toolbar">
-        ${this.view === "overview" ? this.renderScopeFilter() : html`<strong class="ui-toolbar-title title">${messages.t("title")}</strong>`}
-        <div class="ui-toolbar-group"><button type="button" class="ui-button" ?disabled=${this.busy} @click=${() => this.load()}>${messages.t("refresh")}</button></div>
+        <nav class="ui-tabs" aria-label=${messages.t("title")}>
+          <button type="button" class="ui-button ui-tab" aria-pressed=${String(this.view === "overview")} @click=${() => { this.showList("overview"); }}>${messages.t("tasks")}</button>
+          <button type="button" class="ui-button ui-tab" aria-pressed=${String(this.view === "history")} @click=${() => { this.showList("history"); }}>${messages.t("history")}</button>
+        </nav>
+        <div class="ui-toolbar-group"><button type="button" class="ui-button" ?disabled=${this.busy || (this.view !== "overview" && this.invalidDateRange)} @click=${() => { this.refresh(); }}>${messages.t("refresh")}</button></div>
       </header>
+      ${this.view === "task" ? nothing : html`<div class="ui-toolbar">${this.renderScopeFilter()}</div>`}
       <div class="body" aria-busy=${this.busy}><div class="reading-width">
-        ${this.view !== "overview" ? html`<button type="button" class="ui-button ui-button--action back" @click=${() => this.showOverview()}>${messages.t("overview")}</button>` : nothing}
+        ${this.view === "task" ? html`<button type="button" class="ui-button ui-button--action back" @click=${() => { this.showList(this.taskOrigin); }}>${messages.t(this.taskOrigin === "history" ? "backToHistory" : "backToTasks")}</button>` : nothing}
         ${this.issue ? html`<div role="alert" class="error"><p>${messages.t(this.issue)}</p>${this.diagnostic !== undefined ? html`<details><summary>${messages.t("errorDetails")}</summary><p class="diagnostic">${this.diagnostic}</p></details>` : nothing}</div>` : nothing}
-        ${this.busy ? html`<p role="status" class="meta">${messages.t("loading")}</p>` : nothing}
+        ${this.busy && (this.view === "overview" ? !this.loaded : this.history.page === undefined) ? html`<p role="status" class="meta">${messages.t("loading")}</p>` : nothing}
         ${this.targetNames?.lookupFailed === true ? html`<p class="catalog-warning meta" role="status">${messages.t("targetLookupFailed")}</p>` : nothing}
         ${this.loaded ? this.view === "overview" ? this.renderOverview() : this.renderHistory() : nothing}
         ${this.view === "overview" && this.loaded ? html`<footer>
-          <button type="button" class="ui-button ui-button--action" @click=${() => { this.showHistory(); }}>${messages.t("allHistory")}</button>
           <details class="guidance"><summary>${messages.t("manage")}</summary><p class="meta">${messages.t("guidance")}</p></details>
         </footer>` : nothing}
       </div></div>
@@ -416,19 +540,18 @@ export class ScheduledTasksPanel extends LitElement {
   static override styles = css`
     :host { display: flex; flex: 1; min-height: 0; min-width: 0; color: var(--pi-text); font: 13px var(--pi-font-ui, system-ui, sans-serif); }
     .panel { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
-    .title { padding-inline: 12px; }
     .body { overflow: auto; padding: 20px 16px; min-height: 0; overflow-wrap: anywhere; }
     .reading-width { max-inline-size: 760px; margin-inline: auto; }
     h2 { font-size: 15px; margin: 0; font-weight: 600; }
     h3 { font-size: 14px; margin: 0; min-width: 0; }
     p { margin: 0; line-height: 1.5; }
     section + section { margin-top: 28px; }
-    .scope-filter { flex: 1 1 auto; }
-    .heading, .task-heading, .run-line { display: flex; align-items: baseline; gap: 2px 12px; flex-wrap: wrap; }
-    .heading, .task-heading { justify-content: space-between; }
+    header .ui-tabs, .scope-filter { flex: 1 1 auto; }
+    .task-heading, .run-line { display: flex; align-items: baseline; gap: 2px 12px; flex-wrap: wrap; }
+    .task-heading { justify-content: space-between; }
     .task, .history-entry { display: grid; gap: 8px; padding-block: 14px; border-bottom: 1px solid var(--pi-border-muted); }
-    .task[data-attention="true"] .outcome, .execution[data-status="failed"] .outcome, .execution[data-status="errored"] .outcome, .execution[data-status="uncertain"] .outcome { color: var(--pi-danger); }
-    .task .outcome[data-status="completed"] { color: var(--pi-success); }
+    .outcome:is([data-status="failed"], [data-status="errored"], [data-status="uncertain"]) { color: var(--pi-danger); }
+    .outcome[data-status="completed"] { color: var(--pi-success); }
     .ui-button.task-link { --ui-control-padding: 4px 0; justify-content: flex-start; text-align: start; white-space: normal; color: var(--pi-text); font: inherit; font-weight: 600; width: 100%; height: auto; }
     .meta { color: var(--pi-text-secondary); font-size: 12px; }
     .quiet { color: var(--pi-text-secondary); padding-top: 10px; }
@@ -436,7 +559,9 @@ export class ScheduledTasksPanel extends LitElement {
     .overview-report details[open] + .report-preview { display: none; }
     .report-preview, .overview-report .summary { max-inline-size: 70ch; }
     .next { font-variant-numeric: tabular-nums; }
-    .execution, .detail-stack { display: grid; gap: 10px; min-width: 0; }
+    .execution, .detail-stack { display: grid; gap: 8px; min-width: 0; }
+    .run-details > summary { padding-block: 4px; }
+    .run-details[open] { padding-inline-start: 12px; border-inline-start: 1px solid var(--pi-border-muted); }
     .outcome { font-size: 12px; font-weight: 500; }
     .run-warning { font-size: 12px; white-space: pre-wrap; }
     .prompt-text { white-space: pre-wrap; overflow-wrap: anywhere; padding-block: 4px 12px; }
@@ -449,7 +574,11 @@ export class ScheduledTasksPanel extends LitElement {
     .conversation { justify-self: start; max-width: 100%; color: var(--pi-text-secondary); text-decoration: underline; text-underline-offset: 3px; padding-block: 4px; line-height: 1.5; }
     .conversation:hover { color: var(--pi-text); }
     .conversation:focus-visible { outline: 2px solid var(--pi-text-secondary); outline-offset: 2px; }
-    .pages { display: flex; gap: 8px; padding-block: 16px; }
+    .history-filters, .pages { display: flex; align-items: end; flex-wrap: wrap; gap: 8px 12px; padding-block: 12px; }
+    .history-filters label { display: grid; gap: 4px; color: var(--pi-text-secondary); font-size: 12px; min-inline-size: 0; }
+    .history-filters .ui-select { max-inline-size: 100%; border: 1px solid var(--pi-border); border-radius: 6px; color: var(--pi-text); }
+    .history-filters input.ui-select { padding-inline-end: 8px; }
+    .pages { align-items: center; }
     .archived-tasks { margin-top: 24px; }
     summary { cursor: pointer; padding-block: 10px; font-size: 12px; color: var(--pi-text-secondary); }
     summary:hover { color: var(--pi-text); }
