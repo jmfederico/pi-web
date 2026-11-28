@@ -390,12 +390,12 @@ export interface FileSuggestionQueryOptions {
 }
 
 export const filesApi = {
-  files: (query: string, options: FileSuggestionQueryOptions) => {
+  files: (query: string, options: FileSuggestionQueryOptions, requestOptions?: { signal?: AbortSignal }) => {
     const params = new URLSearchParams({ q: query });
     if (options.kind !== undefined) params.set("kind", options.kind);
     if (options.mode !== undefined) params.set("mode", options.mode);
     if (options.scope !== undefined) params.set("scope", options.scope);
-    return request(`${machinePrefix(options.machineId)}/projects/${encodeURIComponent(options.projectId)}/workspaces/${encodeURIComponent(options.workspaceId)}/files?${params.toString()}`, arrayOf(parseFileSuggestion));
+    return request(`${machinePrefix(options.machineId)}/projects/${encodeURIComponent(options.projectId)}/workspaces/${encodeURIComponent(options.workspaceId)}/files?${params.toString()}`, arrayOf(parseFileSuggestion), requestOptions);
   },
 };
 
