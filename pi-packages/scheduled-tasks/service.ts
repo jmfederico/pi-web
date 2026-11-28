@@ -1,8 +1,9 @@
 import type { PluginCatalogV1 } from "@jmfederico/pi-web/server-plugin-api";
 import type { Execution, Task, TaskInput, ThinkingLevel } from "./domain.js";
 import { THINKING_LEVELS, text, validateTask } from "./domain.js";
+import { EXECUTION_STATUSES } from "./executionStatus.js";
 import type { TaskScheduler } from "./scheduler.js";
-import type { TaskStore } from "./store.js";
+import type { ExecutionHistoryFilter, TaskStore } from "./store.js";
 
 /** Transport-independent operations shared by the companion and read-only dashboard. */
 export class TaskService {
@@ -39,12 +40,11 @@ export class TaskService {
         return this.store.task(id);
       }
       case "history": {
-        only(args, ["taskId", "limit", "offset"]);
-        const taskId = args["taskId"] === undefined ? undefined : identifier(args, "taskId");
+        only(args, ["taskId", "limit", "offset", "projectId", "workspaceId", "from", "before", "status", "snapshot"]);
         const limit = pageInteger(args["limit"] ?? 20, "limit", 1, 50);
         const offset = pageInteger(args["offset"] ?? 0, "offset", 0, Number.MAX_SAFE_INTEGER);
-        const rows = this.store.executions(taskId, limit + 1, offset);
-        return { executions: rows.slice(0, limit).map(executionSummary), nextOffset: rows.length > limit ? offset + limit : null };
+        const { rows, snapshot } = this.store.history(historyFilter(args), limit + 1, offset);
+        return { executions: rows.slice(0, limit).map(executionSummary), nextOffset: rows.length > limit ? offset + limit : null, snapshot };
       }
       case "execution":
         only(args, ["executionId"]);
@@ -87,6 +87,28 @@ export function configuredTimezone(value: unknown): string | undefined {
   const timezone = text(value, "defaultTimezone", 256);
   new Intl.DateTimeFormat("en", { timeZone: timezone }).format();
   return timezone;
+}
+
+function historyFilter(args: Record<string, unknown>): ExecutionHistoryFilter {
+  const filter: ExecutionHistoryFilter = {};
+  for (const key of ["taskId", "projectId", "workspaceId"] as const) {
+    if (args[key] !== undefined) filter[key] = identifier(args, key);
+  }
+  if (filter.workspaceId !== undefined && filter.projectId === undefined) throw new Error("Workspace history requires a projectId");
+  for (const key of ["from", "before"] as const) {
+    if (args[key] === undefined) continue;
+    const value = new Date(text(args[key], key, 64));
+    if (!Number.isFinite(value.getTime())) throw new Error(`Invalid history timestamp: ${key}`);
+    filter[key] = value.toISOString();
+  }
+  if (filter.from !== undefined && filter.before !== undefined && filter.from >= filter.before) throw new Error("Invalid history date range");
+  if (args["status"] !== undefined) {
+    const status = EXECUTION_STATUSES.find((candidate) => candidate === args["status"]);
+    if (status === undefined) throw new Error("Invalid execution status");
+    filter.status = status;
+  }
+  if (args["snapshot"] !== undefined) filter.snapshot = pageInteger(args["snapshot"], "snapshot", 0, Number.MAX_SAFE_INTEGER);
+  return filter;
 }
 
 function parseDefinition(args: Record<string, unknown>, defaultTimezone: string | undefined, now: string): TaskInput {

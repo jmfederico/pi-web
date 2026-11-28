@@ -1,4 +1,7 @@
 import { CronExpressionParser } from "cron-parser";
+import type { ExecutionStatus } from "./executionStatus.js";
+
+export type { ExecutionStatus } from "./executionStatus.js";
 
 export type TaskSchedule = { kind: "once"; at: string } | { kind: "cron"; expression: string };
 
@@ -28,7 +31,6 @@ export interface Task extends TaskInput {
   updatedAt: string;
 }
 
-export type ExecutionStatus = "dispatching" | "dispatched" | "completed" | "errored" | "failed" | "uncertain";
 export interface OutcomeReport {
   at: string;
   outcome: "completed" | "errored";

@@ -20,6 +20,41 @@ function fixture() {
   return { service, store };
 }
 
+it("filters saved run targets, date and outcome before paging, and pins new insertions out of older pages", async () => {
+  const { service, store } = fixture();
+  const definition = { name: "Work", projectId: "p", workspaceId: "w", prompt: "Do work",
+    timezone: "UTC", schedule: { kind: "once" as const, at: NOW }, contextPaths: [] };
+  const task = store.create(definition, NOW);
+  const launch = (taskId: string, at: string, status: "failed" | "dispatching" = "failed") => {
+    const execution = store.claim(taskId, "manual", at);
+    if (!execution) throw new Error("Missing execution");
+    if (status === "failed") store.dispatchProblem(execution.id, "Rejected", true);
+    return execution.id;
+  };
+  const start = "2030-01-02T00:00:00.000Z";
+  const end = "2030-01-04T00:00:00.000Z";
+  launch(task.id, NOW);
+  const older = launch(task.id, start);
+  const latest = launch(task.id, "2030-01-03T00:00:00.000Z");
+  launch(task.id, start, "dispatching");
+  launch(task.id, end);
+  const sameWorkspaceId = store.create({ ...definition, projectId: "other" }, NOW);
+  launch(sameWorkspaceId.id, start);
+  store.update(task.id, task.revision, { ...definition, workspaceId: "moved" }, NOW);
+  launch(task.id, start);
+  const filters = { projectId: "p", workspaceId: "w", from: start, before: end, status: "failed", limit: 1 };
+  const first = await service.request("history", filters);
+  expect(first).toMatchObject({ executions: [{ id: latest }], nextOffset: 1 });
+  if (typeof first !== "object" || first === null || !("snapshot" in first)) throw new Error("Missing history snapshot");
+  const lateTask = store.create(definition, NOW);
+  const recent = launch(lateTask.id, start);
+  await expect(service.request("history", filters)).resolves.toMatchObject({ executions: [{ id: recent }] });
+  await expect(service.request("history", { ...filters, offset: 1, snapshot: first.snapshot }))
+    .resolves.toMatchObject({ executions: [{ id: older }], nextOffset: null });
+  await expect(service.request("history", { ...filters, status: "unknown" })).rejects.toThrow("Invalid execution status");
+  await expect(service.request("history", { ...filters, from: end })).rejects.toThrow("Invalid history date range");
+});
+
 it("returns the attention count as a bare integer and rejects request fields", async () => {
   const { service, store } = fixture();
   const task = store.create({ name: "Work", projectId: "p", workspaceId: "w", prompt: "Do work",

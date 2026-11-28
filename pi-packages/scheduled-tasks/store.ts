@@ -3,6 +3,16 @@ import { ATTENTION_STATUSES } from "./attention.js";
 import { nextOccurrence, text, validateTask, type Execution, type Task, type TaskInput, type ThinkingLevel } from "./domain.js";
 import { openSqlite, type SqliteDatabase } from "./sqlite.js";
 
+export interface ExecutionHistoryFilter {
+  taskId?: string;
+  projectId?: string;
+  workspaceId?: string;
+  from?: string;
+  before?: string;
+  status?: Execution["status"];
+  snapshot?: number;
+}
+
 /** The daemon activation owns one store. Every multi-record mutation is a local SQLite transaction. */
 export class TaskStore {
   constructor(private readonly db: SqliteDatabase, private readonly id: () => string = randomUUID) {
@@ -119,6 +129,28 @@ export class TaskStore {
       ? this.db.prepare("SELECT body FROM executions ORDER BY rowid DESC LIMIT ? OFFSET ?").all(limit, offset)
       : this.db.prepare("SELECT body FROM executions WHERE task_id = ? ORDER BY rowid DESC LIMIT ? OFFSET ?").all(taskId, limit, offset);
     return rows.map(decodeExecution);
+  }
+
+  history(filter: ExecutionHistoryFilter, limit: number, offset: number): { rows: Execution[]; snapshot: number } {
+    // Pin the newest admissible row for this browsing session so new runs don't shift pages.
+    const snapshot = filter.snapshot ?? Number(this.db.prepare("SELECT coalesce(max(rowid), 0) AS newest FROM executions").get()?.["newest"]);
+    const conditions = ["rowid <= ?"];
+    const values: (string | number)[] = [snapshot];
+    const add = (condition: string, value: string | undefined) => {
+      if (value === undefined) return;
+      conditions.push(condition);
+      values.push(value);
+    };
+    add("task_id = ?", filter.taskId);
+    // Scope by the target recorded on each run, not the latest task revision.
+    add("json_extract(body, '$.task.projectId') = ?", filter.projectId);
+    add("json_extract(body, '$.task.workspaceId') = ?", filter.workspaceId);
+    add("json_extract(body, '$.createdAt') >= ?", filter.from);
+    add("json_extract(body, '$.createdAt') < ?", filter.before);
+    add("json_extract(body, '$.status') = ?", filter.status);
+    const rows = this.db.prepare(`SELECT body FROM executions WHERE ${conditions.join(" AND ")} ORDER BY rowid DESC LIMIT ? OFFSET ?`)
+      .all(...values, limit, offset);
+    return { rows: rows.map(decodeExecution), snapshot };
   }
 
   execution(id: string): Execution {
