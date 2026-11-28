@@ -762,6 +762,8 @@ const catalogs: Record<string, Record<string, string>> = {
     "reloadTitle": "Läs om sessionen från disk utan att uppdatera Pi:s körmiljöresurser",
     "reload": "Läs om från disk",
     "pin": "Fäst session",
+    "rename": "Byt namn på session…",
+    "renameTitle": "Byt namn på session",
     "unpin": "Lossa session",
     "moveUp": "Flytta upp",
     "moveDown": "Flytta ned",
@@ -774,6 +776,17 @@ const catalogs: Record<string, Record<string, string>> = {
     "sending": "Skickar meddelande",
     "active": "Sessionen är aktiv",
     "unreadActivity": "Oläst sessionsaktivitet"
+  },
+  // src/client/src/components/sessionRename.messages.ts
+  "core.sessionRename": {
+    "title": "Byt namn på session",
+    "closeRename": "Stäng namnbytet för sessionen",
+    "nameLabel": "Sessionens namn",
+    "nameHelp": "Visas i sessionslistan i stället för det första meddelandet.",
+    "cancel": "Avbryt",
+    "rename": "Byt namn",
+    "renaming": "Byter namn…",
+    "renameFailed": "Det gick inte att byta namn på sessionen: {error}"
   },
   // src/client/src/components/sessionNotifications.messages.ts
   "core.sessionNotifications": {

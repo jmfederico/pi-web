@@ -73,6 +73,36 @@ test("project settings opens from the row menu and returns keyboard focus to its
   await expect(page.locator('project-list [data-project-id="p1"]')).toHaveAttribute("data-current", "true");
 });
 
+test("session rename opens from the row menu, saves the label, and discards Escape", async ({ page }) => {
+  const trigger = page.locator('session-list [data-session-id="s2"] .action-menu-toggle');
+  const label = page.locator('session-list [data-session-id="s2"] .ui-nav-row-label');
+  await trigger.click();
+  await page.getByRole("button", { name: "Rename session…" }).click();
+  const panel = page.locator("session-rename-dialog");
+  await expect(panel.getByRole("dialog", { name: "Rename session" })).toBeVisible();
+  const name = panel.getByRole("textbox", { name: "Session name" });
+  await expect(name).toBeFocused();
+  // The fixture session lists under its first message and has no stored name.
+  await expect(name).toHaveValue("");
+  const submit = panel.getByRole("button", { name: "Rename", exact: true });
+  await expect(submit).toBeDisabled();
+  await name.fill("Billing review");
+  await expect(submit).toBeEnabled();
+  await submit.click();
+  await expect(panel).toHaveCount(0);
+  await expect(label).toHaveText("Billing review");
+
+  // Reopening starts from the stored name; Escape discards the edit.
+  await trigger.click();
+  await page.getByRole("button", { name: "Rename session…" }).click();
+  await expect(panel.getByRole("dialog", { name: "Rename session" })).toBeVisible();
+  await expect(name).toHaveValue("Billing review");
+  await name.fill("Discarded name");
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(label).toHaveText("Billing review");
+});
+
 test("workspaces plus opens a name-first worktree dialog with an optional location override", async ({ page }) => {
   const trigger = page.locator("workspace-list").getByRole("button", { name: "New worktree" });
   await trigger.focus();

@@ -9,6 +9,7 @@ import { ProjectList } from "../../src/client/src/components/ProjectList";
 import { ProjectSettingsDialog } from "../../src/client/src/components/ProjectSettingsDialog";
 import { WorkspaceList } from "../../src/client/src/components/WorkspaceList";
 import { SessionList } from "../../src/client/src/components/SessionList";
+import { SessionRenameDialog } from "../../src/client/src/components/SessionRenameDialog";
 import { trustApi, workspacesApi, type SessionInfo } from "../../src/client/src/api";
 import type { MachineStatusSnapshot } from "../../src/shared/machineStatus";
 
@@ -116,6 +117,17 @@ sessions.selected = parent;
 sessions.sessionFlags = { s1: { "core:working": true } };
 sessions.unreadSessionIds = new Set([parent.id]);
 sessions.onSelect = (session) => { sessions.selected = session; result.textContent = `sessions:${session.id}`; };
+sessions.onRename = (session) => {
+  const dialog = new SessionRenameDialog();
+  dialog.initialName = session.name ?? "";
+  dialog.onCancel = () => { dialog.remove(); };
+  dialog.onSubmit = (name) => {
+    sessions.sessions = sessions.sessions.map((candidate) => candidate.id === session.id ? { ...candidate, name } : candidate);
+    dialog.remove();
+    return Promise.resolve();
+  };
+  document.body.append(dialog);
+};
 sessions.collapsible = true;
 sessions.onToggleCollapsed = () => { sessions.collapsed = !sessions.collapsed; };
 const machines = new MachineSwitcher();
