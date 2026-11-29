@@ -3,6 +3,7 @@ import type {
   FileTreeEntry,
   FileTreeResponse,
   PluginLocalization,
+  WorkspaceFileRequestOptions,
   WorkspaceFileUploadTask,
   WorkspaceFilesCapabilityV1,
   WorkspaceFilesContextValue,
@@ -760,18 +761,13 @@ export class FilesRuntime {
  * List a directory without per-entry size and modification time. The host
  * would otherwise stat every entry in the directory, and the explorer never
  * shows those values.
- *
- * The published plugin API does not carry the listing-detail option, so the
- * explorer passes it through an options bag the host reads. The option bag is
- * a named binding on purpose: an inline object literal would be rejected for
- * carrying a property the published request type does not declare.
  */
 async function listDirectory(
   files: WorkspaceFilesCapabilityV1,
   path: string,
   signal: AbortSignal,
 ): Promise<FileTreeResponse> {
-  const options: { signal: AbortSignal; metadata: "none" } = { signal, metadata: "none" };
+  const options: WorkspaceFileRequestOptions = { signal, metadata: "none" };
   return await files.listFiles(path, options);
 }
 

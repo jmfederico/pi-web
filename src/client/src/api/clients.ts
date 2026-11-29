@@ -1,5 +1,5 @@
 import { parseSessionDefaults } from "../../../shared/sessionDefaults";
-import type { WorkspaceTreeMetadataMode } from "../../../shared/workspaceFiles";
+import type { WorkspaceTreeMetadataMode } from "../../../shared/pluginApiTypes";
 import type { SessionDefaultsUpdate } from "../../../shared/apiTypes";
 import type { ProjectSettingsUpdate } from "../../../shared/apiTypes";
 import type { AskUserSubmission, DeleteWorkspaceDirectoryOptions, DeleteWorkspaceFileResponse, ExtensionDialogAnswer, FileSuggestion, MoveWorkspaceFileOptions, PiPackageInstallRequest, PiPackageRemoveRequest, PiPackageScope, PiPackageUpdateRequest, PiWebConfigValues, PromptAttachment, ServerNoticeDismissRequest, SessionBulkMutationRef, SessionCleanupRequest, SessionModelScopeMode, SessionNotificationDismissThrough, SessionQueueMessageMutation, SessionRef, SessionTreeForkRequest, SessionTreeForkResult, SessionTreeNavigateRequest, SessionUnreadAcknowledgeRequest, WorkspaceRemovalRequest, WriteWorkspaceFileOptions } from "../../../shared/apiTypes";
