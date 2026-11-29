@@ -3218,15 +3218,7 @@ export class PiSessionService implements SessionRouteService {
     return this.statusFromSession(session);
   }
 
-  /**
-   * Set the session display name PI WEB lists the conversation under.
-   *
-   * A name is metadata Pi appends to the session file, not transcript content,
-   * so naming stays available while the agent works. It is still a session entry
-   * mutation: it must not land in an archived session or mid tree navigation,
-   * and it counts as session work for the self-archival checks. Validation runs
-   * before the session opens so a rejected name cannot load a runtime.
-   */
+  /** Persist the session display name without treating it as agent activity. */
   async setSessionName(ref: PiSessionRef, value: unknown): Promise<void> {
     const name = normalizeSessionDisplayName(value);
     if (name === undefined) throw new Error("Session name cannot be empty");
@@ -3236,10 +3228,13 @@ export class PiSessionService implements SessionRouteService {
     await this.assertWritable(ref);
     if (!this.isCurrentActiveSession(session)) throw new Error("Session changed before the rename. Retry the rename.");
     if (this.isTreeExclusiveOperationActive(session)) throw new Error("Cannot rename the session while a session lifecycle operation is active");
-    await this.runSessionEntryMutation(session, "rename the session", () => {
-      session.setSessionName(name);
-      this.publishSessionName(session);
-    });
+    this.assertSessionArchiveInactive(session.sessionId);
+    this.mcpAuthFlows.assertSessionAvailable(session.sessionId);
+    this.assertTreeNavigationInactive(session, "rename the session");
+    // This append is synchronous. It needs the admission checks, not an activity
+    // receipt that would manufacture an unread completion on an idle session.
+    session.setSessionName(name);
+    this.publishSessionName(session);
   }
 
   async commands(ref: PiSessionRef): Promise<ClientCommand[]> {
@@ -5706,8 +5701,7 @@ export class PiSessionService implements SessionRouteService {
     if (this.treeNavigations.has(session)) throw new Error(`Cannot ${action} while session tree navigation is active`);
   }
 
-  /** Runs an entry mutation under the session's archive, tree, and activity guards; the operation may be synchronous. */
-  private async runSessionEntryMutation<T>(session: PiAgentSession, action: string, operation: () => T | Promise<T>): Promise<T> {
+  private async runSessionEntryMutation<T>(session: PiAgentSession, action: string, operation: () => Promise<T>): Promise<T> {
     this.beginSessionEntryMutation(session, action);
     try {
       return await operation();
