@@ -154,6 +154,10 @@ class GitUiController {
     void this.refresh(context, true);
   }
 
+  pendingRefresh(context: WorkspacePanelContext): Promise<void> | undefined {
+    return this.states.get(workspaceContextKey(context))?.statusRequest;
+  }
+
   invalidate(context: WorkspacePanelContext): Promise<void> {
     if (!this.canInspectWorkspace(context.workspace)) return Promise.resolve();
     const state = this.stateFor(context);
@@ -672,6 +676,7 @@ function defineGitPanelActivityElement(): void {
     private controllerValue: GitUiController | undefined;
     private contextValue: WorkspacePanelContext | undefined;
     private pollTimer: number | undefined;
+    private pollGeneration = 0;
     private integration: StylesheetIntegrationCapabilityV1 | undefined;
     private releaseStyles: (() => void) | undefined;
     private localizationValue: PluginLocalization | undefined;
@@ -772,6 +777,7 @@ function defineGitPanelActivityElement(): void {
     }
 
     private stopTimer(): void {
+      this.pollGeneration += 1;
       if (this.pollTimer !== undefined) window.clearInterval(this.pollTimer);
       this.pollTimer = undefined;
     }
@@ -787,8 +793,18 @@ function defineGitPanelActivityElement(): void {
         return;
       }
       this.startTimer();
-      // The tab was hidden, so polling paused. Catch up before the user looks.
-      this.controllerValue.poll(this.contextValue);
+      const pending = this.controllerValue.pendingRefresh(this.contextValue);
+      if (pending === undefined) {
+        this.controllerValue.poll(this.contextValue);
+        return;
+      }
+      // The pending refresh may already have read status and be waiting on diffs.
+      // Catch up after it settles, unless this polling lifetime has ended.
+      const generation = this.pollGeneration;
+      void pending.then(() => {
+        if (generation !== this.pollGeneration || document.visibilityState === "hidden") return;
+        if (this.contextValue !== undefined) this.controllerValue?.poll(this.contextValue);
+      });
     };
   }
   customElements.define(activityElementTag, GitPanelActivityElement);

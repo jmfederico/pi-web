@@ -665,6 +665,55 @@ describe("bundled Git browser plugin", () => {
     render(null, container);
   });
 
+  it.each(["visible", "hidden", "detached", "switched"])("handles a visibility resume during an in-flight diff (panel then %s)", async (next) => {
+    vi.useFakeTimers();
+    const backend = backendFixture();
+    const panel = requiredPanel(activate("git"));
+    const context = panelContext(backend.request);
+    const container = document.createElement("div");
+    document.body.append(container);
+    render(panel.render(context), container);
+    await settleBackend();
+    render(panel.render(context), container);
+    button(container, "src/main.ts").click();
+    await settleBackend();
+
+    const respond = backend.request.getMockImplementation();
+    if (respond === undefined) throw new Error("Expected backend implementation");
+    let release: () => void = () => { throw new Error("Expected pending request"); };
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    backend.request.mockClear();
+    backend.request.mockImplementationOnce(respond).mockImplementationOnce(async (operation, input) => {
+      await pending;
+      return respond(operation, input);
+    });
+    await vi.advanceTimersByTimeAsync(8_000);
+    const operations = () => backend.request.mock.calls.map(([operation]) => operation);
+    expect(operations()).toEqual(["status", "diff", "diff"]);
+
+    setDocumentVisibility("hidden");
+    backend.status.files.push(changedFile("added-while-hidden.ts"));
+    setDocumentVisibility("visible");
+    expect(operations()).toEqual(["status", "diff", "diff"]);
+    if (next === "hidden") setDocumentVisibility("hidden");
+    if (next === "detached") render(null, container);
+    const other = next === "switched" ? backendFixture() : undefined;
+    if (other !== undefined) {
+      render(panel.render(panelContext(other.request, { ...gitWorkspace, id: "workspace-2" })), container);
+      expect(other.request).toHaveBeenCalledWith("status", null);
+    }
+
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(operations().filter((operation) => operation === "status")).toHaveLength(next === "visible" ? 2 : 1);
+    if (other !== undefined) expect(other.request).toHaveBeenCalledOnce();
+    if (next === "visible") {
+      render(panel.render(context), container);
+      expect(findButton(container, "added-while-hidden.ts")).toBeDefined();
+    }
+    render(null, container);
+  });
+
   it("preserves a deep link when entering a fresh workspace after route initialization", async () => {
     window.history.replaceState({}, "", `/?project=${projectId}&workspace=${workspaceId}`);
     const panel = requiredPanel(activate("git"));
