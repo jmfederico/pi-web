@@ -738,6 +738,7 @@ function defineGitPanelActivityElement(): void {
       this.subscribeIcons();
       this.contextValue?.host.requestRender();
       window.addEventListener("popstate", this.onPopState);
+      document.addEventListener("visibilitychange", this.onVisibilityChange);
       this.restart();
     }
 
@@ -749,6 +750,7 @@ function defineGitPanelActivityElement(): void {
       this.releaseStyles?.();
       this.releaseStyles = undefined;
       window.removeEventListener("popstate", this.onPopState);
+      document.removeEventListener("visibilitychange", this.onVisibilityChange);
       if (this.controllerValue !== undefined && this.contextValue !== undefined) this.controllerValue.disconnect(this.contextValue);
       this.stopTimer();
     }
@@ -757,6 +759,13 @@ function defineGitPanelActivityElement(): void {
       this.stopTimer();
       if (!this.isConnected || this.controllerValue === undefined || this.contextValue === undefined) return;
       this.controllerValue.connect(this.contextValue);
+      // A hidden tab keeps no poll timer: the status is refreshed as soon as
+      // the tab becomes visible again.
+      if (document.visibilityState !== "hidden") this.startTimer();
+    }
+
+    private startTimer(): void {
+      this.stopTimer();
       this.pollTimer = window.setInterval(() => {
         if (this.controllerValue !== undefined && this.contextValue !== undefined) this.controllerValue.poll(this.contextValue);
       }, GIT_POLL_INTERVAL_MS);
@@ -769,6 +778,17 @@ function defineGitPanelActivityElement(): void {
 
     private readonly onPopState = () => {
       if (this.controllerValue !== undefined && this.contextValue !== undefined) this.controllerValue.handlePopState(this.contextValue);
+    };
+
+    private readonly onVisibilityChange = () => {
+      if (!this.isConnected || this.controllerValue === undefined || this.contextValue === undefined) return;
+      if (document.visibilityState === "hidden") {
+        this.stopTimer();
+        return;
+      }
+      this.startTimer();
+      // The tab was hidden, so polling paused. Catch up before the user looks.
+      this.controllerValue.poll(this.contextValue);
     };
   }
   customElements.define(activityElementTag, GitPanelActivityElement);

@@ -31,6 +31,7 @@ afterEach(() => {
   window.localStorage.clear();
   window.history.replaceState({}, "", "/");
   document.body.replaceChildren();
+  restoreDocumentVisibility();
 });
 
 describe("bundled Git browser plugin", () => {
@@ -638,6 +639,32 @@ describe("bundled Git browser plugin", () => {
     render(null, container);
   });
 
+  it("stops polling while the tab is hidden and catches up when it becomes visible", async () => {
+    vi.useFakeTimers();
+    const backend = backendFixture();
+    const panel = requiredPanel(activate("git"));
+    const context = panelContext(backend.request);
+    const container = document.createElement("div");
+    document.body.append(container);
+    render(panel.render(context), container);
+    await settleBackend();
+    const statusCalls = () => backend.request.mock.calls.filter(([operation]) => operation === "status").length;
+    const afterFirstRender = statusCalls();
+
+    setDocumentVisibility("hidden");
+    await vi.advanceTimersByTimeAsync(24_000);
+    expect(statusCalls()).toBe(afterFirstRender);
+
+    setDocumentVisibility("visible");
+    await settleBackend();
+    expect(statusCalls()).toBe(afterFirstRender + 1);
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(statusCalls()).toBe(afterFirstRender + 2);
+
+    setDocumentVisibility("hidden");
+    render(null, container);
+  });
+
   it("preserves a deep link when entering a fresh workspace after route initialization", async () => {
     window.history.replaceState({}, "", `/?project=${projectId}&workspace=${workspaceId}`);
     const panel = requiredPanel(activate("git"));
@@ -848,4 +875,21 @@ async function settleBackend(): Promise<void> {
 
 function isRecord(value: JsonValue): value is Readonly<Record<string, JsonValue>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** happy-dom exposes a read-only visibility state; tests drive it directly. */
+const originalVisibilityDescriptor = Object.getOwnPropertyDescriptor(Document.prototype, "visibilityState");
+
+function setDocumentVisibility(visibility: "hidden" | "visible"): void {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
+function restoreDocumentVisibility(): void {
+  // The override is an own property on the document instance; removing it
+  // exposes the inherited getter again.
+  Reflect.deleteProperty(document, "visibilityState");
+  if (originalVisibilityDescriptor !== undefined) {
+    Object.defineProperty(Document.prototype, "visibilityState", originalVisibilityDescriptor);
+  }
 }
