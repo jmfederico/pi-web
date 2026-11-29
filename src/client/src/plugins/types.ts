@@ -4,6 +4,7 @@ import type { AppAction } from "../actions";
 import type { DeleteWorkspaceDirectoryOptions } from "../../../shared/apiTypes";
 import type { DeleteWorkspaceFileResponse, FileContentResponse, FileTreeResponse, JsonValue, Machine, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse, Workspace } from "../api";
 import type { PluginCapability, PluginCapabilityProvision } from "../../../shared/pluginApiTypes";
+import type { WorkspaceTreeMetadataMode } from "../../../shared/workspaceFiles";
 import type { AppState } from "../appState";
 import type { SettingsSection } from "../settingsRoute";
 import type { LocalContributionId, PluginId, QualifiedContributionId } from "./ids";
@@ -116,6 +117,8 @@ export interface PluginMachine {
 
 export interface WorkspaceFileRequestOptions {
   readonly signal?: AbortSignal;
+  /** Host-internal listing detail. `none` skips per-entry size and modification time. */
+  readonly metadata?: WorkspaceTreeMetadataMode;
 }
 
 export interface WorkspaceFileReferenceOptions {

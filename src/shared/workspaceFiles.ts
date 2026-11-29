@@ -4,6 +4,17 @@ export const MAX_INLINE_PREVIEW_BYTES = 10 * 1024 * 1024;
 export const MAX_INLINE_PREVIEW_LABEL = "10 MB";
 export const MAX_WORKSPACE_FILE_CONTENT_BYTES = 512 * 1024;
 
+/**
+ * Entry detail requested from a workspace directory listing. `full` includes
+ * each entry's size and modification time; `none` skips the per-entry stat
+ * call, which is the dominant cost of listing a large directory.
+ *
+ * This is host-internal on purpose. The published plugin API does not carry
+ * the option: only first-party consumers ask for a lean listing, and the
+ * host reads the option from the listing request it already accepts.
+ */
+export type WorkspaceTreeMetadataMode = "full" | "none";
+
 type WorkspaceFileClassificationDetails =
   | { readonly mediaType: "image"; readonly source: "stream" | "text"; readonly previewMimeType: string }
   | { readonly mediaType: "html"; readonly source: "text"; readonly previewMimeType: "text/html; charset=utf-8" }

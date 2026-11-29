@@ -729,6 +729,14 @@ describe("workspace file read API", () => {
     expect(fetchCall(fetchMock, 0)[1]?.signal).toBe(controller.signal);
     expect(fetchCall(fetchMock, 1)[1]?.signal).toBe(controller.signal);
   });
+
+  it("sends the requested tree listing detail in the query", async () => {
+    const fetchMock = stubJsonFetch({ path: "", entries: [], scannedAt: "2026-06-25T00:00:00.000Z", truncated: false });
+
+    await workspacesApi.workspaceTree("p 1", "w/1", "", "local", { metadata: "none" });
+
+    expect(fetchCall(fetchMock, 0)[0]).toBe("https://pi.example.test/api/machines/local/projects/p%201/workspaces/w%2F1/tree?path=&metadata=none");
+  });
 });
 
 describe("workspace directory delete API", () => {

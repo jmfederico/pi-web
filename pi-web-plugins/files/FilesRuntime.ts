@@ -1,6 +1,7 @@
 import type {
   FileContentResponse,
   FileTreeEntry,
+  FileTreeResponse,
   PluginLocalization,
   WorkspaceFileUploadTask,
   WorkspaceFilesCapabilityV1,
@@ -219,7 +220,7 @@ export class FilesRuntime {
     scope.treeLoading = true;
     this.notify(scope);
     try {
-      const root = await files.listFiles("", { signal: abort.signal });
+      const root = await listDirectory(files, "", abort.signal);
       if (!this.isCurrentTreeRequest(scope, generation, abort)) return;
       scope.fileTree = root.entries;
       const expanded = await loadExpandedDirectories(files, root.entries, new Set(scope.expandedPaths), abort.signal);
@@ -261,7 +262,7 @@ export class FilesRuntime {
     const abort = new AbortController();
     scope.expandedAborts.set(path, abort);
     try {
-      const response = await files.listFiles(path, { signal: abort.signal });
+      const response = await listDirectory(files, path, abort.signal);
       const descendants = await loadExpandedDirectories(files, response.entries, new Set(scope.expandedPaths), abort.signal);
       if (!this.isCurrentExpandedRequest(scope, path, abort)) return;
       scope.expandedDirs = { ...scope.expandedDirs, ...descendants, [path]: response.entries };
@@ -755,6 +756,25 @@ export class FilesRuntime {
   }
 }
 
+/**
+ * List a directory without per-entry size and modification time. The host
+ * would otherwise stat every entry in the directory, and the explorer never
+ * shows those values.
+ *
+ * The published plugin API does not carry the listing-detail option, so the
+ * explorer passes it through an options bag the host reads. The option bag is
+ * a named binding on purpose: an inline object literal would be rejected for
+ * carrying a property the published request type does not declare.
+ */
+async function listDirectory(
+  files: WorkspaceFilesCapabilityV1,
+  path: string,
+  signal: AbortSignal,
+): Promise<FileTreeResponse> {
+  const options: { signal: AbortSignal; metadata: "none" } = { signal, metadata: "none" };
+  return await files.listFiles(path, options);
+}
+
 function ancestorDirectories(path: string): string[] {
   const segments = path.split("/");
   return segments.slice(0, -1).map((_segment, index) => segments.slice(0, index + 1).join("/"));
@@ -768,7 +788,7 @@ async function loadExpandedDirectories(
   signal: AbortSignal,
 ): Promise<Record<string, FileTreeEntry[]>> {
   const branches = await Promise.all(entries.filter((entry) => entry.type === "directory" && expandedPaths.has(entry.path)).map(async (entry) => {
-    const response = await files.listFiles(entry.path, { signal });
+    const response = await listDirectory(files, entry.path, signal);
     const descendants = await loadExpandedDirectories(files, response.entries, expandedPaths, signal);
     return { ...descendants, [entry.path]: response.entries };
   }));
