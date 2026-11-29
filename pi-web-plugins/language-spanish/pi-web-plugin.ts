@@ -15,6 +15,7 @@ const namespaces = [
   "core.conversationLayout",
   "core.runtimeActivity",
   "core.sessionNavigation",
+  "core.sessionRename",
   "core.settingsDialog",
   "core.statusBar",
   "core.deprecatedAgentInputs",

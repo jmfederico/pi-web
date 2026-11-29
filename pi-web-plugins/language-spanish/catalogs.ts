@@ -427,6 +427,7 @@ const catalogs: Record<string, Record<string, string>> = {
     "reloadTitle": "Recargar sesión desde el disco sin actualizar los recursos del entorno de ejecución de Pi",
     "reload": "Recargar desde el disco",
     "pin": "Fijar sesión",
+    "rename": "Renombrar sesión…",
     "unpin": "Desfijar sesión",
     "moveUp": "Subir",
     "moveDown": "Bajar",
@@ -439,6 +440,17 @@ const catalogs: Record<string, Record<string, string>> = {
     "sending": "Enviando mensaje",
     "active": "Sesión activa",
     "unreadActivity": "Actividad sin leer en la sesión"
+  },
+  // src/client/src/components/sessionRename.messages.ts
+  "core.sessionRename": {
+    "title": "Renombrar sesión",
+    "closeRename": "Cerrar el cuadro de diálogo",
+    "nameLabel": "Nombre de la sesión",
+    "nameHelp": "Se muestra en la lista de sesiones en lugar del primer mensaje.",
+    "cancel": "Cancelar",
+    "rename": "Renombrar",
+    "renaming": "Renombrando…",
+    "renameFailed": "No se pudo renombrar la sesión: {error}"
   },
   // src/client/src/components/settingsDialog.messages.ts
   "core.settingsDialog": {

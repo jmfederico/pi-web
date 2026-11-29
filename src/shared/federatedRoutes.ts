@@ -168,6 +168,7 @@ export const FEDERATED_HTTP_ROUTES = [
   { method: "GET", path: "/sessions/:sessionId/thinking-levels" },
   { method: "POST", path: "/sessions/:sessionId/thinking-level" },
   { method: "POST", path: "/sessions/:sessionId/thinking-level/cycle" },
+  { method: "POST", path: "/sessions/:sessionId/name" },
   { method: "GET", path: "/sessions/:sessionId/commands" },
   { method: "POST", path: "/sessions/:sessionId/prompt" },
   { method: "POST", path: "/sessions/:sessionId/queue/clear" },

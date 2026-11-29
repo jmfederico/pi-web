@@ -8,6 +8,7 @@ import type { ImageContent } from "@earendil-works/pi-ai";
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
 import type { McpAuthServerOption, McpAuthServersResponse, OAuthFlowState, SessionActivity, SessionQueueMessageMutation } from "../../shared/apiTypes.js";
 import { runtimeActivityFallbackLabel, type RuntimeActivityPresentation } from "../../shared/sessionActivityPresentation.js";
+import { normalizeSessionDisplayName } from "../../shared/sessionDisplayName.js";
 import { QueueCompatibilityGuard, mirroredQueueEntries, mutableQueueAgent, mutableTextMirror, parseQueueMessageMutation, queuedMessageAttachmentCounts, queuedMessageAttachmentCount, snapshotAgentQueues, type QueueAgent } from "./queuedMessageMutation.js";
 import {
   createAgentSessionFromServices,
@@ -3215,6 +3216,25 @@ export class PiSessionService implements SessionRouteService {
     this.publishActivity(session, { kind: "thinking", value: level }, "idle");
     this.publishStatus(session);
     return this.statusFromSession(session);
+  }
+
+  /** Persist the session display name without treating it as agent activity. */
+  async setSessionName(ref: PiSessionRef, value: unknown): Promise<void> {
+    const name = normalizeSessionDisplayName(value);
+    if (name === undefined) throw new Error("Session name cannot be empty");
+    await this.assertWritable(ref);
+    const session = await this.getOrOpen(ref, { writableOnly: true });
+    // Recheck after opening: archival or runtime replacement can occur while awaiting admission.
+    await this.assertWritable(ref);
+    if (!this.isCurrentActiveSession(session)) throw new Error("Session changed before the rename. Retry the rename.");
+    if (this.isTreeExclusiveOperationActive(session)) throw new Error("Cannot rename the session while a session lifecycle operation is active");
+    this.assertSessionArchiveInactive(session.sessionId);
+    this.mcpAuthFlows.assertSessionAvailable(session.sessionId);
+    this.assertTreeNavigationInactive(session, "rename the session");
+    // This append is synchronous. It needs the admission checks, not an activity
+    // receipt that would manufacture an unread completion on an idle session.
+    session.setSessionName(name);
+    this.publishSessionName(session);
   }
 
   async commands(ref: PiSessionRef): Promise<ClientCommand[]> {
