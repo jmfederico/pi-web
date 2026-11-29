@@ -7,7 +7,8 @@ import { NavigationSectionResizeController, type ResizableNavigationSection } fr
 import type { NavigationSectionMeasurement } from "./NavigationSectionResizeHandle";
 import "./NavigationSectionResizeHandle";
 import { customElement, property, query, state } from "lit/decorators.js";
-import type { Machine, MachineHealth, Project, SessionActivity, SessionInfo, SessionStatus, TerminalCommandRun, Workspace } from "../../api";
+import type { Machine, MachineHealth, Project, SessionActivity, SessionInfo, SessionStatus, Workspace } from "../../api";
+import type { WorkspaceRemovalStatuses } from "../../workspaceDeletion";
 import type { MachineStatusSnapshot } from "../../../../shared/machineStatus";
 import type { SessionLabelItem, WorkspaceLabelItem } from "../../plugins/types";
 import { selectedMachineId } from "../../controllers/types";
@@ -52,7 +53,7 @@ export class AppNavigationPanel extends LitElement {
   @property({ attribute: false }) sessionStatuses: Record<string, SessionStatus> = {};
   @property({ attribute: false }) sendingPrompts: Record<string, true> = {};
   @property({ attribute: false }) unreadSessionIds: ReadonlySet<string> = new Set();
-  @property({ attribute: false }) workspaceDeletionRuns: Readonly<Record<string, TerminalCommandRun>> = {};
+  @property({ attribute: false }) workspaceRemovalStatuses: WorkspaceRemovalStatuses = new Map();
   // Unlike event callbacks, this provider affects rendered content; replacements
   // must remain reactive inputs to WorkspaceList.
   @property({ attribute: false }) workspaceLabelItems: (workspace: Workspace) => WorkspaceLabelItem[] = () => [];
@@ -287,7 +288,7 @@ export class AppNavigationPanel extends LitElement {
         .selected=${this.selectedWorkspace}
         .machineId=${this.selectedMachine?.id ?? "local"}
         .statusSnapshot=${this.selectedMachineStatusSnapshot()}
-        .workspaceDeletionRuns=${this.workspaceDeletionRuns}
+        .workspaceRemovalStatuses=${this.workspaceRemovalStatuses}
         .collapsible=${this.collapsible}
         .collapsed=${this.workspacesCollapsed}
         .workspaceLabelItems=${this.workspaceLabelItems}

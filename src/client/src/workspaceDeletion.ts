@@ -40,6 +40,19 @@ export function latestWorkspaceDeletionRuns(runs: TerminalCommandRun[]): Record<
   return latest;
 }
 
+type WorkspaceRemovalStatus = "removing" | "failed";
+export type WorkspaceRemovalStatuses = ReadonlyMap<string, WorkspaceRemovalStatus>;
+
+/** Only rows with a removal status have a run whose output can be requested. */
+export function workspaceRemovalStatuses(runs: Readonly<Record<string, TerminalCommandRun>>): WorkspaceRemovalStatuses {
+  const statuses = new Map<string, WorkspaceRemovalStatus>();
+  for (const [workspaceId, run] of Object.entries(runs)) {
+    if (run.status === "failed") statuses.set(workspaceId, "failed");
+    else if (isWorkspaceDeletionRunPending(run)) statuses.set(workspaceId, "removing");
+  }
+  return statuses;
+}
+
 export function isWorkspaceDeletionPending(state: Pick<AppState, "workspaceDeletionRuns">, workspace: Workspace | undefined): boolean {
   if (workspace === undefined) return false;
   const run = state.workspaceDeletionRuns[workspace.id];

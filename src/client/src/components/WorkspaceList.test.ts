@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock, type MockIn
 import { trustApi } from "../api";
 import { localization } from "../localization/browser";
 import { workspaceRemovalActionLabel } from "../workspaceDeletion";
-import type { TerminalCommandRun, Workspace, WorkspaceTrustResponse } from "../api";
+import type { Workspace, WorkspaceTrustResponse } from "../api";
 import type { MachineStatusSnapshot } from "../../../shared/machineStatus";
 import { machineStatusSnapshot } from "../machineStatus.testSupport";
 import { installPopoverFake } from "./anchoredPopup.testSupport";
@@ -135,7 +135,7 @@ describe("workspace sidebar styling contract", () => {
     expect(row.getAttribute("data-busy")).toBe("false");
     expect(row.getAttribute("data-unread")).toBe("false");
 
-    list.workspaceDeletionRuns = { [first.id]: removalRun(first, "running") };
+    list.workspaceRemovalStatuses = new Map([[first.id, "removing"]]);
     await list.updateComplete;
     expect(row.getAttribute("data-busy")).toBe("true");
     expect(row.getAttribute("data-activity")).toBe("terminal");
@@ -143,7 +143,7 @@ describe("workspace sidebar styling contract", () => {
     await list.updateComplete;
     expect(row.getAttribute("data-activity")).toBe("idle");
     expect(row.getAttribute("data-busy")).toBe("true");
-    list.workspaceDeletionRuns = {};
+    list.workspaceRemovalStatuses = new Map();
     await list.updateComplete;
     expect(row.getAttribute("data-activity")).toBe("idle");
     expect(row.getAttribute("data-busy")).toBe("false");
@@ -323,14 +323,6 @@ function workspacePointer(target: Element, type: string, clientY: number): void 
   target.dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: "mouse", isPrimary: true, button: 0, clientX: 40, clientY, bubbles: true, composed: true }));
 }
 
-function removalRun(workspace: Workspace, status: TerminalCommandRun["status"]): TerminalCommandRun {
-  return {
-    id: "remove", origin: "core", projectId: workspace.projectId, workspaceId: "main",
-    terminalId: "output", title: "Remove workspace", command: "true", status,
-    createdAt: "now", metadata: { "pi.operation": "workspace.delete", "target.workspaceId": workspace.id },
-  };
-}
-
 describe("workspace-list removal actions", () => {
   it("keeps output available after failure and lets the user retry without selecting the row", async () => {
     const target = workspace("feature", { isMain: false, removal: {
@@ -339,14 +331,14 @@ describe("workspace-list removal actions", () => {
     const list = await mountWorkspaceList([target]);
     list.onSelect = vi.fn();
     list.onViewRemovalOutput = vi.fn();
-    list.workspaceDeletionRuns = { [target.id]: removalRun(target, "running") };
+    list.workspaceRemovalStatuses = new Map([[target.id, "removing"]]);
     openMenu(list, target.label);
     await expectTrustLoaded(list, true);
     const row = rowFor(list, target.label);
     const remove = row.querySelector<HTMLButtonElement>(".workspace-menu-actions .danger");
     expect(remove?.disabled).toBe(true);
 
-    list.workspaceDeletionRuns = { [target.id]: removalRun(target, "failed") };
+    list.workspaceRemovalStatuses = new Map([[target.id, "failed"]]);
     await list.updateComplete;
     expect(row.querySelector(".workspace-status[role=status]")?.textContent).toContain("failed");
     expect(remove?.disabled).toBe(false);

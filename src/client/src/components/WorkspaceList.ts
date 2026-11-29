@@ -5,12 +5,12 @@ import { LitElement, html, nothing, type PropertyValues, type TemplateResult } f
 import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import { trustApi } from "../api";
-import type { TerminalCommandRun, Workspace } from "../api";
+import type { Workspace } from "../api";
 import { CORE_STATUS_FLAGS, type MachineStatusSnapshot } from "../../../shared/machineStatus";
 import { renderCopyIdAction } from "./copyIdAction";
 import { DetailCopyController } from "./detailCopy";
 import type { WorkspaceLabelItem } from "../plugins/types";
-import { canDeleteWorkspace, isWorkspaceDeletionRunPending, workspaceRemovalActionLabel } from "../workspaceDeletion";
+import { canDeleteWorkspace, workspaceRemovalActionLabel, type WorkspaceRemovalStatuses } from "../workspaceDeletion";
 import { createActionMenuController } from "./actionMenu";
 import { hasStatusUnread, renderActionActivityIndicator, statusActivityKind, statusWorkKind } from "./activityBadge";
 import type { KeyboardNavigableSection } from "./navigationFocus";
@@ -41,7 +41,7 @@ export class WorkspaceList extends LitElement implements KeyboardNavigableSectio
   @property({ attribute: false }) workspaceLabelItems: (workspace: Workspace) => WorkspaceLabelItem[] = () => [];
   /** Status tree of the machine these workspaces belong to; absent means no indicators. */
   @property({ attribute: false }) statusSnapshot: MachineStatusSnapshot | undefined;
-  @property({ attribute: false }) workspaceDeletionRuns: Readonly<Record<string, TerminalCommandRun>> = {};
+  @property({ attribute: false }) workspaceRemovalStatuses: WorkspaceRemovalStatuses = new Map();
   @property({ attribute: false }) createAction?: Pick<import("../actions").AppAction, "title" | "run">;
   @property({ attribute: false }) onSelect?: (workspace: Workspace) => void;
   @property({ attribute: false }) onDelete?: (workspace: Workspace) => void;
@@ -178,7 +178,7 @@ export class WorkspaceList extends LitElement implements KeyboardNavigableSectio
   }
 
   private renderWorkspaceMain(label: string, items: WorkspaceLabelItem[], workspace: Workspace, kind: ReturnType<typeof statusActivityKind>, unread: boolean, workKind: ReturnType<typeof statusWorkKind>): TemplateResult {
-    const removalFailed = this.workspaceDeletionRuns[workspace.id]?.status === "failed";
+    const removalFailed = this.workspaceRemovalStatuses.get(workspace.id) === "failed";
     const removalStatus = removalFailed ? messages.t("removalFailed") : this.isDeleting(workspace) ? messages.t("removing") : nothing;
     return html`
       <span class="workspace-primary">
@@ -222,8 +222,7 @@ export class WorkspaceList extends LitElement implements KeyboardNavigableSectio
   }
 
   private renderWorkspaceActions(workspace: Workspace, index: number): TemplateResult | null {
-    const run = this.workspaceDeletionRuns[workspace.id];
-    const canViewOutput = run !== undefined && run.status !== "succeeded" && this.onViewRemovalOutput !== undefined;
+    const canViewOutput = this.workspaceRemovalStatuses.has(workspace.id) && this.onViewRemovalOutput !== undefined;
     if (this.onMove === undefined && !canDeleteWorkspace(workspace) && !canViewOutput) return null;
     const deleting = this.isDeleting(workspace);
     const actionLabel = workspaceRemovalActionLabel(workspace) ?? messages.t("removeWorkspace");
@@ -323,8 +322,7 @@ export class WorkspaceList extends LitElement implements KeyboardNavigableSectio
   }
 
   private isDeleting(workspace: Workspace): boolean {
-    const run = this.workspaceDeletionRuns[workspace.id];
-    return run !== undefined && isWorkspaceDeletionRunPending(run);
+    return this.workspaceRemovalStatuses.get(workspace.id) === "removing";
   }
 
   private toggleMenu(workspaceId: string): void {
