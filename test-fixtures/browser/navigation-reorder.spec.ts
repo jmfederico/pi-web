@@ -181,7 +181,7 @@ test("edge autoscroll reaches a hidden final row and keeps the insertion target 
   await expect.poll(async () => (await order(page)).at(-1)).toBe("1");
 });
 
-test("wheel scrolling keeps the insertion marker aligned with the eventual drop", async ({ page }) => {
+test("wheel scrolling keeps the insertion marker aligned with the eventual drop", async ({ page, browserName }) => {
   await open(page, "?long");
   const body = page.locator("project-list .list-body");
   const start = await point(page.locator('[data-reorder-id="1"]'));
@@ -191,8 +191,16 @@ test("wheel scrolling keeps the insertion marker aligned with the eventual drop"
   await page.mouse.move(end.x, end.y, { steps: 6 });
   const marker = page.locator("[data-reorder-id].drop-before");
   await expect(marker).toHaveAttribute("data-reorder-id", "4");
+  // WebKit can move the marker again after the first scroll event. Arm before
+  // wheel input; Firefox's synthetic wheel does not reliably emit scrollend.
+  if (browserName === "webkit") {
+    await body.evaluate((element) => {
+      element.addEventListener("scrollend", () => { element.setAttribute("data-wheel-ended", "true"); }, { once: true });
+    });
+  }
   await page.mouse.wheel(0, 180);
   await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  if (browserName === "webkit") await expect(body).toHaveAttribute("data-wheel-ended", "true");
   await expect(marker).not.toHaveAttribute("data-reorder-id", "4");
   const neighborId = await marker.getAttribute("data-reorder-id");
   const markerBox = await marker.boundingBox();
