@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { localization } from "./localization/browser";
 import type { TerminalCommandRun, Workspace } from "./api";
-import { canDeleteWorkspace, isWorkspaceDeletionPending, latestWorkspaceDeletionRuns, pendingWorkspaceDeletionIds, workspaceDeleteOperation, workspaceDeletionMetadata, workspaceRemovalConfirmation, workspaceRemovalActionLabel } from "./workspaceDeletion";
+import { canDeleteWorkspace, isWorkspaceDeletionPending, latestWorkspaceDeletionRuns, workspaceDeleteOperation, workspaceDeletionMetadata, workspaceRemovalConfirmation, workspaceRemovalActionLabel } from "./workspaceDeletion";
 
 const workspace: Workspace = {
   id: "w1",
@@ -99,6 +99,7 @@ describe("workspace deletion state", () => {
 
     expect(isWorkspaceDeletionPending(state, workspace)).toBe(true);
     expect(isWorkspaceDeletionPending(state, { ...workspace, id: "w3" })).toBe(false);
-    expect(pendingWorkspaceDeletionIds(state.workspaceDeletionRuns)).toEqual(["w1", "w2"]);
+    expect(isWorkspaceDeletionPending(state, { ...workspace, id: "w2" })).toBe(true);
+    expect(isWorkspaceDeletionPending(state, { ...workspace, id: "w4" })).toBe(false);
   });
 });

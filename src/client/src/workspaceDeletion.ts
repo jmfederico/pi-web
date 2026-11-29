@@ -40,12 +40,6 @@ export function latestWorkspaceDeletionRuns(runs: TerminalCommandRun[]): Record<
   return latest;
 }
 
-export function pendingWorkspaceDeletionIds(runsByWorkspaceId: Record<string, TerminalCommandRun>): string[] {
-  return Object.entries(runsByWorkspaceId)
-    .filter(([, run]) => isWorkspaceDeletionRunPending(run))
-    .map(([workspaceId]) => workspaceId);
-}
-
 export function isWorkspaceDeletionPending(state: Pick<AppState, "workspaceDeletionRuns">, workspace: Workspace | undefined): boolean {
   if (workspace === undefined) return false;
   const run = state.workspaceDeletionRuns[workspace.id];
