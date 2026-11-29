@@ -17,7 +17,7 @@ import { AppShellController } from "../appShell/appShellController";
 import { loadCachedNewSessions, markCachedNewSessionInfo, rememberCachedNewSession } from "../cachedNewSessions";
 import { loadDraft, saveDraft } from "../promptDraftStorage";
 import { clearStagedAttachments, loadStagedAttachments, saveStagedAttachments, type PendingAttachment } from "../promptAttachmentStaging";
-import { api as defaultApi } from "../api";
+import { api as defaultApi, workspacesApi } from "../api";
 import { machineSessionKey } from "../machineKeys";
 import { browserErrorScopeKey, machineBrowserErrorScope, workspaceBrowserErrorScope } from "../browserErrors";
 import type { MachineNavigationSnapshot } from "../controllers/machineNavigationMemory";
@@ -3811,6 +3811,52 @@ describe("PiWebApp plugin host", () => {
       "Failed to load PI WEB plugin retry (./retry/plugin.js)",
       transientFailure,
     );
+  });
+
+  it("keeps the panel during workspace removal and opens the command workspace only on request", async () => {
+    const target: Workspace = { ...workspace, id: "feature", label: "feature", path: "/repo-feature", isMain: false, removal: {
+      actionLabel: "Delete workspace", confirmation: "Delete feature?", precondition: "v1.token",
+    } };
+    const running: TerminalCommandRun = {
+      id: "removal", origin: "core", projectId: project.id, workspaceId: workspace.id,
+      terminalId: "removal-output", title: "Remove feature", command: "true", status: "running", createdAt: "now",
+      metadata: { "pi.operation": "workspace.delete", "target.workspaceId": target.id },
+    };
+    const failed: TerminalCommandRun = { ...running, status: "failed", exitCode: 1 };
+    const app = createApp();
+    setAppState(app, {
+      ...initialAppState(), selectedProject: project, selectedWorkspace: target, workspaces: [workspace, target],
+      mainView: "workspace", workspaceTool: "pi-web.files:workspace.files",
+    });
+    await markPluginLoadingReady(app);
+    vi.stubGlobal("confirm", () => true);
+    vi.spyOn(workspacesApi, "deleteWorkspace").mockResolvedValue(running);
+    const open = vi.fn();
+    const createWorkspaceTerminal = vi.fn<RequiredTerminalBrowserFacadeV1["createWorkspaceTerminal"]>(() => ({
+      open, runCommand: () => Promise.reject(new Error("Unexpected command")),
+    }));
+    replaceTestTerminalFacade(app, {
+      ...testTerminalFacade(), parseCommandRun: () => running,
+      listCommandRuns: () => Promise.resolve([failed]), createWorkspaceTerminal,
+    });
+    const previousUrl = window.location.href;
+
+    await callAsyncAppMethod(app, "deleteWorkspace", target);
+
+    expect(appState(app).workspaceDeletionRuns[target.id]).toEqual(running);
+    expect(createWorkspaceTerminal).not.toHaveBeenCalled();
+    expect(window.location.href).toBe(previousUrl);
+
+    await callAsyncAppMethod(app, "refreshWorkspaceDeletionRuns");
+    // Another discovery (for example, reconnect) must still offer the failed run's output.
+    await callAsyncAppMethod(app, "refreshWorkspaceDeletionRuns");
+    expect(appState(app)).toMatchObject({ selectedWorkspace: target, workspaceTool: "pi-web.files:workspace.files" });
+    expect(appState(app).workspaceDeletionRuns[target.id]).toEqual(failed);
+    expect(Reflect.get(app, "workspaceDeletionPollTimer")).toBeUndefined();
+
+    await callAsyncAppMethod(app, "viewWorkspaceRemovalOutput", target);
+    expect(createWorkspaceTerminal).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ workspace }));
+    expect(open).toHaveBeenCalledExactlyOnceWith({ terminalId: running.terminalId });
   });
 
   it("completes workspace-removal polling when the deleted target no longer resolves", async () => {

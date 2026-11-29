@@ -232,6 +232,8 @@ export class WorkspaceController {
     if (!isCurrent() || !this.navigationIsCurrent(navigation) || !workspaceMutationIsCurrent(options)) return;
     const state = this.getState();
     if (selectedMachineId(state) !== machineId || state.selectedProject?.id !== projectId || state.selectedWorkspace?.id !== workspaceId) return;
+    // A completed run can be rediscovered after the worktree has been recreated.
+    if (workspaces.some((workspace) => workspace.id === workspaceId)) return;
 
     const expected = navigationSelection(this.getState(), this.captureNavigation);
     const fallback = selectFallbackWorkspace(workspaces);

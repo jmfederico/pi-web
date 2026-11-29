@@ -8,6 +8,7 @@ import type { NavigationSectionMeasurement } from "./NavigationSectionResizeHand
 import "./NavigationSectionResizeHandle";
 import { customElement, property, query, state } from "lit/decorators.js";
 import type { Machine, MachineHealth, Project, SessionActivity, SessionInfo, SessionStatus, Workspace } from "../../api";
+import type { WorkspaceRemovalStatuses } from "../../workspaceDeletion";
 import type { MachineStatusSnapshot } from "../../../../shared/machineStatus";
 import type { SessionLabelItem, WorkspaceLabelItem } from "../../plugins/types";
 import { selectedMachineId } from "../../controllers/types";
@@ -52,7 +53,7 @@ export class AppNavigationPanel extends LitElement {
   @property({ attribute: false }) sessionStatuses: Record<string, SessionStatus> = {};
   @property({ attribute: false }) sendingPrompts: Record<string, true> = {};
   @property({ attribute: false }) unreadSessionIds: ReadonlySet<string> = new Set();
-  @property({ attribute: false }) deletingWorkspaceIds: string[] = [];
+  @property({ attribute: false }) workspaceRemovalStatuses: WorkspaceRemovalStatuses = new Map();
   // Unlike event callbacks, this provider affects rendered content; replacements
   // must remain reactive inputs to WorkspaceList.
   @property({ attribute: false }) workspaceLabelItems: (workspace: Workspace) => WorkspaceLabelItem[] = () => [];
@@ -85,6 +86,7 @@ export class AppNavigationPanel extends LitElement {
   @property({ attribute: false }) onReorderSessionPin?: ((session: SessionInfo, neighbor: SessionInfo, position: "before" | "after") => void) | undefined;
   @property({ attribute: false }) onSelectWorkspace?: (workspace: Workspace) => void | Promise<void>;
   @property({ attribute: false }) onDeleteWorkspace?: (workspace: Workspace) => void | Promise<void>;
+  @property({ attribute: false }) onViewWorkspaceRemovalOutput?: (workspace: Workspace) => void;
   @property({ attribute: false }) onStartSession?: () => void | Promise<void>;
   @property({ attribute: false }) onSelectSession?: (session: SessionInfo) => void | Promise<void>;
   @property({ attribute: false }) onRenameSession?: (session: SessionInfo) => void;
@@ -186,6 +188,7 @@ export class AppNavigationPanel extends LitElement {
     toggleWorkspaces: () => { this.onToggleWorkspaces?.(); },
     selectWorkspace: (workspace: Workspace) => this.onSelectWorkspace?.(workspace),
     deleteWorkspace: (workspace: Workspace) => this.onDeleteWorkspace?.(workspace),
+    viewWorkspaceRemovalOutput: (workspace: Workspace) => this.onViewWorkspaceRemovalOutput?.(workspace),
     toggleSessions: () => { this.onToggleSessions?.(); },
     archivedCollapsed: () => this.onArchivedCollapsed?.(),
     startSession: () => this.onStartSession?.(),
@@ -287,13 +290,14 @@ export class AppNavigationPanel extends LitElement {
         .selected=${this.selectedWorkspace}
         .machineId=${this.selectedMachine?.id ?? "local"}
         .statusSnapshot=${this.selectedMachineStatusSnapshot()}
-        .deletingWorkspaceIds=${this.deletingWorkspaceIds}
+        .workspaceRemovalStatuses=${this.workspaceRemovalStatuses}
         .collapsible=${this.collapsible}
         .collapsed=${this.workspacesCollapsed}
         .workspaceLabelItems=${this.workspaceLabelItems}
         .onToggleCollapsed=${this.childCallbacks.toggleWorkspaces}
         .onSelect=${this.childCallbacks.selectWorkspace}
         .onDelete=${this.childCallbacks.deleteWorkspace}
+        .onViewRemovalOutput=${this.onViewWorkspaceRemovalOutput === undefined ? undefined : this.childCallbacks.viewWorkspaceRemovalOutput}
         .onMove=${this.childCallbacks.moveWorkspace}
         .onReorder=${this.onReorderWorkspace === undefined ? undefined : this.childCallbacks.reorderWorkspace}
         .onFocusPreviousSection=${this.childCallbacks.previousFromWorkspaces}

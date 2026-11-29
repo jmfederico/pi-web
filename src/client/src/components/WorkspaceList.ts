@@ -10,7 +10,7 @@ import { CORE_STATUS_FLAGS, type MachineStatusSnapshot } from "../../../shared/m
 import { renderCopyIdAction } from "./copyIdAction";
 import { DetailCopyController } from "./detailCopy";
 import type { WorkspaceLabelItem } from "../plugins/types";
-import { canDeleteWorkspace, workspaceRemovalActionLabel } from "../workspaceDeletion";
+import { canDeleteWorkspace, workspaceRemovalActionLabel, type WorkspaceRemovalStatuses } from "../workspaceDeletion";
 import { createActionMenuController } from "./actionMenu";
 import { hasStatusUnread, renderActionActivityIndicator, statusActivityKind, statusWorkKind } from "./activityBadge";
 import type { KeyboardNavigableSection } from "./navigationFocus";
@@ -41,10 +41,11 @@ export class WorkspaceList extends LitElement implements KeyboardNavigableSectio
   @property({ attribute: false }) workspaceLabelItems: (workspace: Workspace) => WorkspaceLabelItem[] = () => [];
   /** Status tree of the machine these workspaces belong to; absent means no indicators. */
   @property({ attribute: false }) statusSnapshot: MachineStatusSnapshot | undefined;
-  @property({ attribute: false }) deletingWorkspaceIds: string[] = [];
+  @property({ attribute: false }) workspaceRemovalStatuses: WorkspaceRemovalStatuses = new Map();
   @property({ attribute: false }) createAction?: Pick<import("../actions").AppAction, "title" | "run">;
   @property({ attribute: false }) onSelect?: (workspace: Workspace) => void;
   @property({ attribute: false }) onDelete?: (workspace: Workspace) => void;
+  @property({ attribute: false }) onViewRemovalOutput?: (workspace: Workspace) => void;
   @property({ attribute: false }) onMove?: (workspace: Workspace, direction: -1 | 1) => void;
   @property({ attribute: false }) onReorder?: ((workspace: Workspace, neighbor: Workspace, position: DropPosition) => void) | undefined;
   @property({ attribute: false }) onToggleCollapsed?: () => void;
@@ -177,10 +178,12 @@ export class WorkspaceList extends LitElement implements KeyboardNavigableSectio
   }
 
   private renderWorkspaceMain(label: string, items: WorkspaceLabelItem[], workspace: Workspace, kind: ReturnType<typeof statusActivityKind>, unread: boolean, workKind: ReturnType<typeof statusWorkKind>): TemplateResult {
+    const removalFailed = this.workspaceRemovalStatuses.get(workspace.id) === "failed";
+    const removalStatus = removalFailed ? messages.t("removalFailed") : this.isDeleting(workspace) ? messages.t("removing") : nothing;
     return html`
       <span class="workspace-primary">
         <span class="workspace-primary-label ui-nav-row-label">${label}</span>
-        ${this.isDeleting(workspace) ? html`<span class="workspace-status">${messages.t("deleting")}</span>` : null}
+        <span class=${removalFailed ? "workspace-status workspace-status--failed" : "workspace-status"} role="status">${removalStatus}</span>
       </span>
       ${items.length === 0 ? null : html`
         <small class="workspace-secondary ui-nav-row-meta">
@@ -219,7 +222,8 @@ export class WorkspaceList extends LitElement implements KeyboardNavigableSectio
   }
 
   private renderWorkspaceActions(workspace: Workspace, index: number): TemplateResult | null {
-    if (this.onMove === undefined && !canDeleteWorkspace(workspace)) return null;
+    const canViewOutput = this.workspaceRemovalStatuses.has(workspace.id) && this.onViewRemovalOutput !== undefined;
+    if (this.onMove === undefined && !canDeleteWorkspace(workspace) && !canViewOutput) return null;
     const deleting = this.isDeleting(workspace);
     const actionLabel = workspaceRemovalActionLabel(workspace) ?? messages.t("removeWorkspace");
     return html`
@@ -228,6 +232,12 @@ export class WorkspaceList extends LitElement implements KeyboardNavigableSectio
           <button class="ui-button ui-menu-item" data-move ?disabled=${index === 0} @click=${() => { this.onMove?.(workspace, -1); }}>${messages.t("moveUp")}</button>
           <button class="ui-button ui-menu-item" data-move ?disabled=${index === this.workspaces.length - 1} @click=${() => { this.onMove?.(workspace, 1); }}>${messages.t("moveDown")}</button>
         `}
+        ${canViewOutput ? html`
+          <button type="button" class="ui-button ui-menu-item" @click=${() => {
+            this.openMenuWorkspaceId = undefined;
+            this.onViewRemovalOutput?.(workspace);
+          }}>${messages.t("viewRemovalOutput")}</button>
+        ` : null}
         ${canDeleteWorkspace(workspace) ? html`
           <button class="danger ui-button ui-menu-item" title=${deleting ? messages.t("removalProgress") : actionLabel} ?disabled=${deleting} @click=${() => { this.delete(workspace); }}>${deleting ? messages.t("removing") : actionLabel}</button>
         ` : null}
@@ -312,7 +322,7 @@ export class WorkspaceList extends LitElement implements KeyboardNavigableSectio
   }
 
   private isDeleting(workspace: Workspace): boolean {
-    return this.deletingWorkspaceIds.includes(workspace.id);
+    return this.workspaceRemovalStatuses.get(workspace.id) === "removing";
   }
 
   private toggleMenu(workspaceId: string): void {
