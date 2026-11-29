@@ -92,7 +92,7 @@
     "changelog:status": "changeset status"
   },
   "dependencies": {
-    "@fastify/compress": "^9.3.0",
+    "@fastify/compress": "^9.3.1",
     "@fastify/static": "^11.0.0",
     "@fastify/websocket": "^11.3.7",
     "@formatjs/icu-messageformat-parser": "3.5.23",
@@ -116,7 +116,7 @@
   "devDependencies": {
     "@changesets/cli": "^3.1.0",
     "@codemirror/commands": "^6.11.2",
-    "@codemirror/lang-markdown": "^6.5.2",
+    "@codemirror/lang-markdown": "^6.5.3",
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "6.44.2",
