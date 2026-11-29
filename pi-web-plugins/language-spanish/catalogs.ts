@@ -1242,7 +1242,6 @@ const catalogs: Record<string, Record<string, string>> = {
     "workspaceUnread": "Sesiones sin leer en este espacio de trabajo",
     "workspaceTerminal": "Terminal del espacio de trabajo activa",
     "workspaceActive": "Espacio de trabajo activo",
-    "deleting": "Eliminando…",
     "workspaceActions": "Acciones y detalles del espacio de trabajo",
     "detailsFor": "Acciones y detalles de {label}",
     "removeWorkspace": "Eliminar espacio de trabajo",

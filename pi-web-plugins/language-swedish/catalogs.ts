@@ -554,7 +554,6 @@ const catalogs: Record<string, Record<string, string>> = {
     "workspaceUnread": "Olästa sessioner i arbetsytan",
     "workspaceTerminal": "Arbetsytans terminal är aktiv",
     "workspaceActive": "Arbetsytan är aktiv",
-    "deleting": "Raderar…",
     "workspaceActions": "Åtgärder och information för arbetsytan",
     "detailsFor": "Åtgärder och information för {label}",
     "removeWorkspace": "Ta bort arbetsyta",
