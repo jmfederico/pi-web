@@ -3018,7 +3018,7 @@ export class PiWebApp extends LitElement {
         state: this.state,
         projects: createPluginProjects(projectsApi, machine.id),
         ...(workspace === undefined ? {} : { workspace }),
-        ...(contributionId === undefined ? {} : {
+        ...(contributionId === undefined || (workspace === undefined && !this.standaloneApplicationToolMatchesUrl(contributionId)) ? {} : {
           navigation: this.createPanelNavigation(workspace, machine, contributionId, sourceContributionId, contributionQueryRestore, navigation),
         }),
         ...(workspace === undefined || !this.terminalAvailableForMachine(machine.id) ? {} : {

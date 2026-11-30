@@ -531,7 +531,7 @@ it("scopes application queries per contribution and refreshes restored queries w
     render: (context) => { contexts.push(context); return html`Probe`; },
     onInvalidate: (context) => { invalidated.push(context); },
   }] } }) }, { id: "probe" });
-  expect(contexts.at(-1)?.navigation).toMatchObject({ contributionId: "probe:workspace.probe", query: {} });
+  expect(contexts.at(-1)?.navigation).toBeUndefined();
   const refreshCurrent: unknown = Reflect.get(app, "refreshCurrentWorkspaceSurface");
   if (typeof refreshCurrent !== "function") throw new Error("Expected current surface refresh boundary");
   await Reflect.apply(refreshCurrent, app, []);
