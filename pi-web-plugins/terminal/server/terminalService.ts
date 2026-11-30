@@ -121,6 +121,8 @@ export function snapshotMaintenanceExecutionContext(value: unknown): Maintenance
 export class TerminalService {
   private readonly terminals = new Map<string, TerminalRecord>();
   private readonly commandRuns = new Map<string, TerminalCommandRun>();
+  // Kept out of run snapshots and history. Only the start request receives the credential.
+  private readonly dismissalTokens = new Map<string, string>();
   private readonly commandSettlements = new Map<string, () => void>();
   private activitySink: TerminalActivitySink | undefined;
   private disposed = false;
@@ -235,6 +237,29 @@ export class TerminalService {
     }
 
     return copyCommandRun(this.commandRuns.get(commandRunId) ?? running);
+  }
+
+  runDismissibleWorkspaceCommand(options: RunTerminalCommandOptions): { run: TerminalCommandRun; dismissalToken: string } {
+    if (options.scope === "maintenance") throw new Error("Dismissible terminal commands require a workspace");
+    const dismissalToken = randomUUID();
+    const run = this.runCommand(options);
+    this.dismissalTokens.set(run.id, dismissalToken);
+    return { run, dismissalToken };
+  }
+
+  dismissWorkspaceCommandRun(scope: TerminalScope, runId: string, dismissalToken: string): void {
+    validateScope(scope);
+    const run = this.commandRuns.get(runId);
+    if (scope.scope === "maintenance" || run === undefined || !matchesIdentity(run, scope)
+      || this.dismissalTokens.get(runId) !== dismissalToken) {
+      throw new Error("Terminal command run is not dismissible with this credential");
+    }
+    if (!isTerminalCommandRunFinal(run.status)) throw new Error("Terminal command run has not completed");
+    const terminal = this.terminals.get(run.terminalId);
+    // Continuing a finished run detaches it from the new interactive shell.
+    if (terminal?.commandRunId === runId) this.closeRecord(terminal);
+    this.commandRuns.delete(runId);
+    this.dismissalTokens.delete(runId);
   }
 
   listCommandRuns(filter: TerminalCommandRunFilter = {}): TerminalCommandRun[] {

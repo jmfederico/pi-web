@@ -224,6 +224,12 @@ export interface TerminalCommandRunHandle<Run extends AnyTerminalCommandRun = Te
   completed: Promise<Run>;
 }
 
+export interface WorkspaceTerminalCommandRunHandle extends TerminalCommandRunHandle {
+  /** Wait for completion, then remove this run and close its terminal if still associated.
+   * Older Terminal peers may omit this method. */
+  dismiss?(): Promise<void>;
+}
+
 export type PiWebServiceComponent = "web" | "sessiond";
 export type PiWebStatusSeverity = "info" | "warning" | "error";
 export type PiWebInstallationKind = "pi-package" | "npm-global" | "local" | "docker" | "unknown";

@@ -112,6 +112,26 @@ describe("TerminalService with an injected PTY provider", () => {
     expect(() => service.create(scope)).toThrow("stopped");
   });
 
+  it.each(["closed", "continued"] as const)("dismisses history when the original terminal was already %s", (state) => {
+    const fake = fakeProvider();
+    const service = new TerminalService(fake.provider);
+    try {
+      const { run, dismissalToken } = service.runDismissibleWorkspaceCommand(command);
+      fake.processes[0]?.handlers.exit(0);
+      if (state === "continued") service.continue(scope, run.terminalId);
+      else service.close(scope, run.terminalId);
+      expect(service.getCommandRun(run.id)?.status).toBe("succeeded");
+      service.dismissWorkspaceCommandRun(scope, run.id, dismissalToken);
+      expect(service.getCommandRun(run.id)).toBeUndefined();
+      if (state === "continued") {
+        expect(service.get(scope, run.terminalId)).toMatchObject({ exited: false });
+        expect(fake.processes[1]?.dispose).not.toHaveBeenCalled();
+      } else {
+        expect(service.get(scope, run.terminalId)).toBeUndefined();
+      }
+    } finally { service.dispose(); }
+  });
+
   it("preserves the exited record and command association when continue cannot spawn", () => {
     const fake = fakeProvider();
     const service = new TerminalService(fake.provider);
