@@ -145,6 +145,10 @@ export interface DeleteWorkspaceFileResponse {
     path: string;
     existed: boolean;
 }
+export interface DeleteWorkspaceDirectoryOptions {
+    /** Remove the directory and its contents. Defaults to false (empty directories only). */
+    recursive?: boolean;
+}
 export interface MoveWorkspaceFileOptions {
     createDirs?: boolean;
     overwrite?: boolean;

@@ -133,6 +133,14 @@ Plugins can stage labeled, removable text chips in a ready, non-archived convers
 
 Chips clear when the server accepts the prompt, not when the agent finishes. Failed sends retain them for retry. Staging is browser-memory-only and clears on reload unless the plugin restores its own saved data. Older hosts may lack chip support; update PI WEB to use it.
 
+### Delete workspace directories
+
+Browser plugins can remove an empty directory with `context.files.deleteDirectory(path)` without running a terminal command or installing a server plugin. Pass a workspace-relative path. To remove a non-empty directory and all its contents, explicitly pass `{ recursive: true }`. The operation deletes directly, not to trash; the plugin decides when to ask for confirmation.
+
+The host refuses the workspace root and paths that escape the workspace. Deleting a symlink removes the link, not its target, and recursive deletion does not follow symlinks in the tree. Use `deleteFile` for regular files. Directory deletion returns `{ path, existed }`, with a normalized path and `existed: false` if the entry was already missing.
+
+Check `files.capabilityVersion === 1` and `typeof files.deleteDirectory === "function"` before offering the action. For a remote workspace, both the gateway and the selected machine must support directory deletion; an older remote rejects the request. Handle that error without falling back to another deletion method.
+
 ### Opening workspace files from chat
 
 Chat Markdown links to relative files (including `./file`) or absolute paths inside the session workspace open in the bundled Files panel. The link retains a download URL for modifier/new-tab clicks and when no panel accepts it. File access still uses server-side workspace containment checks.

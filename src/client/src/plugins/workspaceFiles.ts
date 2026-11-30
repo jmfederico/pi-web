@@ -1,3 +1,4 @@
+import type { DeleteWorkspaceDirectoryOptions } from "../../../shared/apiTypes";
 import { MAX_INLINE_PREVIEW_BYTES } from "../../../shared/workspaceFiles";
 import {
   uploadWorkspaceFile as defaultUploadWorkspaceFile,
@@ -28,6 +29,7 @@ export interface WorkspaceFilesApi {
   workspaceTree(projectId: string, workspaceId: string, path?: string, machineId?: string, options?: WorkspaceFileRequestOptions): Promise<FileTreeResponse>;
   writeWorkspaceFile(projectId: string, workspaceId: string, path: string, content: string | Uint8Array, options?: WriteWorkspaceFileOptions, machineId?: string): Promise<WriteWorkspaceFileResponse>;
   deleteWorkspaceFile(projectId: string, workspaceId: string, path: string, machineId?: string): Promise<DeleteWorkspaceFileResponse>;
+  deleteWorkspaceDirectory(projectId: string, workspaceId: string, path: string, options?: DeleteWorkspaceDirectoryOptions, machineId?: string): Promise<DeleteWorkspaceFileResponse>;
   moveWorkspaceFile(projectId: string, workspaceId: string, fromPath: string, toPath: string, options?: MoveWorkspaceFileOptions, machineId?: string): Promise<MoveWorkspaceFileResponse>;
 }
 
@@ -72,6 +74,11 @@ export function createWorkspaceFiles(
     },
     deleteFile: async (path) => {
       const result = await api.deleteWorkspaceFile(workspace.projectId, workspace.id, path, machineId);
+      publishMutation();
+      return result;
+    },
+    deleteDirectory: async (path, deleteOptions) => {
+      const result = await api.deleteWorkspaceDirectory(workspace.projectId, workspace.id, path, deleteOptions, machineId);
       publishMutation();
       return result;
     },

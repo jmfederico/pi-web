@@ -731,6 +731,24 @@ describe("workspace file read API", () => {
   });
 });
 
+describe("workspace directory delete API", () => {
+  it.each([
+    [undefined, ""],
+    [{ recursive: false }, ""],
+    [{ recursive: true }, "&recursive=true"],
+  ] as const)("sends recursive deletion only for explicit opt-in (%j)", async (options, recursiveQuery) => {
+    vi.stubEnv("BASE_URL", "./");
+    vi.stubGlobal("document", { baseURI: "https://pi.example.test/nested/pi-web/" });
+    const result = { path: "reports/a #1", existed: true };
+    const fetchMock = stubJsonFetch(result);
+
+    await expect(workspacesApi.deleteWorkspaceDirectory("p 1", "w/1", result.path, options, "remote a")).resolves.toEqual(result);
+    const [url, init] = fetchCall(fetchMock, 0);
+    expect(url).toBe(`https://pi.example.test/nested/pi-web/api/machines/remote%20a/projects/p%201/workspaces/w%2F1/directory?path=reports%2Fa+%231${recursiveQuery}`);
+    expect(init?.method).toBe("DELETE");
+  });
+});
+
 describe("workspace file write API", () => {
   it("writes text on the local route and parses the file response", async () => {
     const response = { path: "hello.txt", size: 11, modifiedAt: "2026-06-10T00:00:00.000Z", created: true };

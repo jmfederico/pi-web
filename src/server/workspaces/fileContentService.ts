@@ -1,6 +1,6 @@
 import { lstat, mkdir, open, realpath, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
-import type { DeleteWorkspaceFileResponse, FileContentMediaType, FileContentResponse, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, PiWebPathAccessConfig, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse } from "../../shared/apiTypes.js";
+import type { DeleteWorkspaceDirectoryOptions, DeleteWorkspaceFileResponse, FileContentMediaType, FileContentResponse, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, PiWebPathAccessConfig, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse } from "../../shared/apiTypes.js";
 import { classifyWorkspaceFile, MAX_WORKSPACE_FILE_CONTENT_BYTES, type WorkspaceFileClassification } from "../../shared/workspaceFiles.js";
 import { resolveWorkspacePathAccessTarget } from "./pathAccessPolicy.js";
 import { ensureInside, isNodeErrorWithCode, resolveInsideWorkspace, resolveParentInsideWorkspace } from "./pathSafety.js";
@@ -110,7 +110,7 @@ export async function deleteWorkspaceFile(rootPath: string, path: string | undef
   }
 }
 
-export async function deleteWorkspaceDirectory(rootPath: string, path: string | undefined, options: { recursive?: boolean } = {}): Promise<DeleteWorkspaceFileResponse> {
+export async function deleteWorkspaceDirectory(rootPath: string, path: string | undefined, options: DeleteWorkspaceDirectoryOptions = {}): Promise<DeleteWorkspaceFileResponse> {
   if (path === undefined || path === "") throw new Error("path query parameter is required");
   const { root, target, relativePath } = await resolveParentInsideWorkspace(rootPath, path);
   if (relativePath === "") throw new Error("Cannot delete the workspace root");

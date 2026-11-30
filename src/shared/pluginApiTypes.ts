@@ -160,7 +160,12 @@ export interface WriteWorkspaceFileResponse {
 
 export interface DeleteWorkspaceFileResponse {
   path: string;
-  existed: boolean;  // true if the file existed and was deleted, false if it did not exist
+  existed: boolean;  // true if the entry existed and was deleted, false if it did not exist
+}
+
+export interface DeleteWorkspaceDirectoryOptions {
+  /** Remove the directory and its contents. Defaults to false (empty directories only). */
+  recursive?: boolean;
 }
 
 export interface MoveWorkspaceFileOptions {
