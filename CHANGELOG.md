@@ -1,5 +1,26 @@
 # @jmfederico/pi-web
 
+## 1.202611.7
+
+### Patch Changes
+
+- Create a Git worktree from **Workspaces +** without starting an agent, or ask an agent to create it in a new conversation without leaving the current one. The manual form suggests a branch and folder from the worktree name. Set the default folder for the machine or override it in **Project settings**, where you can also change the project's display name without moving it. Remote projects need the updated session daemon.
+
+  Removing a workspace now keeps your current tab open. Choose **View output** from the workspace menu to follow the removal or see why it failed.
+- Rename sessions from the session menu or with `/name`, without changing their transcripts or links. Remote sessions need the updated session daemon.
+
+  The composer reuses recent slash-command results and makes fewer file-suggestion requests while you type `@` references. On iPhone and iPad, long-press anywhere in the empty composer to open the native edit menu.
+
+  Transcript pages now respect the requested message limit, even when a single turn is longer than the page. Requests without a limit use the default page size.
+- See each scheduled task's project, workspace, latest outcome, and next run in one place. Filter to the current project or workspace, expand report previews, or open the run's conversation directly. Filter run history by project, workspace, date, or outcome. The dashboard keeps your selected task, history filters, and page when you reload or use Back and Forward.
+- The Files explorer lists large directories faster by skipping file size and modification time, which it does not display. The Git panel stops polling in hidden tabs and refreshes when visible again. Collapsed sidebars stay closed when you click or drag their edge; use the chevron to reopen them.
+- Update the supported Pi line to 1.7. On global npm and Pi-package installs, the Updates panel can run `pi update` in the maintenance terminal when the loaded Pi is too old. Restart PI WEB separately afterward. `pi-web doctor` also recommends the command.
+
+  Fix browser terminals failing to connect on Bun 1.4.5. Update the bundled Mermaid renderer to 12.4, along with editor and web server dependencies.
+- Browser plugins can delete empty workspace directories or explicitly request recursive deletion. They can also request `WorkspaceFileRequestOptions.metadata: "none"` for faster directory listings without size or modification time; the default is unchanged. Plugins can dismiss their own completed workspace terminal runs, removing the run from Terminal history and closing its associated terminal. The bundled workspace-provider example now uses the same Node.js type definitions as PI WEB.
+
+  `PiWebStatusResponse.commands.updatePi` exposes the Pi self-update command when available. Use `PiWebStatusResponse.commands` for maintenance actions; the deprecated `PiWebStatusMessage.command` field is no longer populated.
+
 ## 1.202611.6
 
 ### Patch Changes
