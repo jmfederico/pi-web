@@ -128,13 +128,25 @@ export class TerminalPeerClient {
     return this.scoped(parseTerminalInfo(await this.request("terminal.continue", { terminalId }, signal === undefined ? undefined : { signal })));
   }
 
-  async runCommand(origin: string, input: WorkspaceTerminalCommandInput, signal?: AbortSignal): Promise<AnyTerminalCommandRun> {
-    return this.scoped(parseTerminalCommandRun(await this.request("terminal.run", {
+  async runCommand(origin: string, input: WorkspaceTerminalCommandInput, signal?: AbortSignal): Promise<{ run: AnyTerminalCommandRun; dismissalToken?: string }> {
+    const dismissible = this.binding.scope === "workspace";
+    const result = await this.request("terminal.run", {
       origin,
       title: input.title,
       command: input.command,
       metadata: input.metadata ?? {},
-    }, signal === undefined ? undefined : { signal })));
+      ...(dismissible ? { dismissible: true } : {}),
+    }, signal === undefined ? undefined : { signal });
+    const run = this.scoped(parseTerminalCommandRun(result));
+    const token = dismissible ? requireRecord(result, "Terminal command run")["dismissalToken"] : undefined;
+    if (token === undefined) return { run };
+    if (typeof token !== "string" || token === "") throw new Error("Invalid Terminal dismissal credential");
+    return { run, dismissalToken: token };
+  }
+
+  async dismissCommandRun(runId: string, dismissalToken: string, signal: AbortSignal): Promise<void> {
+    const result = requireRecord(await this.request("terminal.dismiss-run", { runId, dismissalToken }, { signal }), "Terminal dismiss response");
+    if (result["dismissed"] !== true) throw new Error("Invalid Terminal dismiss response");
   }
 
   async listCommandRuns(filter: TerminalCommandRunFilter = {}, signal?: AbortSignal): Promise<AnyTerminalCommandRun[]> {

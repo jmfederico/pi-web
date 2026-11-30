@@ -4291,7 +4291,8 @@ describe("PiWebApp plugin host", () => {
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       requestedUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       requestedInit = init;
-      return Promise.resolve(new Response(JSON.stringify(run), { status: 200, headers: { "content-type": "application/json" } }));
+      const response = requestedUrl.endsWith("/terminal.dismiss-run") ? { dismissed: true } : { ...run, dismissalToken: "private-token" };
+      return Promise.resolve(new Response(JSON.stringify(response), { status: 200, headers: { "content-type": "application/json" } }));
     });
     vi.stubGlobal("fetch", fetchMock);
 
@@ -4315,12 +4316,22 @@ describe("PiWebApp plugin host", () => {
 
     await expect(handle.completed).resolves.toEqual(run);
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(requestedUrl).toBe(`${window.location.origin}/api/machines/remote-1/paired-plugin-backends/pi-web.terminal/projects/project-1/workspaces/workspace-1/terminal.run`);
-    const requestBody = requestedInit?.body;
-    if (typeof requestBody !== "string") throw new Error("Expected serialized Terminal backend request body");
-    expect(JSON.parse(requestBody)).toEqual({
+    const backendUrl = `${window.location.origin}/api/machines/remote-1/paired-plugin-backends/pi-web.terminal/projects/project-1/workspaces/workspace-1`;
+    expect(requestedUrl).toBe(`${backendUrl}/terminal.run`);
+    const body = (): unknown => {
+      if (typeof requestedInit?.body !== "string") throw new Error("Expected serialized Terminal backend request body");
+      return JSON.parse(requestedInit.body);
+    };
+    expect(body()).toEqual({
       revision: "remote-terminal-r7",
-      input: { origin: "core", title: "Build", command: "npm run build", metadata: {} },
+      input: { origin: "core", title: "Build", command: "npm run build", metadata: {}, dismissible: true },
+    });
+    if (handle.dismiss === undefined) throw new Error("Expected a dismissible handle through the host facade");
+    await handle.dismiss();
+    expect(requestedUrl).toBe(`${backendUrl}/terminal.dismiss-run`);
+    expect(body()).toEqual({
+      revision: "remote-terminal-r7",
+      input: { runId: run.id, dismissalToken: "private-token" },
     });
   });
 

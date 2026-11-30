@@ -81,6 +81,18 @@ Application-panel command helpers keep their execution scope explicit. `context.
 
 Older hosts may omit application tabs or maintenance commands; update PI WEB to use them.
 
+### Dismiss a completed workspace command
+
+Workspace terminal commands are kept in Terminal history by default, even with `open: false`. To discard a run your plugin no longer needs, call `dismiss()` on the handle returned by that `context.terminal.runCommand()` call. For example, keep failed probes available for diagnosis:
+
+```ts
+const handle = await context.terminal.runCommand({ title: "Check Git status", command: "git status --short", open: false });
+const result = await handle.completed;
+if (result.status === "succeeded") await handle.dismiss?.();
+```
+
+`dismiss()` waits for the run to finish, removes it from history, and closes its terminal if it still belongs to the run. It leaves a terminal alone if the user continued it as an interactive shell. The method acts only on its own run; a run ID from history is not enough to dismiss a run. Maintenance commands do not offer dismissal. Older Terminal peers omit `dismiss()` and retain the run.
+
 ### Restart services on a machine
 
 Browser v5 action and application-panel contexts optionally expose `context.lifecycle`. Its `requestRestart()` opens the host's restart dialog on the context's captured machine. Pass `{ services: "web" | "sessiond" | "both" }` to preselect services. For a direct user-facing button, pass an explicit service choice and `confirm: false`; identify the machine and services and show the interruption warning beside that control.

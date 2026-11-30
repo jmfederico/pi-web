@@ -86,7 +86,17 @@ export function snapshotRequiredTerminalBrowserFacade(value: unknown): RequiredT
       }
       return Object.freeze({
         open: (options?: { terminalId?: string | undefined }) => { Reflect.apply(open, terminal, [options]); },
-        runCommand: (input: WorkspaceTerminalCommandInput) => Promise.resolve(Reflect.apply(runCommand, terminal, [input])).then((handle) => requireTerminalCommandRunHandle(handle, requireTerminalCommandRun)),
+        runCommand: async (input: WorkspaceTerminalCommandInput) => {
+          const handle: unknown = await Reflect.apply(runCommand, terminal, [input]);
+          const snapshot = requireTerminalCommandRunHandle(handle, requireTerminalCommandRun);
+          const dismiss = isRecord(handle) ? handle["dismiss"] : undefined;
+          if (dismiss === undefined) return snapshot;
+          if (typeof dismiss !== "function") throw new Error("Required Terminal browser facade returned an invalid dismissal method");
+          return Object.freeze({
+            ...snapshot,
+            dismiss: async (): Promise<void> => { await Reflect.apply(dismiss, handle, []); },
+          });
+        },
       });
     },
     ...(typeof createMaintenanceTerminal !== "function" ? {} : {

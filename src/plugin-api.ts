@@ -16,7 +16,7 @@ export interface PluginLocalization extends LocalizationReader {
   /** Attach live language/catalog updates to a Lit host. */
   controller(host: ReactiveControllerHost): ReactiveController;
 }
-import type { DeleteWorkspaceDirectoryOptions, DeleteWorkspaceFileResponse, FileContentResponse, FileTreeResponse, MachineKind, PluginBackend, PluginPeer, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, PiWebStatusResponse, PluginCapability, PluginCapabilityProvision, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, WorkspaceProviderMetadata, WorkspaceRemovalPresentation, WorkspaceTreeMetadataMode, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse } from "./shared/pluginApiTypes.js";
+import type { DeleteWorkspaceDirectoryOptions, DeleteWorkspaceFileResponse, FileContentResponse, FileTreeResponse, MachineKind, PluginBackend, PluginPeer, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, PiWebStatusResponse, PluginCapability, PluginCapabilityProvision, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, WorkspaceTerminalCommandRunHandle, WorkspaceProviderMetadata, WorkspaceRemovalPresentation, WorkspaceTreeMetadataMode, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse } from "./shared/pluginApiTypes.js";
 
 export type {
   FileContentMediaType,
@@ -52,6 +52,7 @@ export type {
   MaintenanceTerminalCommandRun,
   TerminalCommandRun,
   TerminalCommandRunHandle,
+  WorkspaceTerminalCommandRunHandle,
   TerminalCommandRunStatus,
   WorkspaceProviderCapabilities,
   WorkspaceProviderMetadata,
@@ -930,7 +931,7 @@ export interface WorkspaceTerminalCommandInput {
 
 export interface WorkspacePanelTerminal {
   open(options?: { terminalId?: string | undefined }): void;
-  runCommand(input: WorkspaceTerminalCommandInput): Promise<TerminalCommandRunHandle>;
+  runCommand(input: WorkspaceTerminalCommandInput): Promise<WorkspaceTerminalCommandRunHandle>;
 }
 
 export interface MaintenanceTerminal {

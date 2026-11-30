@@ -3,7 +3,7 @@ import type { FileIconThemeContribution, MachineLifecycle, PluginBackend, Plugin
 import type { AppAction } from "../actions";
 import type { DeleteWorkspaceDirectoryOptions } from "../../../shared/apiTypes";
 import type { DeleteWorkspaceFileResponse, FileContentResponse, FileTreeResponse, JsonValue, Machine, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse, Workspace } from "../api";
-import type { PluginCapability, PluginCapabilityProvision } from "../../../shared/pluginApiTypes";
+import type { PluginCapability, PluginCapabilityProvision, WorkspaceTerminalCommandRunHandle } from "../../../shared/pluginApiTypes";
 import type { AppState } from "../appState";
 import type { SettingsSection } from "../settingsRoute";
 import type { LocalContributionId, PluginId, QualifiedContributionId } from "./ids";
@@ -231,7 +231,7 @@ export interface WorkspaceTerminalCommandInput {
 
 export interface WorkspacePanelTerminal {
   open(options?: { terminalId?: string | undefined }): void;
-  runCommand(input: WorkspaceTerminalCommandInput): Promise<TerminalCommandRunHandle>;
+  runCommand(input: WorkspaceTerminalCommandInput): Promise<WorkspaceTerminalCommandRunHandle>;
 }
 
 export interface MaintenanceTerminal {

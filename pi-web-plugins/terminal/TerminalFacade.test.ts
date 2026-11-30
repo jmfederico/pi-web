@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { JsonValue, PluginPeer, AnyTerminalCommandRun, MaintenanceTerminalCommandRun, TerminalCommandRun, Workspace } from "@jmfederico/pi-web/plugin-api";
+import type { JsonObject, JsonValue, PluginPeer, AnyTerminalCommandRun, MaintenanceTerminalCommandRun, TerminalCommandRun, Workspace } from "@jmfederico/pi-web/plugin-api";
 import { TerminalFacade } from "./TerminalFacade";
 import { TerminalBrowserRuntime } from "./TerminalBrowserRuntime";
 import { InMemoryTerminalSelectionMemory } from "./terminalSelection";
@@ -142,6 +142,7 @@ describe("Terminal facade", () => {
       title: "Build",
       command: "npm run build",
       metadata: { source: "task" },
+      dismissible: true,
     }]);
     expect(request.mock.calls[0]?.[2]?.signal).toBeInstanceOf(AbortSignal);
     expect(navigateWorkspaceContribution).toHaveBeenCalledWith(workspace, {
@@ -149,13 +150,15 @@ describe("Terminal facade", () => {
       query: { terminal: "t1", start: undefined },
     });
     await expect(handle.completed).resolves.toEqual(succeededRun);
+    expect(handle).not.toHaveProperty("dismiss");
   });
 
-  it("polls scoped command runs through the same peer until completion", async () => {
+  it("waits for scoped command completion before dismissing with the original credential", async () => {
     vi.useFakeTimers();
     const request = vi.fn<NonNullable<PluginPeer["request"]>>((operation: string): Promise<JsonValue> => {
-      if (operation === "terminal.run") return Promise.resolve(runJson(runningRun));
+      if (operation === "terminal.run") return Promise.resolve({ ...runJson(runningRun), dismissalToken: "private-token" });
       if (operation === "terminal.get-run") return Promise.resolve(runJson(succeededRun));
+      if (operation === "terminal.dismiss-run") return Promise.resolve({ dismissed: true });
       return Promise.reject(new Error(`unexpected operation ${operation}`));
     });
     const facade = new TerminalFacade({ pollIntervalMs: 25 });
@@ -168,12 +171,19 @@ describe("Terminal facade", () => {
     });
 
     const handle = await terminal.runCommand({ title: "Build", command: "npm run build" });
+    expect(handle.run).toEqual(runningRun);
+    if (handle.dismiss === undefined) throw new Error("Expected a dismissible handle");
+    const dismissed = handle.dismiss();
+    expect(request).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(25);
 
     await expect(handle.completed).resolves.toEqual(succeededRun);
-    const getRunCall = request.mock.calls.find(([operation]) => operation === "terminal.get-run");
-    expect(getRunCall?.slice(0, 2)).toEqual(["terminal.get-run", { runId: "run1" }]);
-    expect(getRunCall?.[2]?.signal).toBeInstanceOf(AbortSignal);
+    await expect(dismissed).resolves.toBeUndefined();
+    expect(request.mock.calls.slice(1).map((call) => call.slice(0, 2))).toEqual([
+      ["terminal.get-run", { runId: "run1" }],
+      ["terminal.dismiss-run", { runId: "run1", dismissalToken: "private-token" }],
+    ]);
+    expect(request.mock.calls[2]?.[2]?.signal).toBe(request.mock.calls[0]?.[2]?.signal);
   });
 
   it("rejects completion when a known command run disappears instead of polling forever", async () => {
@@ -342,7 +352,7 @@ function peer(request: NonNullable<PluginPeer["request"]>): PluginPeer {
   return { request };
 }
 
-function runJson(run: AnyTerminalCommandRun): JsonValue {
+function runJson(run: AnyTerminalCommandRun): JsonObject {
   return {
     id: run.id,
     origin: run.origin,
