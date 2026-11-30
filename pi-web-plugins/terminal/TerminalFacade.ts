@@ -11,6 +11,7 @@ import type {
   PluginCapability,
   PluginPeer,
   WorkspacePanelTerminal,
+  WorkspaceTerminalCommandRunHandle,
   WorkspaceTerminalCommandInput,
 } from "@jmfederico/pi-web/plugin-api";
 import { TerminalPeerClient, parseTerminalCommandRun, type TerminalCommandRunFilter } from "./terminalProtocol";
@@ -122,20 +123,31 @@ export class TerminalFacade implements RequiredTerminalBrowserFacadeV1 {
     origin: string,
     mapRun: (value: unknown) => Run,
     open: (terminalId?: string) => void,
-  ): { open(options?: { terminalId?: string | undefined }): void; runCommand(input: WorkspaceTerminalCommandInput): Promise<TerminalCommandRunHandle<Run>> } {
+  ) {
     return Object.freeze({
       open: (options?: { terminalId?: string | undefined }) => {
         throwIfAborted(this.lifetime.signal);
         open(options?.terminalId);
       },
-      runCommand: async (input: WorkspaceTerminalCommandInput): Promise<TerminalCommandRunHandle<Run>> => {
-        throwIfAborted(this.lifetime.signal);
-        const run = mapRun(await client.runCommand(origin, input, this.lifetime.signal));
-        throwIfAborted(this.lifetime.signal);
+      runCommand: async (input: WorkspaceTerminalCommandInput) => {
+        const signal = this.lifetime.signal;
+        throwIfAborted(signal);
+        const { run: result, dismissalToken } = await client.runCommand(origin, input, signal);
+        const run = mapRun(result);
+        throwIfAborted(signal);
         if (input.open === true) open(run.terminalId);
+        const runId = run.id;
+        const completed = waitForCommandRunCompletion(run, client, this.pollIntervalMs, this.setTimer, this.clearTimer, signal, mapRun);
         return Object.freeze({
           run,
-          completed: waitForCommandRunCompletion(run, client, this.pollIntervalMs, this.setTimer, this.clearTimer, this.lifetime.signal, mapRun),
+          completed,
+          ...(dismissalToken === undefined ? {} : {
+            async dismiss(): Promise<void> {
+              await completed;
+              throwIfAborted(signal);
+              await client.dismissCommandRun(runId, dismissalToken, signal);
+            },
+          }),
         });
       },
     });
@@ -256,7 +268,14 @@ function snapshotTerminalBrowserFacade(value: unknown): RequiredTerminalBrowserF
       if (!isTerminalCapability(terminal)) throw new Error("Terminal browser facade returned an invalid workspace terminal");
       return Object.freeze({
         open(options?: { terminalId?: string | undefined }): void { terminal.open(options); },
-        runCommand: async (input: WorkspaceTerminalCommandInput) => snapshotRunHandle(await terminal.runCommand(input), parseWorkspaceCommandRun),
+        runCommand: async (input: WorkspaceTerminalCommandInput): Promise<WorkspaceTerminalCommandRunHandle> => {
+          const handle = await terminal.runCommand(input);
+          const dismiss = "dismiss" in handle && typeof handle.dismiss === "function" ? handle.dismiss.bind(handle) : undefined;
+          return Object.freeze({
+            ...snapshotRunHandle(handle, parseWorkspaceCommandRun),
+            ...(dismiss === undefined ? {} : { dismiss }),
+          });
+        },
       });
     },
     ...(typeof createMaintenanceTerminal !== "function" ? {} : {

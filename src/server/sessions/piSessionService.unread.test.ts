@@ -207,6 +207,39 @@ describe("PiSessionService daemon-owned unread state", () => {
     }
   });
 
+  it("keeps an idle session read after renaming it", async () => {
+    const fake = fakeRuntime("session-1");
+    const service = new PiSessionService(new CapturingSessionEventHub(), {
+      agentDir: TEST_AGENT_DIR,
+      modelRuntime: testModelRuntime,
+      createAgentRuntime: runtimeCreator(fake.runtime),
+      sessionManager: sessionGateway([sessionRecord("session-1")]),
+      archiveStore: emptyArchiveStore(),
+      heartbeatIntervalMs: 60_000,
+      unreadStore: new SessionUnreadStore({ createCatalogId: () => "catalog-test" }),
+    });
+
+    try {
+      const ref = sessionRef("session-1");
+      await service.status(ref);
+      completeRuntimeWork(fake);
+      const completed = await service.unreadCatalog();
+      const read = await service.acknowledgeUnread(ref.id, {
+        cwd: WORKSPACE_CWD,
+        catalogId: completed.catalogId,
+        throughCompletionOrder: completed.sessions[0]?.completionOrder ?? 0,
+      });
+      expect(read.sessions).toEqual([]);
+
+      await service.setSessionName(ref, "Release notes");
+
+      expect(await service.unreadCatalog()).toEqual(read);
+      expect(fake.session.sessionName).toBe("Release notes");
+    } finally {
+      await service.dispose();
+    }
+  });
+
   it("tracks service-owned activity even while runtime status flags look idle", async () => {
     const unreadStore = new SessionUnreadStore({ createCatalogId: () => "catalog-test" });
     const fake = fakeRuntime("session-1");

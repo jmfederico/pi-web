@@ -15,8 +15,8 @@ export interface PluginLocalization extends LocalizationReader {
     /** Attach live language/catalog updates to a Lit host. */
     controller(host: ReactiveControllerHost): ReactiveController;
 }
-import type { DeleteWorkspaceFileResponse, FileContentResponse, FileTreeResponse, MachineKind, PluginBackend, PluginPeer, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, PiWebStatusResponse, PluginCapability, PluginCapabilityProvision, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, WorkspaceProviderMetadata, WorkspaceRemovalPresentation, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse } from "./shared/pluginApiTypes.js";
-export type { FileContentMediaType, FileContentResponse, FileTreeEntry, FileTreeResponse, JsonObject, JsonPrimitive, JsonValue, PluginBackend, PluginBackendScope, PluginPeer, PluginPeerRequestOptions, PluginPeerChannelOptions, PluginPeerChannelClose, PluginPeerChannel, MachineKind, PiWebComponentStatus, PiWebRuntimeIdentity, PiWebDockerMode, PiWebInstallationInfo, PiWebInstallationKind, PiWebReleaseStatus, PiWebServiceComponent, PiWebStatusMessage, PiWebStatusResponse, PiWebStatusSeverity, PiWebVersionResponse, PluginCapability, PluginCapabilityProvision, SessionUiMetadata, AnyTerminalCommandRun, MaintenanceTerminalCommandRun, TerminalCommandRun, TerminalCommandRunHandle, TerminalCommandRunStatus, WorkspaceProviderCapabilities, WorkspaceProviderMetadata, WorkspaceRemovalPresentation, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse, DeleteWorkspaceFileResponse, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, } from "./shared/pluginApiTypes.js";
+import type { DeleteWorkspaceDirectoryOptions, DeleteWorkspaceFileResponse, FileContentResponse, FileTreeResponse, MachineKind, PluginBackend, PluginPeer, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, PiWebStatusResponse, PluginCapability, PluginCapabilityProvision, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, WorkspaceTerminalCommandRunHandle, WorkspaceProviderMetadata, WorkspaceRemovalPresentation, WorkspaceTreeMetadataMode, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse } from "./shared/pluginApiTypes.js";
+export type { FileContentMediaType, FileContentResponse, FileTreeEntry, FileTreeResponse, JsonObject, JsonPrimitive, JsonValue, PluginBackend, PluginBackendScope, PluginPeer, PluginPeerRequestOptions, PluginPeerChannelOptions, PluginPeerChannelClose, PluginPeerChannel, MachineKind, PiWebComponentStatus, PiWebRuntimeIdentity, PiWebDockerMode, PiWebInstallationInfo, PiWebInstallationKind, PiWebReleaseStatus, PiWebServiceComponent, PiWebStatusMessage, PiWebStatusResponse, PiWebStatusSeverity, PiWebVersionResponse, PluginCapability, PluginCapabilityProvision, SessionUiMetadata, AnyTerminalCommandRun, MaintenanceTerminalCommandRun, TerminalCommandRun, TerminalCommandRunHandle, WorkspaceTerminalCommandRunHandle, TerminalCommandRunStatus, WorkspaceProviderCapabilities, WorkspaceProviderMetadata, WorkspaceRemovalPresentation, WorkspaceTreeMetadataMode, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse, DeleteWorkspaceDirectoryOptions, DeleteWorkspaceFileResponse, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, } from "./shared/pluginApiTypes.js";
 export type { PluginCatalogV1, PluginCatalogProject, PluginCatalogWorkspace, PluginSessionSnapshot, PluginWorkspaceSelection, PluginSessionSelection, PluginCatalogReadOptions } from "./shared/pluginCatalogTypes.js";
 import type { PluginCatalogV1 } from "./shared/pluginCatalogTypes.js";
 export type { PluginSessionLifecycleV1, PluginSessionLifecycleV2, PluginSessionLifecycleState, PluginSessionLifecycleOptions } from "./shared/pluginSessionLifecycleTypes.js";
@@ -454,6 +454,11 @@ export interface PluginProjects {
     listProjects(): Promise<readonly PluginProject[]>;
     /** Suggest directories matching a path query using the host's project picker rules. */
     suggestDirectories(query: string): Promise<readonly PluginProjectDirectorySuggestion[]>;
+    /** Parent folder resolved on this machine. A suggestion is not a saved convention. Absent on older hosts. */
+    getWorktreeFolder?(projectId: string): Promise<{
+        readonly path: string;
+        readonly configured: boolean;
+    }>;
 }
 /** Selected conversation snapshot, scoped to PluginRuntimeState.selectedMachine. */
 export interface PluginSelectedSession {
@@ -618,6 +623,8 @@ export interface PluginRuntimeContext {
     /** Invalidate plugin workspace-panel data for the selected workspace, optionally targeting one qualified panel id. */
     refreshWorkspacePanels: (panelId?: QualifiedContributionId) => void | Promise<void>;
     refreshAppData: () => void | Promise<void>;
+    /** Re-list the project captured by this context on its machine without navigating. Absent on older hosts. */
+    refreshProjectWorkspaces?: () => void | Promise<void>;
     /** Force a fresh PI WEB release check on the selected machine. Optional for compatibility with older hosts. */
     checkForPiWebUpdates?: () => void | Promise<void>;
     reloadPage: () => void;
@@ -704,6 +711,8 @@ export interface PluginAction {
     /** Former qualified action ids whose saved shortcut preference should still apply. */
     shortcutAliases?: QualifiedContributionId[];
     group?: string;
+    /** The first enabled workspace-create action also appears as a + in the Workspaces heading. */
+    placement?: "workspace-create";
     enabled?: (context: PluginRuntimeContext) => boolean;
     /** Explain why a disabled action is visible but unavailable. */
     disabledReason?: (context: PluginRuntimeContext) => string | undefined;
@@ -721,6 +730,8 @@ export interface Workspace {
 }
 export interface WorkspaceFileRequestOptions {
     readonly signal?: AbortSignal;
+    /** Directory listing detail. `none` skips per-entry size and modification time. */
+    readonly metadata?: WorkspaceTreeMetadataMode;
 }
 export interface WorkspaceFileReferenceOptions {
     /** Opaque cache discriminator, such as the file's modified time. */
@@ -769,6 +780,10 @@ export interface WorkspaceFilesCapabilityV1 extends WorkspaceFiles {
     readonly maxInlinePreviewBytes: number;
     readFile(path: string, options?: WorkspaceFileRequestOptions): Promise<FileContentResponse>;
     listFiles(path: string, options?: WorkspaceFileRequestOptions): Promise<FileTreeResponse>;
+    /** Delete an empty workspace directory, or opt in to removing its contents with `recursive: true`.
+     *  The workspace root is refused. Symlinks are unlinked without deleting their targets.
+     *  A missing entry returns `{ existed: false }`. Feature-detect on older hosts. */
+    deleteDirectory?(path: string, options?: DeleteWorkspaceDirectoryOptions): Promise<DeleteWorkspaceFileResponse>;
     /** Return a browser-ready URL already resolved by the host for this deployment and machine. */
     previewUrl(path: string, options?: WorkspaceFileReferenceOptions): string;
     /** Return a browser-ready download URL already resolved by the host for this deployment and machine. */
@@ -804,7 +819,7 @@ export interface WorkspacePanelTerminal {
     open(options?: {
         terminalId?: string | undefined;
     }): void;
-    runCommand(input: WorkspaceTerminalCommandInput): Promise<TerminalCommandRunHandle>;
+    runCommand(input: WorkspaceTerminalCommandInput): Promise<WorkspaceTerminalCommandRunHandle>;
 }
 export interface MaintenanceTerminal {
     open(options?: {
@@ -818,6 +833,10 @@ export interface WorkspacePanelNavigationV1 {
     readonly contributionId: QualifiedContributionId;
     readonly query: Readonly<Record<string, string | readonly string[]>>;
     set(key: string, value: ContributionQueryValue | undefined | null, options?: {
+        replace?: boolean | undefined;
+    }): void;
+    /** Update several local keys in one history entry. Null or undefined removes a key. Omitted by older hosts. */
+    patch?(values: Readonly<Record<string, ContributionQueryValue | undefined | null>>, options?: {
         replace?: boolean | undefined;
     }): void;
 }
@@ -841,7 +860,7 @@ export interface ApplicationPanelContext {
     terminal?: WorkspacePanelTerminal;
     /** Runs on this machine in PI WEB's maintenance directory, independent of workspace selection. Omitted by older hosts. */
     maintenanceTerminal?: MaintenanceTerminal;
-    /** Contribution-scoped workspace queries; present only when a workspace is selected. */
+    /** Contribution-scoped query state. Without a workspace, present for the selected or default panel. Older hosts require a workspace. */
     navigation?: WorkspacePanelNavigationV1;
     navigate: PluginNavigate;
     prompt: PluginPromptEditor;

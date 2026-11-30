@@ -135,7 +135,7 @@ describe("workspace sidebar styling contract", () => {
     expect(row.getAttribute("data-busy")).toBe("false");
     expect(row.getAttribute("data-unread")).toBe("false");
 
-    list.deletingWorkspaceIds = [first.id];
+    list.workspaceRemovalStatuses = new Map([[first.id, "removing"]]);
     await list.updateComplete;
     expect(row.getAttribute("data-busy")).toBe("true");
     expect(row.getAttribute("data-activity")).toBe("terminal");
@@ -143,7 +143,7 @@ describe("workspace sidebar styling contract", () => {
     await list.updateComplete;
     expect(row.getAttribute("data-activity")).toBe("idle");
     expect(row.getAttribute("data-busy")).toBe("true");
-    list.deletingWorkspaceIds = [];
+    list.workspaceRemovalStatuses = new Map();
     await list.updateComplete;
     expect(row.getAttribute("data-activity")).toBe("idle");
     expect(row.getAttribute("data-busy")).toBe("false");
@@ -324,6 +324,33 @@ function workspacePointer(target: Element, type: string, clientY: number): void 
 }
 
 describe("workspace-list removal actions", () => {
+  it("keeps output available after failure and lets the user retry without selecting the row", async () => {
+    const target = workspace("feature", { isMain: false, removal: {
+      actionLabel: "Delete workspace", confirmation: "Delete workspace?", precondition: "v1.token",
+    } });
+    const list = await mountWorkspaceList([target]);
+    list.onSelect = vi.fn();
+    list.onViewRemovalOutput = vi.fn();
+    list.workspaceRemovalStatuses = new Map([[target.id, "removing"]]);
+    openMenu(list, target.label);
+    await expectTrustLoaded(list, true);
+    const row = rowFor(list, target.label);
+    const remove = row.querySelector<HTMLButtonElement>(".workspace-menu-actions .danger");
+    expect(remove?.disabled).toBe(true);
+
+    list.workspaceRemovalStatuses = new Map([[target.id, "failed"]]);
+    await list.updateComplete;
+    expect(row.querySelector(".workspace-status[role=status]")?.textContent).toContain("failed");
+    expect(remove?.disabled).toBe(false);
+    const viewOutput = [...row.querySelectorAll<HTMLButtonElement>(".workspace-menu-actions button")]
+      .find((button) => button.textContent === "View output");
+    if (viewOutput === undefined) throw new Error("Expected an action to view removal output");
+    viewOutput.click();
+    await list.updateComplete;
+    expect(list.onViewRemovalOutput).toHaveBeenCalledExactlyOnceWith(target);
+    expect(list.onSelect).not.toHaveBeenCalled();
+    expect(row.querySelector("[popover]")).toBeNull();
+  });
   it("updates the open Git removal action live and preserves its callback target", async () => {
     const removable = workspace("review", { isMain: false, removal: {
       actionLabel: "Delete workspace", confirmation: "Raw Git fallback", precondition: "v1.token",

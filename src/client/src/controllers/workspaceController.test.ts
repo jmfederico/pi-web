@@ -831,6 +831,22 @@ describe("WorkspaceController.refreshSelectedProjectTopology", () => {
     expect(test.clearActiveSession).not.toHaveBeenCalled();
   });
 
+  it("does not leave a selected workspace that exists despite a completed removal run", async () => {
+    const repo = project("p1", "/repo");
+    const main = workspace(repo.id, repo.path, { isMain: true });
+    const recreated = workspace(repo.id, "/repo-feature");
+    const navigateToWorkspace = vi.fn().mockResolvedValue(true);
+    const test = harness({
+      projects: [repo], selectedProject: repo, selectedWorkspace: recreated,
+      workspaces: [main, recreated], workspacesByProjectId: { [repo.id]: [main, recreated] },
+    }, vi.fn().mockResolvedValue([main, recreated]), { navigateToWorkspace });
+
+    await test.controller.refreshAfterWorkspaceDeleted(repo.id, recreated.id);
+
+    expect(test.state().selectedWorkspace).toBe(recreated);
+    expect(navigateToWorkspace).not.toHaveBeenCalled();
+  });
+
   it("publishes the fallback workspace before route reconciliation selects it", async () => {
     const repo = project("p1", "/repo");
     const main = workspace(repo.id, repo.path, { isMain: true });

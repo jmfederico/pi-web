@@ -179,9 +179,11 @@ export const listStyles = css`
   .action-name { display: -webkit-box; max-height: 2.5em; overflow: hidden; overflow-wrap: anywhere; line-height: 1.25; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .action-row:not(.selected):hover .action-main { background: var(--pi-surface-hover); }
   .workspace-row .action-main { border-radius: 8px 0 0 8px; }
-  .workspace-primary { min-width: 0; display: flex; align-items: baseline; gap: 6px; }
+  .workspace-primary { min-width: 0; display: flex; align-items: baseline; }
   .workspace-primary-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .workspace-status { flex: 0 0 auto; color: var(--pi-warning); font-size: 12px; }
+  .workspace-status:not(:empty) { margin-inline-start: 6px; }
+  .workspace-status--failed { color: var(--pi-danger); }
   .workspace-secondary { margin-top: 3px; }
   .tree-marker { color: var(--pi-dim); margin-right: 5px; }
   .badge { display: inline-block; margin-left: 5px; border: 1px solid var(--pi-border); border-radius: 999px; color: var(--pi-muted); padding: 0 5px; font-size: 11px; font-weight: 400; }

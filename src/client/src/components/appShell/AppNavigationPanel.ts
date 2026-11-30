@@ -8,6 +8,7 @@ import type { NavigationSectionMeasurement } from "./NavigationSectionResizeHand
 import "./NavigationSectionResizeHandle";
 import { customElement, property, query, state } from "lit/decorators.js";
 import type { Machine, MachineHealth, Project, SessionActivity, SessionInfo, SessionStatus, Workspace } from "../../api";
+import type { WorkspaceRemovalStatuses } from "../../workspaceDeletion";
 import type { MachineStatusSnapshot } from "../../../../shared/machineStatus";
 import type { SessionLabelItem, WorkspaceLabelItem } from "../../plugins/types";
 import { selectedMachineId } from "../../controllers/types";
@@ -40,6 +41,7 @@ export class AppNavigationPanel extends LitElement {
   @property({ attribute: false }) projects: Project[] = [];
   @property({ attribute: false }) selectedProject?: Project;
   @property({ type: Boolean }) workspaceSelectionVisible = true;
+  @property({ attribute: false }) createWorkspaceAction?: Pick<import("../../actions").AppAction, "title" | "run">;
   @property({ attribute: false }) workspaces: Workspace[] = [];
   @property({ attribute: false }) selectedWorkspace?: Workspace;
   @property({ attribute: false }) sessions: SessionInfo[] = [];
@@ -51,7 +53,7 @@ export class AppNavigationPanel extends LitElement {
   @property({ attribute: false }) sessionStatuses: Record<string, SessionStatus> = {};
   @property({ attribute: false }) sendingPrompts: Record<string, true> = {};
   @property({ attribute: false }) unreadSessionIds: ReadonlySet<string> = new Set();
-  @property({ attribute: false }) deletingWorkspaceIds: string[] = [];
+  @property({ attribute: false }) workspaceRemovalStatuses: WorkspaceRemovalStatuses = new Map();
   // Unlike event callbacks, this provider affects rendered content; replacements
   // must remain reactive inputs to WorkspaceList.
   @property({ attribute: false }) workspaceLabelItems: (workspace: Workspace) => WorkspaceLabelItem[] = () => [];
@@ -72,7 +74,7 @@ export class AppNavigationPanel extends LitElement {
   @property({ attribute: false }) onToggleWorkspaces?: () => void;
   @property({ attribute: false }) onToggleSessions?: () => void;
   @property({ attribute: false }) onSelectProject?: (project: Project) => void | Promise<void>;
-  @property({ attribute: false }) onRenameProject?: (project: Project) => void;
+  @property({ attribute: false }) onProjectSettings?: (project: Project) => void;
   @property({ attribute: false }) onCloseProject?: (project: Project) => void | Promise<void>;
   @property({ attribute: false }) onMoveProject?: (project: Project, direction: -1 | 1) => void;
   @property({ attribute: false }) onReorderProject?: (project: Project, neighbor: Project, position: "before" | "after") => void;
@@ -84,8 +86,10 @@ export class AppNavigationPanel extends LitElement {
   @property({ attribute: false }) onReorderSessionPin?: ((session: SessionInfo, neighbor: SessionInfo, position: "before" | "after") => void) | undefined;
   @property({ attribute: false }) onSelectWorkspace?: (workspace: Workspace) => void | Promise<void>;
   @property({ attribute: false }) onDeleteWorkspace?: (workspace: Workspace) => void | Promise<void>;
+  @property({ attribute: false }) onViewWorkspaceRemovalOutput?: (workspace: Workspace) => void;
   @property({ attribute: false }) onStartSession?: () => void | Promise<void>;
   @property({ attribute: false }) onSelectSession?: (session: SessionInfo) => void | Promise<void>;
+  @property({ attribute: false }) onRenameSession?: (session: SessionInfo) => void;
   @property({ attribute: false }) onArchiveSession?: (session: SessionInfo) => void | Promise<void>;
   @property({ attribute: false }) onArchiveSessionWithDescendants?: (session: SessionInfo) => void | Promise<void>;
   @property({ attribute: false }) onArchiveSessions?: (sessions: SessionInfo[]) => void | Promise<void>;
@@ -171,7 +175,7 @@ export class AppNavigationPanel extends LitElement {
   private readonly childCallbacks = {
     toggleProjects: () => { this.onToggleProjects?.(); },
     selectProject: (project: Project) => this.onSelectProject?.(project),
-    renameProject: (project: Project) => { this.onRenameProject?.(project); },
+    projectSettings: (project: Project) => { this.onProjectSettings?.(project); },
     closeProject: (project: Project) => this.onCloseProject?.(project),
     moveProject: (project: Project, direction: -1 | 1) => this.onMoveProject?.(project, direction),
     reorderProject: (project: Project, neighbor: Project, position: "before" | "after") => this.onReorderProject?.(project, neighbor, position),
@@ -184,10 +188,12 @@ export class AppNavigationPanel extends LitElement {
     toggleWorkspaces: () => { this.onToggleWorkspaces?.(); },
     selectWorkspace: (workspace: Workspace) => this.onSelectWorkspace?.(workspace),
     deleteWorkspace: (workspace: Workspace) => this.onDeleteWorkspace?.(workspace),
+    viewWorkspaceRemovalOutput: (workspace: Workspace) => this.onViewWorkspaceRemovalOutput?.(workspace),
     toggleSessions: () => { this.onToggleSessions?.(); },
     archivedCollapsed: () => this.onArchivedCollapsed?.(),
     startSession: () => this.onStartSession?.(),
     selectSession: (session: SessionInfo) => this.onSelectSession?.(session),
+    renameSession: (session: SessionInfo) => { this.onRenameSession?.(session); },
     archiveSession: (session: SessionInfo) => this.onArchiveSession?.(session),
     archiveSessionWithDescendants: (session: SessionInfo) => this.onArchiveSessionWithDescendants?.(session),
     archiveSessions: (sessions: SessionInfo[]) => this.onArchiveSessions?.(sessions),
@@ -265,7 +271,7 @@ export class AppNavigationPanel extends LitElement {
         .collapsed=${this.projectsCollapsed}
         .onToggleCollapsed=${this.childCallbacks.toggleProjects}
         .onSelect=${this.childCallbacks.selectProject}
-        .onRename=${this.onRenameProject === undefined ? undefined : this.childCallbacks.renameProject}
+        .onProjectSettings=${this.onProjectSettings === undefined ? undefined : this.childCallbacks.projectSettings}
         .onClose=${this.childCallbacks.closeProject}
         .onMove=${this.childCallbacks.moveProject}
         .onReorder=${this.onReorderProject === undefined ? undefined : this.childCallbacks.reorderProject}
@@ -279,17 +285,19 @@ export class AppNavigationPanel extends LitElement {
         style=${styleMap(this.sectionSizeStyle("workspaces"))}
         ?data-manual-size=${!this.compact && this.sectionSizes.height("workspaces") !== undefined}
         .workspaces=${this.workspaces}
+        .createAction=${this.createWorkspaceAction}
         .projectId=${this.selectedProject?.id ?? ""}
         .selected=${this.selectedWorkspace}
         .machineId=${this.selectedMachine?.id ?? "local"}
         .statusSnapshot=${this.selectedMachineStatusSnapshot()}
-        .deletingWorkspaceIds=${this.deletingWorkspaceIds}
+        .workspaceRemovalStatuses=${this.workspaceRemovalStatuses}
         .collapsible=${this.collapsible}
         .collapsed=${this.workspacesCollapsed}
         .workspaceLabelItems=${this.workspaceLabelItems}
         .onToggleCollapsed=${this.childCallbacks.toggleWorkspaces}
         .onSelect=${this.childCallbacks.selectWorkspace}
         .onDelete=${this.childCallbacks.deleteWorkspace}
+        .onViewRemovalOutput=${this.onViewWorkspaceRemovalOutput === undefined ? undefined : this.childCallbacks.viewWorkspaceRemovalOutput}
         .onMove=${this.childCallbacks.moveWorkspace}
         .onReorder=${this.onReorderWorkspace === undefined ? undefined : this.childCallbacks.reorderWorkspace}
         .onFocusPreviousSection=${this.childCallbacks.previousFromWorkspaces}
@@ -323,6 +331,7 @@ export class AppNavigationPanel extends LitElement {
         .onArchivedCollapsed=${this.childCallbacks.archivedCollapsed}
         .onStart=${this.childCallbacks.startSession}
         .onSelect=${this.childCallbacks.selectSession}
+        .onRename=${this.onRenameSession === undefined ? undefined : this.childCallbacks.renameSession}
         .onArchive=${this.childCallbacks.archiveSession}
         .onArchiveWithDescendants=${this.childCallbacks.archiveSessionWithDescendants}
         .onArchiveMany=${this.childCallbacks.archiveSessions}

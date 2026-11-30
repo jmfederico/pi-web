@@ -4,6 +4,8 @@ This optional plugin is in beta.
 
 Schedule agent work from an ordinary PI WEB conversation. At each due time, the plugin starts a normal conversation in the chosen workspace and records the dispatch. Use the read-only **Scheduled tasks (beta)** tab to review schedules and execution history; ask an agent to make changes.
 
+The dashboard URL remembers your view, selected task, history filters, and page. Reload the tab or use your browser’s Back and Forward buttons to return to that position.
+
 This is separate from [Workspace Tasks](plugins.md#workspace-tasks), which runs project commands in terminals from `.pi-web/tasks.json`.
 
 ## Install and enable
@@ -113,14 +115,14 @@ This is an instruction for the agent, not a scheduler rule. Reporting `completed
 
 ## Read-only dashboard
 
-The **Scheduled tasks** tab opens a read-only overview grouped by what needs review:
+The **Scheduled tasks** tab shows each task’s project, workspace, next scheduled run, and latest recorded outcome. **All tasks** shows tasks across the selected machine. Choose **Current project** or **Current workspace** to narrow the list to your current PI WEB selection. A confirmed launch with no report shows **No outcome reported**; that does not mean the conversation is still running.
 
-- **Needs attention:** non-archived tasks whose latest execution is `failed`, `errored`, or `uncertain`. The tab badge counts these tasks on the selected machine and refreshes even when the dashboard is closed. It disappears when none need attention.
-- **Recent results:** up to five non-archived tasks whose latest run reported completion, ordered by run creation time, not completion time.
-- **Up next:** up to five active, unpaused, non-archived tasks with a next due time, soonest first.
-- **Awaiting an outcome:** executions marked `dispatching` or `dispatched`. This does not mean their conversations are still running; status is never inferred from session activity.
+- **Needs attention** shows tasks that could not start, whose start was not confirmed, or whose agent reported a problem on the latest run. The tab badge counts these non-archived tasks on the selected machine, even when the tab is closed.
+- **Tasks** shows the other current tasks, with upcoming runs first. **Archived tasks** is collapsed by default.
 
-The collapsed **All tasks** section contains every task, including paused and archived tasks. Overview cards show shortened reports. Select a task to open its dedicated detail view with the full report, next due time, paginated execution history, and available conversation links. Native **Technical details** disclosures hold exact schedules, timezones, target IDs, execution revisions, session IDs, and diagnostics. Open the separate **All history** view on demand to browse history across tasks.
+Use **Tasks** for upcoming schedules and **Run history** to browse recorded runs across tasks. Both lists share the project/workspace scope. Run history shows 20 runs at a time, newest first. Use **Older runs** and **Newer runs**, or narrow the entire history by date and outcome. Dates include both endpoints and use your browser’s time zone. A scoped history includes runs recorded for that project or workspace, even if the task has since moved.
+
+Select a task name in either list to see its current schedule and its run history. Go back to resume browsing the list you came from. Short reports appear inline; longer reports have a preview and a **Full report** disclosure. **Run details** contains the prompt used and technical details. **Open conversation** takes you to the exact session for follow-up.
 
 The dashboard has no task-editing controls. Its collapsed help directs you to ask an agent in a conversation to create, change, pause, reschedule, or archive tasks. Agents also support manual dispatch. Workspace Tasks' separate **Tasks** tab runs terminal commands; it does not manage these schedules.
 

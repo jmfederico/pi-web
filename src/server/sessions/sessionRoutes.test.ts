@@ -1076,6 +1076,32 @@ describe("session routes", () => {
     }
   });
 
+  it("renames a session through the name route and maps naming failures to a mutation error status", async () => {
+    const routeApp = Fastify({ logger: false });
+    await routeApp.register(fastifyWebsocket);
+    const eventHub = new SessionEventHub();
+    const routeService = new CapturingRouteSessionService();
+    registerSessionRoutes(routeApp, routeService, eventHub);
+
+    try {
+      const requestCwd = resolve("/repo");
+      const renameResponse = await routeApp.inject({ method: "POST", url: "/sessions/session-1/name", payload: { cwd: requestCwd, name: "  Release \n notes " } });
+
+      expect(renameResponse.statusCode).toBe(200);
+      expect(renameResponse.json()).toEqual({ accepted: true });
+      expect(routeService.setSessionNameCalls).toEqual([{ lookup: { id: "session-1", cwd: requestCwd }, name: "  Release \n notes " }]);
+
+      routeService.setSessionNameError = new Error("Session name cannot be empty");
+      const rejectedResponse = await routeApp.inject({ method: "POST", url: "/sessions/session-1/name", payload: { cwd: requestCwd } });
+
+      expect(rejectedResponse.statusCode).toBe(400);
+      expect(rejectedResponse.json()).toEqual({ error: "Session name cannot be empty" });
+    } finally {
+      await routeService.dispose();
+      await routeApp.close();
+    }
+  });
+
   it("projects images only on explicit reference opt-in for messages and both snapshots", async () => {
     const routeApp = Fastify({ logger: false });
     await routeApp.register(fastifyWebsocket);
@@ -1467,6 +1493,8 @@ class CapturingRouteSessionService implements SessionRouteService {
   }
   readonly calls: unknown[] = [];
   readonly reloadCalls: SessionRouteRef[] = [];
+  readonly setSessionNameCalls: { lookup: SessionRouteRef; name: unknown }[] = [];
+  setSessionNameError: Error | undefined;
   readonly clearQueueCalls: SessionRouteRef[] = [];
   readonly dismissWarningCalls: { lookup: SessionRouteRef; dismissId: string }[] = [];
   readonly notificationInboxCalls: SessionRef[] = [];
@@ -1547,6 +1575,12 @@ class CapturingRouteSessionService implements SessionRouteService {
   reload(lookup: SessionRouteRef): Promise<void> {
     this.reloadCalls.push(lookup);
     if (this.reloadError !== undefined) return Promise.reject(this.reloadError);
+    return Promise.resolve();
+  }
+
+  setSessionName(lookup: SessionRouteRef, name: unknown): Promise<void> {
+    this.setSessionNameCalls.push({ lookup, name });
+    if (this.setSessionNameError !== undefined) return Promise.reject(this.setSessionNameError);
     return Promise.resolve();
   }
 

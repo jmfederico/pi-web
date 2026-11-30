@@ -22,6 +22,7 @@ import {
 } from "./server-plugin.js";
 import { createDefaultPtyProvider } from "./ptyComposition.js";
 import { TerminalService } from "./terminalService.js";
+import type { PtyHandlers } from "./ptyProvider.js";
 
 const services: TerminalService[] = [];
 
@@ -47,6 +48,52 @@ describe("maintenance execution host boundary", () => {
     service.bindMaintenanceExecutionContext({ cwd: process.cwd(), env: {} });
     expect(() => { service.bindMaintenanceExecutionContext({ cwd: process.cwd(), env: {} }); }).toThrow("already bound");
   });
+});
+
+it("dismisses only the completed workspace run tied to the private start credential", async () => {
+  const children: PtyHandlers[] = [];
+  const service = new TerminalService({
+    kind: "node",
+    spawn(_options, handlers) {
+      children.push(handlers);
+      return { write: vi.fn(), resize: vi.fn(), dispose: vi.fn() };
+    },
+  });
+  services.push(service);
+  const peer = createTerminalPeer(service);
+  const request = (operation: string, input: JsonValue, workspaceId?: string) =>
+    backendRequest(peer, requestContext(operation, input, workspaceId));
+  const input = { origin: "same-plugin", title: "Probe", command: "true" };
+  const first = await request("terminal.run", { ...input, dismissible: true });
+  const second = await request("terminal.run", { ...input, dismissible: true });
+  const retained = await request("terminal.run", input);
+  const runId = jsonString(first, "id");
+  const terminalId = jsonString(first, "terminalId");
+  const claim = { runId, dismissalToken: jsonString(first, "dismissalToken") };
+  await expect(request("terminal.dismiss-run", claim)).rejects.toThrow("not completed");
+  for (const child of children) child.exit(1);
+
+  for (const other of [second, retained]) {
+    await expect(request("terminal.dismiss-run", { ...claim, runId: jsonString(other, "id"), origin: input.origin }))
+      .rejects.toThrow("not dismissible");
+  }
+  await expect(request("terminal.dismiss-run", { runId, origin: input.origin })).rejects.toThrow("dismissalToken");
+  await expect(request("terminal.dismiss-run", claim, "workspace-2")).rejects.toThrow("not dismissible");
+  await expect(request("terminal.get-run", { runId })).resolves.not.toHaveProperty("dismissalToken");
+  const history = await request("terminal.list-runs", null);
+  expect(JSON.stringify(history)).not.toContain("dismissalToken");
+  expect(retained).not.toHaveProperty("dismissalToken");
+
+  const channel = await peer.openChannel?.({ ...requestContext("terminal.attach", { terminalId }), send: vi.fn() });
+  await expect(request("terminal.dismiss-run", claim)).resolves.toEqual({ dismissed: true });
+  await expect(channel?.closed).resolves.toBeUndefined();
+  await expect(request("terminal.get-run", { runId })).resolves.toBeNull();
+  await expect(request("terminal.list-runs", null)).resolves.toMatchObject([
+    { id: jsonString(second, "id") }, { id: jsonString(retained, "id") },
+  ]);
+  await expect(request("terminal.list", null)).resolves.toMatchObject([
+    { id: jsonString(second, "terminalId") }, { id: jsonString(retained, "terminalId") },
+  ]);
 });
 
 describe.skipIf(process.platform === "win32")("Terminal peer server entry", () => {

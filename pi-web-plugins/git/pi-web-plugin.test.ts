@@ -31,6 +31,7 @@ afterEach(() => {
   window.localStorage.clear();
   window.history.replaceState({}, "", "/");
   document.body.replaceChildren();
+  restoreDocumentVisibility();
 });
 
 describe("bundled Git browser plugin", () => {
@@ -638,6 +639,81 @@ describe("bundled Git browser plugin", () => {
     render(null, container);
   });
 
+  it("stops polling while the tab is hidden and catches up when it becomes visible", async () => {
+    vi.useFakeTimers();
+    const backend = backendFixture();
+    const panel = requiredPanel(activate("git"));
+    const context = panelContext(backend.request);
+    const container = document.createElement("div");
+    document.body.append(container);
+    render(panel.render(context), container);
+    await settleBackend();
+    const statusCalls = () => backend.request.mock.calls.filter(([operation]) => operation === "status").length;
+    const afterFirstRender = statusCalls();
+
+    setDocumentVisibility("hidden");
+    await vi.advanceTimersByTimeAsync(24_000);
+    expect(statusCalls()).toBe(afterFirstRender);
+
+    setDocumentVisibility("visible");
+    await settleBackend();
+    expect(statusCalls()).toBe(afterFirstRender + 1);
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(statusCalls()).toBe(afterFirstRender + 2);
+
+    setDocumentVisibility("hidden");
+    render(null, container);
+  });
+
+  it.each(["visible", "hidden", "detached", "switched"])("handles a visibility resume during an in-flight diff (panel then %s)", async (next) => {
+    vi.useFakeTimers();
+    const backend = backendFixture();
+    const panel = requiredPanel(activate("git"));
+    const context = panelContext(backend.request);
+    const container = document.createElement("div");
+    document.body.append(container);
+    render(panel.render(context), container);
+    await settleBackend();
+    render(panel.render(context), container);
+    button(container, "src/main.ts").click();
+    await settleBackend();
+
+    const respond = backend.request.getMockImplementation();
+    if (respond === undefined) throw new Error("Expected backend implementation");
+    let release: () => void = () => { throw new Error("Expected pending request"); };
+    const pending = new Promise<void>((resolve) => { release = resolve; });
+    backend.request.mockClear();
+    backend.request.mockImplementationOnce(respond).mockImplementationOnce(async (operation, input) => {
+      await pending;
+      return respond(operation, input);
+    });
+    await vi.advanceTimersByTimeAsync(8_000);
+    const operations = () => backend.request.mock.calls.map(([operation]) => operation);
+    expect(operations()).toEqual(["status", "diff", "diff"]);
+
+    setDocumentVisibility("hidden");
+    backend.status.files.push(changedFile("added-while-hidden.ts"));
+    setDocumentVisibility("visible");
+    expect(operations()).toEqual(["status", "diff", "diff"]);
+    if (next === "hidden") setDocumentVisibility("hidden");
+    if (next === "detached") render(null, container);
+    const other = next === "switched" ? backendFixture() : undefined;
+    if (other !== undefined) {
+      render(panel.render(panelContext(other.request, { ...gitWorkspace, id: "workspace-2" })), container);
+      expect(other.request).toHaveBeenCalledWith("status", null);
+    }
+
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(operations().filter((operation) => operation === "status")).toHaveLength(next === "visible" ? 2 : 1);
+    if (other !== undefined) expect(other.request).toHaveBeenCalledOnce();
+    if (next === "visible") {
+      render(panel.render(context), container);
+      expect(findButton(container, "added-while-hidden.ts")).toBeDefined();
+    }
+    render(null, container);
+  });
+
   it("preserves a deep link when entering a fresh workspace after route initialization", async () => {
     window.history.replaceState({}, "", `/?project=${projectId}&workspace=${workspaceId}`);
     const panel = requiredPanel(activate("git"));
@@ -848,4 +924,21 @@ async function settleBackend(): Promise<void> {
 
 function isRecord(value: JsonValue): value is Readonly<Record<string, JsonValue>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** happy-dom exposes a read-only visibility state; tests drive it directly. */
+const originalVisibilityDescriptor = Object.getOwnPropertyDescriptor(Document.prototype, "visibilityState");
+
+function setDocumentVisibility(visibility: "hidden" | "visible"): void {
+  Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+  document.dispatchEvent(new Event("visibilitychange"));
+}
+
+function restoreDocumentVisibility(): void {
+  // The override is an own property on the document instance; removing it
+  // exposes the inherited getter again.
+  Reflect.deleteProperty(document, "visibilityState");
+  if (originalVisibilityDescriptor !== undefined) {
+    Object.defineProperty(Document.prototype, "visibilityState", originalVisibilityDescriptor);
+  }
 }

@@ -5,7 +5,16 @@ import { resolveWorkspacePathAccessTarget } from "./pathAccessPolicy.js";
 
 const MAX_ENTRIES = 1000;
 
-export async function listWorkspaceTree(rootPath: string, path: string | undefined, pathAccess?: PiWebPathAccessConfig): Promise<FileTreeResponse> {
+export interface WorkspaceTreeOptions {
+  /**
+   * Include per-entry size and modification time. Filling them costs one
+   * `lstat` per entry, so explorers that render names and types only can opt
+   * out and pay a single `readdir` per directory instead.
+   */
+  readonly metadata?: boolean;
+}
+
+export async function listWorkspaceTree(rootPath: string, path: string | undefined, pathAccess?: PiWebPathAccessConfig, options: WorkspaceTreeOptions = {}): Promise<FileTreeResponse> {
   const { target, displayPath } = await resolveWorkspacePathAccessTarget(rootPath, path, pathAccess);
   const stat = await lstat(target);
   if (!stat.isDirectory()) throw new Error("Path is not a directory");
@@ -16,11 +25,12 @@ export async function listWorkspaceTree(rootPath: string, path: string | undefin
     return a.name.localeCompare(b.name);
   });
   const selected = sorted.slice(0, MAX_ENTRIES);
+  const withMetadata = options.metadata !== false;
   const entries = await Promise.all(selected.map(async (entry): Promise<FileTreeEntry> => {
-    const absolute = join(target, entry.name);
     const childPath = appendRequestPath(displayPath, entry.name);
-    const childStat = await lstat(absolute);
     const type: FileTreeEntry["type"] = entry.isDirectory() ? "directory" : entry.isSymbolicLink() ? "symlink" : "file";
+    if (!withMetadata) return { name: entry.name, path: childPath, type };
+    const childStat = await lstat(join(target, entry.name));
     return { name: entry.name, path: childPath, type, size: childStat.size, modifiedAt: childStat.mtime.toISOString() };
   }));
 

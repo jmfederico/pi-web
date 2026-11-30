@@ -26,7 +26,7 @@ function activate(request = vi.fn<(operation: string, input: JsonValue, options?
   const requestRender = vi.fn();
   const context: ApplicationPanelContextV5 = {
     machine: { id: "captured-machine", name: "Machine", kind: "remote" }, state: {},
-    catalog: { version: 1, machineId: "captured-machine", projects: { list: vi.fn(), get: vi.fn() }, workspaces: { list: vi.fn(), get: vi.fn() }, sessions: { list: vi.fn(), get: vi.fn() } },
+    catalog: { version: 1, machineId: "captured-machine", projects: { list: () => Promise.resolve([]), get: vi.fn() }, workspaces: { list: () => Promise.resolve([]), get: vi.fn() }, sessions: { list: vi.fn(), get: vi.fn() } },
     backend: { machineId: "captured-machine", forScope }, navigate,
     host: { requestRender }, prompt: { insertText: vi.fn(), getText: () => "draft", getSelection: () => null },
   };
@@ -123,15 +123,12 @@ describe("Scheduled tasks dashboard", () => {
     expect(target.root.querySelector("script")).toBeNull();
     expect(target.root.querySelector(".run-warning, .result")).toBeNull();
     // A retained due timestamp is not an upcoming dispatch while the task is paused.
-    expect(target.root.querySelector('[aria-labelledby="upcoming-title"] article')).toBeNull();
-    expect(target.root.querySelector('[aria-labelledby="awaiting-title"] [data-status="dispatched"]')).not.toBeNull();
-    expect(target.root.querySelector('[aria-labelledby="results-title"]')).toBeNull();
-    expect(target.root.querySelector(".conversation, .summary")).toBeNull();
+    expect(target.root.querySelector(".task .next")?.textContent).toBe("Paused");
+    expect(target.root.querySelector('.task [data-status="dispatched"]')?.textContent).toBe("No outcome reported");
+    expect(target.root.querySelector(".task .summary")).toBeNull();
     target.mount({ ...target.context, state: { mainView: "workspace" } }); await target.element.updateComplete;
     expect(target.request).toHaveBeenCalledTimes(1);
-    button(target.root, `View task: ${task.name}`).click();
-    await vi.waitFor(() => { expect(target.root.querySelector(".history-entry")).not.toBeNull(); });
-    const link = target.root.querySelector<HTMLAnchorElement>("a.conversation");
+    const link = target.root.querySelector<HTMLAnchorElement>(".task a.conversation");
     if (!link) throw new Error("Missing conversation link");
     const destination = new URL(link.href);
     expect(Object.fromEntries(destination.searchParams)).toEqual({ machine: "captured-machine", project: "stored-project", workspace: "stored-workspace", session: "stored-conversation", view: "chat" });
@@ -141,6 +138,41 @@ describe("Scheduled tasks dashboard", () => {
     await vi.waitFor(() => { expect(target.navigate).toHaveBeenCalledExactlyOnceWith({ machineId: "captured-machine", projectId: "stored-project", workspaceId: "stored-workspace", sessionId: "stored-conversation", view: "chat" }); });
     expect(target.context.prompt.getText()).toBe("draft");
   });
+  it("keeps tasks and known names visible when a catalog request fails, and clears the notice after Refresh", async () => {
+    const target = setup();
+    const project = { id: task.projectId, name: "Reviews", path: "/reviews" };
+    vi.spyOn(target.context.catalog.projects, "list").mockResolvedValue([project]);
+    vi.spyOn(target.context.catalog.workspaces, "list")
+      .mockRejectedValueOnce(new Error("Catalog unavailable"))
+      .mockResolvedValueOnce([{ id: task.workspaceId, projectId: project.id, label: "Main", path: project.path, isMain: true }]);
+    await vi.waitFor(() => { expect(target.root.querySelector(".catalog-warning")?.textContent).toContain("Refresh"); });
+    expect(button(target.root, `View task: ${task.name}`).disabled).toBe(false);
+    expect(target.root.querySelector(".target-names")?.textContent).toBe("Reviews / Unknown workspace");
+    button(target.root, "Refresh").click();
+    await vi.waitFor(() => { expect(target.root.querySelector(".target-names")?.textContent).toBe("Reviews / Main"); });
+    expect(target.root.querySelector(".catalog-warning")).toBeNull();
+  });
+  it("follows workspace selection without reloading tasks, and falls back to all tasks when the selection is cleared", async () => {
+    const target = setup(); await ready(target);
+    expect(button(target.root, "Current project").disabled).toBe(true);
+    expect(button(target.root, "Current workspace").disabled).toBe(true);
+    const project = { id: task.projectId, name: "Reviews", path: "/reviews" };
+    const workspace = { id: task.workspaceId, projectId: project.id, label: "Main", path: project.path, isMain: true };
+    target.mount({ ...target.context, state: { selectedProject: project, selectedWorkspace: workspace } });
+    await target.element.updateComplete;
+    button(target.root, "Current workspace").click();
+    await target.element.updateComplete;
+    expect(target.root.querySelector(".target-names")?.textContent).toBe("Reviews / Main");
+    target.mount({ ...target.context, state: { selectedProject: project, selectedWorkspace: { ...workspace, id: "other-workspace" } } });
+    await target.element.updateComplete;
+    expect(target.root.querySelector(".task")).toBeNull();
+    expect(button(target.root, "Current workspace").getAttribute("aria-pressed")).toBe("true");
+    target.mount({ ...target.context, state: { selectedProject: project } });
+    await target.element.updateComplete;
+    expect(target.root.querySelector(".task")).not.toBeNull();
+    expect(button(target.root, "All tasks").getAttribute("aria-pressed")).toBe("true");
+    expect(target.request).toHaveBeenCalledExactlyOnceWith("overview", {}, expect.anything());
+  });
   it("opens full task reports and technical disclosures with lazy task-filtered, paginated history", async () => {
     const summary = `First line <script>\n${"Full report detail. ".repeat(40)}\nFinal finding <failure>`;
     const reported = { ...execution, status: "errored", dispatchError: "Diagnostic <failure>", latestReport: { summary } };
@@ -148,8 +180,9 @@ describe("Scheduled tasks dashboard", () => {
       ? { tasks: [{ ...task, latestExecution: reported }] }
       : { executions: [reported], nextOffset: 20 })));
     await ready(target);
-    expect(target.root.textContent).not.toContain(summary);
-    expect(target.root.querySelector(".summary, .conversation, .run-warning")).toBeNull();
+    expect(target.root.querySelector(".task .report-preview")?.textContent).toBe("First line <script>…");
+    expect(target.root.querySelector<HTMLDetailsElement>(".task details")?.open).toBe(false);
+    expect(target.root.querySelector(".task .run-warning")).toBeNull();
     button(target.root, `View task: ${task.name}`).click();
     await vi.waitFor(() => { expect(target.request).toHaveBeenCalledWith("history", { taskId: "task", limit: 20, offset: 0 }, expect.anything()); });
     await vi.waitFor(() => { expect(target.root.querySelector(".history-entry .summary")?.textContent).toBe(summary); });
@@ -166,12 +199,12 @@ describe("Scheduled tasks dashboard", () => {
     for (const value of [task.projectId, task.workspaceId, task.schedule.expression, task.timezone, execution.sessionId, "Diagnostic <failure>"]) {
       expect(runDetails.textContent).toContain(value);
     }
-    await vi.waitFor(() => { expect(button(target.root, "Next").disabled).toBe(false); });
-    expect(button(target.root, "Previous").disabled).toBe(true);
-    button(target.root, "Next").click();
+    await vi.waitFor(() => { expect(button(target.root, "Older runs").disabled).toBe(false); });
+    expect(button(target.root, "Newer runs").disabled).toBe(true);
+    button(target.root, "Older runs").click();
     await vi.waitFor(() => { expect(target.request).toHaveBeenCalledWith("history", { taskId: "task", limit: 20, offset: 20 }, expect.anything()); });
     await vi.waitFor(() => { expect(button(target.root, "Refresh").disabled).toBe(false); });
-    button(target.root, "Previous").click();
+    button(target.root, "Newer runs").click();
     await vi.waitFor(() => { expect(target.request.mock.calls.at(-1)?.[1]).toEqual({ taskId: "task", limit: 20, offset: 0 }); });
     await vi.waitFor(() => { expect(button(target.root, "Refresh").disabled).toBe(false); });
     target.request.mockImplementation((operation) => Promise.resolve(operation === "overview"
@@ -179,7 +212,7 @@ describe("Scheduled tasks dashboard", () => {
       : { executions: [{ ...execution, status: "completed", latestReport: { summary: "Corrected result" } }], nextOffset: null }));
     button(target.root, "Refresh").click();
     await vi.waitFor(() => { expect(target.root.querySelector('.history-entry [data-status="completed"]')).not.toBeNull(); });
-    expect(target.root.querySelector(".history-entry .summary")?.textContent).toBe("Corrected result");
+    expect(target.root.querySelector(".history-entry .report-preview")?.textContent).toBe("Corrected result");
     expect(target.root.querySelector(".pages")).toBeNull();
     expect(target.request.mock.calls.every(([operation]) => ["overview", "history"].includes(operation))).toBe(true);
   });
@@ -191,7 +224,7 @@ describe("Scheduled tasks dashboard", () => {
       ? { tasks: [{ ...configured, latestExecution: run }] }
       : { executions: [run], nextOffset: null })));
     await ready(target);
-    const result = target.root.querySelector('[aria-labelledby="results-title"] article');
+    const result = target.root.querySelector(".task");
     expect(result?.querySelector('[data-status="completed"]')).not.toBeNull();
     expect(result?.querySelector(".run-warning")).toBeNull();
     expect(result?.querySelector("details")).toBeNull();
@@ -236,6 +269,30 @@ describe("Scheduled tasks dashboard", () => {
     expect(target.request).toHaveBeenCalledWith("execution", { executionId: execution.id }, expect.anything());
     expect(target.root.querySelector("script")).toBeNull();
   });
+  it("keeps the current task prompt open and loaded while paging and filtering its runs", async () => {
+    const target = setup(); await ready(target);
+    button(target.root, `View task: ${task.name}`).click();
+    await vi.waitFor(() => { expect(button(target.root, "Older runs").disabled).toBe(false); });
+    const disclosure = target.root.querySelector<HTMLDetailsElement>(".detail-heading .prompt");
+    if (!disclosure) throw new Error("Missing current task prompt");
+    const pending = deferred();
+    target.request.mockImplementationOnce(() => pending.promise);
+    disclosure.open = true;
+    disclosure.dispatchEvent(new Event("toggle"));
+    const signal = target.request.mock.calls.at(-1)?.[2]?.signal;
+    expect(signal).toBeDefined();
+    button(target.root, "Older runs").click();
+    expect(signal?.aborted).toBe(false);
+    pending.resolve({ prompt: "Current instructions" });
+    await vi.waitFor(() => { expect(disclosure.querySelector(".prompt-text")?.textContent).toBe("Current instructions"); });
+    const outcome = target.root.querySelector<HTMLSelectElement>(".history-filters select");
+    if (!outcome) throw new Error("Missing outcome filter");
+    outcome.value = "completed";
+    outcome.dispatchEvent(new Event("change"));
+    await target.element.updateComplete;
+    expect(disclosure.open).toBe(true);
+    expect(disclosure.querySelector(".prompt-text")?.textContent).toBe("Current instructions");
+  });
   it("aborts a pending prompt when leaving details and rejects malformed prompt content", async () => {
     const target = setup(); await ready(target);
     button(target.root, `View task: ${task.name}`).click();
@@ -249,23 +306,52 @@ describe("Scheduled tasks dashboard", () => {
     const pending = deferred(); target.request.mockImplementationOnce(() => pending.promise);
     button(target.root, "Try again").click();
     const signal = target.request.mock.calls.at(-1)?.[2]?.signal;
-    button(target.root, "Overview").click();
+    button(target.root, "Back to tasks").click();
     expect(signal?.aborted).toBe(true);
     pending.resolve({ prompt: "Stale prompt" }); await pending.promise; await target.element.updateComplete;
     expect(target.root.textContent).not.toContain("Stale prompt");
   });
   it("opens global history on demand and returns to the overview without loading history again", async () => {
     const target = setup(); await ready(target);
-    button(target.root, "All history").click();
+    button(target.root, "Run history").click();
     await vi.waitFor(() => { expect(target.request).toHaveBeenCalledWith("history", { limit: 20, offset: 0 }, expect.anything()); });
     await vi.waitFor(() => { expect(target.root.querySelector(".history-entry")).not.toBeNull(); });
     expect(target.root.querySelector(".history-entry h3")?.textContent).toBe(task.name);
     const historyCalls = target.request.mock.calls.filter(([operation]) => operation === "history").length;
-    button(target.root, "Overview").click();
-    await vi.waitFor(() => { expect(target.root.querySelector('[aria-labelledby="awaiting-title"]')).not.toBeNull(); });
+    button(target.root, "Tasks").click();
+    await vi.waitFor(() => { expect(target.root.querySelector(".task")).not.toBeNull(); });
     expect(target.root.querySelector(".history-entry")).toBeNull();
     expect(target.request.mock.calls.at(-1)?.[0]).toBe("overview");
     expect(target.request.mock.calls.filter(([operation]) => operation === "history")).toHaveLength(historyCalls);
+  });
+  it("sends scope, inclusive local dates and outcome to the history backend, then reuses its snapshot for paging", async () => {
+    const target = setup(vi.fn((operation) => Promise.resolve(operation === "overview"
+      ? { tasks: [{ ...task, latestExecution: execution }] }
+      : { executions: [execution], nextOffset: 20, snapshot: 42 })));
+    target.mount({ ...target.context, state: {
+      selectedProject: { id: task.projectId, name: "Project", path: "/project" },
+      selectedWorkspace: { id: task.workspaceId, projectId: task.projectId, label: "Main", path: "/project", isMain: true },
+    } });
+    await ready(target);
+    button(target.root, "Current workspace").click();
+    button(target.root, "Run history").click();
+    await vi.waitFor(() => { expect(target.root.querySelector(".history-entry")).not.toBeNull(); });
+    const change = async (selector: string, value: string) => {
+      const input = target.root.querySelector(selector);
+      if (!(input instanceof HTMLInputElement) && !(input instanceof HTMLSelectElement)) throw new Error("Missing history filter");
+      input.value = value;
+      input.dispatchEvent(new Event("change"));
+      await target.element.updateComplete;
+    };
+    await change('input[type="date"]', "2026-10-01");
+    await change('.history-filters label:nth-of-type(2) input', "2026-10-01");
+    await change(".history-filters select", "completed");
+    const query = { projectId: task.projectId, workspaceId: task.workspaceId, status: "completed",
+      from: new Date(2026, 9, 1).toISOString(), before: new Date(2026, 9, 2).toISOString(), limit: 20 };
+    await vi.waitFor(() => { expect(target.request).toHaveBeenCalledWith("history", { ...query, offset: 0 }, expect.anything()); });
+    await vi.waitFor(() => { expect(button(target.root, "Older runs").disabled).toBe(false); });
+    button(target.root, "Older runs").click();
+    expect(target.request).toHaveBeenCalledWith("history", { ...query, offset: 20, snapshot: 42 }, expect.anything());
   });
   it("ignores an obsolete overview refresh after opening task details", async () => {
     const target = setup(); await ready(target);
@@ -290,7 +376,7 @@ describe("Scheduled tasks dashboard", () => {
     button(target.root, `View task: ${task.name}`).click();
     await target.element.updateComplete;
     const historySignal = target.request.mock.calls.find(([operation]) => operation === "history")?.[2]?.signal;
-    button(target.root, "Overview").click();
+    button(target.root, "Back to tasks").click();
     await vi.waitFor(() => { expect(button(target.root, "Refresh").disabled).toBe(false); });
     expect(historySignal?.aborted).toBe(true);
     stale.reject(new Error("Obsolete history failure"));

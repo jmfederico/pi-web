@@ -154,7 +154,19 @@ function terminalRequest(service: TerminalService, context: ServerPluginPeerRequ
       return terminalInfoJson(service.continue(scope, requireIdInput(context.input, context.operation, "terminalId")));
     case "terminal.run": {
       const input = requireObject(context.input, context.operation);
-      return commandRunJson(service.runCommand(parseRunCommand(scope, input)));
+      const options = parseRunCommand(scope, input);
+      if (input["dismissible"] === true) {
+        const { run, dismissalToken } = service.runDismissibleWorkspaceCommand(options);
+        return { ...commandRunJson(run), dismissalToken };
+      }
+      return commandRunJson(service.runCommand(options));
+    }
+    case "terminal.dismiss-run": {
+      const input = requireObject(context.input, context.operation);
+      service.dismissWorkspaceCommandRun(scope,
+        requireString(input, "runId", context.operation),
+        requireString(input, "dismissalToken", context.operation));
+      return { dismissed: true };
     }
     case "terminal.list-runs": {
       const input = requireObjectOrEmpty(context.input, context.operation);

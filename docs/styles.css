@@ -168,6 +168,7 @@ strong { font-weight: 600; }
 .site-footer { padding-block: 36px; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.85rem; }
 .footer-inner { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
 .footer-inner p { margin: 12px 0 0; }
+.site-footer p a { text-decoration: underline; text-underline-offset: 3px; }
 .footer-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }
 .footer-links > a { display: inline-flex; align-items: center; min-height: var(--compact-control-height); }
 .version-switcher { display: inline-flex; align-items: stretch; border: 1px solid var(--line); border-radius: var(--radius); font-size: 0.8rem; line-height: 1.2; }

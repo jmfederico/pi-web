@@ -112,6 +112,12 @@ export interface FileTreeEntry {
     size?: number;
     modifiedAt?: string;
 }
+/**
+ * Entry detail requested from a workspace directory listing. `full` includes
+ * each entry's size and modification time; `none` skips the per-entry stat
+ * call, which is the dominant cost of listing a large directory.
+ */
+export type WorkspaceTreeMetadataMode = "full" | "none";
 export interface FileTreeResponse {
     path: string;
     entries: FileTreeEntry[];
@@ -144,6 +150,10 @@ export interface WriteWorkspaceFileResponse {
 export interface DeleteWorkspaceFileResponse {
     path: string;
     existed: boolean;
+}
+export interface DeleteWorkspaceDirectoryOptions {
+    /** Remove the directory and its contents. Defaults to false (empty directories only). */
+    recursive?: boolean;
 }
 export interface MoveWorkspaceFileOptions {
     createDirs?: boolean;
@@ -185,6 +195,11 @@ export type AnyTerminalCommandRun = TerminalCommandRun | MaintenanceTerminalComm
 export interface TerminalCommandRunHandle<Run extends AnyTerminalCommandRun = TerminalCommandRun> {
     run: Run;
     completed: Promise<Run>;
+}
+export interface WorkspaceTerminalCommandRunHandle extends TerminalCommandRunHandle {
+    /** Wait for completion, then remove this run and close its terminal if still associated.
+     * Older Terminal peers may omit this method. */
+    dismiss?(): Promise<void>;
 }
 export type PiWebServiceComponent = "web" | "sessiond";
 export type PiWebStatusSeverity = "info" | "warning" | "error";

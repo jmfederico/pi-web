@@ -8,7 +8,7 @@ export type SocketPayloadLimiter = (socket: object, maxBytes: number) => void;
 export function createSocketPayloadLimiter(nativeTransport: boolean): SocketPayloadLimiter {
   return (socket, maxBytes) => {
     const receiver: unknown = Reflect.get(socket, "_receiver");
-    if (nativeTransport && receiver === undefined) return;
+    if (nativeTransport && (receiver === undefined || receiver === null)) return;
     if (typeof receiver !== "object" || receiver === null || typeof Reflect.get(receiver, "_maxPayload") !== "number"
       || !Reflect.set(receiver, "_maxPayload", maxBytes)) {
       throw new Error("Plugin backend channel transport cannot apply its payload limit");

@@ -6,6 +6,7 @@ import { pickerMessages } from "../pickerMessages";
 import { LitElement, html, type TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { guard } from "lit/directives/guard.js";
+import { keyed } from "lit/directives/keyed.js";
 import { markdownWorkspaceContext, type MarkdownWorkspaceContext, type WorkspaceFileOpenRequest } from "../formatting/workspaceLinks";
 import { DEFAULT_CHAT_BEHAVIORS, type ChatBehaviors } from "../chatBehaviors";
 import { configApi, piWebApi, projectsApi, effectiveWorkspaceAttachmentsFolder, effectiveWorkspaceUploadFolder, sessionsApi, workspacesApi, workspaceEffectiveAttachmentsFolder, workspaceEffectiveUploadFolder, type AskUserSubmission, type CommandOption, type ExtensionDialogAnswer, type Machine, type MachineHealth, type PiWebConfigResponse, type PiWebConfigValues, type PiWebShortcutConfig, type Project, type SessionCleanupExecuteResponse, type SessionCleanupPreviewResponse, type SessionCleanupRequest, type SessionInfo, type SessionLocation, type SessionModel, type SessionModelCatalogResponse, type SessionModelScopeMode, type SessionTreeForkResult, type SessionTreeNavigateResult, type SessionTreeSummaryChoice, type TerminalCommandRun, type Workspace } from "../api";
@@ -13,6 +14,7 @@ import type { AppAction } from "../actions";
 import { initialAppState, type AppState, type ModelDialogOrigin } from "../appState";
 import { browserErrorContext, browserErrorScopeKey, BrowserErrorReporter, clearBrowserError, machineBrowserErrorScope, visibleBrowserErrors, workspaceBrowserErrorScope, type BrowserError, type BrowserErrorScope } from "../browserErrors";
 import { isSessionActive } from "../../../shared/activity";
+import type { ProjectSettingsUpdate } from "../../../shared/apiTypes";
 import { workspaceDeleteOperation } from "../../../shared/workspaceDeletion";
 import { PI_WEB_CAPABILITIES, supportsPiWebCapability } from "../../../shared/capabilities";
 import { machineScopedBundledPluginId, machineScopedManifestPluginId } from "../../../shared/machinePluginIds";
@@ -53,7 +55,7 @@ import { serverNoticeMessage } from "../serverNoticeMessages";
 import { ServerNoticesController, visibleServerNotices } from "../serverNotices";
 import type { NotificationGroup, NotificationItem } from "../notificationArea";
 import { sessionNotificationGroup as adaptSessionNotifications } from "../notificationAdapters";
-import type { ApplicationPanelContext, MaintenanceTerminal, PluginNavigationPatchDestination, PluginNavigationOptions, ContributionQueryValue, PiWebPluginRegistration, PluginMachine, PluginPromptEditor, QualifiedContributionId, QualifiedThemeContribution, PluginRuntimeContext, SessionLabelContext, SessionLabelItem, WorkspaceFilesCapabilityV1, WorkspaceHost, WorkspaceInvalidation, WorkspaceLabelContext, WorkspaceLabelItem, WorkspacePanelContext, WorkspacePanelNavigationV1, WorkspacePanelTerminal, WorkspacePluginBinding, WorkspaceTerminalCommandInput } from "../plugins/types";
+import type { ApplicationPanelContext, MaintenanceTerminal, PluginNavigationPatchDestination, PluginNavigationOptions, PiWebPluginRegistration, PluginMachine, PluginPromptEditor, QualifiedContributionId, QualifiedThemeContribution, PluginRuntimeContext, SessionLabelContext, SessionLabelItem, WorkspaceFilesCapabilityV1, WorkspaceHost, WorkspaceInvalidation, WorkspaceLabelContext, WorkspaceLabelItem, WorkspacePanelContext, WorkspacePanelNavigationV1, WorkspacePanelTerminal, WorkspacePluginBinding, WorkspaceTerminalCommandInput } from "../plugins/types";
 import { applyPiWebTheme, clearPiWebTheme, clearStoredThemePreference, configureThemePolicy, effectiveThemePreference, getThemePolicy, readStoredThemePreference, resolveThemePreference, writeStoredThemePreference, type ThemePreference, type ThemePreferenceResolution } from "../theme";
 import { createCorePlugin } from "../plugins/core";
 import { localizeBuiltInThemeMetadata, themePackPlugin } from "../plugins/themes";
@@ -73,7 +75,7 @@ import { PluginRegistry, installApplicationPanelScope, installPluginRuntimeScope
 import { createPluginBackend, createPluginPeer } from "../plugins/pluginPeer";
 import { REQUIRED_TERMINAL_BROWSER_FACADE_CAPABILITY, requiredTerminalUnavailableError, type RequiredTerminalBrowserComposition, type WorkspaceContributionNavigationV1 } from "../plugins/requiredTerminalFacade";
 import { createWorkspaceFiles as createPluginWorkspaceFiles } from "../plugins/workspaceFiles";
-import { contributionQueryFromRecord, isContributionQueryLocalKey, patchContributionQueryRecord, readContributionQuery, readContributionQueryRecord, setContributionQueryKey, writeContributionQueryRecord, type ContributionQueryRecord } from "../namespacedQueryArgs";
+import { contributionQueryFromRecord, isContributionQueryLocalKey, patchContributionQueryRecord, readContributionQuery, readContributionQueryRecord, setContributionQueryKey, writeContributionQueryRecord, type ContributionQueryPatch, type ContributionQueryRecord } from "../namespacedQueryArgs";
 import { AppShellController } from "../appShell/appShellController";
 import { ShellViewportController } from "../appShell/shellViewportController";
 import { BrowserResumeController } from "../appShell/browserResumeController";
@@ -86,12 +88,13 @@ import { readSettingsSection, writeSettingsSection, type SettingsSection } from 
 import { applyActiveShortcutPreferences } from "../shortcutPreferences";
 import { loadNavigationPreferences, saveNavigationPreferences, pinnedNavigationTabs, orderedNavigationTabs, type NavigationPreferences } from "../navigationPreferences";
 import "./appShell/NavigationDialog";
-import { canDeleteWorkspace, isWorkspaceDeletionPending, isWorkspaceDeletionRunPending, latestWorkspaceDeletionRuns, pendingWorkspaceDeletionIds, targetWorkspaceIdForRun, workspaceDeletionRunFilter, workspaceRemovalConfirmation } from "../workspaceDeletion";
+import { canDeleteWorkspace, isWorkspaceDeletionPending, isWorkspaceDeletionRunPending, latestWorkspaceDeletionRuns, targetWorkspaceIdForRun, workspaceDeletionRunFilter, workspaceRemovalConfirmation, workspaceRemovalStatuses } from "../workspaceDeletion";
 import "./MachineList";
 import "./ProjectList";
 import "./WorkspaceList";
 import { sessionNavigationCandidates, unreadSessionCount } from "./SessionList";
 import "./SessionCleanupDialog";
+import "./SessionRenameDialog";
 import "./RestartDialog";
 import type { RestartDialog } from "./RestartDialog";
 import "./SessionTreeNavigator";
@@ -110,7 +113,7 @@ import "./ModelPicker";
 import "./ActionPalette";
 import "./AuthDialog";
 import "./ProjectDialog";
-import "./ProjectRenameDialog";
+import "./ProjectSettingsDialog";
 import "./MachineDialog";
 import type { MachineDialogSubmit } from "./MachineDialog";
 import { deepActiveElement, focusElement, hasRenderedModal } from "./modalLayerRegistry";
@@ -203,7 +206,9 @@ export class PiWebApp extends LitElement {
   @query("chat-view") private chatView?: ChatView;
   @state() private machineNameEditTarget: Machine | undefined;
   /** Bound to the machine that listed the project, so a later machine switch cannot redirect the rename. */
-  @state() private projectRenameTarget: { project: Project; machineId: string } | undefined;
+  @state() private projectSettingsTarget: { projectId: string; machineId: string } | undefined;
+  /** Captured at open time for the same reason: the dialog must rename the session it listed. */
+  @state() private sessionRenameTarget: { session: SessionInfo; machineId: string } | undefined;
   @state() private questionActions: QuestionActions | undefined;
   private readonly handleQuestionActionsChange = (actions: QuestionActions | undefined) => { this.questionActions = actions; };
   private readonly handleChatMode = () => { this.promptEditor?.focusInput(); };
@@ -1381,6 +1386,9 @@ export class PiWebApp extends LitElement {
     surface: WorkspaceRouteSurface,
     restoredWorkspaceIdentity: WorkspaceRouteIdentity | undefined,
   ): Readonly<ContributionQueryRecord> {
+    if (restoredWorkspaceIdentity === undefined && this.standaloneApplicationToolMatchesUrl()) {
+      return this.currentContributionQueryForState();
+    }
     const selectedIdentity = this.selectedWorkspaceRouteIdentity();
     return restoredWorkspaceIdentity !== undefined
       && selectedIdentity !== undefined
@@ -1687,8 +1695,21 @@ export class PiWebApp extends LitElement {
 
   private currentContributionQueryForState(): ContributionQueryRecord {
     const identity = this.selectedWorkspaceRouteIdentity();
-    if (identity === undefined || !routeMatchesWorkspaceIdentity(readRoute(), identity)) return {};
-    return readContributionQueryRecord();
+    const matches = identity === undefined
+      ? this.standaloneApplicationToolMatchesUrl()
+      : routeMatchesWorkspaceIdentity(readRoute(), identity);
+    return matches ? readContributionQueryRecord() : {};
+  }
+
+  private standaloneApplicationToolMatchesUrl(contributionId = this.state.workspaceTool): boolean {
+    if (contributionId === undefined || this.state.selectedWorkspace !== undefined) return false;
+    const route = readRoute();
+    const machineId = selectedMachineId(this.state);
+    return (route.machineId ?? "local") === machineId
+      && route.projectId === this.state.selectedProject?.id && route.workspaceId === undefined
+      && (route.tool !== undefined || this.state.workspaceTool === contributionId)
+      && this.plugins.resolveWorkspacePanelRouteId(route.tool ?? contributionId, machineId) === contributionId
+      && this.plugins.getApplicationPanels().some((panel) => panel.id === contributionId);
   }
 
   private selectedWorkspaceRouteIdentity(
@@ -2239,7 +2260,7 @@ export class PiWebApp extends LitElement {
         }
         if (restoreFocus) void this.focusPanelToggle(side);
       },
-      resizeStart: () => this.startPanelResize(side),
+      resizeStart: () => this.measuredPanelWidth(side) ?? this.panelResize.panelWidth(side),
       resize: (width: number) => { this.panelResize.resizePanel(side, width, { persist: false }); },
       resizeEnd: () => { this.panelResize.persistPanelSizes(); },
       reset: () => { this.resetResizablePanel(side); },
@@ -2264,7 +2285,7 @@ export class PiWebApp extends LitElement {
       <app-panel-edge-control
         side="navigation"
         controls="navigation-panel"
-        .resizable=${!this.appShell.isMobileNavigationLayout}
+        .resizable=${!this.appShell.isMobileNavigationLayout && !this.panelCollapse.navigationPanelCollapsed}
         .panelWidth=${this.panelResize.panelWidth("navigation")}
         .minWidth=${constraints.minWidth}
         .maxWidth=${constraints.maxWidth}
@@ -2282,7 +2303,7 @@ export class PiWebApp extends LitElement {
       <app-panel-edge-control
         side="workspace"
         controls="workspace-panel"
-        .resizable=${!this.appShell.isMobileNavigationLayout}
+        .resizable=${this.isDesktopSideBySideLayout()}
         .panelWidth=${this.panelResize.panelWidth("workspace")}
         .minWidth=${constraints.minWidth}
         .maxWidth=${constraints.maxWidth}
@@ -2292,12 +2313,6 @@ export class PiWebApp extends LitElement {
         .onReset=${this.workspacePanelActions.reset}
       ></app-panel-edge-control>
     `;
-  }
-
-  private startPanelResize(side: ResizablePanelSide): number {
-    if (side === "navigation") this.panelCollapse.expandNavigationPanel();
-    else this.panelCollapse.expandWorkspacePanel();
-    return this.measuredPanelWidth(side) ?? this.panelResize.panelWidth(side);
   }
 
   private resizablePanelConstraints(side: ResizablePanelSide): PanelResizeConstraints {
@@ -2414,13 +2429,15 @@ export class PiWebApp extends LitElement {
     toggleWorkspaces: () => { this.cancelAutomaticProjectNavigation(); this.navigationSections.toggle("workspaces"); },
     toggleSessions: () => { this.cancelAutomaticProjectNavigation(); this.navigationSections.toggle("sessions"); },
     selectProject: (project: Project) => this.selectNavigationItem("projects", "workspaces", () => this.selectProjectFromNavigation(project)),
-    renameProject: (project: Project) => { this.projectRenameTarget = { project, machineId: selectedMachineId(this.state) }; },
+    projectSettings: (project: Project) => { this.projectSettingsTarget = { projectId: project.id, machineId: selectedMachineId(this.state) }; },
     closeProject: (project: Project) => this.projects.closeProject(project.id),
     selectWorkspace: (workspace: Workspace) => this.selectNavigationItem("workspaces", "sessions", () => this.selectWorkspaceFromNavigation(workspace)),
     deleteWorkspace: (workspace: Workspace) => { void this.deleteWorkspace(workspace); },
+    viewWorkspaceRemovalOutput: (workspace: Workspace) => { void this.viewWorkspaceRemovalOutput(workspace); },
     archivedCollapsed: () => { void this.sessions.clearSelectionAfterArchivedCollapse(); },
     startSession: () => { this.startSessionFromNavigation(); },
     selectSession: (session: SessionInfo) => this.selectNavigationItem("sessions", "chat", () => this.selectSessionFromNavigation(session)),
+    renameSession: (session: SessionInfo) => { this.sessionRenameTarget = { session, machineId: selectedMachineId(this.state) }; },
     markSessionRead: (session: SessionInfo) => { this.markSessionsRead([session]); },
     markSessionUnread: (session: SessionInfo) => { void this.markSessionUnread(session); },
     markSessionsRead: (sessions: SessionInfo[]) => { this.markSessionsRead(sessions); },
@@ -2452,9 +2469,6 @@ export class PiWebApp extends LitElement {
       this.reorderNavigationItem({ kind: "sessionPins", machineId: selectedMachineId(this.state), projectId: workspace.projectId, workspaceId: workspace.id }, session.id, neighbor.id, position);
     },
   };
-
-  private workspaceDeletionInput: AppState["workspaceDeletionRuns"] | undefined;
-  private deletingWorkspaceIds: string[] = [];
 
   private navigationOrderScopes(): NavigationOrderScope[] {
     const machineId = selectedMachineId(this.state);
@@ -2510,10 +2524,6 @@ export class PiWebApp extends LitElement {
   }
 
   private renderNavigationPanel() {
-    if (this.workspaceDeletionInput !== this.state.workspaceDeletionRuns) {
-      this.workspaceDeletionInput = this.state.workspaceDeletionRuns;
-      this.deletingWorkspaceIds = pendingWorkspaceDeletionIds(this.state.workspaceDeletionRuns);
-    }
     const scopes = this.navigationOrderScopes();
     const projectScope = scopes.find((scope) => scope.kind === "projects");
     const workspaceScope = scopes.find((scope) => scope.kind === "workspaces");
@@ -2533,7 +2543,7 @@ export class PiWebApp extends LitElement {
         .selectedProject=${this.state.selectedProject}
         .workspaces=${guard([this.state.workspaces, this.navigationOrderVersion, selectedMachineId(this.state), this.state.selectedProject?.id], () => orderItems(this.state.workspaces, workspaceScope ? this.navigationOrder.ids(workspaceScope) : []))}
         .selectedWorkspace=${this.state.selectedWorkspace}
-        .deletingWorkspaceIds=${this.deletingWorkspaceIds}
+        .workspaceRemovalStatuses=${guard([this.state.workspaceDeletionRuns], () => workspaceRemovalStatuses(this.state.workspaceDeletionRuns))}
         .sessions=${this.state.sessions}
         .projectSelectionLoading=${this.pendingProjectNavigation?.seq === this.navigationSelectionSeq && this.state.isLoadingWorkspaces}
         .sessionsLoading=${this.pendingProjectNavigation?.seq === this.navigationSelectionSeq && this.state.selectedWorkspace !== undefined && this.state.sessions.length === 0}
@@ -2549,6 +2559,7 @@ export class PiWebApp extends LitElement {
         .compact=${this.appShell.isMobileNavigationLayout}
         .projectsCollapsed=${this.navigationSections.isCollapsed("projects")}
         .workspaceSelectionVisible=${shouldShowWorkspaceSelection(this.state.workspaceResolution)}
+        .createWorkspaceAction=${this.workspaceCreationAction()}
         .workspacesCollapsed=${this.navigationSections.isCollapsed("workspaces")}
         .sessionsCollapsed=${this.navigationSections.isCollapsed("sessions")}
         .workspaceLabelItems=${guard(this.workspaceSurfaceInputs(), () => (workspace: Workspace) => this.workspaceLabelItems(workspace))}
@@ -2560,7 +2571,7 @@ export class PiWebApp extends LitElement {
         .onToggleWorkspaces=${this.navigationActions.toggleWorkspaces}
         .onToggleSessions=${this.navigationActions.toggleSessions}
         .onSelectProject=${this.navigationActions.selectProject}
-        .onRenameProject=${this.navigationActions.renameProject}
+        .onProjectSettings=${this.navigationActions.projectSettings}
         .onCloseProject=${this.navigationActions.closeProject}
         .onMoveProject=${this.navigationActions.moveProject}
         .onReorderProject=${this.navigationActions.reorderProject}
@@ -2572,9 +2583,11 @@ export class PiWebApp extends LitElement {
         .onReorderSessionPin=${this.navigationActions.reorderSessionPin}
         .onSelectWorkspace=${this.navigationActions.selectWorkspace}
         .onDeleteWorkspace=${this.navigationActions.deleteWorkspace}
+        .onViewWorkspaceRemovalOutput=${this.navigationActions.viewWorkspaceRemovalOutput}
         .onArchivedCollapsed=${this.navigationActions.archivedCollapsed}
         .onStartSession=${this.navigationActions.startSession}
         .onSelectSession=${this.navigationActions.selectSession}
+        .onRenameSession=${this.navigationActions.renameSession}
         .onMarkSessionRead=${this.navigationActions.markSessionRead}
         .onMarkSessionUnread=${this.navigationActions.markSessionUnread}
         .onMarkSessionsRead=${this.navigationActions.markSessionsRead}
@@ -3006,8 +3019,8 @@ export class PiWebApp extends LitElement {
         state: this.state,
         projects: createPluginProjects(projectsApi, machine.id),
         ...(workspace === undefined ? {} : { workspace }),
-        ...(workspace === undefined || contributionId === undefined ? {} : {
-          navigation: this.createWorkspacePanelNavigation(workspace, machine, contributionId, sourceContributionId, contributionQueryRestore, navigation),
+        ...(contributionId === undefined || (workspace === undefined && !this.standaloneApplicationToolMatchesUrl(contributionId)) ? {} : {
+          navigation: this.createPanelNavigation(workspace, machine, contributionId, sourceContributionId, contributionQueryRestore, navigation),
         }),
         ...(workspace === undefined || !this.terminalAvailableForMachine(machine.id) ? {} : {
           terminal: this.workspaceTerminal(pluginId, workspace, machine.id, navigation),
@@ -3046,7 +3059,7 @@ export class PiWebApp extends LitElement {
         prompt: this.createPromptEditor(binding.registrationPluginId, machineId),
         terminal: this.workspaceTerminal(binding.registrationPluginId, workspace, machineId, navigation),
         ...(contributionId === undefined ? {} : {
-          navigation: this.createWorkspacePanelNavigation(workspace, machine, contributionId, sourceContributionId, contributionQueryRestore, navigation),
+          navigation: this.createPanelNavigation(workspace, machine, contributionId, sourceContributionId, contributionQueryRestore, navigation),
         }),
         host: this.createWorkspaceHost(),
       }, createContext);
@@ -3066,8 +3079,8 @@ export class PiWebApp extends LitElement {
       && (navigation === undefined || navigation.isCurrent());
   }
 
-  private createWorkspacePanelNavigation(
-    workspace: Workspace,
+  private createPanelNavigation(
+    workspace: Workspace | undefined,
     machine: PluginMachine,
     contributionId: QualifiedContributionId,
     sourceContributionId: QualifiedContributionId | undefined,
@@ -3075,33 +3088,55 @@ export class PiWebApp extends LitElement {
     navigation: NavigationFreshness,
   ): WorkspacePanelNavigationV1 {
     const sourceQueryIds = sourceContributionId === undefined || sourceContributionId === contributionId ? [] : [sourceContributionId];
-    const identity: WorkspaceRouteIdentity = { machineId: machine.id, projectId: workspace.projectId, workspaceId: workspace.id };
-    const query = contributionQueryRestore !== undefined && sameWorkspaceRouteIdentity(identity, contributionQueryRestore.identity)
+    const identity = this.selectedWorkspaceRouteIdentity(workspace, machine);
+    const projectId = this.state.selectedProject?.id;
+    const matchesScope = () => identity !== undefined
+      ? routeMatchesWorkspaceIdentity(readRoute(), identity)
+      : selectedMachineId(this.state) === machine.id && this.state.selectedProject?.id === projectId
+        && this.standaloneApplicationToolMatchesUrl(contributionId);
+    const restored = identity !== undefined && contributionQueryRestore !== undefined
+      && sameWorkspaceRouteIdentity(identity, contributionQueryRestore.identity);
+    const read = () => readContributionQuery(contributionId, sourceQueryIds);
+    const query = restored
       ? contributionQueryFromRecord(contributionQueryRestore.query, contributionId, sourceQueryIds)
-      : routeMatchesWorkspaceIdentity(readRoute(), identity)
-        ? readContributionQuery(contributionId, sourceQueryIds)
-        : Object.freeze({});
+      : matchesScope() ? read() : Object.freeze({});
     let expectedQuery = query;
+    const mutate = (commit: () => boolean): boolean => {
+      const selectedIdentity = this.selectedWorkspaceRouteIdentity();
+      if (!navigation.isCurrent() || !matchesScope()
+        || (identity !== undefined && (selectedIdentity === undefined || !sameWorkspaceRouteIdentity(identity, selectedIdentity)))
+        || !sameContributionQueryRecord(read(), expectedQuery)) return false;
+      if (commit()) {
+        expectedQuery = read();
+        this.rememberCurrentMachineNavigation();
+        this.requestUpdate();
+      }
+      return true;
+    };
+    const patch = (values: ContributionQueryPatch, options?: { replace?: boolean | undefined }) => mutate(() => {
+      const current = readContributionQueryRecord();
+      const next = patchContributionQueryRecord(current, contributionId, sourceQueryIds, values);
+      if (sameContributionQueryRecord(current, next)) return false;
+      const route = readRoute();
+      if (identity === undefined && route.tool === undefined) {
+        // Pin a default application panel and its query together, so reload does
+        // not depend on which contribution is the default next time.
+        writeRoute({ ...route, tool: contributionId, view: route.view ?? this.state.mainView }, { ...options, contributionQuery: next });
+        return true;
+      }
+      return writeContributionQueryRecord(next, options);
+    });
     return Object.freeze({
       version: 1,
       contributionId,
       query,
-      set: (key: string, value: ContributionQueryValue | undefined | null, options?: { replace?: boolean | undefined }) => {
+      set: (key, value, options) => {
         if (!isContributionQueryLocalKey(key)) throw new Error(`Invalid contribution navigation key: ${key}`);
-        if (!navigation.isCurrent()) return false;
-        const selectedIdentity = this.selectedWorkspaceRouteIdentity();
-        if (selectedIdentity === undefined
-          || !sameWorkspaceRouteIdentity(identity, selectedIdentity)
-          || !routeMatchesWorkspaceIdentity(readRoute(), identity)
-          || !sameContributionQueryRecord(readContributionQuery(contributionId, sourceQueryIds), expectedQuery)) return false;
-        if (setContributionQueryKey(contributionId, sourceQueryIds, key, value, options)) {
-          expectedQuery = readContributionQuery(contributionId, sourceQueryIds);
-          this.rememberCurrentMachineNavigation();
-          this.requestUpdate();
-        }
-        return true;
+        if (identity === undefined) return patch({ [key]: value }, options);
+        return mutate(() => setContributionQueryKey(contributionId, sourceQueryIds, key, value, options));
       },
-    });
+      patch,
+    } satisfies WorkspacePanelNavigationV1);
   }
 
   private invalidateWorkspacePanels(
@@ -3143,6 +3178,13 @@ export class PiWebApp extends LitElement {
   private getDefaultActions(): AppAction[] {
     const pluginActions = this.plugins.getActions(this.createPluginRuntimeContext());
     return [...pluginActions, ...this.workspaceSurfaceActions(), ...this.sessionActions(), ...this.navigationFocusActions(), ...this.panelLayoutActions()];
+  }
+
+  private workspaceCreationAction(): Pick<AppAction, "title" | "run"> | undefined {
+    if (this.state.selectedProject === undefined || this.state.isLoadingWorkspaces || !shouldShowWorkspaceSelection(this.state.workspaceResolution)) return undefined;
+    const action = this.plugins.getActions(this.createPluginRuntimeContext(), "workspace-create").find((candidate) => candidate.enabled !== false);
+    if (action === undefined) return undefined;
+    return { title: action.title, run: () => { this.runAction(action); } };
   }
 
   private workspaceSurfaceActions(): AppAction[] {
@@ -3519,6 +3561,7 @@ export class PiWebApp extends LitElement {
 
   private createPluginRuntimeContext(): PluginRuntimeContext {
     const machineId = selectedMachineId(this.state);
+    const projectId = this.state.selectedProject?.id;
     const createContext = (pluginId = "core"): PluginRuntimeContext => installPluginRuntimeScope({
       state: this.state,
       projects: createPluginProjects(projectsApi, machineId),
@@ -3550,6 +3593,11 @@ export class PiWebApp extends LitElement {
       refreshFiles: () => this.invalidateSelectedWorkspaceFiles(),
       refreshWorkspacePanels: (panelId) => this.invalidateWorkspacePanels(panelId),
       refreshAppData: () => this.refreshAppData(),
+      refreshProjectWorkspaces: async () => {
+        if (projectId !== undefined && selectedMachineId(this.state) === machineId) {
+          await this.workspaces.refreshProjectWorkspaces(projectId, machineId);
+        }
+      },
       checkForPiWebUpdates: () => this.piWebStatusController.checkForUpdates().finally(() => { this.schedulePiWebStatusRetry(); }),
       reloadPage: () => { this.hardReloadApp(); },
       deleteWorkspace: (workspace) => this.deleteWorkspace(workspace),
@@ -3575,7 +3623,6 @@ export class PiWebApp extends LitElement {
     const confirmation = workspaceRemovalConfirmation(workspace);
     if (removal === undefined || confirmation === undefined || !confirm(confirmation)) return;
 
-    const expected = navigationUrlContext(this.beginNavigationOperation(ROUTE_RESTORE_SCOPE));
     try {
       const composition = this.requiredTerminalComposition(machineId);
       const run = composition.facade.parseCommandRun(await workspacesApi.deleteWorkspace(
@@ -3584,12 +3631,27 @@ export class PiWebApp extends LitElement {
         removal.precondition,
         machineId,
       ));
-      if (!this.recordWorkspaceDeletionRun(run, machineId)) return;
-      const commandWorkspace = await this.workspaceForCommandRun(run, machineId);
-      if (selectedMachineId(this.state) !== machineId || !this.navigationUrlContextMatchesUrl(expected)) return;
-      if (commandWorkspace !== undefined) this.workspaceTerminal("core", commandWorkspace, machineId).open({ terminalId: run.terminalId });
+      this.recordWorkspaceDeletionRun(run, machineId);
     } catch (error) {
       await this.reportWorkspaceRemovalFailure(workspace, machineId, scope, error);
+    }
+  }
+
+  private async viewWorkspaceRemovalOutput(workspace: Workspace): Promise<void> {
+    const machineId = selectedMachineId(this.state);
+    const run = this.state.workspaceDeletionRuns[workspace.id];
+    if (run === undefined || run.projectId !== workspace.projectId) return;
+    const expected = navigationUrlContext(this.beginNavigationOperation(ROUTE_RESTORE_SCOPE));
+    const isCurrent = () => selectedMachineId(this.state) === machineId && this.navigationUrlContextMatchesUrl(expected);
+    try {
+      const commandWorkspace = await this.workspaceForCommandRun(run, machineId);
+      if (!isCurrent()) return;
+      if (commandWorkspace === undefined) throw new Error(appFeedback.t("workspaceRemovalOutputWorkspaceUnavailable"));
+      this.workspaceTerminal("core", commandWorkspace, machineId).open({ terminalId: run.terminalId });
+    } catch (error) {
+      if (!isCurrent()) return;
+      this.browserErrors.reportLocalized(workspaceBrowserErrorScope(machineId, workspace.projectId, workspace.id),
+        () => appFeedback.t("workspaceRemovalOutputFailed", { detail: errorMessage(error) }));
     }
   }
 
@@ -3617,7 +3679,7 @@ export class PiWebApp extends LitElement {
 
   private async workspaceForCommandRun(run: TerminalCommandRun, machineId: string): Promise<Workspace | undefined> {
     let workspaces = this.state.selectedProject?.id === run.projectId ? this.state.workspaces : this.state.workspacesByProjectId[run.projectId];
-    if (workspaces === undefined || workspaces.length === 0) {
+    if (workspaces?.some((workspace) => workspace.id === run.workspaceId) !== true) {
       workspaces = await this.workspaces.refreshProjectWorkspaces(run.projectId, machineId);
     }
     if (selectedMachineId(this.state) !== machineId || this.state.selectedProject?.id !== run.projectId) return undefined;
@@ -3658,7 +3720,7 @@ export class PiWebApp extends LitElement {
       const initiallyTrackedRuns = Object.values(this.state.workspaceDeletionRuns)
         .filter((run) => run.projectId === project.id);
       for (const run of initiallyTrackedRuns) {
-        if (!isWorkspaceDeletionRunPending(run)) {
+        if (run.status === "succeeded") {
           await this.handleCompletedWorkspaceDeletionRun(run, machineId, project.id, generation, controller);
         }
       }
@@ -3667,7 +3729,7 @@ export class PiWebApp extends LitElement {
       const trackedRuns = Object.values(this.state.workspaceDeletionRuns)
         .filter((run) => run.projectId === project.id);
       const pendingRuns = trackedRuns.filter(isWorkspaceDeletionRunPending);
-      if (initiallyTrackedRuns.length > 0 && pendingRuns.length === 0) return;
+      if (initiallyTrackedRuns.some((run) => run.status === "succeeded") && pendingRuns.length === 0) return;
 
       const composition = this.requiredTerminalComposition(machineId);
       const filter = workspaceDeletionRunFilter();
@@ -3693,17 +3755,20 @@ export class PiWebApp extends LitElement {
         const failedWorkspace = result.status === "rejected" ? queryWorkspaces[index] : undefined;
         return failedWorkspace === undefined ? [] : [failedWorkspace.id];
       }));
-      // Poll responses must not erase runs recorded or updated while the query was in flight.
+      const queriedWorkspaceIds = new Set(queryWorkspaces.map(({ id }) => id));
+      // Keep runs updated during the query, and keep failure output available
+      // while polling a different command workspace.
       const retainedRuns = Object.entries(this.state.workspaceDeletionRuns).filter(([workspaceId, run]) =>
         run.projectId === project.id && (run !== runsBeforeQuery[workspaceId]
-          || (isWorkspaceDeletionRunPending(run) && failedWorkspaceIds.has(run.workspaceId))))
+          || failedWorkspaceIds.has(run.workspaceId)
+          || (run.status === "failed" && !queriedWorkspaceIds.has(run.workspaceId))))
         .map(([, run]) => run);
-      const discoveredRuns = [...successfulRuns.flatMap((result) => result.value), ...retainedRuns]
-        .filter((run) => !this.handledWorkspaceDeletionRunIds.has(machineScopedKey(machineId, run.id)));
-      const latestRuns = latestWorkspaceDeletionRuns(discoveredRuns);
+      const latestRuns = Object.fromEntries(Object.entries(latestWorkspaceDeletionRuns([
+        ...successfulRuns.flatMap((result) => result.value), ...retainedRuns,
+      ])).filter(([, run]) => !this.handledWorkspaceDeletionRunIds.has(machineScopedKey(machineId, run.id))));
       this.setState({ workspaceDeletionRuns: latestRuns });
       for (const run of Object.values(latestRuns)) {
-        if (!isWorkspaceDeletionRunPending(run)) {
+        if (run.status === "succeeded") {
           await this.handleCompletedWorkspaceDeletionRun(run, machineId, project.id, generation, controller);
         }
       }
@@ -3758,7 +3823,7 @@ export class PiWebApp extends LitElement {
     let nextDelay = Number.POSITIVE_INFINITY;
     for (const run of Object.values(this.state.workspaceDeletionRuns)) {
       const runKey = machineScopedKey(machineId, run.id);
-      if (this.handledWorkspaceDeletionRunIds.has(runKey)) continue;
+      if (run.status === "failed" || this.handledWorkspaceDeletionRunIds.has(runKey)) continue;
       if (isWorkspaceDeletionRunPending(run)) {
         nextDelay = Math.min(nextDelay, 1_000);
         continue;
@@ -3816,23 +3881,46 @@ export class PiWebApp extends LitElement {
       this.handledWorkspaceDeletionRunIds.add(runKey);
       this.browserErrors.discard(errorScope);
       this.setState({ workspaceDeletionRuns: omitWorkspaceDeletionRun(this.state.workspaceDeletionRuns, workspaceId) });
-      return;
-    }
-
-    if (run.status === "failed") {
-      this.workspaceDeletionReconcileRetries.delete(runKey);
-      this.handledWorkspaceDeletionRunIds.add(runKey);
     }
   }
 
-  private readonly submitProjectRename = async (name: string): Promise<void> => {
-    const target = this.projectRenameTarget;
-    if (target === undefined) return;
-    await this.projects.renameProject(target.project.id, name, target.machineId);
-    if (this.projectRenameTarget === target) this.projectRenameTarget = undefined;
-  };
+  private renderSessionRename(): TemplateResult | null {
+    const target = this.sessionRenameTarget;
+    if (target === undefined) return null;
+    const { session, machineId } = target;
+    const close = () => {
+      if (this.sessionRenameTarget === target) this.sessionRenameTarget = undefined;
+    };
+    return html`${keyed(target, html`
+      <session-rename-dialog
+        .initialName=${session.name ?? ""}
+        .onSubmit=${async (name: string) => {
+          await this.sessions.renameSession(session, name, machineId);
+          close();
+        }}
+        .onCancel=${close}
+      ></session-rename-dialog>
+    `)}`;
+  }
 
-  private readonly closeProjectRename = (): void => { this.projectRenameTarget = undefined; };
+  private renderProjectSettings(): TemplateResult | null {
+    const target = this.projectSettingsTarget;
+    if (target === undefined) return null;
+    const { projectId, machineId } = target;
+    const close = () => {
+      if (this.projectSettingsTarget === target) this.projectSettingsTarget = undefined;
+    };
+    return html`${keyed(target, html`
+      <project-settings-dialog
+        .loadSettings=${() => projectsApi.projectSettings(projectId, machineId)}
+        .onSubmit=${async (update: ProjectSettingsUpdate) => {
+          await this.projects.updateProjectSettings(projectId, update, machineId);
+          close();
+        }}
+        .onCancel=${close}
+      ></project-settings-dialog>
+    `)}`;
+  }
 
   private openMachineDialog(): void {
     this.machineNameEditTarget = undefined;
@@ -4725,7 +4813,8 @@ export class PiWebApp extends LitElement {
         ${state.actionPaletteOpen ? html`<action-palette .actions=${this.getActions()} .onRun=${(action: AppAction) => { this.setState({ actionPaletteOpen: false }); this.runAction(action); }} .onCancel=${() => { this.setState({ actionPaletteOpen: false }); }}></action-palette>` : null}
         ${this.renderSessionTreeNavigator(state)}
         ${state.projectDialogOpen ? html`<project-dialog .machineId=${selectedMachineId(state)} .onSubmit=${(path: string, create: boolean, trust: ProjectTrustChoice | undefined) => this.projects.addProject(path, create, trust)} .onCancel=${() => { this.setState({ projectDialogOpen: false }); }}></project-dialog>` : null}
-        ${this.projectRenameTarget === undefined ? null : html`<project-rename-dialog .project=${this.projectRenameTarget.project} .onSubmit=${this.submitProjectRename} .onCancel=${this.closeProjectRename}></project-rename-dialog>`}
+        ${this.renderProjectSettings()}
+        ${this.renderSessionRename()}
         ${state.machineDialogOpen ? html`<machine-dialog .machine=${this.machineNameEditTarget} .error=${state.error} .onSubmit=${(input: MachineDialogSubmit) => this.submitMachineDialog(input)} .onCancel=${() => { this.setState({ machineDialogOpen: false }); }}></machine-dialog>` : null}
         <restart-dialog .activityForMachine=${(machineId: string) => {
           const snapshot = state.machineStatusSnapshots[machineId];

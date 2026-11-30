@@ -81,6 +81,18 @@ Application-panel command helpers keep their execution scope explicit. `context.
 
 Older hosts may omit application tabs or maintenance commands; update PI WEB to use them.
 
+### Dismiss a completed workspace command
+
+Workspace terminal commands are kept in Terminal history by default, even with `open: false`. To discard a run your plugin no longer needs, call `dismiss()` on the handle returned by that `context.terminal.runCommand()` call. For example, keep failed probes available for diagnosis:
+
+```ts
+const handle = await context.terminal.runCommand({ title: "Check Git status", command: "git status --short", open: false });
+const result = await handle.completed;
+if (result.status === "succeeded") await handle.dismiss?.();
+```
+
+`dismiss()` waits for the run to finish, removes it from history, and closes its terminal if it still belongs to the run. It leaves a terminal alone if the user continued it as an interactive shell. The method acts only on its own run; a run ID from history is not enough to dismiss a run. Maintenance commands do not offer dismissal. Older Terminal peers omit `dismiss()` and retain the run.
+
 ### Restart services on a machine
 
 Browser v5 action and application-panel contexts optionally expose `context.lifecycle`. Its `requestRestart()` opens the host's restart dialog on the context's captured machine. Pass `{ services: "web" | "sessiond" | "both" }` to preselect services. For a direct user-facing button, pass an explicit service choice and `confirm: false`; identify the machine and services and show the interruption warning beside that control.
@@ -125,13 +137,21 @@ They appear only in the session list, not the top Session pill or transcript bub
 
 ### Discover projects on the context's machine
 
-Plugins can list registered projects and suggest directories using the same search as **Add Project**, even before a project is selected. Discovery is read-only and stays on the initiating machine; remote failures do not substitute gateway projects. Older hosts may lack project discovery; update PI WEB when a plugin needs it.
+Plugins can list registered projects and suggest directories using the same search as **Add Project**, even before a project is selected. Discovery is read-only and stays on the initiating machine; remote failures do not substitute gateway projects. Where available, `projects.getWorktreeFolder(projectId)` returns the resolved parent path on that machine, with `configured: false` for the suggested fallback rather than a saved convention. Older hosts may lack the discovery or worktree-folder method.
 
 ### Attach text context to a message
 
 Plugins can stage labeled, removable text chips in a ready, non-archived conversation's composer. Chips stay with that conversation when you switch tabs or selections. **Send** appends their text verbatim to your message; chips can also be sent alone. Messages with chips are ordinary prompts, even if typed text starts with `/` or `!`.
 
 Chips clear when the server accepts the prompt, not when the agent finishes. Failed sends retain them for retry. Staging is browser-memory-only and clears on reload unless the plugin restores its own saved data. Older hosts may lack chip support; update PI WEB to use it.
+
+### Delete workspace directories
+
+Browser plugins can remove an empty directory with `context.files.deleteDirectory(path)` without running a terminal command or installing a server plugin. Pass a workspace-relative path. To remove a non-empty directory and all its contents, explicitly pass `{ recursive: true }`. The operation deletes directly, not to trash; the plugin decides when to ask for confirmation.
+
+The host refuses the workspace root and paths that escape the workspace. Deleting a symlink removes the link, not its target, and recursive deletion does not follow symlinks in the tree. Use `deleteFile` for regular files. Directory deletion returns `{ path, existed }`, with a normalized path and `existed: false` if the entry was already missing.
+
+Check `files.capabilityVersion === 1` and `typeof files.deleteDirectory === "function"` before offering the action. For a remote workspace, both the gateway and the selected machine must support directory deletion; an older remote rejects the request. Handle that error without falling back to another deletion method.
 
 ### Opening workspace files from chat
 
@@ -149,7 +169,15 @@ Plugin navigation can open a complete destination or patch the current URL, sele
 
 **Session IDs.** Browser URLs, plugin navigation, and PI WEB session APIs use exact, case-sensitive IDs. Pass the full `session.id` returned by the session catalog or creation response. Abbreviated IDs produce a missing-session destination instead of matching or expanding a prefix; update old shortened links and integrations to use full IDs. Short IDs shown in labels are display-only.
 
+For navigation within a panel, read `context.navigation?.query` and use `context.navigation?.patch?.({ page: "details", item: id })` to update several keys in one history entry. A `null` value removes a key. This works in the selected or default application panel even without a workspace. Changing query state in a default standalone panel puts its ID in the URL in the same history entry. When a workspace is selected, the URL must match that workspace to read or write its panel state. Unlike this panel-local API, the `query` field of `context.navigate()` still requires a project and workspace.
+
 Older hosts ignore the options argument and still treat the destination as a complete replacement; upgrade PI WEB before relying on patch behavior or history replacement. Hosts without destination-query support also ignore `query`; upgrade before relying on exact item selection.
+
+### Workspace creation action
+
+An action contribution can set `placement: "workspace-create"`. The first enabled action with that placement also appears as **+** in the visible Workspaces heading for the selected project. Use it to open a creation flow, not to run an operation immediately. The action remains in the action palette on hosts that do not support the placement.
+
+After a successful mutation, `context.refreshProjectWorkspaces?.()` re-lists the project captured by the action on its machine without changing the selected workspace or conversation. Check for the optional method on older hosts.
 
 ### Message actions
 
@@ -634,9 +662,12 @@ Open the **Tasks** tab to run a command in a workspace terminal. These command b
 
 ### Workflows
 
-Workflows is a shipped Pi package for PI WEB's opinionated prompts and shortcuts. **Create Worktree** opens a dialog for the base branch and purpose or description. The base defaults to the main workspace's current branch, or `HEAD` when detached; local and remote branches are suggested. Submitting starts a fresh conversation in the selected project's main workspace and submits `/worktree` with the details. The action is a shortcut for the same prompt template used by the command, not a separate agent workflow. You can invoke it from another worktree or without a selected conversation; your current conversation and draft remain untouched.
+Select **+** next to **Workspaces** to open **New worktree** in **Create manually** mode. Both modes are also available in the action palette and share a **Starting point** field. It defaults to `HEAD` (the main workspace's current commit).
 
-The action requires the Workflows server plugin and API v5. It uses public project/workspace discovery and session capabilities, including on remote machines. If dispatch cannot be confirmed, inspect Sessions before trying again; the dialog does not resend automatically. The agent creates the worktree, so opening its conversation is not confirmation that creation has finished.
+- **Create manually:** Enter a worktree name. PI WEB suggests a new branch and shows the path under the project's default worktree folder. You can edit the branch or use **Change location** to browse folders or enter a full path on the project's machine. PI WEB creates the worktree and refreshes the list without starting an agent. Choose **Go to worktree** to open it or **Close** to stay where you are. The project must be registered at a Git checkout root. An existing branch name is rejected, not reused.
+- **Ask an agent:** Describe the task. The agent uses your description to name the worktree and its new branch. PI WEB sends `/worktree` in a new conversation in the main workspace. Choose **Go to conversation** to open it or **Close** to stay with your current conversation and draft. If you've set a worktree parent folder, the panel shows it and passes it to the agent. Otherwise the agent follows the project's conventions. If dispatch cannot be confirmed, check Sessions in the main workspace before trying again. A started conversation does not mean the worktree is ready.
+
+Manage the parent folder in **Project settings…** or in the machine's [Default worktree folder](config.md#default-worktree-folder) setting. Changing the location in **New worktree** does not change either setting. Both modes use the Workflows server plugin on the selected machine.
 
 You can also use `/worktree` directly in a conversation with the free-form hint **Purpose and/or base branch**:
 

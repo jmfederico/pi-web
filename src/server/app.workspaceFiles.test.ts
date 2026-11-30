@@ -326,6 +326,33 @@ describe("buildApp workspace file routes", () => {
     expect(deniedResponse.json()).toEqual({ error: "Path is outside allowed paths" });
   });
 
+  it("serves tree listings with per-entry metadata unless the caller opts out", async () => {
+    const addResponse = await appTestContext.app.inject({
+      method: "POST",
+      url: "/api/projects",
+      payload: { name: "TreeTest", path: appTestContext.projectDir, create: true },
+    });
+    const project = addResponse.json<Project>();
+    const workspacesResponse = await appTestContext.app.inject({ method: "GET", url: `/api/projects/${project.id}/workspaces` });
+    const workspace = workspacesResponse.json<WorkspaceProviderResolution>().workspaces[0];
+    if (workspace === undefined) throw new Error("Expected workspace");
+    await writeFile(join(appTestContext.projectDir, "listed.txt"), "listed");
+
+    const treeUrl = `/api/projects/${project.id}/workspaces/${workspace.id}/tree`;
+    const fullResponse = await appTestContext.app.inject({ method: "GET", url: treeUrl });
+    const leanResponse = await appTestContext.app.inject({ method: "GET", url: `${treeUrl}?metadata=none` });
+
+    expect(fullResponse.statusCode).toBe(200);
+    expect(leanResponse.statusCode).toBe(200);
+    const fullEntries = fullResponse.json<{ entries: { name: string; size?: number; modifiedAt?: string }[] }>().entries;
+    const leanEntries = leanResponse.json<{ entries: { name: string; size?: number; modifiedAt?: string }[] }>().entries;
+    const fullEntry = fullEntries.find((entry) => entry.name === "listed.txt");
+    const leanEntry = leanEntries.find((entry) => entry.name === "listed.txt");
+    expect(typeof fullEntry?.size).toBe("number");
+    expect(typeof fullEntry?.modifiedAt).toBe("string");
+    expect(leanEntry).toEqual({ name: "listed.txt", path: "listed.txt", type: "file" });
+  });
+
   it("writes workspace files through the HTTP contract", async () => {
     const addResponse = await appTestContext.app.inject({
       method: "POST",
@@ -468,6 +495,30 @@ describe("buildApp workspace file routes", () => {
     });
     expect(noPathResponse.statusCode).toBe(400);
     expect(noPathResponse.json<{ error: string }>().error).toContain("path query parameter is required");
+  });
+
+  it("requires an explicit recursive query value to delete a populated directory", async () => {
+    const addResponse = await appTestContext.app.inject({
+      method: "POST",
+      url: "/api/projects",
+      payload: { name: "DirectoryDeleteTest", path: appTestContext.projectDir, create: true },
+    });
+    const project = addResponse.json<Project>();
+    const workspacesResponse = await appTestContext.app.inject({ method: "GET", url: `/api/projects/${project.id}/workspaces` });
+    const workspace = workspacesResponse.json<WorkspaceProviderResolution>().workspaces[0];
+    if (workspace === undefined) throw new Error("Expected workspace");
+
+    await mkdir(join(appTestContext.projectDir, "my folder"));
+    await writeFile(join(appTestContext.projectDir, "my folder", "keep.txt"), "contents");
+    const route = `/projects/${project.id}/workspaces/${workspace.id}/directory?path=my%20folder`;
+    for (const query of ["recursive=false", "recursive=TRUE", "recursive=true&recursive=false"]) {
+      const rejected = await appTestContext.app.inject({ method: "DELETE", url: `/api${route}&${query}` });
+      expect(rejected.statusCode).toBe(400);
+    }
+
+    const deleted = await appTestContext.app.inject({ method: "DELETE", url: `/api/machines/local${route}&recursive=true` });
+    expect(deleted.statusCode).toBe(200);
+    expect(deleted.json()).toEqual({ path: "my folder", existed: true });
   });
 
   it("moves workspace files through the HTTP contract", async () => {

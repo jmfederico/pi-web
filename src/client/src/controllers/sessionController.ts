@@ -1187,6 +1187,13 @@ export class SessionController {
     }
   }
 
+  async renameSession(session: SessionRef, name: string, machineId: string): Promise<void> {
+    await this.api.setSessionName(session, name, machineId);
+    // Live events update connected clients; refresh the listing in case we missed
+    // the event. A failed refresh must not make a successful save look like it failed.
+    if (selectedMachineId(this.getState()) === machineId) void this.refreshCurrentWorkspaceSessions(machineId);
+  }
+
   async detachParent(session = this.getState().selectedSession) {
     if (session?.parentSessionPath === undefined) return;
     const machineId = selectedMachineId(this.getState());

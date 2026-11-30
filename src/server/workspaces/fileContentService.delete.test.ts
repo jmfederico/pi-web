@@ -1,7 +1,7 @@
-import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { deleteWorkspaceFile, readWorkspaceFile } from "./fileContentService.js";
+import { deleteWorkspaceDirectory, deleteWorkspaceFile, readWorkspaceFile } from "./fileContentService.js";
 import { cleanupTempWorkspaces, createTempWorkspace } from "./fileContentService.testSupport.js";
 
 afterEach(async () => {
@@ -77,5 +77,55 @@ describe("deleteWorkspaceFile", () => {
     // The outside file must survive.
     const realContent = await readFile(join(outsideDir, "victim.txt"), "utf8");
     expect(realContent).toBe("important");
+  });
+});
+
+describe("deleteWorkspaceDirectory", () => {
+  it("removes an empty directory without recursion and reports subsequent absence", async () => {
+    const root = await createTempWorkspace();
+    await mkdir(join(root, "empty"));
+
+    await expect(deleteWorkspaceDirectory(root, "./empty/")).resolves.toEqual({ path: "empty", existed: true });
+    await expect(deleteWorkspaceDirectory(root, "empty")).resolves.toEqual({ path: "empty", existed: false });
+  });
+
+  it("requires opt-in for non-empty directories and never follows links in the tree", async () => {
+    const root = await createTempWorkspace();
+    const outside = await createTempWorkspace();
+    const nested = join(root, "tree", "nested");
+    await mkdir(nested, { recursive: true });
+    await writeFile(join(nested, "inside.txt"), "delete");
+    await writeFile(join(outside, "outside.txt"), "keep");
+    await symlink(outside, join(nested, "link"), "junction");
+
+    await expect(deleteWorkspaceDirectory(root, "tree")).rejects.toThrow();
+    await expect(readFile(join(nested, "inside.txt"), "utf8")).resolves.toBe("delete");
+    await expect(deleteWorkspaceDirectory(root, "tree", { recursive: true })).resolves.toEqual({ path: "tree", existed: true });
+    await expect(lstat(join(root, "tree"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(join(outside, "outside.txt"), "utf8")).resolves.toBe("keep");
+  });
+
+  it("unlinks a final directory symlink but refuses deletion through it", async () => {
+    const root = await createTempWorkspace();
+    const outside = await createTempWorkspace();
+    await mkdir(join(outside, "subdir"));
+    await symlink(outside, join(root, "link"), "junction");
+
+    await expect(deleteWorkspaceDirectory(root, "link/subdir", { recursive: true })).rejects.toThrow("Path escapes workspace");
+    await expect(deleteWorkspaceDirectory(root, "link/")).resolves.toEqual({ path: "link", existed: true });
+    await expect(lstat(join(root, "link"))).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await lstat(join(outside, "subdir"))).isDirectory()).toBe(true);
+  });
+
+  it("refuses the root, traversal, absolute paths, and regular files", async () => {
+    const root = await createTempWorkspace();
+    await writeFile(join(root, "keep.txt"), "keep");
+    const recursive = { recursive: true };
+
+    await expect(deleteWorkspaceDirectory(root, "././", recursive)).rejects.toThrow("Cannot delete the workspace root");
+    await expect(deleteWorkspaceDirectory(root, "../outside", recursive)).rejects.toThrow("Path traversal is not allowed");
+    await expect(deleteWorkspaceDirectory(root, root, recursive)).rejects.toThrow("Absolute paths are not allowed");
+    await expect(deleteWorkspaceDirectory(root, "keep.txt", recursive)).rejects.toThrow("Path is not a directory");
+    await expect(readFile(join(root, "keep.txt"), "utf8")).resolves.toBe("keep");
   });
 });

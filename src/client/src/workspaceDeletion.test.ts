@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { localization } from "./localization/browser";
 import type { TerminalCommandRun, Workspace } from "./api";
-import { canDeleteWorkspace, isWorkspaceDeletionPending, latestWorkspaceDeletionRuns, pendingWorkspaceDeletionIds, workspaceDeleteOperation, workspaceDeletionMetadata, workspaceRemovalConfirmation, workspaceRemovalActionLabel } from "./workspaceDeletion";
+import { canDeleteWorkspace, isWorkspaceDeletionPending, latestWorkspaceDeletionRuns, workspaceDeleteOperation, workspaceDeletionMetadata, workspaceRemovalConfirmation, workspaceRemovalActionLabel, workspaceRemovalStatuses } from "./workspaceDeletion";
 
 const workspace: Workspace = {
   id: "w1",
@@ -99,6 +99,18 @@ describe("workspace deletion state", () => {
 
     expect(isWorkspaceDeletionPending(state, workspace)).toBe(true);
     expect(isWorkspaceDeletionPending(state, { ...workspace, id: "w3" })).toBe(false);
-    expect(pendingWorkspaceDeletionIds(state.workspaceDeletionRuns)).toEqual(["w1", "w2"]);
+    expect(isWorkspaceDeletionPending(state, { ...workspace, id: "w2" })).toBe(true);
+    expect(isWorkspaceDeletionPending(state, { ...workspace, id: "w4" })).toBe(false);
+  });
+
+  it("projects only removal runs that still have a row status and output action", () => {
+    const statuses = workspaceRemovalStatuses({
+      w1: run("queued", "w1", "now", "queued"),
+      w2: run("running", "w2", "now", "running"),
+      w3: run("failed", "w3", "now", "failed"),
+      w4: run("succeeded", "w4", "now", "succeeded"),
+    });
+
+    expect(statuses).toEqual(new Map([["w1", "removing"], ["w2", "removing"], ["w3", "failed"]]));
   });
 });

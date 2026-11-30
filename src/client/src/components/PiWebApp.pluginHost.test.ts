@@ -17,7 +17,7 @@ import { AppShellController } from "../appShell/appShellController";
 import { loadCachedNewSessions, markCachedNewSessionInfo, rememberCachedNewSession } from "../cachedNewSessions";
 import { loadDraft, saveDraft } from "../promptDraftStorage";
 import { clearStagedAttachments, loadStagedAttachments, saveStagedAttachments, type PendingAttachment } from "../promptAttachmentStaging";
-import { api as defaultApi } from "../api";
+import { api as defaultApi, workspacesApi } from "../api";
 import { machineSessionKey } from "../machineKeys";
 import { browserErrorScopeKey, machineBrowserErrorScope, workspaceBrowserErrorScope } from "../browserErrors";
 import type { MachineNavigationSnapshot } from "../controllers/machineNavigationMemory";
@@ -2813,6 +2813,56 @@ describe("PiWebApp plugin host", () => {
     expect(browser.url.searchParams.get("browser-only.workspace.panel--mode")).toBeNull();
   });
 
+  it("restores and atomically patches application panel query state without a workspace", async () => {
+    const initial = "http://localhost/app?tool=example%3Adashboard&view=workspace&example.dashboard--page=history&example.dashboard--offset=20&unrelated=keep";
+    const browser = installBrowserWindow(initial);
+    const app = createDetachedApp();
+    await markPluginLoadingReady(app, ["local"]);
+    setVerifiedPluginMode(app, "local", "recovery-disabled");
+    const inspect = vi.fn<(navigation: WorkspacePanelNavigationV1 | undefined) => void>();
+    await appPluginRegistry(app).register({
+      id: "example",
+      plugin: {
+        apiVersion: 4,
+        name: "Dashboard",
+        activate: ({ html }) => ({
+          contributions: { applicationPanels: [{
+            id: "dashboard", title: "Dashboard",
+            visible: (context) => { inspect(context.navigation); return true; },
+            render: () => html`Dashboard`,
+          }] },
+        }),
+      },
+    });
+    const readNavigation = () => {
+      callAppMethod(app, "visibleWorkspacePanels");
+      const navigation = inspect.mock.lastCall?.[0];
+      if (navigation?.patch === undefined) throw new Error("Panel query patch is unavailable");
+      return navigation;
+    };
+    await callAsyncAppMethod(app, "restoreRoute", true);
+    expect(appState(app).workspaceTool).toBe("example:dashboard");
+    const history = readNavigation();
+    expect(history.query).toEqual({ page: "history", offset: "20" });
+    const initialPushes = browser.pushed.length;
+    history.patch?.({ page: "task", task: "task-1" });
+    expect(browser.pushed).toHaveLength(initialPushes + 1);
+    expect(browser.url.searchParams.get("example.dashboard--task")).toBe("task-1");
+    expect(browser.url.searchParams.get("unrelated")).toBe("keep");
+    expect(machineNavigationSnapshot(app, "local")?.surface.contributionQuery).toEqual({
+      "example.dashboard--page": "task", "example.dashboard--offset": "20", "example.dashboard--task": "task-1",
+    });
+    callAppMethod(app, "replaceNavigationUrl");
+    const task = readNavigation();
+    expect(task.query).toEqual({ page: "task", offset: "20", task: "task-1" });
+
+    browser.navigate(initial);
+    task.patch?.({ page: "task", task: "obsolete" });
+    expect(browser.pushed).toHaveLength(initialPushes + 1);
+    await callAsyncAppMethod(app, "restoreRoute", false);
+    expect(readNavigation().query).toEqual({ page: "history", offset: "20" });
+  });
+
   it("ignores terminal actions from a stale workspace panel context", async () => {
     const nextProject: Project = { id: "project-next", name: "Next project", path: "/next", createdAt: "now" };
     const nextWorkspace: Workspace = { id: "workspace-next", projectId: nextProject.id, path: "/next", label: "Next", isMain: true, effectiveConfig: {} };
@@ -2910,7 +2960,7 @@ describe("PiWebApp plugin host", () => {
     const freshness: NavigationFreshness = { generation: 1, scope: ["tool", "view"], isCurrent: () => true };
     const navigation: unknown = callAppMethod(
       app,
-      "createWorkspacePanelNavigation",
+      "createPanelNavigation",
       workspace,
       { id: "local", name: "local", kind: "local" },
       TERMINAL_PANEL_ID,
@@ -3813,6 +3863,52 @@ describe("PiWebApp plugin host", () => {
     );
   });
 
+  it("keeps the panel during workspace removal and opens the command workspace only on request", async () => {
+    const target: Workspace = { ...workspace, id: "feature", label: "feature", path: "/repo-feature", isMain: false, removal: {
+      actionLabel: "Delete workspace", confirmation: "Delete feature?", precondition: "v1.token",
+    } };
+    const running: TerminalCommandRun = {
+      id: "removal", origin: "core", projectId: project.id, workspaceId: workspace.id,
+      terminalId: "removal-output", title: "Remove feature", command: "true", status: "running", createdAt: "now",
+      metadata: { "pi.operation": "workspace.delete", "target.workspaceId": target.id },
+    };
+    const failed: TerminalCommandRun = { ...running, status: "failed", exitCode: 1 };
+    const app = createApp();
+    setAppState(app, {
+      ...initialAppState(), selectedProject: project, selectedWorkspace: target, workspaces: [workspace, target],
+      mainView: "workspace", workspaceTool: "pi-web.files:workspace.files",
+    });
+    await markPluginLoadingReady(app);
+    vi.stubGlobal("confirm", () => true);
+    vi.spyOn(workspacesApi, "deleteWorkspace").mockResolvedValue(running);
+    const open = vi.fn();
+    const createWorkspaceTerminal = vi.fn<RequiredTerminalBrowserFacadeV1["createWorkspaceTerminal"]>(() => ({
+      open, runCommand: () => Promise.reject(new Error("Unexpected command")),
+    }));
+    replaceTestTerminalFacade(app, {
+      ...testTerminalFacade(), parseCommandRun: () => running,
+      listCommandRuns: () => Promise.resolve([failed]), createWorkspaceTerminal,
+    });
+    const previousUrl = window.location.href;
+
+    await callAsyncAppMethod(app, "deleteWorkspace", target);
+
+    expect(appState(app).workspaceDeletionRuns[target.id]).toEqual(running);
+    expect(createWorkspaceTerminal).not.toHaveBeenCalled();
+    expect(window.location.href).toBe(previousUrl);
+
+    await callAsyncAppMethod(app, "refreshWorkspaceDeletionRuns");
+    // Another discovery (for example, reconnect) must still offer the failed run's output.
+    await callAsyncAppMethod(app, "refreshWorkspaceDeletionRuns");
+    expect(appState(app)).toMatchObject({ selectedWorkspace: target, workspaceTool: "pi-web.files:workspace.files" });
+    expect(appState(app).workspaceDeletionRuns[target.id]).toEqual(failed);
+    expect(Reflect.get(app, "workspaceDeletionPollTimer")).toBeUndefined();
+
+    await callAsyncAppMethod(app, "viewWorkspaceRemovalOutput", target);
+    expect(createWorkspaceTerminal).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ workspace }));
+    expect(open).toHaveBeenCalledExactlyOnceWith({ terminalId: running.terminalId });
+  });
+
   it("completes workspace-removal polling when the deleted target no longer resolves", async () => {
     const commandWorkspace: Workspace = { ...workspace, id: "workspace-command", path: "/repo", label: "main", isMain: true };
     const targetWorkspace: Workspace = { ...workspace, id: "workspace-target", path: "/repo-target", label: "target", isMain: false };
@@ -4195,7 +4291,8 @@ describe("PiWebApp plugin host", () => {
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       requestedUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       requestedInit = init;
-      return Promise.resolve(new Response(JSON.stringify(run), { status: 200, headers: { "content-type": "application/json" } }));
+      const response = requestedUrl.endsWith("/terminal.dismiss-run") ? { dismissed: true } : { ...run, dismissalToken: "private-token" };
+      return Promise.resolve(new Response(JSON.stringify(response), { status: 200, headers: { "content-type": "application/json" } }));
     });
     vi.stubGlobal("fetch", fetchMock);
 
@@ -4219,12 +4316,22 @@ describe("PiWebApp plugin host", () => {
 
     await expect(handle.completed).resolves.toEqual(run);
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(requestedUrl).toBe(`${window.location.origin}/api/machines/remote-1/paired-plugin-backends/pi-web.terminal/projects/project-1/workspaces/workspace-1/terminal.run`);
-    const requestBody = requestedInit?.body;
-    if (typeof requestBody !== "string") throw new Error("Expected serialized Terminal backend request body");
-    expect(JSON.parse(requestBody)).toEqual({
+    const backendUrl = `${window.location.origin}/api/machines/remote-1/paired-plugin-backends/pi-web.terminal/projects/project-1/workspaces/workspace-1`;
+    expect(requestedUrl).toBe(`${backendUrl}/terminal.run`);
+    const body = (): unknown => {
+      if (typeof requestedInit?.body !== "string") throw new Error("Expected serialized Terminal backend request body");
+      return JSON.parse(requestedInit.body);
+    };
+    expect(body()).toEqual({
       revision: "remote-terminal-r7",
-      input: { origin: "core", title: "Build", command: "npm run build", metadata: {} },
+      input: { origin: "core", title: "Build", command: "npm run build", metadata: {}, dismissible: true },
+    });
+    if (handle.dismiss === undefined) throw new Error("Expected a dismissible handle through the host facade");
+    await handle.dismiss();
+    expect(requestedUrl).toBe(`${backendUrl}/terminal.dismiss-run`);
+    expect(body()).toEqual({
+      revision: "remote-terminal-r7",
+      input: { runId: run.id, dismissalToken: "private-token" },
     });
   });
 

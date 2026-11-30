@@ -61,7 +61,7 @@ describe("Terminal peer protocol", () => {
     await expect(client.create({ cols: 120, rows: 40 })).resolves.toEqual(terminal);
     await expect(client.close("terminal-1")).resolves.toBeUndefined();
     await expect(client.continue("terminal-1")).resolves.toEqual(terminal);
-    await expect(client.runCommand("tasks", { title: "Build", command: "npm run build" })).resolves.toEqual(run);
+    await expect(client.runCommand("tasks", { title: "Build", command: "npm run build" })).resolves.toEqual({ run });
     await expect(client.listCommandRuns({ statuses: ["running"] })).resolves.toEqual([run]);
     await expect(client.getCommandRun("missing")).resolves.toBeUndefined();
     await expect(client.cancelCommandRun("run-1")).resolves.toEqual(run);
@@ -72,6 +72,7 @@ describe("Terminal peer protocol", () => {
       title: "Build",
       command: "npm run build",
       metadata: {},
+      dismissible: true,
     }, undefined);
     expect(JSON.stringify(request.mock.calls)).not.toContain("workspaceId");
   });

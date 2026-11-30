@@ -8,12 +8,12 @@ describe("socket payload limit adapters", () => {
     expect(receiver._maxPayload).toBe(128);
   });
 
-  it("allows Bun native sockets without depending on an internal class name", () => {
-    expect(() => { createSocketPayloadLimiter(true)({}, 128); }).not.toThrow();
+  it.each([undefined, null])("allows a missing Bun native receiver (%s)", (receiver) => {
+    expect(() => { createSocketPayloadLimiter(true)({ _receiver: receiver }, 128); }).not.toThrow();
+    expect(() => { createSocketPayloadLimiter(false)({ _receiver: receiver }, 128); }).toThrow("cannot apply");
   });
 
-  it("reports when Node receiver controls are unavailable or cannot be changed", () => {
-    expect(() => { createSocketPayloadLimiter(false)({}, 128); }).toThrow("cannot apply");
+  it("reports when Node receiver controls cannot be changed", () => {
     expect(() => { createSocketPayloadLimiter(false)({ _receiver: Object.freeze({ _maxPayload: 1024 }) }, 128); }).toThrow("cannot apply");
   });
 });
