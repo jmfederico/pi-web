@@ -4,6 +4,7 @@ import plugin from "../../pi-packages/scheduled-tasks/browser/pi-web-plugin";
 import { LocalizationService } from "../../src/client/src/localization/service";
 import { createPluginLocalization } from "../../src/client/src/plugins/localization";
 import { stylesheetIntegrationCapability } from "../../src/client/src/plugins/styles";
+import { patchContributionQueryRecord, readContributionQuery, readContributionQueryRecord, writeContributionQueryRecord } from "../../src/client/src/namespacedQueryArgs";
 import "../../pi-web-plugins/themes/assets/classic.css";
 
 const lifetime = new AbortController();
@@ -18,7 +19,8 @@ const workspace = { id: task.workspaceId, projectId: project.id, path: project.p
 const investigation = { ...workspace, id: "investigation-workspace", label: "Investigation", isMain: false };
 const otherWorkspace = { ...workspace, projectId: otherProject.id, path: otherProject.path };
 const execution = { id: "execution-review", task, trigger: "scheduled", createdAt: "2026-10-01T07:00:00Z", status: "completed", sessionId: "review-conversation", dispatchError: null, latestReport: { summary: "Reviewed 18 issues. Classified 4 new reports and recorded compatibility findings.\nShared notes: docs/compatibility.md\n" + "Detailed findings are available in the conversation. ".repeat(35) } };
-const longHistory = new URLSearchParams(location.search).has("longHistory");
+const fixtureOptions = new URLSearchParams(location.search);
+const longHistory = fixtureOptions.has("longHistory");
 const request = (operation: string, input: JsonValue): Promise<JsonValue> => {
   if (operation === "overview") return Promise.resolve({ tasks: [
     { ...task, latestExecution: execution },
@@ -43,7 +45,8 @@ const request = (operation: string, input: JsonValue): Promise<JsonValue> => {
   throw new Error(`Dashboard attempted non-read operation ${operation}`);
 };
 const context: ApplicationPanelContextV5 = {
-  machine: { id: "local", name: "Local", kind: "local" }, state: { selectedProject: project, selectedWorkspace: workspace },
+  machine: { id: "local", name: "Local", kind: "local" },
+  state: fixtureOptions.has("standalone") ? {} : { selectedProject: project, selectedWorkspace: workspace },
   catalog: { version: 1, machineId: "local", projects: { list: () => Promise.resolve([project, otherProject]), get: () => Promise.reject(new Error("unused")) }, workspaces: { list: (projectId) => Promise.resolve(projectId === project.id ? [workspace, investigation] : [otherWorkspace]), get: () => Promise.reject(new Error("unused")) }, sessions: { list: () => Promise.resolve([]), get: () => Promise.reject(new Error("unused")) } },
   backend: { machineId: "local", forScope: () => ({ request }) },
   navigate: (destination) => { document.body.dataset["destination"] = JSON.stringify(destination); return Promise.resolve(); },
@@ -60,5 +63,22 @@ const container = document.createElement("main"); container.id = "fixture";
 document.body.append(language, container);
 const panel = activation.contributions.applicationPanels[0];
 if (!panel) throw new Error("Missing panel");
-render(panel.render(context), container);
+const contributionId = "scheduled-tasks:scheduled-tasks.overview";
+function renderPanel(): void {
+  if (!panel) return;
+  render(panel.render({
+    ...context,
+    navigation: {
+      version: 1, contributionId, query: readContributionQuery(contributionId),
+      set: (key, value, options) => { updateQuery({ [key]: value }, options); },
+      patch: updateQuery,
+    },
+  }), container);
+}
+function updateQuery(values: Parameters<typeof patchContributionQueryRecord>[3], options?: { replace?: boolean | undefined }): void {
+  const next = patchContributionQueryRecord(readContributionQueryRecord(), contributionId, [], values);
+  if (writeContributionQueryRecord(next, options)) renderPanel();
+}
+window.addEventListener("popstate", renderPanel);
+renderPanel();
 window.addEventListener("pagehide", () => { lifetime.abort(); }, { once: true });

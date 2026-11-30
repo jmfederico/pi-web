@@ -55,7 +55,7 @@ import { serverNoticeMessage } from "../serverNoticeMessages";
 import { ServerNoticesController, visibleServerNotices } from "../serverNotices";
 import type { NotificationGroup, NotificationItem } from "../notificationArea";
 import { sessionNotificationGroup as adaptSessionNotifications } from "../notificationAdapters";
-import type { ApplicationPanelContext, MaintenanceTerminal, PluginNavigationPatchDestination, PluginNavigationOptions, ContributionQueryValue, PiWebPluginRegistration, PluginMachine, PluginPromptEditor, QualifiedContributionId, QualifiedThemeContribution, PluginRuntimeContext, SessionLabelContext, SessionLabelItem, WorkspaceFilesCapabilityV1, WorkspaceHost, WorkspaceInvalidation, WorkspaceLabelContext, WorkspaceLabelItem, WorkspacePanelContext, WorkspacePanelNavigationV1, WorkspacePanelTerminal, WorkspacePluginBinding, WorkspaceTerminalCommandInput } from "../plugins/types";
+import type { ApplicationPanelContext, MaintenanceTerminal, PluginNavigationPatchDestination, PluginNavigationOptions, PiWebPluginRegistration, PluginMachine, PluginPromptEditor, QualifiedContributionId, QualifiedThemeContribution, PluginRuntimeContext, SessionLabelContext, SessionLabelItem, WorkspaceFilesCapabilityV1, WorkspaceHost, WorkspaceInvalidation, WorkspaceLabelContext, WorkspaceLabelItem, WorkspacePanelContext, WorkspacePanelNavigationV1, WorkspacePanelTerminal, WorkspacePluginBinding, WorkspaceTerminalCommandInput } from "../plugins/types";
 import { applyPiWebTheme, clearPiWebTheme, clearStoredThemePreference, configureThemePolicy, effectiveThemePreference, getThemePolicy, readStoredThemePreference, resolveThemePreference, writeStoredThemePreference, type ThemePreference, type ThemePreferenceResolution } from "../theme";
 import { createCorePlugin } from "../plugins/core";
 import { localizeBuiltInThemeMetadata, themePackPlugin } from "../plugins/themes";
@@ -1386,6 +1386,9 @@ export class PiWebApp extends LitElement {
     surface: WorkspaceRouteSurface,
     restoredWorkspaceIdentity: WorkspaceRouteIdentity | undefined,
   ): Readonly<ContributionQueryRecord> {
+    if (restoredWorkspaceIdentity === undefined && this.standaloneApplicationToolMatchesUrl()) {
+      return this.currentContributionQueryForState();
+    }
     const selectedIdentity = this.selectedWorkspaceRouteIdentity();
     return restoredWorkspaceIdentity !== undefined
       && selectedIdentity !== undefined
@@ -1692,8 +1695,20 @@ export class PiWebApp extends LitElement {
 
   private currentContributionQueryForState(): ContributionQueryRecord {
     const identity = this.selectedWorkspaceRouteIdentity();
-    if (identity === undefined || !routeMatchesWorkspaceIdentity(readRoute(), identity)) return {};
-    return readContributionQueryRecord();
+    const matches = identity === undefined
+      ? this.standaloneApplicationToolMatchesUrl()
+      : routeMatchesWorkspaceIdentity(readRoute(), identity);
+    return matches ? readContributionQueryRecord() : {};
+  }
+
+  private standaloneApplicationToolMatchesUrl(contributionId = this.state.workspaceTool): boolean {
+    if (contributionId === undefined || this.state.selectedWorkspace !== undefined) return false;
+    const route = readRoute();
+    const machineId = selectedMachineId(this.state);
+    return (route.machineId ?? "local") === machineId
+      && route.projectId === this.state.selectedProject?.id && route.workspaceId === undefined
+      && route.tool !== undefined && this.plugins.resolveWorkspacePanelRouteId(route.tool, machineId) === contributionId
+      && this.plugins.getApplicationPanels().some((panel) => panel.id === contributionId);
   }
 
   private selectedWorkspaceRouteIdentity(
@@ -3003,8 +3018,8 @@ export class PiWebApp extends LitElement {
         state: this.state,
         projects: createPluginProjects(projectsApi, machine.id),
         ...(workspace === undefined ? {} : { workspace }),
-        ...(workspace === undefined || contributionId === undefined ? {} : {
-          navigation: this.createWorkspacePanelNavigation(workspace, machine, contributionId, sourceContributionId, contributionQueryRestore, navigation),
+        ...(contributionId === undefined ? {} : {
+          navigation: this.createPanelNavigation(workspace, machine, contributionId, sourceContributionId, contributionQueryRestore, navigation),
         }),
         ...(workspace === undefined || !this.terminalAvailableForMachine(machine.id) ? {} : {
           terminal: this.workspaceTerminal(pluginId, workspace, machine.id, navigation),
@@ -3043,7 +3058,7 @@ export class PiWebApp extends LitElement {
         prompt: this.createPromptEditor(binding.registrationPluginId, machineId),
         terminal: this.workspaceTerminal(binding.registrationPluginId, workspace, machineId, navigation),
         ...(contributionId === undefined ? {} : {
-          navigation: this.createWorkspacePanelNavigation(workspace, machine, contributionId, sourceContributionId, contributionQueryRestore, navigation),
+          navigation: this.createPanelNavigation(workspace, machine, contributionId, sourceContributionId, contributionQueryRestore, navigation),
         }),
         host: this.createWorkspaceHost(),
       }, createContext);
@@ -3063,8 +3078,8 @@ export class PiWebApp extends LitElement {
       && (navigation === undefined || navigation.isCurrent());
   }
 
-  private createWorkspacePanelNavigation(
-    workspace: Workspace,
+  private createPanelNavigation(
+    workspace: Workspace | undefined,
     machine: PluginMachine,
     contributionId: QualifiedContributionId,
     sourceContributionId: QualifiedContributionId | undefined,
@@ -3072,33 +3087,45 @@ export class PiWebApp extends LitElement {
     navigation: NavigationFreshness,
   ): WorkspacePanelNavigationV1 {
     const sourceQueryIds = sourceContributionId === undefined || sourceContributionId === contributionId ? [] : [sourceContributionId];
-    const identity: WorkspaceRouteIdentity = { machineId: machine.id, projectId: workspace.projectId, workspaceId: workspace.id };
-    const query = contributionQueryRestore !== undefined && sameWorkspaceRouteIdentity(identity, contributionQueryRestore.identity)
+    const identity = this.selectedWorkspaceRouteIdentity(workspace, machine);
+    const projectId = this.state.selectedProject?.id;
+    const matchesScope = () => identity !== undefined
+      ? routeMatchesWorkspaceIdentity(readRoute(), identity)
+      : selectedMachineId(this.state) === machine.id && this.state.selectedProject?.id === projectId
+        && this.standaloneApplicationToolMatchesUrl(contributionId);
+    const restored = identity !== undefined && contributionQueryRestore !== undefined
+      && sameWorkspaceRouteIdentity(identity, contributionQueryRestore.identity);
+    const read = () => readContributionQuery(contributionId, sourceQueryIds);
+    const query = restored
       ? contributionQueryFromRecord(contributionQueryRestore.query, contributionId, sourceQueryIds)
-      : routeMatchesWorkspaceIdentity(readRoute(), identity)
-        ? readContributionQuery(contributionId, sourceQueryIds)
-        : Object.freeze({});
+      : matchesScope() ? read() : Object.freeze({});
     let expectedQuery = query;
+    const mutate = (commit: () => boolean): boolean => {
+      const selectedIdentity = this.selectedWorkspaceRouteIdentity();
+      if (!navigation.isCurrent() || !matchesScope()
+        || (identity !== undefined && (selectedIdentity === undefined || !sameWorkspaceRouteIdentity(identity, selectedIdentity)))
+        || !sameContributionQueryRecord(read(), expectedQuery)) return false;
+      if (commit()) {
+        expectedQuery = read();
+        this.rememberCurrentMachineNavigation();
+        this.requestUpdate();
+      }
+      return true;
+    };
     return Object.freeze({
       version: 1,
       contributionId,
       query,
-      set: (key: string, value: ContributionQueryValue | undefined | null, options?: { replace?: boolean | undefined }) => {
+      set: (key, value, options) => {
         if (!isContributionQueryLocalKey(key)) throw new Error(`Invalid contribution navigation key: ${key}`);
-        if (!navigation.isCurrent()) return false;
-        const selectedIdentity = this.selectedWorkspaceRouteIdentity();
-        if (selectedIdentity === undefined
-          || !sameWorkspaceRouteIdentity(identity, selectedIdentity)
-          || !routeMatchesWorkspaceIdentity(readRoute(), identity)
-          || !sameContributionQueryRecord(readContributionQuery(contributionId, sourceQueryIds), expectedQuery)) return false;
-        if (setContributionQueryKey(contributionId, sourceQueryIds, key, value, options)) {
-          expectedQuery = readContributionQuery(contributionId, sourceQueryIds);
-          this.rememberCurrentMachineNavigation();
-          this.requestUpdate();
-        }
-        return true;
+        return mutate(() => setContributionQueryKey(contributionId, sourceQueryIds, key, value, options));
       },
-    });
+      patch: (values, options) => mutate(() => {
+        const current = readContributionQueryRecord();
+        const next = patchContributionQueryRecord(current, contributionId, sourceQueryIds, values);
+        return !sameContributionQueryRecord(current, next) && writeContributionQueryRecord(next, options);
+      }),
+    } satisfies WorkspacePanelNavigationV1);
   }
 
   private invalidateWorkspacePanels(

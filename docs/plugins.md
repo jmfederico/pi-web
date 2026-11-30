@@ -149,6 +149,8 @@ Plugin navigation can open a complete destination or patch the current URL, sele
 
 **Session IDs.** Browser URLs, plugin navigation, and PI WEB session APIs use exact, case-sensitive IDs. Pass the full `session.id` returned by the session catalog or creation response. Abbreviated IDs produce a missing-session destination instead of matching or expanding a prefix; update old shortened links and integrations to use full IDs. Short IDs shown in labels are display-only.
 
+For navigation within a panel, read `context.navigation?.query` and use `context.navigation?.patch?.({ page: "details", item: id })` to update several keys in one history entry. A `null` value removes a key. This works in application panels even without a selected workspace; the URL must select the application panel. Unlike this panel-local API, `context.navigate({ …, query })` still requires a project and workspace.
+
 Older hosts ignore the options argument and still treat the destination as a complete replacement; upgrade PI WEB before relying on patch behavior or history replacement. Hosts without destination-query support also ignore `query`; upgrade before relying on exact item selection.
 
 ### Workspace creation action

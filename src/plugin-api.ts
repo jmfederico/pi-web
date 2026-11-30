@@ -937,6 +937,8 @@ export interface WorkspacePanelNavigationV1 {
   readonly contributionId: QualifiedContributionId;
   readonly query: Readonly<Record<string, string | readonly string[]>>;
   set(key: string, value: ContributionQueryValue | undefined | null, options?: { replace?: boolean | undefined }): void;
+  /** Update several local keys in one history entry. Null or undefined removes a key. Omitted by older hosts. */
+  patch?(values: Readonly<Record<string, ContributionQueryValue | undefined | null>>, options?: { replace?: boolean | undefined }): void;
 }
 
 export interface WorkspacePanelContext extends WorkspaceContext {
@@ -960,7 +962,7 @@ export interface ApplicationPanelContext {
   terminal?: WorkspacePanelTerminal;
   /** Runs on this machine in PI WEB's maintenance directory, independent of workspace selection. Omitted by older hosts. */
   maintenanceTerminal?: MaintenanceTerminal;
-  /** Contribution-scoped workspace queries; present only when a workspace is selected. */
+  /** Contribution-scoped query state. Older hosts only provide it with a selected workspace. */
   navigation?: WorkspacePanelNavigationV1;
   navigate: PluginNavigate;
   prompt: PluginPromptEditor;

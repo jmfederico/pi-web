@@ -113,6 +113,30 @@ test("task filters distinguish projects and workspaces while rows show their nam
   expect(await panel.locator(".body").evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
 });
 
+test("reload and browser history restore scheduled task details and their originating history page", async ({ page }) => {
+  await page.goto("/scheduled-tasks.html?longHistory&standalone");
+  const panel = page.locator("pi-web-scheduled-tasks-panel");
+  await panel.getByRole("button", { name: "Run history", exact: true }).click();
+  await panel.getByLabel("Outcome").selectOption("completed");
+  await panel.getByRole("button", { name: "Older runs" }).click();
+  const row = panel.locator("article").filter({ hasText: "Review number 37" });
+  await row.getByRole("button", { name: `View task: ${taskName}`, exact: true }).click();
+  await page.reload();
+  const heading = panel.getByRole("heading", { name: taskName, exact: true });
+  await expect(heading).toBeVisible();
+
+  await page.goBack();
+  await expect(panel.getByLabel("Outcome")).toHaveValue("completed");
+  await expect(panel.getByText("Page 2", { exact: true })).toBeVisible();
+  await expect(row).toBeAttached();
+
+  await page.goForward();
+  await expect(heading).toBeVisible();
+  await panel.getByRole("button", { name: "Back to run history" }).click();
+  await expect(panel.getByLabel("Outcome")).toHaveValue("completed");
+  await expect(panel.getByText("Page 2", { exact: true })).toBeVisible();
+});
+
 test("long history restores the filtered page, scroll and exact run link after viewing a task", async ({ page }) => {
   await page.goto("/scheduled-tasks.html?longHistory");
   const panel = page.locator("pi-web-scheduled-tasks-panel");
