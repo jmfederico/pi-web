@@ -62,6 +62,11 @@ describe("PR watch server plugin", () => {
     expect(saved).toMatchObject({ version: 1, subscriptions: [{ sessionId: "session", projectId: "project", workspaceId: "workspace" }] });
   });
 
+  it.each(["ghCommand", "authors", "quietSeconds"])("rejects explicit null for %s instead of applying its default", async (key) => {
+    const { value } = await context({ [key]: null });
+    expect(() => activatePrWatch(value)).toThrow(`pr-watch ${key} must be`);
+  });
+
   it("fails activation on invalid settings instead of guessing", async () => {
     const { value } = await context({ pollIntervalSeconds: 1, unknownKey: true });
     expect(() => activatePrWatch(value)).toThrow("Unknown pr-watch settings: unknownKey");

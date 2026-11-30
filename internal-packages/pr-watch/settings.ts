@@ -18,9 +18,8 @@ const KEYS = ["ghCommand", "pollIntervalSeconds", "quietSeconds", "maxHoldMinute
 export function parseSettings(settings: JsonObject): WatchSettings {
   const unknown = Object.keys(settings).filter((key) => !KEYS.includes(key));
   if (unknown.length > 0) throw new Error(`Unknown pr-watch settings: ${unknown.join(", ")}`);
-  const ghCommand = settings["ghCommand"] ?? "gh";
+  const { ghCommand = "gh", authors = ["coderabbitai[bot]"] } = settings;
   if (typeof ghCommand !== "string" || ghCommand.trim() === "") throw new Error("pr-watch ghCommand must be a non-empty string");
-  const authors = settings["authors"] ?? ["coderabbitai[bot]"];
   if (!Array.isArray(authors) || authors.length === 0 || !authors.every((author) => typeof author === "string" && author !== "")) {
     throw new Error("pr-watch authors must be a non-empty array of GitHub logins");
   }
@@ -36,7 +35,7 @@ export function parseSettings(settings: JsonObject): WatchSettings {
 }
 
 function integer(settings: JsonObject, key: string, fallback: number, min: number, max: number): number {
-  const value = settings[key] ?? fallback;
+  const { [key]: value = fallback } = settings;
   if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
     throw new Error(`pr-watch ${key} must be an integer from ${String(min)} to ${String(max)}`);
   }

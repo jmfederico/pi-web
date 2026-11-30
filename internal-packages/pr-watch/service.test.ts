@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -39,7 +39,8 @@ async function fixture(settings: Record<string, JsonValue> = {}) {
   const root = await mkdtemp(join(tmpdir(), "pr-watch-"));
   roots.push(root);
   const path = join(root, "subscriptions.json");
-  const store = await SubscriptionStore.open(path, (error) => { throw error; });
+  const onWriteError = vi.fn<(error: unknown) => void>();
+  const store = await SubscriptionStore.open(path, onWriteError);
   stores.push(store);
   let now = 1_000_000_000;
   let current: PullRequestSnapshot = snapshot();
@@ -77,7 +78,7 @@ async function fixture(settings: Record<string, JsonValue> = {}) {
   const signal = new AbortController().signal;
   const call = (operation: string, input: Record<string, JsonValue> = {}) => service.request(operation, { sessionId: SESSION, ...input }, signal);
   return {
-    service, store, path, github, host, deliver, notice, call,
+    service, store, path, github, host, deliver, notice, onWriteError, call,
     subscribe: () => call("subscribe", { cwd: `${workspace.path}/`, pr: "7" }),
     cycle: () => service.cycle(signal),
     advance(ms: number) { now += ms; },
@@ -357,6 +358,46 @@ describe("PR watch subscription validation", () => {
     change(f.host);
     for (let cycle = 0; cycle < 3; cycle += 1) await f.cycle();
     expect(f.store.list()).toMatchObject([{ id: "id-1", missing: null }]);
+  });
+
+  it("resets the absence count if the session reappears between validation and delivery", async () => {
+    const f = await fixture();
+    await f.subscribe();
+    const update = snapshot({ reviewComments: [reviewComment(10)] });
+    f.setSnapshot(update);
+    await f.cycle();
+    f.advance(MINUTE);
+    f.host.sessions = [];
+    f.github.snapshot.mockImplementationOnce(() => {
+      f.host.sessions = [sessionRow(SESSION)];
+      return Promise.resolve(update);
+    });
+    await f.cycle();
+    expect(f.deliver).toHaveBeenCalledTimes(1);
+
+    f.host.sessions = [];
+    await f.cycle();
+    expect(f.store.list()).toMatchObject([{ missing: { count: 1 } }]);
+  });
+
+  it("reports a failed save through flush and persists current state on a later mutation", async () => {
+    const f = await fixture();
+    await f.subscribe();
+    await f.store.flush();
+
+    const blocker = `${f.path}.tmp`;
+    await mkdir(blocker);
+    await f.call("unsubscribe", { subscriptionId: "id-1" });
+    await expect(f.store.flush()).rejects.toThrow();
+    expect(f.onWriteError).toHaveBeenCalledTimes(1);
+    expect((await SubscriptionStore.open(f.path, f.onWriteError)).list()).toMatchObject([{ id: "id-1" }]);
+
+    await rm(blocker, { recursive: true });
+    await f.subscribe();
+    await f.store.flush();
+    const reopened = await SubscriptionStore.open(f.path, f.onWriteError);
+    expect(reopened.list()).toMatchObject([{ id: "id-2" }]);
+    expect(reopened.removals(SESSION)).toMatchObject([{ subscriptionId: "id-1", reason: "unsubscribed" }]);
   });
 
   it("does not deliver to a session archived after the cycle's validation", async () => {

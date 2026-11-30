@@ -240,6 +240,7 @@ export class PrWatchService {
     const presence = (await sessionPresence(this.deps.catalog, selection, [subscription.sessionId], signal)).get(subscription.sessionId);
     if (presence?.kind === "archived") { this.remove(subscription, "session-archived"); return; }
     if (presence?.kind !== "present") return;
+    if (subscription.missing !== null && store.update(id, (current) => ({ ...current, missing: null })) === undefined) return;
 
     let delivered: Awaited<ReturnType<Deliver>> = false;
     try {

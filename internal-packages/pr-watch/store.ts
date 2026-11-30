@@ -153,19 +153,22 @@ export class SubscriptionStore {
     return removal;
   }
 
-  /** Resolves once every write requested so far has finished. */
+  /** Waits for queued writes and rejects if the latest save failed. */
   flush(): Promise<void> {
     return this.writing;
   }
 
   private persist(): void {
-    this.writing = this.writing.then(async () => {
+    const save = async () => {
       // Serialize the latest state when this write runs; earlier queued writes become redundant but harmless.
       const temporary = `${this.path}.tmp`;
       await mkdir(dirname(this.path), { recursive: true });
       await writeFile(temporary, `${JSON.stringify(this.data, null, 2)}\n`, "utf8");
       await rename(temporary, this.path);
-    }).catch(this.onWriteError);
+    };
+    this.writing = this.writing.then(save, save);
+    // Report background failures immediately without converting flush() into success.
+    void this.writing.catch(this.onWriteError);
   }
 }
 
