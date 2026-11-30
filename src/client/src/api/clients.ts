@@ -1,4 +1,5 @@
 import { parseSessionDefaults } from "../../../shared/sessionDefaults";
+import type { WorkspaceTreeMetadataMode } from "../../../shared/pluginApiTypes";
 import type { SessionDefaultsUpdate } from "../../../shared/apiTypes";
 import type { ProjectSettingsUpdate } from "../../../shared/apiTypes";
 import type { AskUserSubmission, DeleteWorkspaceDirectoryOptions, DeleteWorkspaceFileResponse, ExtensionDialogAnswer, FileSuggestion, MoveWorkspaceFileOptions, PiPackageInstallRequest, PiPackageRemoveRequest, PiPackageScope, PiPackageUpdateRequest, PiWebConfigValues, PromptAttachment, ServerNoticeDismissRequest, SessionBulkMutationRef, SessionCleanupRequest, SessionModelScopeMode, SessionNotificationDismissThrough, SessionQueueMessageMutation, SessionRef, SessionTreeForkRequest, SessionTreeForkResult, SessionTreeNavigateRequest, SessionUnreadAcknowledgeRequest, WorkspaceRemovalRequest, WriteWorkspaceFileOptions } from "../../../shared/apiTypes";
@@ -64,6 +65,13 @@ import {
 import { messagePath, streamSnapshotPath, transcriptSnapshotPath } from "./urls";
 
 export const machinePrefix = (machineId = "local") => `api/machines/${encodeURIComponent(machineId)}`;
+
+/** Listing detail is part of the request contract, so the query carries it. */
+function workspaceTreeQuery(path: string, metadata: WorkspaceTreeMetadataMode | undefined): string {
+  const params = new URLSearchParams({ path });
+  if (metadata !== undefined) params.set("metadata", metadata);
+  return `?${params.toString()}`;
+}
 
 function sessionBasePath(session: SessionRef, machineId = "local"): string {
   return `${machinePrefix(machineId)}/sessions/${encodeURIComponent(session.id)}`;
@@ -199,8 +207,8 @@ export const workspacesApi = {
       { method: "DELETE", body: JSON.stringify(body) },
     );
   },
-  workspaceTree: (projectId: string, workspaceId: string, path = "", machineId = "local", options?: { signal?: AbortSignal }) => request(
-    `${machinePrefix(machineId)}/projects/${encodeURIComponent(projectId)}/workspaces/${encodeURIComponent(workspaceId)}/tree?path=${encodeURIComponent(path)}`,
+  workspaceTree: (projectId: string, workspaceId: string, path = "", machineId = "local", options?: { signal?: AbortSignal; metadata?: WorkspaceTreeMetadataMode }) => request(
+    `${machinePrefix(machineId)}/projects/${encodeURIComponent(projectId)}/workspaces/${encodeURIComponent(workspaceId)}/tree${workspaceTreeQuery(path, options?.metadata)}`,
     parseFileTreeResponse,
     options?.signal === undefined ? undefined : { signal: options.signal },
   ),

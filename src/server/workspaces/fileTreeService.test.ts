@@ -43,6 +43,30 @@ describe("listWorkspaceTree", () => {
     expect(Date.parse(tree.scannedAt)).not.toBeNaN();
   });
 
+  it("omits per-entry metadata when the caller does not need it", async () => {
+    const root = await tempWorkspace();
+    await mkdir(join(root, "src"));
+    await writeFile(join(root, "src", "main.ts"), "");
+
+    const tree = await listWorkspaceTree(root, undefined, undefined, { metadata: false });
+
+    expect(tree.entries.map((entry) => entry.name)).toEqual(["src"]);
+    expect(tree.entries[0]).toEqual({ name: "src", path: "src", type: "directory" });
+    expect(Object.hasOwn(tree.entries[0] ?? {}, "size")).toBe(false);
+    expect(Object.hasOwn(tree.entries[0] ?? {}, "modifiedAt")).toBe(false);
+  });
+
+  it("keeps per-entry metadata by default", async () => {
+    const root = await tempWorkspace();
+    await writeFile(join(root, "a.txt"), "a");
+
+    const tree = await listWorkspaceTree(root, undefined);
+
+    expect(tree.entries[0]).toMatchObject({ name: "a.txt", type: "file" });
+    expect(typeof tree.entries[0]?.size).toBe("number");
+    expect(Date.parse(tree.entries[0]?.modifiedAt ?? "")).not.toBeNaN();
+  });
+
   it("lists nested directories using normalized relative paths", async () => {
     const root = await tempWorkspace();
     await mkdir(join(root, "src", "client"), { recursive: true });

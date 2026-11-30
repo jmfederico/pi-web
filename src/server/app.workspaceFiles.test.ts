@@ -326,6 +326,33 @@ describe("buildApp workspace file routes", () => {
     expect(deniedResponse.json()).toEqual({ error: "Path is outside allowed paths" });
   });
 
+  it("serves tree listings with per-entry metadata unless the caller opts out", async () => {
+    const addResponse = await appTestContext.app.inject({
+      method: "POST",
+      url: "/api/projects",
+      payload: { name: "TreeTest", path: appTestContext.projectDir, create: true },
+    });
+    const project = addResponse.json<Project>();
+    const workspacesResponse = await appTestContext.app.inject({ method: "GET", url: `/api/projects/${project.id}/workspaces` });
+    const workspace = workspacesResponse.json<WorkspaceProviderResolution>().workspaces[0];
+    if (workspace === undefined) throw new Error("Expected workspace");
+    await writeFile(join(appTestContext.projectDir, "listed.txt"), "listed");
+
+    const treeUrl = `/api/projects/${project.id}/workspaces/${workspace.id}/tree`;
+    const fullResponse = await appTestContext.app.inject({ method: "GET", url: treeUrl });
+    const leanResponse = await appTestContext.app.inject({ method: "GET", url: `${treeUrl}?metadata=none` });
+
+    expect(fullResponse.statusCode).toBe(200);
+    expect(leanResponse.statusCode).toBe(200);
+    const fullEntries = fullResponse.json<{ entries: { name: string; size?: number; modifiedAt?: string }[] }>().entries;
+    const leanEntries = leanResponse.json<{ entries: { name: string; size?: number; modifiedAt?: string }[] }>().entries;
+    const fullEntry = fullEntries.find((entry) => entry.name === "listed.txt");
+    const leanEntry = leanEntries.find((entry) => entry.name === "listed.txt");
+    expect(typeof fullEntry?.size).toBe("number");
+    expect(typeof fullEntry?.modifiedAt).toBe("string");
+    expect(leanEntry).toEqual({ name: "listed.txt", path: "listed.txt", type: "file" });
+  });
+
   it("writes workspace files through the HTTP contract", async () => {
     const addResponse = await appTestContext.app.inject({
       method: "POST",

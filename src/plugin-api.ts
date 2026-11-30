@@ -16,7 +16,7 @@ export interface PluginLocalization extends LocalizationReader {
   /** Attach live language/catalog updates to a Lit host. */
   controller(host: ReactiveControllerHost): ReactiveController;
 }
-import type { DeleteWorkspaceDirectoryOptions, DeleteWorkspaceFileResponse, FileContentResponse, FileTreeResponse, MachineKind, PluginBackend, PluginPeer, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, PiWebStatusResponse, PluginCapability, PluginCapabilityProvision, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, WorkspaceProviderMetadata, WorkspaceRemovalPresentation, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse } from "./shared/pluginApiTypes.js";
+import type { DeleteWorkspaceDirectoryOptions, DeleteWorkspaceFileResponse, FileContentResponse, FileTreeResponse, MachineKind, PluginBackend, PluginPeer, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, PiWebStatusResponse, PluginCapability, PluginCapabilityProvision, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, WorkspaceProviderMetadata, WorkspaceRemovalPresentation, WorkspaceTreeMetadataMode, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse } from "./shared/pluginApiTypes.js";
 
 export type {
   FileContentMediaType,
@@ -56,6 +56,7 @@ export type {
   WorkspaceProviderCapabilities,
   WorkspaceProviderMetadata,
   WorkspaceRemovalPresentation,
+  WorkspaceTreeMetadataMode,
   WriteWorkspaceFileOptions,
   WriteWorkspaceFileResponse,
   DeleteWorkspaceDirectoryOptions,
@@ -829,6 +830,8 @@ export interface Workspace {
 
 export interface WorkspaceFileRequestOptions {
   readonly signal?: AbortSignal;
+  /** Directory listing detail. `none` skips per-entry size and modification time. */
+  readonly metadata?: WorkspaceTreeMetadataMode;
 }
 
 export interface WorkspaceFileReferenceOptions {

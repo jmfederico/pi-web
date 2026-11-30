@@ -1,5 +1,5 @@
 import type { TemplateResult } from "lit";
-import type { FileIconThemeContribution, MachineLifecycle, PluginBackend, PluginCatalog, PluginNavigate, PluginProjects, PluginPromptEditor, PluginSelectedSession, PluginSelectionService } from "../../../plugin-api";
+import type { FileIconThemeContribution, MachineLifecycle, PluginBackend, PluginCatalog, PluginNavigate, PluginProjects, PluginPromptEditor, PluginSelectedSession, PluginSelectionService, WorkspaceFileRequestOptions as PublicWorkspaceFileRequestOptions } from "../../../plugin-api";
 import type { AppAction } from "../actions";
 import type { DeleteWorkspaceDirectoryOptions } from "../../../shared/apiTypes";
 import type { DeleteWorkspaceFileResponse, FileContentResponse, FileTreeResponse, JsonValue, Machine, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse, Workspace } from "../api";
@@ -114,9 +114,8 @@ export interface PluginMachine {
   kind: Machine["kind"];
 }
 
-export interface WorkspaceFileRequestOptions {
-  readonly signal?: AbortSignal;
-}
+/** The host serves workspace files through the published plugin contract. */
+export type WorkspaceFileRequestOptions = PublicWorkspaceFileRequestOptions;
 
 export interface WorkspaceFileReferenceOptions {
   readonly version?: string;

@@ -112,6 +112,12 @@ export interface FileTreeEntry {
     size?: number;
     modifiedAt?: string;
 }
+/**
+ * Entry detail requested from a workspace directory listing. `full` includes
+ * each entry's size and modification time; `none` skips the per-entry stat
+ * call, which is the dominant cost of listing a large directory.
+ */
+export type WorkspaceTreeMetadataMode = "full" | "none";
 export interface FileTreeResponse {
     path: string;
     entries: FileTreeEntry[];
