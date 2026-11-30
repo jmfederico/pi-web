@@ -120,11 +120,9 @@ describe("PR watch subscriptions", () => {
     const [target, message] = f.deliver.mock.calls[0] ?? [];
     expect(target).toEqual({ projectId: project.id, workspaceId: workspace.id, sessionId: SESSION });
     expect(message?.details).toEqual({ notificationId: "id-2", subscriptionId: "id-1", pullRequest: PR_URL });
-    expect(message?.content).toContain("Inline comment on src/a.ts:3");
-    expect(message?.content).toContain("Review APPROVED");
-    expect(message?.content).toContain('Check "CodeRabbit" success');
-    expect(message?.content).toContain("latest decisive review: APPROVED on aaaaaaa (current head)");
-    expect(message?.content).not.toContain("@coderabbitai review");
+    expect(message?.content).toContain(`[owner/repo#7](${PR_URL})`);
+    expect(message?.content).toContain("new review activity, 1 comment update");
+    expect(message?.content).not.toMatch(/\n|discussion_r10|src\/a\.ts|@coderabbitai review/u);
 
     f.advance(MINUTE);
     await f.cycle();
@@ -192,7 +190,6 @@ describe("PR watch subscriptions", () => {
     f.advance(MINUTE);
     await f.cycle();
     expect(f.delivered().at(-1)?.notificationId).toBe("id-3");
-    expect(f.delivered().at(-1)?.content).toContain("discussion_r11");
     expect(f.notice).toHaveBeenCalledTimes(1);
   });
 
@@ -232,7 +229,6 @@ describe("PR watch subscriptions", () => {
     f.advance(30 * MINUTE);
     await f.cycle();
     expect(f.deliver).toHaveBeenCalledTimes(2);
-    expect(f.delivered()[1]?.content).toContain("discussion_r11");
   });
 
   it("sends a final message when the pull request closes and then ends the subscription", async () => {
@@ -241,8 +237,8 @@ describe("PR watch subscriptions", () => {
     f.setSnapshot(snapshot({ state: "merged", reviewComments: [reviewComment(10)] }));
     await f.cycle();
     expect(f.delivered()).toHaveLength(1);
-    expect(f.delivered()[0]?.content).toContain("owner/repo#7 was merged");
-    expect(f.delivered()[0]?.content).toContain("discussion_r10");
+    expect(f.delivered()[0]?.content).toContain(`[owner/repo#7](${PR_URL}) was merged`);
+    expect(f.delivered()[0]?.content).not.toContain("discussion_r10");
     expect(f.store.list()).toEqual([]);
     await expect(f.call("list")).resolves.toMatchObject({ subscriptions: [], recentRemovals: [{ reason: "pr-merged" }] });
   });
@@ -261,8 +257,7 @@ describe("PR watch subscriptions", () => {
     expect(f.delivered().map((message) => message.notificationId)).toEqual(["id-2", "id-2"]);
     expect(f.store.list()).toHaveLength(1);
     await f.cycle();
-    expect(f.delivered().at(-1)?.content).toContain("owner/repo#7 was closed");
-    expect(f.delivered().at(-1)?.content).toContain("discussion_r11");
+    expect(f.delivered().at(-1)?.content).toContain(`[owner/repo#7](${PR_URL}) was closed`);
     expect(f.store.list()).toEqual([]);
   });
 

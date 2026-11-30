@@ -2,16 +2,23 @@ import { describe, expect, it } from "vitest";
 import { composeNotification } from "./message.js";
 
 describe("composeNotification", () => {
-  it("stays within the notification size limit by summarizing items that do not fit", () => {
-    const items = Array.from({ length: 30 }, (_, index) => ({
-      key: `review-comment:${String(index)}`, label: `Inline comment on ${"deep/".repeat(400)}file${String(index)}.ts`,
-      excerpt: "Finding", url: `https://github.com/owner/repo/pull/7#discussion_r${String(index)}`,
+  const pr = { label: "owner/repo#7", url: "https://github.com/owner/repo/pull/7" };
+
+  it("counts a large burst without including reviewer text or item links", () => {
+    const items = Array.from({ length: 100 }, (_, index) => ({
+      key: `review-comment:${String(index)}`, label: "Inline comment on src/fixture.ts",
+      excerpt: "Reviewer-supplied text", url: `${pr.url}#discussion_r${String(index)}`,
     }));
-    const content = composeNotification({ label: "owner/repo#7", url: "https://github.com/owner/repo/pull/7", title: "Add feature", headSha: null, verdict: null, items });
-    expect(content.length).toBeLessThan(48 * 1024);
-    const listed = items.filter((item) => content.includes(item.url)).length;
-    expect(listed).toBeGreaterThan(0);
-    expect(content).toContain(`…and ${String(items.length - listed)} more`);
-    expect(content).toContain("pr_watch_unsubscribe");
+    const content = composeNotification({ ...pr, items });
+    expect(content).toContain("100 comment updates");
+    expect(content).not.toMatch(/\n|src\/fixture\.ts|Reviewer-supplied text|#discussion_r/u);
+  });
+
+  it.each([
+    ["rate-limit:1", "review rate limit"],
+    ["check:1", "review check finished"],
+  ])("gives a reason for a %s wake even without a review or comment", (key, reason) => {
+    const item = { key, label: "", excerpt: "", url: pr.url };
+    expect(composeNotification({ ...pr, items: [item] })).toContain(reason);
   });
 });

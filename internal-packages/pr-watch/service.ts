@@ -226,8 +226,7 @@ export class PrWatchService {
         || (readyToNotify(subscription.progress, now, settings) && recentWakes.length < settings.maxWakesPerHour);
       if (!due) return;
       const content = composeNotification({
-        label: pullRequestLabel(subscription.pr), url: subscription.pr.url, title: subscription.pr.title,
-        headSha: subscription.headSha, verdict: subscription.verdict, items: subscription.progress.pending,
+        label: pullRequestLabel(subscription.pr), url: subscription.pr.url, items: subscription.progress.pending,
         ...(subscription.ending === null ? {} : { ending: subscription.ending }),
       });
       const outbox = { id: this.deps.randomId(), content, createdAt: now, attempts: 0, nextAttemptAt: now, reported: false, final: subscription.ending !== null };

@@ -48,7 +48,7 @@ Only activity by the configured `authors`:
 - A rate-limit notice in the walkthrough summary. Other summary edits are ignored.
 - Completion of CodeRabbit's check run on the head commit.
 
-New items are held while CodeRabbit's check is in progress and until no new item has appeared for `quietSeconds`. The message lists each item with a short excerpt and link; the agent reads the details with `gh`. When the pull request is merged or closed, the session receives a final message and the subscription ends.
+New items are held while CodeRabbit's check is in progress and until no new item has appeared for `quietSeconds`. The message gives a short reason for the wake and links to the pull request. The agent can read the review or comments with `gh` if the task calls for it. When the pull request is merged or closed, the session receives a final message and the subscription ends.
 
 ## When subscriptions end
 
