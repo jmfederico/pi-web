@@ -646,6 +646,24 @@ describe("buildApp remote machine proxy routes", () => {
     expect(options?.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it("forwards directory deletion and its recursive opt-in to the selected machine", async () => {
+    const addResponse = await appTestContext.app.inject({ method: "POST", url: "/api/machines", payload: { name: "Remote", baseUrl: "https://remote.example.test/" } });
+    const remote = addResponse.json<{ id: string }>();
+    const request = vi.fn<MachineClient["request"]>(() => Promise.resolve({
+      statusCode: 200,
+      headers: { "content-type": "application/json" },
+      body: Readable.from([JSON.stringify({ path: "my folder", existed: true })]),
+    }));
+    appTestContext.remoteClient = fakeRemoteClient({ request });
+    const route = "/projects/p1/workspaces/w1/directory?path=my%20folder&recursive=true";
+
+    const response = await appTestContext.app.inject({ method: "DELETE", url: `/api/machines/${remote.id}${route}` });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ path: "my folder", existed: true });
+    expect(request).toHaveBeenCalledExactlyOnceWith("DELETE", `/api${route}`, undefined, expect.objectContaining({ timeoutMs: WORKSPACE_FILE_FEDERATION_TIMEOUT_MS }));
+  });
+
   it("proxies remote workspace trust reads and writes through the allowlisted route", async () => {
     const addResponse = await appTestContext.app.inject({ method: "POST", url: "/api/machines", payload: { name: "Remote", baseUrl: "https://remote.example.test/" } });
     const remote = addResponse.json<{ id: string }>();

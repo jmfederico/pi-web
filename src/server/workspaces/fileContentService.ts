@@ -1,5 +1,5 @@
-import { lstat, mkdir, open, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { lstat, mkdir, open, realpath, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
+import { basename, dirname, join, relative } from "node:path";
 import type { DeleteWorkspaceFileResponse, FileContentMediaType, FileContentResponse, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, PiWebPathAccessConfig, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse } from "../../shared/apiTypes.js";
 import { classifyWorkspaceFile, MAX_WORKSPACE_FILE_CONTENT_BYTES, type WorkspaceFileClassification } from "../../shared/workspaceFiles.js";
 import { resolveWorkspacePathAccessTarget } from "./pathAccessPolicy.js";
@@ -108,6 +108,38 @@ export async function deleteWorkspaceFile(rootPath: string, path: string | undef
     if (error instanceof Error && error.message === "Path does not exist") return { path: relativePath, existed: false };
     throw error;
   }
+}
+
+export async function deleteWorkspaceDirectory(rootPath: string, path: string | undefined, options: { recursive?: boolean } = {}): Promise<DeleteWorkspaceFileResponse> {
+  if (path === undefined || path === "") throw new Error("path query parameter is required");
+  const { root, target, relativePath } = await resolveParentInsideWorkspace(rootPath, path);
+  if (relativePath === "") throw new Error("Cannot delete the workspace root");
+
+  let realTarget: string;
+  let entry: Awaited<ReturnType<typeof lstat>>;
+  try {
+    const realParent = await realpath(dirname(target));
+    ensureInside(root, realParent);
+    realTarget = join(realParent, basename(target));
+    entry = await lstat(realTarget);
+  } catch (error: unknown) {
+    if (isNodeErrorWithCode(error, "ENOENT")) return { path: relativePath, existed: false };
+    throw error;
+  }
+
+  if (entry.isSymbolicLink()) {
+    await unlink(realTarget);
+  } else {
+    if (!entry.isDirectory()) throw new Error("Path is not a directory");
+    // Check filesystem aliases as well as normalized input before removing a real directory.
+    const canonicalTarget = await realpath(realTarget);
+    ensureInside(root, canonicalTarget);
+    if (relative(root, canonicalTarget) === "") throw new Error("Cannot delete the workspace root");
+    // Do not pass the resolved path to deletion; the operation must target the entry itself.
+    if (options.recursive === true) await rm(realTarget, { recursive: true });
+    else await rmdir(realTarget);
+  }
+  return { path: relativePath, existed: true };
 }
 
 export async function moveWorkspaceFile(rootPath: string, fromPath: string | undefined, toPath: string | undefined, options: MoveWorkspaceFileOptions = {}): Promise<MoveWorkspaceFileResponse> {
