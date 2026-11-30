@@ -9,6 +9,7 @@ import type { PiWebLogLevel } from "./logLevel.js";
 import type { PiWebDefaultLocalization } from "./defaultLocalization.js";
 export type { PiWebDefaultLocalization, LocalizationHourCycle } from "./defaultLocalization.js";
 import type {
+  DeleteWorkspaceDirectoryOptions,
   DeleteWorkspaceFileResponse,
   FileContentMediaType,
   FileContentResponse,
@@ -43,6 +44,7 @@ import type {
 } from "./pluginApiTypes.js";
 
 export type {
+  DeleteWorkspaceDirectoryOptions,
   DeleteWorkspaceFileResponse,
   FileContentMediaType,
   FileContentResponse,
