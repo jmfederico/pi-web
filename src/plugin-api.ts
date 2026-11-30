@@ -962,7 +962,7 @@ export interface ApplicationPanelContext {
   terminal?: WorkspacePanelTerminal;
   /** Runs on this machine in PI WEB's maintenance directory, independent of workspace selection. Omitted by older hosts. */
   maintenanceTerminal?: MaintenanceTerminal;
-  /** Contribution-scoped query state. Without a workspace, present only when the URL selects this panel. Older hosts require a workspace. */
+  /** Contribution-scoped query state. Without a workspace, present for the selected or default panel. Older hosts require a workspace. */
   navigation?: WorkspacePanelNavigationV1;
   navigate: PluginNavigate;
   prompt: PluginPromptEditor;

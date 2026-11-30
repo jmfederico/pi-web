@@ -526,12 +526,25 @@ it("runs Updates in maintenance scope without a workspace, on the current machin
 it("scopes application queries per contribution and refreshes restored queries without Terminal ids", async () => {
   const contexts: ApplicationPanelContext[] = [];
   const invalidated: ApplicationPanelContext[] = [];
-  const app = await mount({ apiVersion: 4, name: "Probe", activate: () => ({ contributions: { applicationPanels: [{
+  const plugin: PiWebPlugin = { apiVersion: 4, name: "Probe", activate: () => ({ contributions: { applicationPanels: [{
     id: "workspace.probe", title: "Probe",
     render: (context) => { contexts.push(context); return html`Probe`; },
     onInvalidate: (context) => { invalidated.push(context); },
-  }] } }) }, { id: "probe" });
-  expect(contexts.at(-1)?.navigation).toBeUndefined();
+  }] } }) };
+  const originalApp = await mount(plugin, { id: "probe" });
+  const defaultNavigation = contexts.at(-1)?.navigation;
+  expect(defaultNavigation?.query).toEqual({});
+  const pushes = vi.spyOn(window.history, "pushState");
+  defaultNavigation?.patch?.({ page: "history", offset: 20 });
+  expect(pushes).toHaveBeenCalledOnce();
+  expect(Object.fromEntries(new URL(window.location.href).searchParams)).toMatchObject({
+    tool: "probe:workspace.probe", "probe.workspace.probe--page": "history", "probe.workspace.probe--offset": "20",
+  });
+  originalApp.remove();
+  contexts.length = 0;
+  const app = await mount(plugin, { id: "probe" });
+  expect(contexts.at(-1)?.navigation?.query).toEqual({ page: "history", offset: "20" });
+
   const refreshCurrent: unknown = Reflect.get(app, "refreshCurrentWorkspaceSurface");
   if (typeof refreshCurrent !== "function") throw new Error("Expected current surface refresh boundary");
   await Reflect.apply(refreshCurrent, app, []);

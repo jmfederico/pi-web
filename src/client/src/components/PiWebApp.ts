@@ -75,7 +75,7 @@ import { PluginRegistry, installApplicationPanelScope, installPluginRuntimeScope
 import { createPluginBackend, createPluginPeer } from "../plugins/pluginPeer";
 import { REQUIRED_TERMINAL_BROWSER_FACADE_CAPABILITY, requiredTerminalUnavailableError, type RequiredTerminalBrowserComposition, type WorkspaceContributionNavigationV1 } from "../plugins/requiredTerminalFacade";
 import { createWorkspaceFiles as createPluginWorkspaceFiles } from "../plugins/workspaceFiles";
-import { contributionQueryFromRecord, isContributionQueryLocalKey, patchContributionQueryRecord, readContributionQuery, readContributionQueryRecord, setContributionQueryKey, writeContributionQueryRecord, type ContributionQueryRecord } from "../namespacedQueryArgs";
+import { contributionQueryFromRecord, isContributionQueryLocalKey, patchContributionQueryRecord, readContributionQuery, readContributionQueryRecord, setContributionQueryKey, writeContributionQueryRecord, type ContributionQueryPatch, type ContributionQueryRecord } from "../namespacedQueryArgs";
 import { AppShellController } from "../appShell/appShellController";
 import { ShellViewportController } from "../appShell/shellViewportController";
 import { BrowserResumeController } from "../appShell/browserResumeController";
@@ -1707,7 +1707,8 @@ export class PiWebApp extends LitElement {
     const machineId = selectedMachineId(this.state);
     return (route.machineId ?? "local") === machineId
       && route.projectId === this.state.selectedProject?.id && route.workspaceId === undefined
-      && route.tool !== undefined && this.plugins.resolveWorkspacePanelRouteId(route.tool, machineId) === contributionId
+      && (route.tool !== undefined || this.state.workspaceTool === contributionId)
+      && this.plugins.resolveWorkspacePanelRouteId(route.tool ?? contributionId, machineId) === contributionId
       && this.plugins.getApplicationPanels().some((panel) => panel.id === contributionId);
   }
 
@@ -3112,19 +3113,29 @@ export class PiWebApp extends LitElement {
       }
       return true;
     };
+    const patch = (values: ContributionQueryPatch, options?: { replace?: boolean | undefined }) => mutate(() => {
+      const current = readContributionQueryRecord();
+      const next = patchContributionQueryRecord(current, contributionId, sourceQueryIds, values);
+      if (sameContributionQueryRecord(current, next)) return false;
+      const route = readRoute();
+      if (identity === undefined && route.tool === undefined) {
+        // Pin a default application panel and its query together, so reload does
+        // not depend on which contribution is the default next time.
+        writeRoute({ ...route, tool: contributionId, view: route.view ?? this.state.mainView }, { ...options, contributionQuery: next });
+        return true;
+      }
+      return writeContributionQueryRecord(next, options);
+    });
     return Object.freeze({
       version: 1,
       contributionId,
       query,
       set: (key, value, options) => {
         if (!isContributionQueryLocalKey(key)) throw new Error(`Invalid contribution navigation key: ${key}`);
+        if (identity === undefined) return patch({ [key]: value }, options);
         return mutate(() => setContributionQueryKey(contributionId, sourceQueryIds, key, value, options));
       },
-      patch: (values, options) => mutate(() => {
-        const current = readContributionQueryRecord();
-        const next = patchContributionQueryRecord(current, contributionId, sourceQueryIds, values);
-        return !sameContributionQueryRecord(current, next) && writeContributionQueryRecord(next, options);
-      }),
+      patch,
     } satisfies WorkspacePanelNavigationV1);
   }
 
