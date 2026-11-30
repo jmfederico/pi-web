@@ -2813,6 +2813,56 @@ describe("PiWebApp plugin host", () => {
     expect(browser.url.searchParams.get("browser-only.workspace.panel--mode")).toBeNull();
   });
 
+  it("restores and atomically patches application panel query state without a workspace", async () => {
+    const initial = "http://localhost/app?tool=example%3Adashboard&view=workspace&example.dashboard--page=history&example.dashboard--offset=20&unrelated=keep";
+    const browser = installBrowserWindow(initial);
+    const app = createDetachedApp();
+    await markPluginLoadingReady(app, ["local"]);
+    setVerifiedPluginMode(app, "local", "recovery-disabled");
+    const inspect = vi.fn<(navigation: WorkspacePanelNavigationV1 | undefined) => void>();
+    await appPluginRegistry(app).register({
+      id: "example",
+      plugin: {
+        apiVersion: 4,
+        name: "Dashboard",
+        activate: ({ html }) => ({
+          contributions: { applicationPanels: [{
+            id: "dashboard", title: "Dashboard",
+            visible: (context) => { inspect(context.navigation); return true; },
+            render: () => html`Dashboard`,
+          }] },
+        }),
+      },
+    });
+    const readNavigation = () => {
+      callAppMethod(app, "visibleWorkspacePanels");
+      const navigation = inspect.mock.lastCall?.[0];
+      if (navigation?.patch === undefined) throw new Error("Panel query patch is unavailable");
+      return navigation;
+    };
+    await callAsyncAppMethod(app, "restoreRoute", true);
+    expect(appState(app).workspaceTool).toBe("example:dashboard");
+    const history = readNavigation();
+    expect(history.query).toEqual({ page: "history", offset: "20" });
+    const initialPushes = browser.pushed.length;
+    history.patch?.({ page: "task", task: "task-1" });
+    expect(browser.pushed).toHaveLength(initialPushes + 1);
+    expect(browser.url.searchParams.get("example.dashboard--task")).toBe("task-1");
+    expect(browser.url.searchParams.get("unrelated")).toBe("keep");
+    expect(machineNavigationSnapshot(app, "local")?.surface.contributionQuery).toEqual({
+      "example.dashboard--page": "task", "example.dashboard--offset": "20", "example.dashboard--task": "task-1",
+    });
+    callAppMethod(app, "replaceNavigationUrl");
+    const task = readNavigation();
+    expect(task.query).toEqual({ page: "task", offset: "20", task: "task-1" });
+
+    browser.navigate(initial);
+    task.patch?.({ page: "task", task: "obsolete" });
+    expect(browser.pushed).toHaveLength(initialPushes + 1);
+    await callAsyncAppMethod(app, "restoreRoute", false);
+    expect(readNavigation().query).toEqual({ page: "history", offset: "20" });
+  });
+
   it("ignores terminal actions from a stale workspace panel context", async () => {
     const nextProject: Project = { id: "project-next", name: "Next project", path: "/next", createdAt: "now" };
     const nextWorkspace: Workspace = { id: "workspace-next", projectId: nextProject.id, path: "/next", label: "Next", isMain: true, effectiveConfig: {} };
@@ -2910,7 +2960,7 @@ describe("PiWebApp plugin host", () => {
     const freshness: NavigationFreshness = { generation: 1, scope: ["tool", "view"], isCurrent: () => true };
     const navigation: unknown = callAppMethod(
       app,
-      "createWorkspacePanelNavigation",
+      "createPanelNavigation",
       workspace,
       { id: "local", name: "local", kind: "local" },
       TERMINAL_PANEL_ID,

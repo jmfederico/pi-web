@@ -4,6 +4,8 @@ This optional plugin is in beta.
 
 Schedule agent work from an ordinary PI WEB conversation. At each due time, the plugin starts a normal conversation in the chosen workspace and records the dispatch. Use the read-only **Scheduled tasks (beta)** tab to review schedules and execution history; ask an agent to make changes.
 
+The dashboard URL remembers your view, selected task, history filters, and page. Reload the tab or use your browser’s Back and Forward buttons to return to that position.
+
 This is separate from [Workspace Tasks](plugins.md#workspace-tasks), which runs project commands in terminals from `.pi-web/tasks.json`.
 
 ## Install and enable

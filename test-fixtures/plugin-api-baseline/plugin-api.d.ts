@@ -829,6 +829,10 @@ export interface WorkspacePanelNavigationV1 {
     set(key: string, value: ContributionQueryValue | undefined | null, options?: {
         replace?: boolean | undefined;
     }): void;
+    /** Update several local keys in one history entry. Null or undefined removes a key. Omitted by older hosts. */
+    patch?(values: Readonly<Record<string, ContributionQueryValue | undefined | null>>, options?: {
+        replace?: boolean | undefined;
+    }): void;
 }
 export interface WorkspacePanelContext extends WorkspaceContext {
     /** Navigate using host restoration defaults. Route failures appear in the host UI. */
@@ -850,7 +854,7 @@ export interface ApplicationPanelContext {
     terminal?: WorkspacePanelTerminal;
     /** Runs on this machine in PI WEB's maintenance directory, independent of workspace selection. Omitted by older hosts. */
     maintenanceTerminal?: MaintenanceTerminal;
-    /** Contribution-scoped workspace queries; present only when a workspace is selected. */
+    /** Contribution-scoped query state. Without a workspace, present for the selected or default panel. Older hosts require a workspace. */
     navigation?: WorkspacePanelNavigationV1;
     navigate: PluginNavigate;
     prompt: PluginPromptEditor;

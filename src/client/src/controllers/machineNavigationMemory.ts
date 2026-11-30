@@ -75,8 +75,8 @@ export function machineNavigationSnapshotFromState(
   state: AppState,
   contributionQuery: Readonly<ContributionQueryRecord> = {},
 ): MachineNavigationSnapshot {
-  const hasWorkspace = state.selectedWorkspace !== undefined;
-  const boundedQuery = hasWorkspace ? normalizeContributionQueryRecord(contributionQuery) : {};
+  const hasPanelScope = state.selectedWorkspace !== undefined || state.workspaceTool !== undefined;
+  const boundedQuery = hasPanelScope ? normalizeContributionQueryRecord(contributionQuery) : {};
   const selectedSessionId = state.selectedSession?.id;
   return {
     machineId: state.selectedMachine?.id ?? LOCAL_MACHINE_ID,

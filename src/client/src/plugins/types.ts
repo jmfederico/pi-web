@@ -315,6 +315,7 @@ export interface WorkspacePanelNavigationV1 {
   readonly contributionId: QualifiedContributionId;
   readonly query: Readonly<Record<string, string | readonly string[]>>;
   set(key: string, value: ContributionQueryValue | undefined | null, options?: { replace?: boolean | undefined }): void;
+  patch?(values: Readonly<Record<string, ContributionQueryValue | undefined | null>>, options?: { replace?: boolean | undefined }): void;
 }
 
 export interface WorkspacePanelContext extends WorkspaceContext {
@@ -336,7 +337,7 @@ export interface ApplicationPanelContext {
   terminal?: WorkspacePanelTerminal;
   /** Runs on this machine in PI WEB's maintenance directory, independent of workspace selection. */
   maintenanceTerminal?: MaintenanceTerminal;
-  /** Contribution-scoped workspace queries; present only when a workspace is selected. */
+  /** Contribution-scoped query state for the application panel. */
   navigation?: WorkspacePanelNavigationV1;
   navigate: PluginNavigate;
   prompt: PluginPromptEditor;

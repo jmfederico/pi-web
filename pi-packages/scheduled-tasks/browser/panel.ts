@@ -7,18 +7,12 @@ import type { AttentionBadge } from "./attentionBadge.js";
 import { needsAttention, overviewGroups, reportPreview } from "./overview.js";
 import { loadTargetNames, type TargetNames } from "./targetNames.js";
 import { readTaskPrompt, readExecutionPrompt, readHistory, readOverview, type ExecutionView, type HistoryPage, type TaskOverview, type TaskView } from "./responses.js";
-import { EXECUTION_STATUSES, type ExecutionStatus } from "../executionStatus.js";
+import { EXECUTION_STATUSES } from "../executionStatus.js";
+import { dashboardQuery, readDashboardPosition, taskScopes, type HistoryFilters, type HistoryPosition, type ListView, type TaskScope, type View } from "./dashboardRoute.js";
 
 const PAGE_SIZE = 20;
-const taskScopes = ["all", "project", "workspace"] as const;
-type TaskScope = typeof taskScopes[number];
-type ListView = "overview" | "history";
-type View = ListView | "task";
-interface HistoryFilters { from: string; through: string; status: ExecutionStatus | "" }
 
-interface HistoryState {
-  filters: HistoryFilters;
-  offset: number;
+interface HistoryState extends HistoryPosition {
   page: HistoryPage | undefined;
   snapshot: number | undefined;
 }
@@ -87,18 +81,20 @@ export class ScheduledTasksPanel extends LitElement {
     if (previous?.machine.id === value.machine.id && !!previous.backend === !!value.backend) {
       const before = previous.state;
       const after = value.state;
-      if (before.selectedProject !== after.selectedProject || before.selectedWorkspace !== after.selectedWorkspace) {
-        const scopeChanged = this.scope === "project" ? before.selectedProject?.id !== after.selectedProject?.id
-          : this.scope === "workspace" && (before.selectedWorkspace?.id !== after.selectedWorkspace?.id
-            || before.selectedWorkspace?.projectId !== after.selectedWorkspace?.projectId);
-        if (scopeChanged) {
-          if (!this.canUseScope(this.scope)) this.scope = "all";
-          this.resetHistory(this.allRuns);
-          this.listPosition = { overview: 0, history: 0 };
-          if (this.view === "history" && !this.invalidDateRange) { this.clearPrompts(); void this.load(); }
-        }
-        this.requestUpdate();
+      const scopeChanged = this.scope === "project" ? before.selectedProject?.id !== after.selectedProject?.id
+        : this.scope === "workspace" && (before.selectedWorkspace?.id !== after.selectedWorkspace?.id
+          || before.selectedWorkspace?.projectId !== after.selectedWorkspace?.projectId);
+      if (scopeChanged) {
+        if (!this.canUseScope(this.scope)) this.scope = "all";
+        this.resetHistory(this.allRuns);
+        this.listPosition = { overview: 0, history: 0 };
       }
+      const positionChanged = this.restorePosition();
+      if (positionChanged || (scopeChanged && this.view === "history" && !this.invalidDateRange)) {
+        this.clearPrompts();
+        if (this.isConnected) void this.load();
+      }
+      if (positionChanged || before.selectedProject !== after.selectedProject || before.selectedWorkspace !== after.selectedWorkspace) this.requestUpdate();
       return;
     }
     this.scope = "all";
@@ -107,7 +103,45 @@ export class ScheduledTasksPanel extends LitElement {
     this.clearPrompts();
     this.tasks = []; this.allRuns = newHistory(); this.taskRuns = newHistory(); this.taskId = undefined; this.view = "overview";
     this.listPosition = { overview: 0, history: 0 }; this.archivedExpanded = false; this.loaded = false;
+    this.taskOrigin = "overview"; this.taskOriginRun = undefined;
+    this.restorePosition();
     if (this.isConnected) void this.load();
+  }
+  private restorePosition(): boolean {
+    const navigation = this.contextValue?.navigation;
+    if (navigation?.patch === undefined) return false;
+    const position = readDashboardPosition(navigation.query);
+    const scope = this.canUseScope(position.scope) ? position.scope : "all";
+    const viewChanged = this.view !== position.view || this.taskId !== position.taskId;
+    const scopeChanged = this.scope !== scope;
+    if (viewChanged) {
+      if (this.isConnected) this.saveListPosition();
+      this.taskOriginRun = undefined;
+    }
+    this.view = position.view; this.taskId = position.taskId; this.taskOrigin = position.taskOrigin;
+    this.scope = scope;
+    const allRunsChanged = this.restoreHistory(this.allRuns, position.allRuns, scopeChanged);
+    const taskRunsChanged = this.restoreHistory(this.taskRuns, position.taskRuns, viewChanged && this.view === "task");
+    return viewChanged || scopeChanged || (this.view === "history" && allRunsChanged) || (this.view === "task" && taskRunsChanged);
+  }
+  private restoreHistory(state: HistoryState, position: HistoryPosition, resetSnapshot: boolean): boolean {
+    const { from, through, status } = state.filters;
+    const filtersChanged = from !== position.filters.from || through !== position.filters.through || status !== position.filters.status;
+    if (filtersChanged || resetSnapshot) state.snapshot = undefined;
+    if (!filtersChanged && !resetSnapshot && state.offset === position.offset) return false;
+    state.filters = position.filters; state.offset = position.offset; state.page = undefined;
+    return true;
+  }
+  private persistPosition(): void {
+    try {
+      this.contextValue?.navigation?.patch?.(dashboardQuery({
+        view: this.view, scope: this.scope, taskId: this.taskId, taskOrigin: this.taskOrigin,
+        allRuns: this.allRuns, taskRuns: this.taskRuns,
+      }));
+    } catch {
+      this.issue = "navigationFailed";
+      this.requestUpdate();
+    }
   }
   override connectedCallback(): void {
     super.connectedCallback();
@@ -216,6 +250,7 @@ export class ScheduledTasksPanel extends LitElement {
     this.clearPrompts("execution");
     this.resetHistory();
     void this.load();
+    this.persistPosition();
   }
   private changeScope(scope: TaskScope): void {
     if (this.scope === scope) return;
@@ -226,6 +261,7 @@ export class ScheduledTasksPanel extends LitElement {
     if (body) body.scrollTop = 0;
     if (this.view === "history") { this.clearPrompts(); void this.load(); }
     else this.requestUpdate();
+    this.persistPosition();
   }
   private saveListPosition(): void {
     if (this.view !== "task") this.listPosition[this.view] = this.renderRoot.querySelector(".body")?.scrollTop ?? 0;
@@ -250,6 +286,7 @@ export class ScheduledTasksPanel extends LitElement {
     this.clearPrompts();
     this.taskId = taskId; this.view = "task"; this.taskRuns = newHistory();
     void this.load();
+    this.persistPosition();
     void this.focusView("task", 0);
   }
   private showList(view: ListView): void {
@@ -259,6 +296,7 @@ export class ScheduledTasksPanel extends LitElement {
     const returnTask = this.view === "task" && this.taskOrigin === view ? this.taskId : undefined;
     this.view = view; this.taskId = undefined;
     void this.load();
+    this.persistPosition();
     void this.focusView(view, this.listPosition[view], returnTask, returnTask === undefined ? undefined : this.taskOriginRun);
   }
   private async page(offset: number): Promise<void> {
@@ -267,6 +305,7 @@ export class ScheduledTasksPanel extends LitElement {
     this.clearPrompts("execution");
     state.offset = offset; state.page = undefined;
     const pending = this.load();
+    this.persistPosition();
     const request = this.pending;
     await pending;
     if (this.pending === request) await this.focusView(view, undefined);
