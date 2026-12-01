@@ -21,6 +21,7 @@ import type {
   PluginContributions,
   PluginStartContext,
   PluginSelectedSession,
+  PluginSelectionSnapshot,
   PluginRuntimeState,
   PluginNavigate,
   PluginNavigationDestination,
@@ -35,6 +36,8 @@ import type {
   SessionLabelContext,
   SessionLabelContribution,
   SessionLabelItem,
+  SidebarPanelContext,
+  SidebarPanelContribution,
   ContributionQueryValue,
   Workspace,
   PluginPeerChannel,
@@ -59,6 +62,7 @@ import type {
 import type {
   ApplicationPanelContext as InternalApplicationPanelContext,
   PluginRuntimeContext as InternalPluginRuntimeContext,
+  PluginContributions as InternalPluginContributions,
   SessionLabelContext as InternalSessionLabelContext,
   WorkspacePanelContext as InternalWorkspacePanelContext,
 } from "./client/src/plugins/types";
@@ -163,6 +167,15 @@ describe("public browser plugin API", () => {
     expectTypeOf<InternalSessionLabelContext["navigate"]>().toEqualTypeOf<PluginNavigate>();
     expectTypeOf<InternalWorkspacePanelContext["navigate"]>().toEqualTypeOf<PluginNavigate>();
     expectTypeOf<InternalApplicationPanelContext["navigate"]>().toEqualTypeOf<PluginNavigate>();
+  });
+
+  it("shares the v5 sidebar contribution contract without adding a route or private state", () => {
+    expectTypeOf<PluginContributionsV5["sidebarPanels"]>().toEqualTypeOf<SidebarPanelContribution[] | undefined>();
+    expectTypeOf<InternalPluginContributions["sidebarPanels"]>().toEqualTypeOf<PluginContributionsV5["sidebarPanels"]>();
+    expectTypeOf<Extract<keyof PluginContributions, "sidebarPanels">>().toEqualTypeOf<never>();
+    expectTypeOf<SidebarPanelContext["navigate"]>().toEqualTypeOf<PluginNavigate>();
+    expectTypeOf<SidebarPanelContext["selection"]>().toEqualTypeOf<PluginSelectionSnapshot>();
+    expectTypeOf<Extract<keyof SidebarPanelContext, "state" | "navigation">>().toEqualTypeOf<never>();
   });
 
   it("keeps host-owned activation and workspace snapshots readonly", () => {

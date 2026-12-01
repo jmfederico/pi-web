@@ -74,7 +74,7 @@ import type { PluginSessionLifecycleV1, PluginSessionLifecycleV2 } from "./share
 // oxlint-disable-next-line typescript/no-deprecated -- The host intentionally accepts supported legacy entries.
 export type PiWebPlugin = LegacyPiWebPlugin | PiWebPluginV5;
 
-/** Current browser entrypoint. Existing contribution kinds and lifecycle behavior are unchanged. */
+/** Current browser entrypoint. */
 export interface PiWebPluginV5 {
   apiVersion: 5;
   name: string;
@@ -136,6 +136,7 @@ export interface PluginContributionsV5 extends Omit<PluginContributions, "action
   fileIconThemes?: FileIconThemeContribution[];
   actions?: PluginActionV5[];
   applicationPanels?: ApplicationPanelContributionV5[];
+  sidebarPanels?: SidebarPanelContribution[];
   workspacePanels?: WorkspacePanelContributionV5[];
   workspaceLabels?: WorkspaceLabelContributionV5[];
   sessionLabels?: SessionLabelContributionV5[];
@@ -989,6 +990,24 @@ export interface ApplicationPanelContribution {
   /** Refreshes the panel after navigation restore or manual invalidation. */
   onInvalidate?: (context: ApplicationPanelContext) => void | Promise<void>;
   render: (context: ApplicationPanelContext) => TemplateResult;
+}
+
+/** The context for the active primary sidebar panel, even without a selected workspace. */
+export interface SidebarPanelContext extends PluginDiscoveryContext {
+  readonly machine: Readonly<PluginMachine>;
+  readonly selection: PluginSelectionSnapshot;
+  /** Open a normal host destination. Call from event handlers, not from render. */
+  readonly navigate: PluginNavigate;
+  /** Request another render if this panel is still selected. */
+  readonly requestRender: () => void;
+}
+
+/** A selectable primary sidebar panel. Its ID is a browser preference, not a route. */
+export interface SidebarPanelContribution {
+  id: LocalContributionId;
+  title: string;
+  /** Render the panel body synchronously. The host owns the picker and sidebar chrome. */
+  render: (context: SidebarPanelContext) => TemplateResult;
 }
 
 export type WorkspacePanelIcon = TemplateResult;
