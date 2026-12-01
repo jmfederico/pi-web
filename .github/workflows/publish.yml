@@ -34,6 +34,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Build and verify the locked runtime manifest
+        run: node scripts/build-locked-runtime.mjs
+
       - name: Check delivery artifacts
         run: npm run check:artifacts
 

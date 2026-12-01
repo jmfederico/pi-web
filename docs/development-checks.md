@@ -110,6 +110,14 @@ This overlaps static analysis with tests and keeps smoke checks from waiting for
 
 Report the exact commands and scope actually verified. A focused test run is not a full-suite pass, and local results do not replace checking the CI result.
 
+## Locked runtime release gate
+
+The npm publication workflow builds the locked installer metadata from the release commit's `package-lock.json`. The normal npm install still reads `package.json` and resolves dependencies as usual. The locked install uses only the runtime portion of the lock; development-only dependencies and the separately installed Pi SDK are outside this gate.
+
+Every direct or transitive package version in that runtime tree must have been published on npm at least seven days before verification. The gate checks npm publication time and matches the registry tarball and integrity to the repository lock. Run `node scripts/build-locked-runtime.mjs` after `npm run build` to check a candidate. If the check reports a young version, wait until the listed UTC time or use and retest an older eligible version.
+
+For an urgent security fix, add an entry with `name` (the real npm name, not an alias), exact `version`, and `reason` (include the advisory and why waiting would expose users) to [`scripts/locked-runtime-security-exceptions.json`](../scripts/locked-runtime-security-exceptions.json). Review the exception with the dependency change. The release log lists exceptions actually used, and a waiver cannot bypass missing or mismatched registry metadata. Remove the entry when the version clears the cooldown.
+
 ## Scoped delivery checks
 
 For changes to emitted declarations, public exports, package contents, plugin bundles, or deployment-relative URLs, run:
