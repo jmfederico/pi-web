@@ -757,6 +757,20 @@ describe("workspace directory delete API", () => {
   });
 });
 
+describe("workspace directory move API", () => {
+  it("posts encoded workspace-relative paths to the selected machine under the application base", async () => {
+    vi.stubEnv("BASE_URL", "./");
+    vi.stubGlobal("document", { baseURI: "https://pi.example.test/nested/pi-web/" });
+    const result = { fromPath: "reports/a #1", toPath: "archive/a +1" };
+    const fetchMock = stubJsonFetch(result);
+
+    await expect(workspacesApi.moveWorkspaceDirectory("p 1", "w/1", result.fromPath, result.toPath, "remote a")).resolves.toEqual(result);
+    const [url, init] = fetchCall(fetchMock, 0);
+    expect(url).toBe("https://pi.example.test/nested/pi-web/api/machines/remote%20a/projects/p%201/workspaces/w%2F1/directory/move?fromPath=reports%2Fa+%231&toPath=archive%2Fa+%2B1");
+    expect(init?.method).toBe("POST");
+  });
+});
+
 describe("workspace file write API", () => {
   it("writes text on the local route and parses the file response", async () => {
     const response = { path: "hello.txt", size: 11, modifiedAt: "2026-06-10T00:00:00.000Z", created: true };

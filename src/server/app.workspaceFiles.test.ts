@@ -521,6 +521,28 @@ describe("buildApp workspace file routes", () => {
     expect(deleted.json()).toEqual({ path: "my folder", existed: true });
   });
 
+  it("moves workspace directories through both local route prefixes", async () => {
+    const added = await appTestContext.app.inject({ method: "POST", url: "/api/projects", payload: { name: "MoveDirectory", path: appTestContext.projectDir, create: true } });
+    const project = added.json<Project>();
+    const listed = await appTestContext.app.inject({ method: "GET", url: `/api/projects/${project.id}/workspaces` });
+    const workspace = listed.json<WorkspaceProviderResolution>().workspaces[0];
+    if (workspace === undefined) throw new Error("Expected workspace");
+    await mkdir(join(appTestContext.projectDir, "my folder"));
+    const route = `/projects/${project.id}/workspaces/${workspace.id}/directory/move`;
+
+    const missingDestination = await appTestContext.app.inject({ method: "POST", url: `/api${route}?fromPath=my%20folder` });
+    expect(missingDestination.statusCode).toBe(400);
+    const repeatedSource = await appTestContext.app.inject({ method: "POST", url: `/api${route}?fromPath=my%20folder&fromPath=other&toPath=staged` });
+    expect(repeatedSource.statusCode).toBe(400);
+
+    const renamed = await appTestContext.app.inject({ method: "POST", url: `/api${route}?fromPath=my%20folder&toPath=staged` });
+    expect(renamed.statusCode).toBe(200);
+    expect(renamed.json()).toEqual({ fromPath: "my folder", toPath: "staged" });
+    const moved = await appTestContext.app.inject({ method: "POST", url: `/api/machines/local${route}?fromPath=staged&toPath=final%20folder` });
+    expect(moved.statusCode).toBe(200);
+    expect(moved.json()).toEqual({ fromPath: "staged", toPath: "final folder" });
+  });
+
   it("moves workspace files through the HTTP contract", async () => {
     const addResponse = await appTestContext.app.inject({
       method: "POST",

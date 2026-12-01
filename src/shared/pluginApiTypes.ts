@@ -175,6 +175,11 @@ export interface DeleteWorkspaceDirectoryOptions {
   recursive?: boolean;
 }
 
+export interface MoveWorkspaceDirectoryResponse {
+  fromPath: string;
+  toPath: string;
+}
+
 export interface MoveWorkspaceFileOptions {
   createDirs?: boolean;   // default: true — mkdir -p equivalent for target parent directory
   overwrite?: boolean;    // default: false — throw if target exists (safer default than writeFile)
