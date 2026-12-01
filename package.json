@@ -112,6 +112,7 @@
     "ws": "^8.23.0"
   },
   "optionalDependencies": {
+    "koffi": "3.3.8",
     "node-pty": "^1.1.0"
   },
   "devDependencies": {
