@@ -16,7 +16,7 @@ export interface PluginLocalization extends LocalizationReader {
   /** Attach live language/catalog updates to a Lit host. */
   controller(host: ReactiveControllerHost): ReactiveController;
 }
-import type { DeleteWorkspaceDirectoryOptions, DeleteWorkspaceFileResponse, FileContentResponse, FileTreeResponse, MachineKind, PluginBackend, PluginPeer, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, PiWebStatusResponse, PluginCapability, PluginCapabilityProvision, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, WorkspaceTerminalCommandRunHandle, WorkspaceProviderMetadata, WorkspaceRemovalPresentation, WorkspaceTreeMetadataMode, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse } from "./shared/pluginApiTypes.js";
+import type { DeleteWorkspaceDirectoryOptions, DeleteWorkspaceFileResponse, FileContentResponse, FileTreeResponse, MachineKind, PluginBackend, PluginPeer, MoveWorkspaceDirectoryResponse, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, PiWebStatusResponse, PluginCapability, PluginCapabilityProvision, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, WorkspaceTerminalCommandRunHandle, WorkspaceProviderMetadata, WorkspaceRemovalPresentation, WorkspaceTreeMetadataMode, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse } from "./shared/pluginApiTypes.js";
 
 export type {
   FileContentMediaType,
@@ -62,6 +62,7 @@ export type {
   WriteWorkspaceFileResponse,
   DeleteWorkspaceDirectoryOptions,
   DeleteWorkspaceFileResponse,
+  MoveWorkspaceDirectoryResponse,
   MoveWorkspaceFileOptions,
   MoveWorkspaceFileResponse,
 } from "./shared/pluginApiTypes.js";
@@ -892,6 +893,10 @@ export interface WorkspaceFilesCapabilityV1 extends WorkspaceFiles {
    *  The workspace root is refused. Symlinks are unlinked without deleting their targets.
    *  A missing entry returns `{ existed: false }`. Feature-detect on older hosts. */
   deleteDirectory?(path: string, options?: DeleteWorkspaceDirectoryOptions): Promise<DeleteWorkspaceFileResponse>;
+  /** Move or rename a directory or symlink using workspace-relative paths.
+   *  The destination parent must exist and the destination must be unused.
+   *  A symlink is moved without following its target. Feature-detect on older hosts. */
+  moveDirectory?(fromPath: string, toPath: string): Promise<MoveWorkspaceDirectoryResponse>;
   /** Return a browser-ready URL already resolved by the host for this deployment and machine. */
   previewUrl(path: string, options?: WorkspaceFileReferenceOptions): string;
   /** Return a browser-ready download URL already resolved by the host for this deployment and machine. */

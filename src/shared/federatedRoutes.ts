@@ -125,6 +125,13 @@ export const FEDERATED_HTTP_ROUTES = [
   },
   {
     method: "POST",
+    path: "/projects/:projectId/workspaces/:workspaceId/directory/move",
+    timeoutMs: WORKSPACE_FILE_FEDERATION_TIMEOUT_MS,
+    responseBodyLimit: WORKSPACE_FILE_JSON_RESPONSE_BODY_MAX_BYTES,
+    propagateCancellation: true,
+  },
+  {
+    method: "POST",
     path: "/projects/:projectId/workspaces/:workspaceId/file/move",
     timeoutMs: WORKSPACE_FILE_FEDERATION_TIMEOUT_MS,
     responseBodyLimit: WORKSPACE_FILE_JSON_RESPONSE_BODY_MAX_BYTES,

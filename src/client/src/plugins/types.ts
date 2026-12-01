@@ -1,7 +1,7 @@
 import type { TemplateResult } from "lit";
 import type { FileIconThemeContribution, MachineLifecycle, PluginBackend, PluginCatalog, PluginNavigate, PluginProjects, PluginPromptEditor, PluginSelectedSession, PluginSelectionService, WorkspaceFileRequestOptions as PublicWorkspaceFileRequestOptions } from "../../../plugin-api";
 import type { AppAction } from "../actions";
-import type { DeleteWorkspaceDirectoryOptions } from "../../../shared/apiTypes";
+import type { DeleteWorkspaceDirectoryOptions, MoveWorkspaceDirectoryResponse } from "../../../shared/apiTypes";
 import type { DeleteWorkspaceFileResponse, FileContentResponse, FileTreeResponse, JsonValue, Machine, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse, Workspace } from "../api";
 import type { PluginCapability, PluginCapabilityProvision, WorkspaceTerminalCommandRunHandle } from "../../../shared/pluginApiTypes";
 import type { AppState } from "../appState";
@@ -160,6 +160,7 @@ export interface WorkspaceFilesCapabilityV1 extends WorkspaceFiles {
   readFile(path: string, options?: WorkspaceFileRequestOptions): Promise<FileContentResponse>;
   listFiles(path: string, options?: WorkspaceFileRequestOptions): Promise<FileTreeResponse>;
   deleteDirectory?(path: string, options?: DeleteWorkspaceDirectoryOptions): Promise<DeleteWorkspaceFileResponse>;
+  moveDirectory?(fromPath: string, toPath: string): Promise<MoveWorkspaceDirectoryResponse>;
   previewUrl(path: string, options?: WorkspaceFileReferenceOptions): string;
   downloadUrl(path: string, options?: WorkspaceFileReferenceOptions): string;
   uploadFile(file: File, options?: WorkspaceFileUploadOptions): WorkspaceFileUploadTask;
