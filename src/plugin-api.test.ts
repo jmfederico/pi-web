@@ -10,6 +10,7 @@ import type {
   DeleteWorkspaceFileResponse,
   FileContentResponse,
   FileTreeResponse,
+  MoveWorkspaceDirectoryResponse,
   MoveWorkspaceFileOptions,
   MoveWorkspaceFileResponse,
   PiWebPlugin,
@@ -214,6 +215,14 @@ describe("public browser plugin API", () => {
     >();
     expectTypeOf<DeleteWorkspaceDirectoryOptions>().toEqualTypeOf<{ recursive?: boolean }>();
     expectTypeOf<IsOptional<WorkspaceFilesCapabilityV1, "deleteDirectory">>().toEqualTypeOf<true>();
+  });
+
+  it("lets plugins detect directory moves independently on versioned files contexts", () => {
+    expectTypeOf<WorkspaceFilesCapabilityV1["moveDirectory"]>().toEqualTypeOf<
+      ((fromPath: string, toPath: string) => Promise<MoveWorkspaceDirectoryResponse>) | undefined
+    >();
+    expectTypeOf<MoveWorkspaceDirectoryResponse>().toEqualTypeOf<{ fromPath: string; toPath: string }>();
+    expectTypeOf<IsOptional<WorkspaceFilesCapabilityV1, "moveDirectory">>().toEqualTypeOf<true>();
   });
 
   it("exposes only package peers and models their capabilities as valid detectable combinations", () => {

@@ -41,9 +41,11 @@ import type {
   WorkspaceRemovalPresentation,
   WriteWorkspaceFileOptions,
   WriteWorkspaceFileResponse,
+  MoveWorkspaceDirectoryResponse,
 } from "./pluginApiTypes.js";
 
 export type {
+  MoveWorkspaceDirectoryResponse,
   DeleteWorkspaceDirectoryOptions,
   DeleteWorkspaceFileResponse,
   FileContentMediaType,
