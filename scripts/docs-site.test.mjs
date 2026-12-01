@@ -103,7 +103,7 @@ describe("documentation clipboard controls", () => {
     writeText.mockReturnValue(new Promise((resolve) => { resolveWrite = resolve; }));
     button.click();
     expect(writeText).toHaveBeenCalledExactlyOnceWith([
-      "npm install -g @jmfederico/pi-web --allow-scripts=node-pty",
+      'export PATH="${XDG_DATA_HOME:-$HOME/.local/share}/pi-web/locked/bin:$PATH"',
       "pi-web install",
       "pi-web doctor",
     ].join("\n"));

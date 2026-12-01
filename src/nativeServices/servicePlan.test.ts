@@ -261,6 +261,21 @@ describe("production native service planning", () => {
     }]);
   });
 
+  it("quotes a stable absolute launcher selected by the service manager", async () => {
+    const input = productionInput();
+    const launcher = "/locked install/current/package/dist/bin/pi-web-sessiond.sh";
+    input.executables.sessiond.namedCommand = launcher;
+    input.executables.sessiond.bundledLauncherPath = launcher;
+
+    const resolution = await resolveProductionNativeServicePlan(input, {
+      probe: completedProbe("satisfied"),
+      fileExists: () => false,
+    });
+
+    if (!resolution.ok) throw new Error(JSON.stringify(resolution.failures));
+    expect(resolution.plan.services[0]?.shellCommand).toBe(`exec '${launcher}'`);
+  });
+
   it("falls back per service to the bundled runtime launcher when named commands are unavailable", async () => {
     const input = productionInput();
     input.executables.sessiond.bundledLauncherPath = "/package with space/pi-web-sessiond's.sh";

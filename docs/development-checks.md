@@ -110,6 +110,14 @@ This overlaps static analysis with tests and keeps smoke checks from waiting for
 
 Report the exact commands and scope actually verified. A focused test run is not a full-suite pass, and local results do not replace checking the CI result.
 
+## Locked runtime release gate
+
+The npm publication workflow builds the locked installer metadata from the release commit's `package-lock.json`. The normal npm install still reads `package.json` and resolves dependencies as usual. The locked install uses only the runtime portion of the lock; development-only dependencies and the separately installed Pi SDK are outside this gate.
+
+Every direct or transitive package version in that runtime tree must have been published on npm at least seven days before verification. The gate checks npm publication time and matches the registry tarball and integrity to the repository lock. Run `node scripts/build-locked-runtime.mjs` after `npm run build` to check a candidate. If the check reports a young version, wait until the listed UTC time or use and retest an older eligible version.
+
+For an urgent security fix, add an entry with `name` (the real npm name, not an alias), exact `version`, and `reason` (include the advisory and why waiting would expose users) to [`scripts/locked-runtime-security-exceptions.json`](../scripts/locked-runtime-security-exceptions.json). Review the exception with the dependency change. The release log lists exceptions actually used, and a waiver cannot bypass missing or mismatched registry metadata. Remove the entry when the version clears the cooldown.
+
 ## Scoped delivery checks
 
 For changes to emitted declarations, public exports, package contents, plugin bundles, or deployment-relative URLs, run:
@@ -159,6 +167,12 @@ For a related change, the smoke command consumes the preceding build; rebuild af
 CI runs it after merges/pushes to `main` and on manual runs, on Linux only. Ordinary PR CI skips it; packaging-sensitive PRs should run it locally before merge or use a manual CI run for their branch. The publication workflow always runs it before publishing. This trades an installed-package check on every PR for a post-merge gate plus a final publication gate, while keeping the normal PR build/artifact checks.
 
 The implementation lives in [`scripts/smoke-package-install.mjs`](../scripts/smoke-package-install.mjs) and [`scripts/plugin-api-package-smoke.mjs`](../scripts/plugin-api-package-smoke.mjs).
+
+### Locked install smoke
+
+On Linux, after the build, run `npm run smoke:package-install -- --locked`. This uses the shell installer and a temporary copy of the packed artifact with the projected runtime lock, without requiring the release cooldown to have elapsed. It installs and upgrades PI WEB with both an independently installed global npm Pi and a Pi from the official managed installer. It runs real shell commands through the installed PTY service, confirms a failed update leaves the original release active, checks that a successful update leaves the running daemon on its original release, and exercises rollback. It does not install or restart native user services.
+
+The npm publication workflow runs the locked smoke against the exact tarball it will publish (`PI_WEB_SMOKE_TARBALL` with `--locked-release`). This mode requires the embedded release metadata rather than generating it. The release cooldown check still runs before packing.
 
 ## Bun runtime delivery check
 

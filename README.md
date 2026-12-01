@@ -27,15 +27,20 @@ Built for [Pi Coding Agent](https://github.com/earendil-works/pi/tree/main/packa
 
 ## Quick start
 
-The recommended setup uses Node.js 22.19.0+, npm, a [supported Pi Coding Agent](https://pi-web.dev/install#requirements) installed and configured for your user, git, and the development tools your agents need. [Best-effort Bun support](https://pi-web.dev/install#bun) is also available.
+The recommended [locked install](https://pi-web.dev/install#user-services) uses the dependency versions tested for the release and keeps your existing Pi. You need Node.js 22.19.0+, npm, a [supported Pi Coding Agent](https://pi-web.dev/install#requirements) configured for your user, and git.
 
 ```bash
-npm install -g @jmfederico/pi-web --allow-scripts=node-pty
+curl -fsSL https://raw.githubusercontent.com/jmfederico/pi-web/main/install.sh | sh
+```
+
+Once the installer succeeds, put its printed `bin` directory first on your `PATH`, then run:
+
+```bash
 pi-web install
 pi-web doctor
 ```
 
-On npm 12, the scoped flag lets `node-pty` prepare its required native module.
+If the latest npm release predates locked installs, run `npm install -g @jmfederico/pi-web --allow-scripts=node-pty` instead, then use the global `pi-web` for setup. [Best-effort Bun support](https://pi-web.dev/install#bun) is also available.
 
 Open <http://127.0.0.1:8504>. Add a project, choose a workspace or Git worktree, and start a session.
 
@@ -46,6 +51,8 @@ pi-web restart
 pi-web update
 pi-web uninstall
 ```
+
+Locked updates leave services running on the old version until you restart. Restarting interrupts active sessions and terminals.
 
 For installation variants, Docker, and remote access, see the [installation guide](https://pi-web.dev/install).
 

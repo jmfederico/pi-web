@@ -112,9 +112,11 @@ jobs:
 
       # Registry installs and native PTY checks belong to the main/manual delivery
       # gate, not every PR. publish.yml also runs this before publication.
-      - name: Smoke test npm 12 global package install (main/manual)
+      - name: Smoke test npm global and locked package installs (main/manual)
         if: github.event_name != 'pull_request'
-        run: npm run smoke:package-install
+        run: |
+          npm run smoke:package-install
+          npm run smoke:package-install -- --locked
 
       - name: Setup Bun for runtime interoperability (main/manual)
         if: github.event_name != 'pull_request'

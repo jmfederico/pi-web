@@ -117,7 +117,7 @@ export function parsePiWebInstallationInfo(value: unknown): PiWebInstallationInf
   const scope = value["scope"];
   const npmRoot = value["npmRoot"];
   const dockerMode = value["dockerMode"];
-  if (kind !== "pi-package" && kind !== "npm-global" && kind !== "local" && kind !== "docker" && kind !== "unknown") return undefined;
+  if (kind !== "pi-package" && kind !== "npm-global" && kind !== "locked" && kind !== "local" && kind !== "docker" && kind !== "unknown") return undefined;
   return {
     kind,
     ...(typeof path === "string" ? { path } : {}),

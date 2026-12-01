@@ -1,3 +1,5 @@
+import { isAbsolute } from "node:path";
+
 export const minimumSupportedNodeVersion = "22.19.0";
 
 export type NativeServiceBackendKind = "systemd" | "launchd";
@@ -507,10 +509,11 @@ function productionService(
 function strategyCommand(shell: NativeServiceShell, strategy: NativeServiceCommandStrategy): string {
   switch (strategy.kind) {
     case "configured-override":
-    case "named-command":
       return strategy.command;
+    case "named-command":
+      // A locked installation probes its stable absolute launcher, not a bare command name.
+      return isAbsolute(strategy.command) ? shellSingleQuote(shell.name, strategy.command) : strategy.command;
     case "bundled-entrypoint":
-      // An absolute path: quote it the way the service shell needs, unlike a bare command name.
       return shellSingleQuote(shell.name, strategy.command);
     case "development-npm-script":
       return `npm run ${strategy.script}`;
