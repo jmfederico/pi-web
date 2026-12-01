@@ -157,7 +157,7 @@ Check `files.capabilityVersion === 1` and `typeof files.deleteDirectory === "fun
 
 Call `context.files.moveDirectory(fromPath, toPath)` with two workspace-relative paths. The source must be a directory, not a file or symlink, and the destination parent must already exist. The host renames the directory in one operation, preserving its contents, including empty subdirectories and symlinks. The result is `{ fromPath, toPath }` with normalized workspace-relative paths.
 
-**An existing empty destination directory may be replaced**, depending on the host filesystem. The host checks that the paths stay inside the workspace and refuses moves of or to the workspace root. It does not lock the workspace against concurrent changes. Moves into a descendant or across filesystems fail; there is no copy-and-delete fallback.
+**An existing empty destination directory may be replaced**, depending on the host filesystem. Before renaming, the host checks that the paths stay inside the workspace, refuses moves of or to the workspace root, and rejects a file or symlink at the destination. These checks do not protect against concurrent changes to the paths. Moves into a descendant or across filesystems fail; there is no copy-and-delete fallback.
 
 Check `files.capabilityVersion === 1` and `typeof files.moveDirectory === "function"` before offering the action. An older gateway or remote machine can still reject the request. If a remote request times out, refresh the workspace listing before retrying: the remote machine may still complete the move.
 

@@ -1,7 +1,7 @@
 import { lstat, realpath, rename } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import type { MoveWorkspaceDirectoryResponse } from "../../shared/apiTypes.js";
-import { ensureInside, normalizeRelativePath } from "./pathSafety.js";
+import { ensureInside, isNodeErrorWithCode, normalizeRelativePath } from "./pathSafety.js";
 
 export async function moveWorkspaceDirectory(rootPath: string, fromPath: string | undefined, toPath: string | undefined): Promise<MoveWorkspaceDirectoryResponse> {
   const from = movePath(fromPath, "fromPath");
@@ -14,8 +14,13 @@ export async function moveWorkspaceDirectory(rootPath: string, fromPath: string 
   if (relative(root, canonicalSource) === "") throw new Error("Cannot move the workspace root");
 
   const destination = await resolveEntry(root, to);
-  // Use the entry paths, not their resolved targets. The filesystem decides
-  // whether the rename works, including whether it can replace an empty directory.
+  const existing = await lstat(destination).catch((error: unknown) => {
+    if (!isNodeErrorWithCode(error, "ENOENT")) throw error;
+    return undefined;
+  });
+  // Some hosts can rename a directory over a file. Refuse non-directory entries
+  // we observe; this check does not reserve the destination until rename.
+  if (existing !== undefined && !existing.isDirectory()) throw new Error("Destination path is not a directory");
   await rename(source, destination);
   return { fromPath: from, toPath: to };
 }

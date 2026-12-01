@@ -59,19 +59,23 @@ describe("moveWorkspaceDirectory", () => {
     await expect(readFile(join(root, "empty", "moved.txt"), "utf8")).resolves.toBe("contents");
   });
 
-  it("leaves a populated destination directory and a destination file unchanged", async () => {
+  it("leaves a populated destination directory, file, and symlink unchanged", async () => {
     const root = await createTempWorkspace();
     await mkdir(join(root, "source"));
     await mkdir(join(root, "destination"));
     await writeFile(join(root, "source", "keep.txt"), "source");
     await writeFile(join(root, "destination", "keep.txt"), "destination");
     await writeFile(join(root, "file.txt"), "file");
+    await symlink(join(root, "missing"), join(root, "link"), "junction");
+    const linkTarget = await readlink(join(root, "link"));
 
     await expect(moveWorkspaceDirectory(root, "source", "destination")).rejects.toThrow();
-    await expect(moveWorkspaceDirectory(root, "source", "file.txt")).rejects.toThrow();
+    await expect(moveWorkspaceDirectory(root, "source", "file.txt")).rejects.toThrow("Destination path is not a directory");
+    await expect(moveWorkspaceDirectory(root, "source", "link")).rejects.toThrow("Destination path is not a directory");
     await expect(readFile(join(root, "source", "keep.txt"), "utf8")).resolves.toBe("source");
     await expect(readFile(join(root, "destination", "keep.txt"), "utf8")).resolves.toBe("destination");
     await expect(readFile(join(root, "file.txt"), "utf8")).resolves.toBe("file");
+    await expect(readlink(join(root, "link"))).resolves.toBe(linkTarget);
   });
 
   it("permits an in-workspace parent alias but rejects nesting a directory inside itself through an alias", async () => {
