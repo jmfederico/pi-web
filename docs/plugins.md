@@ -17,6 +17,7 @@ This is the documentation entry point for agents and developers building PI WEB 
 - [Remote machines](#remote-machines)
 - [Contracts, examples, and design boundaries](#agent-development)
 - [Shared UI styles](#host-provided-ui-styles), [CSS integration](#css-files-and-shadow-roots), and [themes](#css-first-themes)
+- [Primary sidebar panels](#primary-sidebar-panels)
 - [Transcript renderers](#transcript-renderers)
 - [Shared Markdown and syntax extensions](#shared-markdown-and-syntax-extensions)
 - [Read-only catalogs and scoped backends](#read-only-catalogs-and-scoped-backends-v5)
@@ -30,6 +31,7 @@ This is the documentation entry point for agents and developers building PI WEB 
 | Show project health, service links, or environment information | Workspace labels and panels |
 | Identify a conversation's workflow and link to its saved context | Session-list labels and public session metadata |
 | Add a dashboard, file viewer, or project-specific tool | Workspace panels, file helpers, and browser UI |
+| Show a workflow summary or alternate navigation in the primary sidebar | Browser v5 sidebar panels |
 | Make common actions easier to find | Action-palette commands and shortcuts |
 | Act on a chat message | Message-action callbacks |
 | Run builds, tests, or development servers | Workspace terminal commands |
@@ -46,7 +48,7 @@ This is the documentation entry point for agents and developers building PI WEB 
 | Start a Pi conversation or collaborate with a Pi extension | Host session capabilities and session-local messaging |
 | Replace Git's workspace discovery with another system | A workspace provider |
 
-Panels can support deep links and browser history, and refresh when workspace files change or agent work finishes. File and terminal helpers target the panel's machine and workspace, including remote machines.
+Workspace panels can support deep links and browser history, and refresh when workspace files change or agent work finishes. File and terminal helpers target the panel's machine and workspace, including remote machines.
 
 For example, ask an agent to build “a panel that runs our checks and shows their results,” “a badge linking to this workspace's preview deployment,” or “a review tool that starts a conversation and saves its findings.”
 
@@ -80,6 +82,38 @@ Application panels can show machine dashboards before a project, workspace, or s
 Application-panel command helpers keep their execution scope explicit. `context.terminal` targets the selected workspace and returns workspace run records. `context.maintenanceTerminal` targets the machine's maintenance directory and returns maintenance run records, without workspace identity. Use the latter only for an explicit application action, such as Update; viewing Terminal does not create a maintenance shell.
 
 Older hosts may omit application tabs or maintenance commands; update PI WEB to use them.
+
+### Primary sidebar panels
+
+Use `activate().contributions.sidebarPanels` in a browser v5 plugin to add a selectable body to the primary sidebar, shown in the **Navigation** view on mobile. The host shows one body at a time and owns the **Sidebar panel** picker above it. Users can return to **Standard**, the built-in navigation, using that picker. When the preferred panel is unavailable, the host shows Standard without forgetting the preference.
+
+```ts
+import type { PiWebPluginV5 } from "@jmfederico/pi-web/plugin-api";
+
+export default {
+  apiVersion: 5,
+  name: "Location summary",
+  activate({ html }) {
+    return {
+      contributions: {
+        sidebarPanels: [{
+          id: "location-summary",
+          title: "Location summary",
+          render({ machine, selection }) {
+            return html`<p>${machine.name}: ${selection.selectedProject?.name ?? "No project selected"}</p>`;
+          },
+        }],
+      },
+    };
+  },
+} satisfies PiWebPluginV5;
+```
+
+Each panel has a stable local `id`, a picker `title`, and a synchronous `render(context)`. Return your own UI and handle its interactions; no navigation tree is required. The context includes the machine, a selection snapshot, and the [machine-bound catalog](#read-only-catalogs-and-scoped-backends-v5), even when nothing is selected on that machine. Keep `render` repeatable. Use event handlers or a component's lifecycle for effects, and call `context.requestRender()` when plugin-owned state changes and the panel needs another render.
+
+Switching panels changes a browser preference, not the current selection, URL, or history. To open a workspace, session, or other destination from a panel, call `context.navigate()` from an event handler using the [normal host destination fields](#panel-and-tab-navigation). Do not use a sidebar panel ID as `view` or `tool`. A shared link to a standard destination opens independently of the sender's sidebar plugin.
+
+Older hosts ignore this placement. Update PI WEB before relying on it; browser API v5 alone does not establish support.
 
 ### Dismiss a completed workspace command
 
