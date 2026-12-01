@@ -9,6 +9,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { smokeInstalledPluginApi } from "./plugin-api-package-smoke.mjs";
+import { smokeLockedInstall } from "./smoke-locked-install.mjs";
 
 const NPM_VERSION = "12.0.1";
 // These are independently provisioned fixture hosts, never PI WEB dependencies.
@@ -26,6 +27,10 @@ if (npmExecPath === undefined || npmExecPath === "") {
   throw new Error("npm_execpath is required; run this check through `npm run smoke:package-install`");
 }
 
+const mode = process.argv[2];
+assert.ok(mode === undefined || mode === "--locked" || mode === "--locked-release", `Unknown smoke mode: ${mode}`);
+const suppliedTarball = process.env.PI_WEB_SMOKE_TARBALL;
+if (mode === "--locked-release") assert.ok(suppliedTarball, "PI_WEB_SMOKE_TARBALL must name the release tarball");
 const root = await mkdtemp(join(tmpdir(), "pi-web-package-install-"));
 const originalEnv = { ...process.env };
 const fixtureEnv = {
@@ -69,12 +74,17 @@ try {
     `npm@${NPM_VERSION}`,
   ], npmToolDir);
   const npm12ExecPath = join(npmToolDir, "node_modules", "npm", "bin", "npm-cli.js");
-  // Use npm 12 for packing too: npm 10 can run prepare despite --ignore-scripts.
-  const packOutput = await runNpm(npm12ExecPath, ["pack", "--ignore-scripts", "--json", "--pack-destination", packDir], repoRoot);
-  const tarballPath = join(packDir, packageTarballFilename(packOutput));
+  let tarballPath;
+  if (suppliedTarball) {
+    tarballPath = resolve(suppliedTarball);
+  } else {
+    // Use npm 12 for packing too: npm 10 can run prepare despite --ignore-scripts.
+    const packOutput = await runNpm(npm12ExecPath, ["pack", "--ignore-scripts", "--json", "--pack-destination", packDir], repoRoot);
+    tarballPath = join(packDir, packageTarballFilename(packOutput));
+  }
 
   const hosts = [];
-  for (const version of HOST_PI_VERSIONS) {
+  for (const version of mode === undefined ? HOST_PI_VERSIONS : HOST_PI_VERSIONS.slice(0, 1)) {
     const prefix = join(root, `pi-host-${version}`);
     await runNpm(npm12ExecPath, [
       "install", "--global", `@earendil-works/pi-coding-agent@${version}`,
@@ -84,6 +94,21 @@ try {
     hosts.push({ hostRoot, prefix, version });
   }
 
+  if (mode === undefined) {
+    await smokeGlobalAndPiPackage(tarballPath, npm12ExecPath, globalPrefix, hosts);
+  } else {
+    await smokeLockedInstall({
+      root, repoRoot, tarballPath, npm12ExecPath, globalPi: hosts[0], release: mode === "--locked-release",
+      assertHostPeersOnly, smokeInstalledSessionDaemon, smokeInstalledTerminalService,
+    });
+  }
+} finally {
+  for (const name of Object.keys(process.env)) delete process.env[name];
+  Object.assign(process.env, originalEnv);
+  await rm(root, { recursive: true, force: true });
+}
+
+async function smokeGlobalAndPiPackage(tarballPath, npm12ExecPath, globalPrefix, hosts) {
   await runNpm(npm12ExecPath, [
     "install",
     "--global",
@@ -169,10 +194,6 @@ try {
   await smokeInstalledSessionDaemon(packageRoot, updatedHost, "host-updated");
   await smokeInstalledSessionDaemon(packageRoot, updatedHost, "host-updated-path", { discoverOnPath: true });
   console.log(`Installed-package host-selected Pi SDKs, local npm peers, in-place host update/restart, CLI/session daemon (global/managed), server TypeBox, extension command, plugin API, and PTY smoke tests passed with npm ${NPM_VERSION}.`);
-} finally {
-  for (const name of Object.keys(process.env)) delete process.env[name];
-  Object.assign(process.env, originalEnv);
-  await rm(root, { recursive: true, force: true });
 }
 
 async function runNpm(npmCliPath, args, cwd) {
@@ -365,13 +386,14 @@ async function smokeInstalledSessionDaemon(packageRoot, host, layout, options = 
     }
   }
   const entrypoint = options.entrypoint ?? join(packageRoot, "dist", "server", "sessiond.js");
-  const child = spawn(process.execPath, [...(options.nodeOptions ?? []), entrypoint], {
+  const child = spawn(options.launcher ?? process.execPath, options.launcher ? [] : [...(options.nodeOptions ?? []), entrypoint], {
     cwd: packageRoot,
     env: {
       ...process.env,
       PI_WEB_PI_PACKAGE_DIR: options.discoverOnPath || options.localPeers ? undefined : host.hostRoot,
       PATH: options.localPeers ? join(options.pathHost.prefix, "bin")
         : options.discoverOnPath ? join(host.prefix, "bin") : process.env["PATH"],
+      ...options.env,
       PI_WEB_DATA_DIR: stateDir, PI_WEB_SESSIOND_SOCKET: socketPath, PI_WEB_CONFIG: configPath,
       PI_CODING_AGENT_DIR: join(stateDir, "agent"),
     },
@@ -394,18 +416,7 @@ async function smokeInstalledSessionDaemon(packageRoot, host, layout, options = 
     while (Date.now() < deadline) {
       if (exited) throw new Error(`Installed ${layout} daemon exited before readiness: ${startupError ?? output}`);
       try {
-        runtime = await new Promise((resolve, reject) => {
-          const req = request({ socketPath, path: "/runtime" }, (response) => {
-            let body = "";
-            response.setEncoding("utf8");
-            response.on("data", (chunk) => { body += chunk; });
-            response.on("end", () => resolve({ status: response.statusCode, body }));
-            response.on("error", reject);
-          });
-          req.on("error", reject);
-          req.setTimeout(1_000, () => req.destroy(new Error("Daemon runtime request timed out")));
-          req.end();
-        });
+        runtime = await readDaemonRuntime(socketPath);
         break;
       } catch (error) {
         if (error.code !== "ENOENT" && error.code !== "ECONNREFUSED") throw error;
@@ -422,6 +433,12 @@ async function smokeInstalledSessionDaemon(packageRoot, host, layout, options = 
       assert.deepEqual(JSON.parse(await readFile(configPath, "utf8")), { sessionNaming: { maxTokens: 64 } }, "Failed optional migration must retain source data");
       assert.ok(output.includes("Session naming migration failed"), "Optional migration failure must be reported without preventing readiness");
     }
+    if (options.version !== undefined) assert.equal(JSON.parse(runtime.body).runtimeVersion, options.version);
+    if (options.whileRunning) {
+      await options.whileRunning();
+      const after = await readDaemonRuntime(socketPath);
+      assert.deepEqual(after, runtime, "Activating an update must leave the running daemon on its original release");
+    }
   } finally {
     if (!exited) child.kill("SIGTERM");
     await Promise.race([closed, delay(5_000)]);
@@ -431,6 +448,21 @@ async function smokeInstalledSessionDaemon(packageRoot, host, layout, options = 
     }
   }
   assert.equal(exitCode, 0, `Installed ${layout} daemon did not shut down cleanly: ${output}`);
+}
+
+function readDaemonRuntime(socketPath) {
+  return new Promise((resolve, reject) => {
+    const req = request({ socketPath, path: "/runtime" }, (response) => {
+      let body = "";
+      response.setEncoding("utf8");
+      response.on("data", (chunk) => { body += chunk; });
+      response.on("end", () => resolve({ status: response.statusCode, body }));
+      response.on("error", reject);
+    });
+    req.on("error", reject);
+    req.setTimeout(1_000, () => req.destroy(new Error("Daemon runtime request timed out")));
+    req.end();
+  });
 }
 
 async function smokeInstalledTerminalService(packageRoot) {

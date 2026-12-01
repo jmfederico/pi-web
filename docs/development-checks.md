@@ -168,6 +168,12 @@ CI runs it after merges/pushes to `main` and on manual runs, on Linux only. Ordi
 
 The implementation lives in [`scripts/smoke-package-install.mjs`](../scripts/smoke-package-install.mjs) and [`scripts/plugin-api-package-smoke.mjs`](../scripts/plugin-api-package-smoke.mjs).
 
+### Locked install smoke
+
+On Linux, after the build, run `npm run smoke:package-install -- --locked`. This uses the shell installer and a temporary copy of the packed artifact with the projected runtime lock, without requiring the release cooldown to have elapsed. It installs and upgrades PI WEB with both an independently installed global npm Pi and a Pi from the official managed installer. It runs real shell commands through the installed PTY service, confirms a failed update leaves the original release active, checks that a successful update leaves the running daemon on its original release, and exercises rollback. It does not install or restart native user services.
+
+The npm publication workflow runs the locked smoke against the exact tarball it will publish (`PI_WEB_SMOKE_TARBALL` with `--locked-release`). This mode requires the embedded release metadata rather than generating it. The release cooldown check still runs before packing.
+
 ## Bun runtime delivery check
 
 After building, run `npm run smoke:bun-install` with Bun 1.4.3 or newer on PATH (or set `BUN_EXECUTABLE` to its absolute path). The check packs a disposable payload copy, installs PI WEB and a separate fixture Pi with Bun, then verifies CLI selection, SDK session/extension loading, both services, HTTP, a real PTY over the paired WebSocket channel, size-specific rejection of valid oversized open/data envelopes on both direct and proxied paths, and clean exit after SIGTERM with a live shell. It also restarts the disposable daemon in recovery safe start to verify that Terminal status changes from active to disabled even though the runtime prerequisites are unchanged. It does not call a model or install user services. State, package-manager caches and prefixes are temporary; application children have no Node/npm on PATH. A machine may still have Node at the launcher's fixed discovery paths, so that test explicitly selects Bun.

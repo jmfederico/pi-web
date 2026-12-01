@@ -93,8 +93,11 @@ else
   command -v npm >/dev/null 2>&1 || fail 'Install npm and add it to PATH first.'
   # The public package tarball has the same integrity-checked delivery as npm
   # global, but pack does not resolve its dependencies or run lifecycle hooks.
+  # npm 12 rejects loading one filename as both the user and global config.
+  : > "$stage/user.npmrc"
+  : > "$stage/global.npmrc"
   npm_locked() {
-    npm --global=false --userconfig=/dev/null --globalconfig=/dev/null \
+    npm --global=false --userconfig="$stage/user.npmrc" --globalconfig="$stage/global.npmrc" \
       --registry=https://registry.npmjs.org --replace-registry-host=never "$@"
   }
   mkdir "$stage/release"
