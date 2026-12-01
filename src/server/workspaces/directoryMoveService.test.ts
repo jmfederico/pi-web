@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { moveWorkspaceDirectory } from "./directoryMoveService.js";
 import { cleanupTempWorkspaces, createTempWorkspace } from "./fileContentService.testSupport.js";
+import { renameEntryNoReplace } from "./renameEntryNoReplace.js";
 
 afterEach(cleanupTempWorkspaces);
 
@@ -85,6 +86,25 @@ describe("moveWorkspaceDirectory", () => {
     await expect(moveWorkspaceDirectory(root, "folder", "escape/outside")).rejects.toThrow("Path escapes workspace");
     expect((await lstat(join(outside, "folder"))).isDirectory()).toBe(true);
     await expect(lstat(join(outside, "outside"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it.each(["source", "destination"] as const)("refuses a link inserted into the canonical %s parent path before the native move", async (side) => {
+    const root = await createTempWorkspace();
+    const outside = await createTempWorkspace();
+    await mkdir(join(outside, "parent", "from"), { recursive: true });
+    await mkdir(join(root, "from"));
+    await symlink(outside, join(root, "replaced"), "junction");
+    const substitutedParent = ["replaced", "parent"];
+
+    await expect(renameEntryNoReplace({
+      root,
+      source: { parent: side === "source" ? substitutedParent : [], name: "from" },
+      destination: { parent: side === "destination" ? substitutedParent : [], name: "to" },
+    })).rejects.toThrow();
+    expect((await lstat(join(root, "from"))).isDirectory()).toBe(true);
+    expect((await lstat(join(outside, "parent", "from"))).isDirectory()).toBe(true);
+    await expect(lstat(join(root, "to"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(lstat(join(outside, "parent", "to"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it("rejects root paths, invalid paths, files, and missing destination parents", async () => {

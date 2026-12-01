@@ -25,13 +25,22 @@ export async function moveWorkspaceDirectory(rootPath: string, fromPath: string 
   }
 
   try {
-    await renameEntryNoReplace(source.path, destination.path);
+    await renameEntryNoReplace({
+      root,
+      source: { parent: parentComponents(root, source.parent), name: basename(source.path) },
+      destination: { parent: parentComponents(root, destination.parent), name: basename(destination.path) },
+    });
   } catch (error: unknown) {
     if (isNodeErrorWithCode(error, "EEXIST")) throw new Error(`Destination already exists: ${to}`, { cause: error });
     if (isNodeErrorWithCode(error, "EXDEV")) throw new Error("Cannot move a directory across filesystems", { cause: error });
     throw error;
   }
   return { fromPath: from, toPath: to };
+}
+
+function parentComponents(root: string, parent: string): string[] {
+  const path = relative(root, parent);
+  return path === "" ? [] : path.split(sep);
 }
 
 function movePath(path: string | undefined, parameter: string): string {
