@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdir, readFile, realpath, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { projectRuntimeLock } from "./locked-runtime.mjs";
 
@@ -75,16 +76,44 @@ export async function smokeLockedInstall({
   ]);
   await execute("tar", ["-czf", previousTarball, "-C", unpacked, "package"]);
 
+  // Stub only npm pack's registry lookup of PI WEB itself. npm ci and the
+  // native rebuild still run against the real npm and candidate lock.
+  const updateTools = join(root, "update-tools");
+  await mkdir(updateTools);
+  await writeFile(join(updateTools, "npm"), `#!/bin/sh
+case " $* " in
+  *' pack @jmfederico/pi-web@latest '*) exec cp "$LOCKED_SMOKE_CANDIDATE" candidate.tgz ;;
+esac
+exec "$LOCKED_SMOKE_NPM" "$@"
+`, { mode: 0o700 });
+
   for (const [layout, host, hostEnv] of [["global", globalPi, baseEnv], ["managed", managedPi, managedEnv]]) {
     const env = {
       ...hostEnv, PATH: `${join(host.prefix, "bin")}:${hostEnv.PATH}`,
       PI_WEB_PI_PACKAGE_DIR: undefined, XDG_DATA_HOME: join(root, `${layout} lock data`),
+      PI_WEB_DOCKER_RUNTIME: undefined, PI_WEB_SKIP_VERSION_CHECK: "1",
+      PI_WEB_SESSIOND_SOCKET: join(root, `unused-${layout}.sock`),
+      PI_WEB_CONFIG: join(root, "unused-config.json"), PI_CODING_AGENT_DIR: join(root, `profile-${layout}`),
     };
     const lockRoot = join(env.XDG_DATA_HOME, "pi-web", "locked");
     const current = join(lockRoot, "current");
     const cli = join(lockRoot, "bin", "pi-web");
     const daemon = join(current, "package", "dist", "bin", "pi-web-sessiond.sh");
     const install = (tarball, installEnv = env) => execute("sh", [installer, "--tarball", tarball], installEnv);
+    const verifyStatus = async (packageRoot, runtimeVersion, installedVersion) => {
+      const moduleUrl = pathToFileURL(join(packageRoot, "dist", "server", "piWebStatus.js")).href;
+      const { stdout } = await execute(process.execPath, ["--input-type=module", "--eval", `
+        import { getPiWebStatus } from ${JSON.stringify(moduleUrl)};
+        const status = await getPiWebStatus();
+        console.log(JSON.stringify({ web: status.components.web, update: status.commands.update }));
+      `], env);
+      const { web, update } = JSON.parse(stdout);
+      assert.deepEqual(web.installation, { kind: "locked", path: lockRoot });
+      assert.equal(web.runtimeVersion, runtimeVersion);
+      assert.equal(web.installedVersion, installedVersion);
+      assert.equal(web.stale, runtimeVersion !== installedVersion);
+      assert.equal(update, `'${cli}' update`);
+    };
     const pi = join(host.prefix, "bin", "pi");
     const verifyPi = async () => assert.equal((await execute(pi, ["--version"], env)).stdout.trim(), host.version);
     await verifyPi();
@@ -100,9 +129,15 @@ export async function smokeLockedInstall({
           { stderr: /PI_WEB_PI_PACKAGE_DIR/u });
         assert.equal(await realpath(current), oldRelease, "A failed update must not switch releases");
         assert.ok((await execute(cli, ["--version"], env)).stdout.includes(previous));
-        await install(tarballPath);
+        const updateEnv = {
+          ...env, PATH: `${updateTools}:${env.PATH}`, PI_WEB_SESSION: "1",
+          XDG_DATA_HOME: join(root, "unrelated-data"),
+          LOCKED_SMOKE_CANDIDATE: tarballPath, LOCKED_SMOKE_NPM: npm12ExecPath,
+        };
+        await execute(cli, ["update", "--yes"], updateEnv);
         assert.notEqual(await realpath(current), oldRelease);
         assert.equal(await realpath(oldRelease), oldRelease, "The running daemon's files must be retained");
+        await verifyStatus(freshPackage, previous, packageJson.version);
       },
     });
     assert.ok((await execute(cli, ["--version"], env)).stdout.includes(packageJson.version));
@@ -116,6 +151,7 @@ export async function smokeLockedInstall({
     await execute("sh", [installer, "--rollback"], env);
     assert.equal(await realpath(current), oldRelease);
     assert.ok((await execute(cli, ["--version"], env)).stdout.includes(previous));
+    await verifyStatus(upgradedPackage, packageJson.version, previous);
     await verifyPi();
     console.log(`Locked install (${layout} Pi ${host.version}): fresh, PTY, failed update, upgrade, locked versions, PTY, and rollback passed.`);
   }

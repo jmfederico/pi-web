@@ -9,8 +9,14 @@ fail() {
 
 mode=install
 tarball=
+installed_root=
 case "${1-}" in
   --rollback) mode=rollback; shift ;;
+  --update-root)
+    [ "$#" -eq 2 ] || fail 'Expected an installed locked root.'
+    installed_root="$2"
+    [ -n "$installed_root" ] || fail 'Expected an installed locked root.'
+    shift 2 ;;
   --tarball)
     [ "$#" -eq 2 ] || fail 'Usage: install.sh --tarball /path/to/release.tgz'
     case "$2" in /*) tarball="$2" ;; *) fail 'Use an absolute tarball path.' ;; esac
@@ -23,8 +29,11 @@ esac
 [ "$#" -eq 0 ] || fail 'Usage: install.sh [--rollback | --tarball /path/to/release.tgz]'
 
 command -v node >/dev/null 2>&1 || fail 'Install Node.js and add it to PATH first.'
-root="${XDG_DATA_HOME:-$HOME/.local/share}/pi-web/locked"
-case "$root" in /*) ;; *) fail 'XDG_DATA_HOME must be an absolute path.' ;; esac
+root="${installed_root:-${XDG_DATA_HOME:-$HOME/.local/share}/pi-web/locked}"
+case "$root" in /*) ;; *) fail 'The locked install root must be an absolute path.' ;; esac
+if [ -n "$installed_root" ]; then
+  [ -f "$root/current/.pi-web-locked-release" ] || fail 'No locked release at the requested update root.'
+fi
 mkdir -p "$root/releases" "$root/bin"
 root="$(cd -P "$root" && pwd)"
 stage="$(mktemp -d "$root/.stage.XXXXXXXX")"

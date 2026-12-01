@@ -117,6 +117,7 @@ export function installationLabel(installation: PiWebInstallationInfo | undefine
     return `${source}${scope}`;
   }
   if (installation.kind === "npm-global") return "global npm package";
+  if (installation.kind === "locked") return "locked installation";
   if (installation.kind === "local") return "local checkout";
   if (installation.kind === "docker") return installation.dockerMode === "dev" ? "Docker development runtime" : "Docker runtime";
   return "installation unknown";

@@ -13,6 +13,7 @@ function createUpdatesContent(localization: PluginLocalization, lifetimeSignal: 
   const formatVersion = (version: string | undefined): string => version === undefined || version === "" ? t("unknown") : version;
   const installationLabel = (installation: PiWebInstallationInfo | undefined): string => {
     if (installation?.kind === "pi-package") return localization.list([installation.source ?? t("piPackage"), ...(installation.scope === undefined ? [] : [installation.scope])]);
+    if (installation?.kind === "locked") return t("locked");
     if (installation?.kind === "npm-global") return t("npmGlobal");
     if (installation?.kind === "local") return t("local");
     if (installation?.kind === "docker") return t(installation.dockerMode === "dev" ? "dockerDev" : "docker");
@@ -115,6 +116,9 @@ function createUpdatesContent(localization: PluginLocalization, lifetimeSignal: 
     switch (message.id) {
       case "update-available": {
         const installed = status.components.web.installedVersion ?? status.components.web.runtimeVersion;
+        if (status.components.web.installation?.kind === "locked" && status.commands.update !== undefined) {
+          return { ...message, title: t("updateTitle"), body: t("lockedUpdateHelp") };
+        }
         return { ...message, title: t("updateTitle"), body: t("updateBody", { latest: status.release.latestVersion ?? t("unknown"), installed: installed ?? "", known: installed === undefined ? "no" : "yes", command: status.commands.update === undefined ? "no" : "yes" }) };
       }
       case "web-stale": return { ...message, title: t("webTitle"), body: t("webBody", versions(status.components.web)) };

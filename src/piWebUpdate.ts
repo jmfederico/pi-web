@@ -12,14 +12,14 @@ import { detectPiWebInstallation } from "./server/piWebStatus.js";
 import { SessionDaemonClient } from "./sessiond/sessionDaemonClient.js";
 import type { PiWebInstallationInfo } from "./shared/apiTypes.js";
 import { nativeServiceManagerRefs } from "./nativeServices/servicePlan.js";
-import { piRuntimeCliPath } from "./piRuntime.js";
+import { PI_WEB_PI_PACKAGE_DIR_ENV, piRuntimeCliPath, stablePiPackageSelection } from "./piRuntime.js";
 
 const selectedPiCliPath = await piRuntimeCliPath();
 
 const PACKAGE_NAME = "@jmfederico/pi-web";
 const UPDATE_HANDOFF_LABEL_PREFIX = "com.pi-web.update";
 const WARNING = "Updating PI WEB will restart services and interrupt active sessions and terminals, including this terminal.";
-const HELP = "Usage: pi-web update [--yes] [--force]\n--force reinstalls an npm-global installation even when already current. Without --yes, an interactive confirmation is required. Nested Linux updates use a detached systemd user service. Nested macOS updates use a detached launchd user agent.";
+const HELP = "Usage: pi-web update [--yes] [--force]\nLocked installs activate the new release without restarting services. --force reinstalls an npm-global installation even when already current. Without --yes, an interactive confirmation is required. Nested native updates that restart services use systemd or launchd to detach.";
 
 export interface PiWebUpdateCommand {
   executable: string;
@@ -126,6 +126,10 @@ export async function runPiWebUpdate(args: readonly string[], injected?: PiWebUp
   const agentDir = await deps.agentDir();
   if (!isHostAbsoluteAgentDir(agentDir)) throw new Error("Cannot safely resolve the Pi profile: expected a host-absolute directory.");
   const installation = await deps.detectInstallation(agentDir);
+  if (installation.kind === "locked") {
+    await updateLockedInstallation(installation, deps, args);
+    return;
+  }
   const nested = truthy(deps.env["PI_WEB_SESSION"]);
   if (installation.kind === "unknown") {
     deps.log("No automatic update for an unknown installation. Update using the installation's original tooling, then run pi-web restart from a host terminal. Nothing changed.");
@@ -253,6 +257,27 @@ export async function runPiWebUpdate(args: readonly string[], injected?: PiWebUp
     await deps.run(restart);
     if (restartUnit !== undefined) deps.log(`Restart dispatched, not verified complete. Inspect journalctl --user -u ${restartUnit}.`);
   }
+}
+
+async function updateLockedInstallation(installation: PiWebInstallationInfo, deps: PiWebUpdateDependencies, args: readonly string[]): Promise<void> {
+  const root = installation.path;
+  if (root === undefined || !isAbsolute(root)) throw new Error("Cannot safely locate this locked installation; nothing changed.");
+  if (args.includes("--force")) throw new Error("--force is not supported for locked installations; nothing changed.");
+  // Use the installer shipped by the selected release and target this exact
+  // installation, even when the calling terminal has a different XDG_DATA_HOME.
+  const installer = await deps.realpath(join(root, "current", "package", "install.sh"));
+  const env = { ...deps.env };
+  const pi = env[PI_WEB_PI_PACKAGE_DIR_ENV];
+  if (pi !== undefined) env[PI_WEB_PI_PACKAGE_DIR_ENV] = stablePiPackageSelection(pi);
+  deps.log(`Update target: locked installation at ${JSON.stringify(root)}. This will not restart services.`);
+  if (!args.includes("--yes")) {
+    if (!deps.interactive) throw new Error("Noninteractive update requires explicit --yes consent. Nothing changed.");
+    if (!await deps.confirm("Install the latest locked PI WEB release?")) {
+      deps.log("Update cancelled. Nothing changed.");
+      return;
+    }
+  }
+  await deps.run({ executable: "sh", args: [installer, "--update-root", root], env });
 }
 
 interface LocalCheckoutUpdatePlan {

@@ -106,6 +106,27 @@ describe("runPiWebUpdate", () => {
     expect(deps.log).toHaveBeenCalledWith("Update cancelled. Nothing changed.");
   });
 
+  it("activates only the detected locked installation, with no service-manager preflight or restart", async () => {
+    const path = "/custom data/pi-web/locked";
+    const deps = fixture({ kind: "locked", path });
+    deps.env = { ...deps.env, PI_WEB_SESSION: "1", XDG_DATA_HOME: "/somewhere-else" };
+
+    await runPiWebUpdate(["--yes"], deps);
+
+    expect(deps.capture).not.toHaveBeenCalled();
+    expect(deps.run.mock.calls).toEqual([[{
+      executable: "sh", args: [join(path, "current", "package", "install.sh"), "--update-root", path], env: deps.env,
+    }]]);
+  });
+
+  it("does not run the locked installer when confirmation is declined or --force is used", async () => {
+    const deps = fixture({ kind: "locked", path: "/data/pi-web/locked" });
+    deps.confirm.mockResolvedValue(false);
+    await runPiWebUpdate([], deps);
+    await expect(runPiWebUpdate(["--yes", "--force"], deps)).rejects.toThrow("--force is not supported");
+    expect(deps.run).not.toHaveBeenCalled();
+  });
+
   it("only prints instructions for unknown installations", async () => {
     const deps = fixture({ kind: "unknown" });
     await runPiWebUpdate(["--yes"], deps);

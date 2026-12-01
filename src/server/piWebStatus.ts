@@ -11,6 +11,7 @@ import { effectivePiWebCapabilities, WEB_RUNTIME_CAPABILITIES } from "../shared/
 import { piWebDockerCommand } from "../docker/piWebDockerCommandPlan.js";
 import { piWebRuntimeIdentity } from "../shared/piWebRuntime.js";
 import { parsePiWebRuntimeComponent } from "../shared/piWebStatusParsing.js";
+import { lockedInstallationRoot } from "../lockedInstallation.js";
 import { SessionDaemonClient } from "../sessiond/sessionDaemonClient.js";
 import { isHostAbsoluteAgentDir, loadPiWebConfig, PI_CODING_AGENT_DIR_ENV, type LoadedPiWebConfig } from "../config.js";
 import { versionChecksDisabled } from "../shared/versionCheckPolicy.js";
@@ -142,10 +143,8 @@ export async function getPiWebRuntime(daemon: PiWebStatusDaemon = new SessionDae
 }
 
 export async function getPiWebComponentStatus(component: PiWebServiceComponent, options: PiWebStatusOptions = {}): Promise<PiWebComponentStatus> {
-  const [installed, installation] = await Promise.all([
-    readInstalledPackageInfo(),
-    detectPiWebInstallation(options.activeAgentProfile?.dir),
-  ]);
+  const installation = await detectPiWebInstallation(options.activeAgentProfile?.dir);
+  const installed = await readInstalledPackageInfo(installation);
   const runtimeVersion = runtimePackageInfo?.version ?? DEFAULT_VERSION;
   const installedVersion = installed?.version;
   return {
@@ -155,7 +154,7 @@ export async function getPiWebComponentStatus(component: PiWebServiceComponent, 
     runtime: piWebRuntimeIdentity(),
     ...(installedVersion === undefined ? {} : { installedVersion }),
     piVersion: PI_CODING_AGENT_VERSION,
-    stale: isInstalledVersionNewer(installedVersion, runtimeVersion),
+    stale: isInstalledVersionStale(installation, installedVersion, runtimeVersion),
     available: true,
     installation,
   };
@@ -203,8 +202,9 @@ function readPackageInfoSync(): PackageInfo | undefined {
   }
 }
 
-async function readInstalledPackageInfo(): Promise<PackageInfo | undefined> {
-  const path = packageJsonPath();
+async function readInstalledPackageInfo(installation: PiWebInstallationInfo): Promise<PackageInfo | undefined> {
+  const path = installation.kind === "locked" && installation.path !== undefined
+    ? join(installation.path, "current", "package", "package.json") : packageJsonPath();
   try {
     await stat(path);
     return parsePackageInfo(JSON.parse(await readFile(path, "utf8")), path);
@@ -231,6 +231,8 @@ export async function detectPiWebInstallation(agentDir?: string): Promise<PiWebI
   if (docker !== undefined) return docker;
   const root = packageRootPath();
   const realRoot = await realPathOrSelf(root);
+  const locked = lockedInstallationRoot(realRoot);
+  if (locked !== undefined) return { kind: "locked", path: locked };
   if (agentDir !== undefined) {
     const piPackage = await detectPiPackageInstallation(realRoot, root, agentDir);
     if (piPackage !== undefined) return piPackage;
@@ -372,7 +374,7 @@ async function getSessiondComponentStatus(daemon: PiWebStatusDaemon, options: Pi
       // Only the daemon knows the Pi it loaded; services can restart at
       // different times, so this process's Pi is not a substitute.
       ...(runtime.piVersion === undefined ? {} : { piVersion: runtime.piVersion }),
-      stale: isInstalledVersionNewer(status.installedVersion, runtimeVersion),
+      stale: isInstalledVersionStale(status.installation, status.installedVersion, runtimeVersion),
       available: true,
     };
   } catch (error) {
@@ -465,7 +467,7 @@ async function commandsFor(components: PiWebStatusResponse["components"], option
 
 /**
  * Offer Pi's self-update only where PI WEB runs on the user's own Pi: a global
- * npm install or a Pi package. Docker images ship their own Pi, and local
+ * npm install, locked install, or a Pi package. Docker images ship their own Pi, and local
  * checkouts load Pi from their development dependencies, so `pi update` would
  * not change the Pi those installations run.
  */
@@ -474,7 +476,7 @@ async function piUpdateCommandFor(installation: PiWebInstallationInfo | undefine
   piUpdateRecommended: boolean;
 }): Promise<string | undefined> {
   if (!options.piUpdateRecommended) return undefined;
-  if (installation?.kind !== "npm-global" && installation?.kind !== "pi-package") return undefined;
+  if (installation?.kind !== "npm-global" && installation?.kind !== "pi-package" && installation?.kind !== "locked") return undefined;
   return await options.hasCommand("pi") ? PI_SELF_UPDATE_COMMAND : undefined;
 }
 
@@ -503,6 +505,9 @@ function dockerCommands(installation: PiWebInstallationInfo): PiWebStatusRespons
 }
 
 async function piWebCliCommands(installation: PiWebInstallationInfo | undefined): Promise<NativeServiceCommands> {
+  if (installation?.kind === "locked" && installation.path !== undefined) {
+    return { status: `${shellQuote(join(installation.path, "bin", "pi-web"))} status` };
+  }
   if (installation?.kind !== "npm-global" || !(await hasCommand("pi-web"))) return {};
   return { restart: "pi-web restart", status: "pi-web status" };
 }
@@ -518,6 +523,10 @@ export function updateCommandFor(installation: PiWebInstallationInfo | undefined
 }): string | undefined {
   const profile = options.activeAgentProfile;
   if (profile !== undefined && !isHostAbsoluteAgentDir(profile.dir)) return undefined;
+  if (installation?.kind === "locked") {
+    if (installation.path === undefined || !isAbsolute(installation.path)) return undefined;
+    return `${shellQuote(join(installation.path, "bin", "pi-web"))} update`;
+  }
   if (installation?.kind === "pi-package" && profile === undefined) return undefined;
 
   let cli: string;
@@ -629,7 +638,9 @@ function buildMessages(
       title: "PI WEB update available",
       body: commands.update === undefined
         ? `PI WEB ${release.latestVersion} is available${installedVersion === undefined ? "" : `; installed version is ${installedVersion}`}. Update PI WEB, then restart the services or processes for this installation.`
-        : `PI WEB ${release.latestVersion} is available${installedVersion === undefined ? "" : `; installed version is ${installedVersion}`}. Run the update command to review the installation-specific plan and confirm. Updates may interrupt active sessions; if this terminal cannot safely run the update, the CLI will provide instructions.`,
+        : components.web.installation?.kind === "locked"
+          ? `PI WEB ${release.latestVersion} is available. Run the update command to install it without restarting services. Restart separately to use the new release.`
+          : `PI WEB ${release.latestVersion} is available${installedVersion === undefined ? "" : `; installed version is ${installedVersion}`}. Run the update command to review the installation-specific plan and confirm. Updates may interrupt active sessions; if this terminal cannot safely run the update, the CLI will provide instructions.`,
     });
   }
 
@@ -682,9 +693,10 @@ function skipVersionCheck(): boolean {
   return versionChecksDisabled(process.env);
 }
 
-function isInstalledVersionNewer(installedVersion: string | undefined, runtimeVersion: string | undefined): boolean {
+function isInstalledVersionStale(installation: PiWebInstallationInfo | undefined, installedVersion: string | undefined, runtimeVersion: string | undefined): boolean {
   if (installedVersion === undefined || runtimeVersion === undefined) return false;
-  return isNewerPackageVersion(installedVersion, runtimeVersion);
+  // An intentional rollback makes the running version newer than `current`.
+  return installation?.kind === "locked" ? installedVersion !== runtimeVersion : isNewerPackageVersion(installedVersion, runtimeVersion);
 }
 
 function isNewerPackageVersion(candidateVersion: string, currentVersion: string): boolean {

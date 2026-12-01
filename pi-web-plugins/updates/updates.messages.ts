@@ -15,6 +15,8 @@ export default {
   versions: versions("running {running} · installed {installed}", "Running and installed version identifiers"),
   installationUnknown: text("installation unknown", "Unknown installation method"),
   piPackage: text("Pi package", "Installed as a Pi package"),
+  locked: text("locked installation", "Installed with the release's tested dependencies"),
+  lockedUpdateHelp: text("Installing the update does not restart services. Restart separately to use the new release.", "Locked update and restart are separate actions"),
   npmGlobal: text("global npm package", "Installed globally through npm"),
   local: text("local checkout", "Installed from a local source checkout"),
   dockerDev: text("Docker development runtime", "Development Docker installation"),

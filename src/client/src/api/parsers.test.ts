@@ -408,6 +408,20 @@ describe("API parsers", () => {
     })).toThrow("Invalid PI WEB Docker mode");
   });
 
+  it("preserves locked installation status and the stable update command", () => {
+    const installation = { kind: "locked", path: "/data/pi-web/locked" };
+    const update = "'/data/pi-web/locked/bin/pi-web' update";
+    const web = { component: "web", label: "Web/UI", available: true, stale: true, installation };
+    const status = parsePiWebStatusResponse({
+      packageName: "@jmfederico/pi-web", generatedAt: "now",
+      components: { web, sessiond: { ...web, component: "sessiond" } },
+      release: { packageName: "@jmfederico/pi-web", updateAvailable: false }, commands: { update }, messages: [],
+    });
+    expect(status.components.web.installation).toEqual(installation);
+    expect(status.components.web.stale).toBe(true);
+    expect(status.commands.update).toBe(update);
+  });
+
   it("parses desired and active PI WEB plugin lifecycle responses", () => {
     const recovery = {
       showSafeStart: "pi-web plugins safe-start show",
