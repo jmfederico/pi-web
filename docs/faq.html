@@ -127,7 +127,7 @@
                 a supported per-user service manager when one is available.
               </p>
               <ul>
-                <li><strong>User-service install:</strong> use <code>npm install -g @jmfederico/pi-web --allow-scripts=node-pty</code> and <code>pi-web install</code>.</li>
+                <li><strong>User-service install:</strong> follow the <a href="install#user-services">locked install and service setup</a>.</li>
                 <li><strong>WSL:</strong> if your distro has systemd enabled, the installer may work; otherwise use the manual run path.</li>
                 <li><strong>Native Windows:</strong> outside WSL is not the recommended path today.</li>
               </ul>
@@ -202,7 +202,7 @@
             <article id="node-pty-native-module" class="faq-item">
               <h2><code>pi-web-sessiond</code> cannot load <code>pty.node</code></h2>
               <p>
-                npm 12 blocks dependency installation scripts unless they are explicitly approved. If PI WEB was installed
+                For global npm installs, npm 12 blocks dependency installation scripts unless they are explicitly approved. If PI WEB was installed
                 without approving <code>node-pty</code>, its required native module can be missing even though npm reported a
                 successful installation.
               </p>
@@ -223,7 +223,7 @@
             <article id="systemd-not-found" class="faq-item">
               <h2>User service manager is unavailable</h2>
               <p>
-                The automatic installer needs a supported per-user service manager. On WSL without systemd, containers
+                The <code>pi-web install</code> command needs a supported per-user service manager. On WSL without systemd, containers
                 without a user service manager, or minimal environments, run the two processes manually:
               </p>
               <div class="code-card">

@@ -23,7 +23,9 @@ case "${1-}" in
     shift 2 ;;
   --help|-h)
     printf '%s\n' 'Usage: install.sh [--rollback | --tarball /path/to/release.tgz]' \
-      'Install or update to the latest locked PI WEB release without restarting services.'
+      'Install or update to the latest locked PI WEB release using your existing Pi.' \
+      'Use --rollback to select the previous installed release without downloading anything.' \
+      'No services are installed or restarted by this script. See https://pi-web.dev/install.'
     exit 0 ;;
 esac
 [ "$#" -eq 0 ] || fail 'Usage: install.sh [--rollback | --tarball /path/to/release.tgz]'

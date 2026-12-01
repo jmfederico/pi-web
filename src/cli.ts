@@ -1405,9 +1405,11 @@ Usage:
   pi-web update [--yes] [--force]
   pi-web version [--check]
 
-Recommended install:
-  npm install -g @jmfederico/pi-web --allow-scripts=node-pty
-  pi-web install
+Recommended locked install and global npm alternative:
+  https://pi-web.dev/install
+
+Locked updates do not restart services. Run pi-web restart from a host terminal
+when it is safe to interrupt active sessions and terminals.
 
 Development service install from a checkout:
   pi-web install --dev

@@ -95,8 +95,8 @@
             <strong>On this page</strong>
             <a href="#requirements">Requirements</a>
             <a href="#user-services">Recommended install</a>
+            <a href="#npm-global">Global npm alternative</a>
             <a href="#bun">Best-effort Bun support</a>
-            <a href="#one-line">One-line install</a>
             <a href="#pi-package">Install through Pi</a>
             <a href="#manual-run">WSL / manual run</a>
             <a href="#remote-access">Remote access</a>
@@ -109,56 +109,76 @@
           </aside>
 
           <div class="doc-content">
-            <p><strong>Choose your setup:</strong> use the <a href="#user-services">recommended npm install</a> for persistent services,
+            <p><strong>Choose your setup:</strong> use the <a href="#user-services">recommended locked install</a> for persistent services,
               <a href="#pi-package">install through Pi</a> to manage PI WEB inside Pi, or
               <a href="#manual-run">run manually</a> without a user service manager.</p>
             <section id="requirements">
               <h2>Requirements</h2>
               <ul>
                 <li><strong>Node.js 22.19.0 or newer</strong> and npm (recommended), or <a href="#bun">Bun on a best-effort basis</a>.</li>
-                <li><strong>Pi Coding Agent</strong> installed as an npm SDK package through npm or Bun and configured so the <code>pi</code> command works for your user. Use the latest Pi release; <code>pi-web doctor</code> warns when yours is older than PI WEB supports. Binary-only installations without the SDK are not supported.</li>
+                <li><strong>Pi Coding Agent</strong> from the <a href="https://pi.dev/">official installer</a> or installed globally with npm or Bun. Configure Pi so the <code>pi</code> command works for your user. Binary-only installations without the SDK are not supported.</li>
                 <li>A shell login environment that exposes your runtime, Pi, git, and any tools your agents need. The package launchers use POSIX <code>sh</code>. Pi's Bash tool and some service scripts still require Bash.</li>
-                <li>For the automatic installer: a supported per-user service manager.</li>
+                <li>For persistent user services: systemd user services on Linux or LaunchAgents on macOS.</li>
               </ul>
-              <p>PI WEB reuses your existing Pi installation; it does not install a separate Pi engine. Each PI WEB release supports the latest Pi minor version it was tested with. An older Pi still runs, but the Updates panel and <code>pi-web doctor</code> recommend updating it. New Pi major versions are evaluated before PI WEB adopts them.</p>
+              <p>PI WEB reuses your existing Pi SDK. Installing or updating PI WEB does not install, pin, or update Pi. Each PI WEB release supports the latest Pi minor version it was tested with. An older Pi still runs, but the Updates panel and <code>pi-web doctor</code> recommend updating it. New Pi major versions are evaluated before PI WEB adopts them.</p>
               <details class="config-details">
                 <summary>Changing or upgrading your Pi installation</summary>
-                <p>Run <code>pi update</code> to update Pi; it uses the method that installed Pi, such as the pi.dev installer or a global npm or Bun install. When Pi is older than PI WEB supports, the Updates panel offers this command as <strong>Update Pi</strong> on global npm and Pi-package installs. Updating Pi does not restart PI WEB. After upgrading or downgrading Pi, restart the web/API service before the session daemon to use the changed version. Restart promptly: an in-place update can leave active sessions unable to load parts of Pi until the daemon restarts. Restarting the daemon interrupts active sessions. If a Pi upgrade causes compatibility problems, you can downgrade Pi. If Pi was previously installed only as part of PI WEB, install Pi itself before updating PI WEB.</p>
+                <p>Run <code>pi update</code> to update Pi; it uses the method that installed Pi, such as the pi.dev installer or a global npm or Bun install. When Pi is older than PI WEB supports, the Updates panel offers this command as <strong>Update Pi</strong> on locked, global npm, and Pi-package installs when <code>pi</code> is on PATH. Updating Pi does not restart PI WEB. After upgrading or downgrading Pi, restart the web/API service before the session daemon to use the changed version. Restart promptly: an in-place update can leave active sessions unable to load parts of Pi until the daemon restarts. Restarting the daemon interrupts active sessions. If a Pi upgrade causes compatibility problems, you can downgrade Pi. If Pi was previously installed only as part of PI WEB, install Pi itself before updating PI WEB.</p>
               </details>
               <div class="callout warning">
                 <strong>Important PATH detail:</strong>
                 PI WEB services run through a non-interactive login shell with <code>-lc</code>. Setup that only lives in
-                interactive shell files or prompt hooks may not be visible to services. The installer checks the service
+                interactive shell files or prompt hooks may not be visible to services. The <code>pi-web install</code> command checks the service
                 environment before changing config or replacing services. Run <code>pi-web doctor</code> to diagnose
                 missing tools; custom command overrides still need to be verified by you.
               </div>
             </section>
 
             <section id="user-services">
-              <h2>Recommended: install with npm</h2>
-              <p>Keep sessions available after SSH disconnects, browser restarts, or web/API restarts.
-                Run these commands on your agent host, using your normal user account.</p>
+              <h2>Recommended: locked install</h2>
+              <p>Use the exact PI WEB runtime dependency versions tested for the release. Run the installer on your agent host as your normal user, without <code>sudo</code> or changes to your npm configuration.</p>
+              <div class="code-card" id="one-line">
+                <div class="copy-row">
+                  <strong>Install the locked release</strong>
+                  <button class="copy-button" data-copy="#one-line-install">Copy</button>
+                </div>
+                <pre id="one-line-install"><code><span class="prompt">$</span> curl -fsSL https://raw.githubusercontent.com/jmfederico/pi-web/main/install.sh | sh</code></pre>
+              </div>
+              <p>The shell installer downloads the latest npm release. If that release predates locked installs, use the <a href="#npm-global">global npm alternative</a>.</p>
+              <p>After installation succeeds, add the printed <code>bin</code> directory to the front of your shell's <code>PATH</code>, or use the full launcher path. With the default install location (or the same <code>XDG_DATA_HOME</code> used at install time), run:</p>
               <div class="code-card">
                 <div class="copy-row">
-                  <strong>User service install</strong>
+                  <strong>Set up user services</strong>
                   <button class="copy-button" data-copy="#linux-install">Copy</button>
                 </div>
-                <pre id="linux-install"><code><span class="prompt">$</span> npm install -g @jmfederico/pi-web --allow-scripts=node-pty
+                <pre id="linux-install"><code><span class="prompt">$</span> export PATH="${XDG_DATA_HOME:-$HOME/.local/share}/pi-web/locked/bin:$PATH"
 <span class="prompt">$</span> pi-web install
 <span class="prompt">$</span> pi-web doctor</code></pre>
               </div>
-              <p>
-                The scoped <code>--allow-scripts=node-pty</code> flag lets npm 12 run the native-module installation required
-                by PI WEB terminals without enabling install scripts for other dependencies.
-              </p>
+              <p>Switching from global npm or another native install? Run <code>pi-web install</code> with the locked launcher to replace the service definitions. This interrupts active sessions and terminals. Future locked updates do not need this step.</p>
               <p>Then open <a href="http://127.0.0.1:8504">http://127.0.0.1:8504</a>.</p>
               <p>Installing on a remote host? <a href="#remote-access">Open it through an SSH tunnel</a>.</p>
               <details class="config-details">
                 <summary>Service setup, shell paths, and Linux logout</summary>
-                <p>The installer creates two per-user services: a long-lived session daemon and a web/API service. It chooses the native user-service backend automatically.</p>
+                <p>The shell installer only places the release on disk. <code>pi-web install</code> creates the two per-user services: a long-lived session daemon and a web/API service. It chooses the native user-service backend automatically.</p>
                 <p>If preflight fails, no config or existing services are changed. Follow the detected shell guidance: zsh services read <code>~/.zprofile</code>, not interactive-only <code>~/.zshrc</code>; bash uses <code>~/.bash_profile</code> or <code>~/.profile</code>.</p>
                 <p>On Linux servers, also consider <code>sudo loginctl enable-linger "$USER"</code> so user services survive logout/reboot.</p>
               </details>
+            </section>
+
+            <section id="npm-global">
+              <h2>Alternative: install globally with npm</h2>
+              <p>Use this path to keep npm's normal dependency resolution. It also reuses your existing Pi.</p>
+              <div class="code-card">
+                <div class="copy-row">
+                  <strong>Global npm install</strong>
+                  <button class="copy-button" data-copy="#npm-global-install">Copy</button>
+                </div>
+                <pre id="npm-global-install"><code><span class="prompt">$</span> npm install -g @jmfederico/pi-web --allow-scripts=node-pty
+<span class="prompt">$</span> pi-web install
+<span class="prompt">$</span> pi-web doctor</code></pre>
+              </div>
+              <p>The scoped <code>--allow-scripts=node-pty</code> flag lets npm 12 prepare the native module for PI WEB terminals.</p>
             </section>
 
             <section id="bun">
@@ -183,21 +203,6 @@
               <p>The installer retains an explicit runtime preference in the service definitions. Services choose the interpreter again at each start. Rerun <code>pi-web install</code> to replace older definitions that launch an interpreter directly; changing definitions or restarting sessiond interrupts active sessions. For manual operation, prefix both <code>pi-web-sessiond</code> and <code>pi-web-server</code> with <code>PI_WEB_RUNTIME=bun</code>.</p>
               <p>Bun terminals do not load <code>node-pty</code>, so its optional native build can be skipped. Node terminals still require a working <code>node-pty</code> installation. Pi extensions may load other native modules whose Bun compatibility PI WEB cannot guarantee; an incompatible native module can abort the daemon. The agent's <code>httpIdleTimeoutMs</code> setting is not applied under Bun; see <a href="faq#model-response-terminated">HTTP timeout troubleshooting</a>. Both runtimes enforce PI WEB's channel message limits. Node can also apply these limits during message assembly; Bun's native transport buffers messages before delivering them to PI WEB.</p>
               <p>For Bun global installations, update with <code>bun add --global @jmfederico/pi-web@latest</code>, then restart the web/API service before sessiond. Automatic <code>pi-web update</code> is not provided for Bun global installs. Development service scripts still use the Node/npm toolchain; Bun support here covers the installed application.</p>
-              </details>
-            </section>
-
-            <section id="one-line">
-              <h2>One-line install</h2>
-              <p>Prefer the repository installer? This creates native user services and still requires Node.js, npm, and Pi Coding Agent on the host.</p>
-              <details class="config-details">
-                <summary>Install with curl and sh</summary>
-              <div class="code-card">
-                <div class="copy-row">
-                  <strong>One-liner</strong>
-                  <button class="copy-button" data-copy="#one-line-install">Copy</button>
-                </div>
-                <pre id="one-line-install"><code><span class="prompt">$</span> curl -fsSL https://raw.githubusercontent.com/jmfederico/pi-web/main/install.sh | sh</code></pre>
-              </div>
               </details>
             </section>
 
@@ -425,15 +430,29 @@ server {
               <h2>Update PI WEB</h2>
               <p>Use the <strong>Updates</strong> panel or run <code>pi-web update</code> for a supported installation.
                 The command explains the update and asks for confirmation.</p>
-              <p><strong>Restart warning:</strong> restarting the session daemon interrupts active sessions and terminals.
-                Use <code>--yes</code> only when you explicitly accept that interruption, including in non-interactive scripts.</p>
+              <p><strong>Locked installs:</strong> the update activates the new files without restarting services. A failed update leaves the current release usable. When ready, run <code>pi-web restart</code> from a host terminal to load the new release, and check with <code>pi-web version</code>.</p>
+              <p><strong>Restart warning:</strong> restarting the session daemon interrupts active sessions and terminals. On install methods that restart during an update, use <code>--yes</code> only when you accept that interruption.</p>
+              <details class="config-details" id="rollback">
+                <summary>Roll back a locked update</summary>
+                <p>Run the installed script to select the previous release without downloading anything. Use the same <code>XDG_DATA_HOME</code> as at installation time, if you set one.</p>
+                <div class="code-card">
+                  <div class="copy-row">
+                    <strong>Select the previous release</strong>
+                    <button class="copy-button" data-copy="#rollback-commands">Copy</button>
+                  </div>
+                  <pre id="rollback-commands"><code><span class="prompt">$</span> LOCKED_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/pi-web/locked"
+<span class="prompt">$</span> sh "$LOCKED_ROOT/current/package/install.sh" --rollback</code></pre>
+                </div>
+                <p>Check <code>pi-web version</code>. If services are not on the restored version, run <code>pi-web restart</code> from a host terminal when it is safe to interrupt active sessions and terminals. Rollback switches the installed files; it does not restore config or session data.</p>
+                <p>The installer retains release directories because a running process may still use them. Do not remove them while PI WEB is running.</p>
+              </details>
               <details class="config-details">
                 <summary>Version checks, update progress, and platform requirements</summary>
               <p>Run <code>pi-web version --check</code> to compare installed and running versions and check the latest available npm release. Ordinary <code>pi-web version</code> and <code>pi-web --version</code> do not check for new releases.</p>
               <p>The Updates panel runs <code>pi-web update</code> on the selected machine from <code>$PI_WEB_DATA_DIR/maintenance</code> (default <code>~/.pi-web/maintenance</code>), independently of the selected workspace. Output opens in the Terminal tab; no project or workspace selection is required. Maintenance terminals appear alongside workspace terminals on the same machine. They start from actions such as Update, not from New terminal; completed runs can still be continued interactively.</p>
               <p>Global npm installations check the latest release first. If that version is already installed, the command exits without reinstalling packages or restarting services. Use <code>pi-web update --force</code> to reinstall it intentionally; <code>--force</code> does not bypass confirmation.</p>
               <p>Docker, global npm, user-scope Pi-managed installations, and Git checkouts use their respective update tools. Native updates require installed PI WEB services. A checkout update only fast-forwards a clean branch with an upstream, then installs dependencies and builds in that checkout regardless of where you run the command. Dirty, detached, or non-fast-forward checkouts stop before installation and restart; a failed dependency install or build also prevents restart.</p>
-              <p>Inside PI WEB, Linux native updates require a working systemd user manager. The restart runs independently of the terminal; the command prints a journal command for checking its outcome. On macOS, native updates use a detached launchd handoff so the initiating terminal can finish safely. Docker uses its existing independent update runner.</p>
+              <p>For native updates that restart services from inside PI WEB, Linux requires a working systemd user manager. The restart runs independently of the terminal; the command prints a journal command for checking its outcome. On macOS, native updates use a detached launchd handoff so the initiating terminal can finish safely. Docker uses its existing independent update runner.</p>
               </details>
             </section>
 
@@ -491,16 +510,16 @@ server {
               <h2>Uninstall</h2>
               <p>
                 <code>pi-web uninstall</code> stops, disables, and removes PI WEB's production and development service files.
-                Stopping the services interrupts active sessions and terminals. It does not remove the npm package, config file, or data directory.
+                Stopping the services interrupts active sessions and terminals. This command leaves the installed release, config file, and data directory on disk.
               </p>
               <div class="code-card">
                 <div class="copy-row">
-                  <strong>Uninstall services and package</strong>
+                  <strong>Remove user services</strong>
                   <button class="copy-button" data-copy="#uninstall-commands">Copy</button>
                 </div>
-                <pre id="uninstall-commands"><code><span class="prompt">$</span> pi-web uninstall
-<span class="prompt">$</span> npm uninstall -g @jmfederico/pi-web</code></pre>
+                <pre id="uninstall-commands"><code><span class="prompt">$</span> pi-web uninstall</code></pre>
               </div>
+              <p>After all PI WEB processes from the locked install have stopped, you can delete the locked install directory (<code>${XDG_DATA_HOME:-$HOME/.local/share}/pi-web/locked</code> at install time) and remove its <code>bin</code> entry from your PATH. For a global npm install, run <code>npm uninstall -g @jmfederico/pi-web</code> instead.</p>
               <details class="config-details">
                 <summary>Optional: permanently delete config and state</summary>
               <p>Only run this cleanup if you also want to delete PI WEB config and state. Check the paths before deleting.</p>

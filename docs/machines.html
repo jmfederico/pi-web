@@ -172,23 +172,15 @@ PI WEB gateway you opened
                 and only when you trust the endpoint.
               </div>
               <details class="config-details">
-                <summary>Install commands and remote URL setup</summary>
-              <div class="code-card">
-                <div class="copy-row">
-                  <strong>Install on each target</strong>
-                  <button class="copy-button" data-copy="#target-install">Copy</button>
-                </div>
-                <pre id="target-install"><code><span class="prompt">$</span> npm install -g @jmfederico/pi-web --allow-scripts=node-pty
-<span class="prompt">$</span> pi-web install
-<span class="prompt">$</span> pi-web doctor</code></pre>
-              </div>
+                <summary>Install PI WEB and choose a remote URL</summary>
+              <p>On each target, follow the <a href="install#user-services">installation and service setup guide</a>.</p>
               <p>
                 If the remote is behind a path prefix, include that prefix in the machine URL, for example
                 <code>https://devbox.example.test/pi-web</code>. The machine registry normalizes the trailing slash; when
                 opening that deployment directly in a browser, use its canonical <code>https://devbox.example.test/pi-web/</code>
                 URL and configure the proxy to redirect the slashless form.
               </p>
-              <p>See the <a href="install">installation guide</a> and <a href="install#reverse-proxy-prefix">reverse proxy setup</a> for deployment options.</p>
+              <p>See <a href="install#reverse-proxy-prefix">reverse proxy setup</a> for serving PI WEB behind a path prefix.</p>
               </details>
             </section>
 
