@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { defaultPiWebConfigPath, defaultPiWebDataDir, examplePiWebConfig } from "./config.js";
 import { piWebDockerCommand, type PiWebDockerMode } from "./docker/piWebDockerCommandPlan.js";
 import { ownEnvironmentValue } from "./environment.js";
+import { lockedInstallationRoot } from "./lockedInstallation.js";
 import { PI_WEB_PI_PACKAGE_DIR_ENV, selectPiRuntimePackageDir, stablePiPackageSelection } from "./piRuntime.js";
 import { runPiWebUpdate } from "./piWebUpdate.js";
 import { runWorkspaceNotificationCli } from "./workspaceNotificationCli.js";
@@ -632,21 +633,22 @@ function productionNativeServicePlanInput(
   shell: NativeServiceShell,
   environment: Readonly<Record<string, string>>,
 ): ProductionNativeServicePlanInput {
+  const locked = lockedInstallationRoot(packageRootPath());
+  const launcher = (name: "server" | "sessiond") => {
+    const bundledLauncherPath = locked === undefined
+      ? packageLauncherPath(name)
+      : join(locked, "current", "package", "dist", "bin", `pi-web-${name}.sh`);
+    // Never use a competing PATH installation for locked services. The
+    // launcher resolves the physical release before starting JS.
+    return { bundledLauncherPath, namedCommand: locked === undefined ? `pi-web-${name}` : bundledLauncherPath };
+  };
   return {
     backend,
     shell,
     environment,
     executables: {
-      sessiond: {
-        configuredCommand: configuredServiceCommand("PI_WEB_SESSIOND_EXEC"),
-        namedCommand: "pi-web-sessiond",
-        bundledLauncherPath: packageLauncherPath("sessiond"),
-      },
-      web: {
-        configuredCommand: configuredServiceCommand("PI_WEB_SERVER_EXEC"),
-        namedCommand: "pi-web-server",
-        bundledLauncherPath: packageLauncherPath("server"),
-      },
+      sessiond: { configuredCommand: configuredServiceCommand("PI_WEB_SESSIOND_EXEC"), ...launcher("sessiond") },
+      web: { configuredCommand: configuredServiceCommand("PI_WEB_SERVER_EXEC"), ...launcher("server") },
     },
   };
 }
