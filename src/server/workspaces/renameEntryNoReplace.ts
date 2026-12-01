@@ -13,14 +13,22 @@ export interface RenameEntryPath {
 
 export type RenameEntryReply = { ok: true } | { ok: false; message: string; code?: string };
 
-let pendingMove = Promise.resolve();
+export const renameEntryNoReplace = createRenameEntryScheduler(runRename, 4);
 
-// A filesystem call can block indefinitely. Keep it off the API thread and
-// cap native worker concurrency, without holding any filesystem handles in the queue.
-export function renameEntryNoReplace(request: RenameEntryRequest): Promise<void> {
-  const move = pendingMove.then(() => runRename(request));
-  pendingMove = move.catch(() => undefined);
-  return move;
+/** A blocked native call might still commit later. Give each workspace one slot,
+ *  cap the total number of workers, and reject excess work rather than queue it. */
+export function createRenameEntryScheduler(run: (request: RenameEntryRequest) => Promise<void>, maxConcurrent: number) {
+  const activeRoots = new Set<string>();
+  return async (request: RenameEntryRequest): Promise<void> => {
+    if (activeRoots.has(request.root)) throw new Error("A directory move is already running in this workspace");
+    if (activeRoots.size >= maxConcurrent) throw new Error("Too many directory moves are running; try again later");
+    activeRoots.add(request.root);
+    try {
+      await run(request);
+    } finally {
+      activeRoots.delete(request.root);
+    }
+  };
 }
 
 function runRename(request: RenameEntryRequest): Promise<void> {

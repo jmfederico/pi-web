@@ -1,5 +1,5 @@
 import { closeSync, constants, openSync } from "node:fs";
-import { join, toNamespacedPath } from "node:path";
+import { toNamespacedPath } from "node:path";
 import { getSystemErrorName } from "node:util";
 import { parentPort, workerData } from "node:worker_threads";
 import type koffiApi from "koffi";
@@ -58,26 +58,52 @@ function renameUnix(koffi: typeof koffiApi, request: RenameEntryRequest, platfor
 function renameWindows(koffi: typeof koffiApi, request: RenameEntryRequest): void {
   type Handle = number | bigint;
   const kernel = koffi.load("kernel32.dll");
-  const open: (path: string, access: number, share: number, flags: number) => Handle = (() => {
-    const createFile: (path: string, access: number, share: number, security: null, disposition: number, flags: number, template: null) => Handle =
-      kernel.func("intptr_t __stdcall CreateFileW(str16, uint32_t, uint32_t, void *, uint32_t, uint32_t, void *)");
-    return (path, access, share, flags) => createFile(path, access, share, null, 3 /* OPEN_EXISTING */, flags, null);
-  })();
+  const ntdll = koffi.load("ntdll.dll");
+  const createFile: (path: string, access: number, share: number, security: null, disposition: number, flags: number, template: null) => Handle =
+    kernel.func("intptr_t __stdcall CreateFileW(str16, uint32_t, uint32_t, void *, uint32_t, uint32_t, void *)");
   const close: (handle: Handle) => number = kernel.func("int __stdcall CloseHandle(intptr_t)");
   const info: (handle: Handle, kind: number, data: Uint32Array, size: number) => number =
     kernel.func("int __stdcall GetFileInformationByHandleEx(intptr_t, int, void *, uint32_t)");
-  const moveFile: (source: string, destination: string, flags: number) => number = kernel.func("int __stdcall MoveFileExW(str16, str16, uint32_t)");
   const getLastError: () => number = kernel.func("uint32_t __stdcall GetLastError()");
+  const toDosError: (status: number) => number = ntdll.func("uint32_t __stdcall RtlNtStatusToDosError(int32_t)");
+  const setInformation: (handle: Handle, io: Buffer, data: Buffer, size: number, kind: number) => number =
+    ntdll.func("int32_t __stdcall NtSetInformationFile(intptr_t, void *, void *, uint32_t, int)");
+
+  const unicodeString = koffi.struct({ Length: "uint16_t", MaximumLength: "uint16_t", Buffer: "void *" });
+  const objectAttributes = koffi.struct({
+    Length: "uint32_t", RootDirectory: "intptr_t", ObjectName: "void *", Attributes: "uint32_t",
+    SecurityDescriptor: "void *", SecurityQualityOfService: "void *",
+  });
+  const renameInformation = koffi.struct({ ReplaceIfExists: "uint8_t", RootDirectory: "intptr_t", FileNameLength: "uint32_t", FileName: "uint16_t" });
+  const openFile: (out: Handle[], access: number, attributes: Buffer, io: Buffer, share: number, options: number) => number =
+    ntdll.func("__stdcall", "NtOpenFile", "int32_t", [koffi.out(koffi.pointer("intptr_t")), "uint32_t", "void *", "void *", "uint32_t", "uint32_t"]);
+
+  const io = Buffer.alloc(2 * koffi.sizeof("intptr_t")); // IO_STATUS_BLOCK
   const opened: Handle[] = [];
-  const pinned = new Set<string>();
-  const pin = (path: string): void => {
-    if (pinned.has(path)) return;
-    // Do not share writes or deletion: a pinned directory cannot be replaced
-    // or made into a reparse point before MoveFileExW consumes the paths.
-    const handle = open(toNamespacedPath(path), 0x80 /* FILE_READ_ATTRIBUTES */, 1 /* FILE_SHARE_READ */,
-      0x02200000 /* FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT */);
-    if (handle === -1 || handle === -1n) throw windowsError(getLastError(), "Could not open directory move parent");
+  const share = 3; // FILE_SHARE_READ | FILE_SHARE_WRITE, not FILE_SHARE_DELETE
+  const parentAccess = 0x1000a0; // SYNCHRONIZE | FILE_READ_ATTRIBUTES | FILE_TRAVERSE
+  const openRelative = (parent: Handle, name: string, access: number): Handle => {
+    const attrSize = koffi.sizeof(objectAttributes);
+    const textOffset = attrSize + koffi.sizeof(unicodeString);
+    const textSize = Buffer.byteLength(name, "utf16le");
+    // Keep the entire pointer tree alive in one buffer for the synchronous call.
+    const attributes = Buffer.alloc(textOffset + textSize);
+    attributes.write(name, textOffset, textSize, "utf16le");
+    const unicode = attributes.subarray(attrSize, textOffset);
+    koffi.encode(unicode, unicodeString, { Length: textSize, MaximumLength: textSize, Buffer: attributes.subarray(textOffset) });
+    koffi.encode(attributes, objectAttributes, {
+      Length: attrSize, RootDirectory: parent, ObjectName: unicode, Attributes: 0x40 /* OBJ_CASE_INSENSITIVE */,
+      SecurityDescriptor: null, SecurityQualityOfService: null,
+    });
+    const result: Handle[] = [0];
+    const status = openFile(result, access, attributes, io, share, 0x00200020 /* FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT */);
+    if (status < 0) throw windowsError(toDosError(status), "Could not open directory move entry");
+    const handle = result[0];
+    if (handle === undefined || handle === 0 || handle === 0n) throw new Error("Directory move entry did not open");
     opened.push(handle);
+    return handle;
+  };
+  const checkDirectory = (handle: Handle): void => {
     const attributes = new Uint32Array(2); // FILE_ATTRIBUTE_TAG_INFO
     if (info(handle, 9 /* FileAttributeTagInfo */, attributes, attributes.byteLength) === 0) {
       throw windowsError(getLastError(), "Could not inspect directory move parent");
@@ -86,24 +112,35 @@ function renameWindows(koffi: typeof koffiApi, request: RenameEntryRequest): voi
     if ((flags & 0x10 /* FILE_ATTRIBUTE_DIRECTORY */) === 0 || (flags & 0x400 /* FILE_ATTRIBUTE_REPARSE_POINT */) !== 0) {
       throw new Error("Directory move parent is not an ordinary directory");
     }
-    pinned.add(path);
   };
   try {
-    pin(request.root);
-    const pinParent = (parts: string[]): string => {
-      let path = request.root;
+    const root = createFile(toNamespacedPath(request.root), parentAccess, share, null, 3 /* OPEN_EXISTING */,
+      0x02200000 /* FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT */, null);
+    if (root === -1 || root === -1n) throw windowsError(getLastError(), "Could not open workspace root");
+    opened.push(root);
+    checkDirectory(root);
+    const openParent = (parts: string[]): Handle => {
+      let parent = root;
       for (const component of parts) {
-        path = join(path, component);
-        pin(path);
+        parent = openRelative(parent, component, parentAccess);
+        checkDirectory(parent);
       }
-      return path;
+      return parent;
     };
-    const source = join(pinParent(request.source.parent), request.source.name);
-    const destination = join(pinParent(request.destination.parent), request.destination.name);
-    // No MOVEFILE_REPLACE_EXISTING or MOVEFILE_COPY_ALLOWED flags.
-    if (moveFile(toNamespacedPath(source), toNamespacedPath(destination), 0) === 0) {
-      throw windowsError(getLastError(), "Could not move directory");
-    }
+    // All components after the workspace root are opened relative to held
+    // handles. The rename consumes a source handle and a single destination
+    // name, so it never reinterprets the checked parents as path strings.
+    const from = openParent(request.source.parent);
+    const sameParent = request.source.parent.length === request.destination.parent.length
+      && request.source.parent.every((part, index) => part === request.destination.parent[index]);
+    const to = sameParent ? 0 : openParent(request.destination.parent);
+    const source = openRelative(from, request.source.name, 0x110000 /* SYNCHRONIZE | DELETE */);
+    const leaf = Buffer.from(request.destination.name, "utf16le");
+    const rename = Buffer.alloc(koffi.sizeof(renameInformation) + leaf.byteLength);
+    koffi.encode(rename, renameInformation, { ReplaceIfExists: 0, RootDirectory: to, FileNameLength: leaf.byteLength, FileName: 0 });
+    leaf.copy(rename, koffi.offsetof(renameInformation, "FileName"));
+    const status = setInformation(source, io, rename, rename.byteLength, 10 /* FileRenameInformation */);
+    if (status < 0) throw windowsError(toDosError(status), "Could not move directory");
   } finally {
     for (const handle of opened.reverse()) close(handle);
   }

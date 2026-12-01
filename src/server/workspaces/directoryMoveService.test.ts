@@ -19,15 +19,15 @@ describe("moveWorkspaceDirectory", () => {
     const linkTarget = await readlink(link);
     const before = await lstat(join(root, "tree"));
 
-    await expect(moveWorkspaceDirectory(root, "./tree/", "renamed folder")).resolves.toEqual({
-      fromPath: "tree", toPath: "renamed folder",
+    await expect(moveWorkspaceDirectory(root, "./tree/", "renamed café")).resolves.toEqual({
+      fromPath: "tree", toPath: "renamed café",
     });
-    await expect(moveWorkspaceDirectory(root, "renamed folder", "destination\\new tree/")).resolves.toEqual({
-      fromPath: "renamed folder", toPath: "destination/new tree",
+    await expect(moveWorkspaceDirectory(root, "renamed café", "destination\\new tree 𐐷/")).resolves.toEqual({
+      fromPath: "renamed café", toPath: "destination/new tree 𐐷",
     });
-    const moved = join(root, "destination", "new tree");
+    const moved = join(root, "destination", "new tree 𐐷");
     await expect(lstat(join(root, "tree"))).rejects.toMatchObject({ code: "ENOENT" });
-    await expect(lstat(join(root, "renamed folder"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(lstat(join(root, "renamed café"))).rejects.toMatchObject({ code: "ENOENT" });
     expect((await lstat(moved)).ino).toBe(before.ino);
     expect((await lstat(join(moved, "nested", "empty"))).isDirectory()).toBe(true);
     await expect(readFile(join(moved, "nested", "file.txt"), "utf8")).resolves.toBe("contents");
