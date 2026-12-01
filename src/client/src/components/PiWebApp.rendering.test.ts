@@ -17,7 +17,7 @@ import { PromptEditor } from "./PromptEditor";
 import { StatusBar } from "./StatusBar";
 import { PluginRegistry } from "../plugins/registry";
 import type { ExternalPluginLoadResult } from "../plugins/external";
-import type { ContentRendererInput } from "../../../plugin-api";
+import type { ContentRendererInput, SidebarPanelContribution } from "../../../plugin-api";
 import * as core from "../plugins/core";
 import type { WorkspacePanelContext } from "../plugins/types";
 import { PiWebApp } from "./PiWebApp";
@@ -87,6 +87,97 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   expect(unexpectedRequest).not.toHaveBeenCalled();
+});
+
+describe("primary sidebar", () => {
+  it.each([false, true])("switches and remembers the panel outside navigation state (mobile: %s)", async (mobile) => {
+    const url = "/?project=project&workspace=workspace&session=session";
+    window.history.replaceState(null, "", url);
+    const push = vi.spyOn(window.history, "pushState");
+    const replace = vi.spyOn(window.history, "replaceState");
+    const patch: Partial<AppState> = { selectedWorkspace: workspace, selectedSession: session, sessions: [session], mainView: "navigation" };
+    const mount = async () => {
+      const app = mobile ? (await mountMobileNavigationApp(patch)).app : await mountApp(patch);
+      await settle(app);
+      return app;
+    };
+    let count = 0;
+    const panel: SidebarPanelContribution = {
+      id: "custom", title: "Custom",
+      render: ({ selection, requestRender }) => html`
+        <button type="button" @click=${() => { count += 1; requestRender(); }}>
+          ${selection.selectedSession?.name}: ${count}
+        </button>
+      `,
+    };
+    const app = await mount();
+    const frame = app.shadowRoot?.querySelector(mobile ? ".mobile-navigation-panel" : "aside");
+    expect(frame?.querySelector("select")).toBeNull();
+    expect(frame?.querySelector("app-navigation-panel")).not.toBeNull();
+    await registerSidebar(app, panel);
+    const picker = sidebarPicker(app);
+    const standardId = picker.value;
+    picker.focus();
+    chooseSidebar(picker, "sidebar-test:custom");
+    await settle(app);
+    expect(frame?.querySelector("app-navigation-panel")).toBeNull();
+    expect(deepActiveElement(document)).toBe(picker);
+    namedButton(frame, "Current chat: 0").click();
+    await settle(app);
+    expect(namedButton(frame, "Current chat: 1")).toBeDefined();
+    picker.blur();
+    app.remove();
+
+    const reloaded = await mount();
+    expect(reloaded.shadowRoot?.querySelector("app-navigation-panel")).not.toBeNull();
+    await registerSidebar(reloaded, panel);
+    expect(sidebarPicker(reloaded).value).toBe("sidebar-test:custom");
+    chooseSidebar(sidebarPicker(reloaded), standardId);
+    await settle(reloaded);
+    const standard = reloaded.shadowRoot?.querySelector("app-navigation-panel");
+    expect(standard?.shadowRoot?.querySelector("session-list")?.shadowRoot?.textContent).toContain("Current chat");
+    expect(window.location.pathname + window.location.search).toBe(url);
+    expect(push).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("falls back when the selected machine no longer offers the panel and restores it when available again", async () => {
+    const app = await mountApp({});
+    await registerSidebar(app, { id: "global", title: "Global", render: () => html`<p>Global panel</p>` });
+    await registerSidebar(app, { id: "local", title: "Local only", render: () => html`<p>Local panel</p>` }, "local");
+    const picker = sidebarPicker(app);
+    const standardId = picker.value;
+    chooseSidebar(picker, "sidebar-local:local");
+    await settle(app);
+    expect(app.shadowRoot?.querySelector("aside p")?.textContent).toBe("Local panel");
+
+    patchState(app, { selectedMachine: { id: "remote", name: "Remote", kind: "remote", createdAt: "now", updatedAt: "now" } });
+    await settle(app);
+    expect(picker.value).toBe(standardId);
+    expect(app.shadowRoot?.querySelector("app-navigation-panel")).not.toBeNull();
+
+    patchState(app, { selectedMachine: undefined });
+    await settle(app);
+    expect(picker.value).toBe("sidebar-local:local");
+    expect(app.shadowRoot?.querySelector("aside p")?.textContent).toBe("Local panel");
+  });
+
+  it("keeps Standard and the picker usable when a plugin throws while rendering", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const error = new Error("Broken panel");
+    const app = await mountApp({});
+    await registerSidebar(app, { id: "broken", title: "Broken", render: () => { throw error; } });
+    const picker = sidebarPicker(app);
+    const standardId = picker.value;
+    chooseSidebar(picker, "sidebar-test:broken");
+    await settle(app);
+    expect(app.shadowRoot?.querySelector("aside [role=status]")).not.toBeNull();
+    expect(app.shadowRoot?.querySelector("app-navigation-panel")).not.toBeNull();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("sidebar-test:broken"), error);
+    chooseSidebar(picker, standardId);
+    await settle(app);
+    expect(app.shadowRoot?.querySelector("aside [role=status]")).toBeNull();
+  });
 });
 
 describe("application rendering boundaries", () => {
@@ -1517,6 +1608,30 @@ async function mountApp(patch: Partial<AppState>, panelRender?: (context: Worksp
   Reflect.set(app, "state", { ...initialAppState(), ...patch });
   document.body.append(app);
   return app;
+}
+
+function sidebarPicker(app: PiWebApp): HTMLSelectElement {
+  const select = app.shadowRoot?.querySelector(".sidebar-panel-picker select");
+  if (!(select instanceof HTMLSelectElement)) throw new Error("Expected a sidebar panel picker");
+  return select;
+}
+
+function chooseSidebar(select: HTMLSelectElement, id: string): void {
+  select.value = id;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+async function registerSidebar(app: PiWebApp, panel: SidebarPanelContribution, machineId?: string): Promise<void> {
+  const registry: unknown = Reflect.get(app, "plugins");
+  if (!(registry instanceof PluginRegistry)) throw new Error("Expected plugin registry");
+  Reflect.set(app, "verifiedPluginModeByMachine", new Map([["local", "recovery-disabled"], ["remote", "recovery-disabled"]]));
+  await registry.register({
+    id: machineId === undefined ? "sidebar-test" : `sidebar-${machineId}`,
+    ...(machineId === undefined ? {} : { machineId, machineSpecific: true }),
+    plugin: { apiVersion: 5, name: panel.title, activate: () => ({ contributions: { sidebarPanels: [panel] } }) },
+  });
+  app.requestUpdate();
+  await settle(app);
 }
 
 function manualAnimationFrames(): () => void {

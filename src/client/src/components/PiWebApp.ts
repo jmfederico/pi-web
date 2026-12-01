@@ -58,6 +58,7 @@ import { sessionNotificationGroup as adaptSessionNotifications } from "../notifi
 import type { ApplicationPanelContext, MaintenanceTerminal, PluginNavigationPatchDestination, PluginNavigationOptions, PiWebPluginRegistration, PluginMachine, PluginPromptEditor, QualifiedContributionId, QualifiedThemeContribution, PluginRuntimeContext, SessionLabelContext, SessionLabelItem, WorkspaceFilesCapabilityV1, WorkspaceHost, WorkspaceInvalidation, WorkspaceLabelContext, WorkspaceLabelItem, WorkspacePanelContext, WorkspacePanelNavigationV1, WorkspacePanelTerminal, WorkspacePluginBinding, WorkspaceTerminalCommandInput } from "../plugins/types";
 import { applyPiWebTheme, clearPiWebTheme, clearStoredThemePreference, configureThemePolicy, effectiveThemePreference, getThemePolicy, readStoredThemePreference, resolveThemePreference, writeStoredThemePreference, type ThemePreference, type ThemePreferenceResolution } from "../theme";
 import { createCorePlugin } from "../plugins/core";
+import { STANDARD_SIDEBAR_PANEL_ID } from "../plugins/core/standardSidebar";
 import { localizeBuiltInThemeMetadata, themePackPlugin } from "../plugins/themes";
 import { cancelInitialTheme, claimStartupDocument, revealApplication, themeStartup } from "../themeStartup";
 import { bootstrapPreference, loadThemeBootstrap, mergeThemeCatalog, type BrowserThemeCatalog } from "../themeCatalog";
@@ -81,6 +82,7 @@ import { ShellViewportController } from "../appShell/shellViewportController";
 import { BrowserResumeController } from "../appShell/browserResumeController";
 import { NavigationSectionsController, type NavigationSection } from "../appShell/navigationState";
 import { PanelCollapseController, mainViewClass } from "../appShell/panelCollapseController";
+import { readSidebarPanelPreference, writeSidebarPanelPreference } from "../appShell/sidebarPanelPreference";
 import { PanelResizeController, type PanelResizeConstraints, type ResizablePanelSide } from "../appShell/panelResizeController";
 import { isCreatingSessionId, parseMainView, readRoute, resolveAppRoute, routeMatchesWorkspaceIdentity, writeRoute, type AppRoute, type ParsedAppRoute, type WorkspaceRouteIdentity } from "../route";
 import { resolvePluginNavigation } from "../pluginNavigation";
@@ -218,6 +220,8 @@ export class PiWebApp extends LitElement {
   @state() private messageRevertTarget: PromptChipTarget | undefined;
   @state() private queuedMessageActionTarget: QueuedMessageActionTarget | undefined;
   @query("app-navigation-panel") private navigationPanel?: AppNavigationPanel;
+  @query(".sidebar-panel-picker select") private sidebarPanelPicker?: HTMLSelectElement | null;
+  @state() private preferredSidebarPanel = readSidebarPanelPreference();
   @query("#navigation-panel") private navigationPanelFrame?: HTMLElement;
   @query("#workspace-panel") private workspacePanelFrame?: HTMLElement;
 
@@ -436,7 +440,10 @@ export class PiWebApp extends LitElement {
     getSelection: () => publicPluginSelection(this.state),
   });
   private readonly builtInPluginsReady = this.plugins.registerBatch([
-    { id: "core", plugin: createCorePlugin(() => hostAccessNotices(this.gatewayConfig, () => { this.openSettings("general", "host-access"); }, () => { void this.requestRestart("local", { services: "web" }).catch(() => { /* The host reports launch failures. */ }); })) },
+    { id: "core", plugin: createCorePlugin(
+      () => hostAccessNotices(this.gatewayConfig, () => { this.openSettings("general", "host-access"); }, () => { void this.requestRestart("local", { services: "web" }).catch(() => { /* The host reports launch failures. */ }); }),
+      () => this.renderNavigationPanel(),
+    ) },
     { id: "themes", plugin: themePackPlugin },
   ]).then(({ failures }) => {
     if (failures.length > 0) throw failures[0]?.error;
@@ -530,6 +537,11 @@ export class PiWebApp extends LitElement {
   }
 
   protected override updated(): void {
+    // Set the native value after Lit commits options, which can arrive when a
+    // plugin loads or be replaced when the selected machine changes.
+    const picker = this.sidebarPanelPicker;
+    const activeId = picker?.dataset["activePanel"];
+    if (picker != null && activeId !== undefined && picker.value !== activeId) picker.value = activeId;
     if (this.sessions.isChatLoadDeferred) this.readyChatIdentity = undefined;
     // Lit has now committed the selected chat and app-shell visibility state.
     // Recheck after every rendered transition; the unread controller
@@ -2271,6 +2283,13 @@ export class PiWebApp extends LitElement {
     await this.updateComplete;
     if (hasRenderedModal(this.ownerDocument)) return;
     const collapsed = side === "navigation" ? this.panelCollapse.navigationPanelCollapsed : this.panelCollapse.workspacePanelCollapsed;
+    if (!collapsed && side === "navigation") {
+      const sidebarToggle = this.navigationPanelFrame?.querySelector<HTMLButtonElement>('.sidebar-panel-picker > [data-panel-toggle="navigation"]');
+      if (sidebarToggle != null) {
+        focusElement(sidebarToggle);
+        return;
+      }
+    }
     const selector = collapsed ? "app-mobile-main-tabs" : side === "navigation" ? "aside app-navigation-panel" : "workspace-panel";
     const host = this.renderRoot.querySelector(selector);
     if (!(host instanceof LitElement)) return;
@@ -2523,6 +2542,76 @@ export class PiWebApp extends LitElement {
     }).catch(() => undefined);
   }
 
+  private sidebarPanelFor(panels: ReturnType<PluginRegistry["getSidebarPanels"]>) {
+    return panels.find(({ id }) => id === this.preferredSidebarPanel)
+      ?? panels.find(({ id }) => id === STANDARD_SIDEBAR_PANEL_ID);
+  }
+
+  private chooseSidebarPanel(id: string): void {
+    if (this.preferredSidebarPanel === id) return;
+    // Do not let a pending Standard row's automatic focus override the picker.
+    this.invalidateNavigationSelection();
+    this.preferredSidebarPanel = id;
+    writeSidebarPanelPreference(id);
+  }
+
+  private readonly onSidebarPanelChange = (event: Event): void => {
+    if (!(event.currentTarget instanceof HTMLSelectElement)) return;
+    const id = event.currentTarget.value;
+    if (this.plugins.getSidebarPanels(selectedMachineId(this.state)).some((panel) => panel.id === id)) this.chooseSidebarPanel(id);
+  };
+
+  private showStandardSidebar(): void {
+    const active = this.sidebarPanelFor(this.plugins.getSidebarPanels(selectedMachineId(this.state)));
+    if (active !== undefined && active.id !== STANDARD_SIDEBAR_PANEL_ID) this.chooseSidebarPanel(STANDARD_SIDEBAR_PANEL_ID);
+  }
+
+  private renderSidebar() {
+    const machineId = selectedMachineId(this.state);
+    const panels = this.plugins.getSidebarPanels(machineId);
+    const active = this.sidebarPanelFor(panels);
+    const standard = panels.find(({ id }) => id === STANDARD_SIDEBAR_PANEL_ID);
+    const selection = publicPluginSelection(this.state);
+    const isCurrent = () => this.isConnected && selectedMachineId(this.state) === machineId
+      && this.sidebarPanelFor(this.plugins.getSidebarPanels(machineId)) === active;
+    const context: Parameters<NonNullable<typeof active>["render"]>[0] = {
+      machine: selection.selectedMachine ?? { id: machineId, name: "Local", kind: "local" },
+      selection,
+      navigate: (destination, options) => isCurrent() ? this.navigate(destination, options, machineId) : Promise.resolve(),
+      requestRender: () => { if (isCurrent()) this.requestUpdate(); },
+    };
+    let rendered = active;
+    let body: TemplateResult | undefined;
+    let failed = false;
+    if (active !== undefined && active !== standard) {
+      try {
+        body = active.render(context);
+      } catch (error) {
+        console.warn(`Failed to render PI WEB sidebar panel ${active.id}`, error);
+        failed = true;
+      }
+    }
+    if (body === undefined) {
+      rendered = standard;
+      body = standard?.render(context);
+    }
+    return html`
+      ${panels.length > 1 ? html`
+        <div class="sidebar-panel-picker">
+          ${rendered === standard || this.appShell.isMobileNavigationLayout ? null : renderPanelToggleButton("navigation", false, this.navigationPanelActions.toggle)}
+          <label>
+            <span>${appShellText.t("sidebarPanel")}</span>
+            <select class="ui-select" data-active-panel=${active?.id ?? ""} @change=${this.onSidebarPanelChange}>
+              ${panels.map((panel) => html`<option value=${panel.id}>${panel.title}</option>`)}
+            </select>
+          </label>
+        </div>
+      ` : null}
+      ${failed ? html`<div class="error warning" role="status">${appShellText.t("sidebarPanelFailed")}</div>` : null}
+      ${keyed(rendered, rendered === standard ? body : html`<div class="sidebar-panel-body">${body}</div>`)}
+    `;
+  }
+
   private renderNavigationPanel() {
     const scopes = this.navigationOrderScopes();
     const projectScope = scopes.find((scope) => scope.kind === "projects");
@@ -2612,6 +2701,7 @@ export class PiWebApp extends LitElement {
   }
 
   private openNavigationSection(section: NavigationSection): void {
+    this.showStandardSidebar();
     this.cancelAutomaticProjectNavigation();
     this.navigationSections.open(section, () => { this.selectMainView("navigation"); });
   }
@@ -2676,6 +2766,11 @@ export class PiWebApp extends LitElement {
       return;
     }
     await this.focusNavigationSection(target, isCurrent);
+  }
+
+  private focusStandardNavigationSection(section: NavigationSection): Promise<void> {
+    this.showStandardSidebar();
+    return this.focusNavigationSection(section);
   }
 
   private async focusNavigationSection(section: NavigationSection, shouldComplete: () => boolean = () => true): Promise<void> {
@@ -3251,7 +3346,7 @@ export class PiWebApp extends LitElement {
         get description() { return appActionMessages.t("focusMachinesDescription"); },
         shortcut: "mod+g m",
         get group() { return appActionMessages.t("groupNavigation"); },
-        run: () => this.focusNavigationSection("machines"),
+        run: () => this.focusStandardNavigationSection("machines"),
       },
       {
         id: "app.navigation.focus-projects",
@@ -3259,7 +3354,7 @@ export class PiWebApp extends LitElement {
         get description() { return appActionMessages.t("focusProjectsDescription"); },
         shortcut: "mod+g p",
         get group() { return appActionMessages.t("groupNavigation"); },
-        run: () => this.focusNavigationSection("projects"),
+        run: () => this.focusStandardNavigationSection("projects"),
       },
       {
         id: "app.navigation.focus-workspaces",
@@ -3267,7 +3362,7 @@ export class PiWebApp extends LitElement {
         get description() { return appActionMessages.t("focusWorkspacesDescription"); },
         shortcut: "mod+g w",
         get group() { return appActionMessages.t("groupNavigation"); },
-        run: () => this.focusNavigationSection("workspaces"),
+        run: () => this.focusStandardNavigationSection("workspaces"),
       },
       {
         id: "app.navigation.focus-sessions",
@@ -3275,7 +3370,7 @@ export class PiWebApp extends LitElement {
         get description() { return appActionMessages.t("focusSessionsDescription"); },
         shortcut: "mod+g s",
         get group() { return appActionMessages.t("groupNavigation"); },
-        run: () => this.focusNavigationSection("sessions"),
+        run: () => this.focusStandardNavigationSection("sessions"),
       },
     ];
   }
@@ -4771,7 +4866,7 @@ export class PiWebApp extends LitElement {
     const questionActions = this.questionActions?.key === questionKey ? this.questionActions : undefined;
     return html`
       <div class=${`${this.panelCollapse.shellClass(mainView)}${this.isDesktopSideBySideLayout() ? "" : " two-column-layout"}`} style=${this.panelResize.shellStyle({ navigation: this.resizablePanelConstraints("navigation"), workspace: this.resizablePanelConstraints("workspace") })}>
-        <aside id="navigation-panel">${this.appShell.isMobileNavigationLayout ? null : this.renderNavigationPanel()}</aside>
+        <aside id="navigation-panel">${this.appShell.isMobileNavigationLayout ? null : this.renderSidebar()}</aside>
         ${this.renderNavigationPanelEdgeControl()}
         <main class=${mainViewClass(mainView)}>
           ${this.renderContextBar()}
@@ -4779,7 +4874,7 @@ export class PiWebApp extends LitElement {
           ${this.unknownRouteView() === undefined ? null : html`<div class="error warning" role="alert"><span class="error-text">${routeFeedback.t("unknownView", { view: this.unknownRouteView() ?? "" })}</span></div>`}
           ${this.renderNotificationArea(state)}
           ${deprecatedAgentInputsBanner(deprecatedAgentInputsWarnings(state.machines, state.machineRuntimes))}
-          <div class="mobile-navigation-panel">${this.appShell.isMobileNavigationLayout ? this.renderNavigationPanel() : null}</div>
+          <div class="mobile-navigation-panel">${this.appShell.isMobileNavigationLayout ? this.renderSidebar() : null}</div>
           ${state.selectedSession && !this.sessions.isChatLoadDeferred && (this.isChatVisible() || this.displayedChatIdentity === selectedChatIdentity(state)) ? html`
             ${this.isChatVisible() ? html`<conversation-sync-notice .state=${state.conversationSync} .onRetry=${() => { void this.sessions.resumeSelectedSession({ reconnect: true }); }}></conversation-sync-notice>` : null}
             <conversation-layout .questionActions=${questionActions} .onChatMode=${this.handleChatMode} .status=${state.status} .activity=${state.activity} .sending=${state.sendingPrompts[state.selectedSession.id] === true} .visualEffects=${this.chatBehaviors.visualEffects}>

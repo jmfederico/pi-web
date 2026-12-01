@@ -41,10 +41,7 @@ it("renders saved scoped orders and saves menu moves and root pins without order
   const projectScope: NavigationOrderScope = { kind: "projects", machineId: "local" };
   await controller.ensure(projectScope);
   document.body.append(app);
-  await app.updateComplete;
-  const panel = app.shadowRoot?.querySelector("app-navigation-panel");
-  if (!(panel instanceof AppNavigationPanel)) throw new Error("Missing navigation panel");
-  await panel.updateComplete;
+  const panel = await mountedNavigationPanel(app);
   expect(panel.projects.map((item) => item.id)).toEqual(["b", "a"]);
   Reflect.set(app, "navigationOrderConnected", true);
   const setState: unknown = Reflect.get(app, "setState");
@@ -97,10 +94,7 @@ it("wires workspace and pinned-root drops to their durable scopes without prunin
   const pinScope: NavigationOrderScope = { kind: "sessionPins", machineId: "local", projectId: "a", workspaceId: "ws-a" };
   await Promise.all([controller.ensure(workspaceScope), controller.ensure(pinScope)]);
   document.body.append(app);
-  await app.updateComplete;
-  const panel = app.shadowRoot?.querySelector("app-navigation-panel");
-  if (!(panel instanceof AppNavigationPanel)) throw new Error("Missing navigation panel");
-  await panel.updateComplete;
+  const panel = await mountedNavigationPanel(app);
   const workspaces = panel.shadowRoot?.querySelector("workspace-list");
   const sessions = panel.shadowRoot?.querySelector("session-list");
   if (!(workspaces instanceof WorkspaceList) || !(sessions instanceof SessionList)) throw new Error("Missing navigation lists");
@@ -166,6 +160,17 @@ it("reloads cached pins for the captured machine on socket opens without followi
   onOpen();
   expect(refreshPins.mock.calls).toEqual([["local"], ["local"]]);
 });
+
+async function mountedNavigationPanel(app: PiWebApp): Promise<AppNavigationPanel> {
+  const ready: unknown = Reflect.get(app, "builtInPluginsReady");
+  if (!(ready instanceof Promise)) throw new Error("Missing built-in plugin startup");
+  await ready;
+  await app.updateComplete;
+  const panel = app.shadowRoot?.querySelector("app-navigation-panel");
+  if (!(panel instanceof AppNavigationPanel)) throw new Error("Missing navigation panel");
+  await panel.updateComplete;
+  return panel;
+}
 
 function project(id: string): Project {
   return { id, name: id, path: `/repo/${id}`, createdAt: "2026-10-01T00:00:00Z" };

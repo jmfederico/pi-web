@@ -2,6 +2,9 @@ import { message } from "../../localization/service";
 
 export default {
   navigation: message("Navigation", "Title and accessible name of the destination chooser"),
+  sidebarPanel: message("Sidebar panel", "Label for choosing which panel to show in the primary sidebar"),
+  standardSidebar: message("Standard", "Name of the built-in sidebar panel with projects, workspaces, and sessions"),
+  sidebarPanelFailed: message("Couldn’t open this panel. Showing Standard.", "The selected sidebar panel failed to render; the built-in panel is shown instead"),
   actions: message("Actions", "Navigation header action palette button"),
   showActions: message("Show Actions", "Open the action palette"),
   reload: message("Full page reload", "Reload the whole browser application"),
