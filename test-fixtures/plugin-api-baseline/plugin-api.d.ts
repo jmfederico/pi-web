@@ -784,9 +784,9 @@ export interface WorkspaceFilesCapabilityV1 extends WorkspaceFiles {
      *  The workspace root is refused. Symlinks are unlinked without deleting their targets.
      *  A missing entry returns `{ existed: false }`. Feature-detect on older hosts. */
     deleteDirectory?(path: string, options?: DeleteWorkspaceDirectoryOptions): Promise<DeleteWorkspaceFileResponse>;
-    /** Move or rename a directory or symlink using workspace-relative paths.
-     *  The destination parent must exist and the destination must be unused.
-     *  A symlink is moved without following its target. Feature-detect on older hosts. */
+    /** Move or rename a directory using workspace-relative paths. Source symlinks are refused.
+     *  The destination parent must exist. An empty destination directory may be replaced.
+     *  Feature-detect on older hosts. */
     moveDirectory?(fromPath: string, toPath: string): Promise<MoveWorkspaceDirectoryResponse>;
     /** Return a browser-ready URL already resolved by the host for this deployment and machine. */
     previewUrl(path: string, options?: WorkspaceFileReferenceOptions): string;

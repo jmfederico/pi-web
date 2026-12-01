@@ -155,11 +155,11 @@ Check `files.capabilityVersion === 1` and `typeof files.deleteDirectory === "fun
 
 ### Move or rename workspace directories
 
-Call `context.files.moveDirectory(fromPath, toPath)` with two workspace-relative paths. The destination parent must already exist, and the destination must be unused. The host renames the directory in one operation, keeping its contents, empty subdirectories, and symlinks intact. If the source is itself a symlink, the host moves the link, not its target. The result is `{ fromPath, toPath }` with normalized workspace-relative paths.
+Call `context.files.moveDirectory(fromPath, toPath)` with two workspace-relative paths. The source must be a directory, not a file or symlink, and the destination parent must already exist. The host renames the directory in one operation, preserving its contents, including empty subdirectories and symlinks. The result is `{ fromPath, toPath }` with normalized workspace-relative paths.
 
-The host refuses paths that escape the workspace, moves of or to the workspace root, and moves of a directory into itself. The move also fails across filesystems or if the selected machine cannot perform a rename without overwriting; it never falls back to copying and deleting the tree.
+**An existing empty destination directory may be replaced**, depending on the host filesystem. The host checks that the paths stay inside the workspace and refuses moves of or to the workspace root. It does not lock the workspace against concurrent changes. Moves into a descendant or across filesystems fail; there is no copy-and-delete fallback.
 
-Check `files.capabilityVersion === 1` and `typeof files.moveDirectory === "function"` before offering the action. The method check covers older browser hosts, not the selected server or filesystem. Linux, macOS, and Windows hosts need the optional native binding and filesystem support for a no-overwrite rename. An older gateway or remote machine can also reject the request; handle that error without falling back to another move method.
+Check `files.capabilityVersion === 1` and `typeof files.moveDirectory === "function"` before offering the action. An older gateway or remote machine can still reject the request. If a remote request times out, refresh the workspace listing before retrying: the remote machine may still complete the move.
 
 ### Opening workspace files from chat
 

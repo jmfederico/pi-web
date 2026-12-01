@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { moveWorkspaceDirectory } from "./directoryMoveService.js";
 import { cleanupTempWorkspaces, createTempWorkspace } from "./fileContentService.testSupport.js";
-import { renameEntryNoReplace } from "./renameEntryNoReplace.js";
 
 afterEach(cleanupTempWorkspaces);
 
@@ -34,34 +33,45 @@ describe("moveWorkspaceDirectory", () => {
     await expect(readlink(join(moved, "nested", "link"))).resolves.toBe(linkTarget);
   });
 
-  it("moves a final symlink entry without resolving its target", async () => {
+  it("rejects a source symlink instead of moving it or its target", async () => {
     const root = await createTempWorkspace();
-    const outside = await createTempWorkspace();
-    await writeFile(join(outside, "keep.txt"), "keep");
-    await symlink(outside, join(root, "link"), "junction");
+    await mkdir(join(root, "target"));
+    await writeFile(join(root, "target", "keep.txt"), "keep");
+    await symlink(join(root, "target"), join(root, "link"), "junction");
     const linkTarget = await readlink(join(root, "link"));
 
-    await moveWorkspaceDirectory(root, "link/", "moved");
-
-    await expect(lstat(join(root, "link"))).rejects.toMatchObject({ code: "ENOENT" });
-    await expect(readlink(join(root, "moved"))).resolves.toBe(linkTarget);
-    await expect(readFile(join(outside, "keep.txt"), "utf8")).resolves.toBe("keep");
+    await expect(moveWorkspaceDirectory(root, "link/", "moved")).rejects.toThrow("Source path is not a directory");
+    await expect(lstat(join(root, "moved"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readlink(join(root, "link"))).resolves.toBe(linkTarget);
+    await expect(readFile(join(root, "target", "keep.txt"), "utf8")).resolves.toBe("keep");
   });
 
-  it("does not replace an empty directory or a dangling symlink", async () => {
+  // Windows can reject an existing directory even when it is empty.
+  it.skipIf(process.platform === "win32")("allows replacing an empty destination directory where supported", async () => {
     const root = await createTempWorkspace();
     await mkdir(join(root, "source"));
     await mkdir(join(root, "empty"));
-    await symlink(join(root, "missing"), join(root, "dangling"), "junction");
-    await writeFile(join(root, "source", "keep.txt"), "keep");
-    const before = await lstat(join(root, "empty"));
-    const linkTarget = await readlink(join(root, "dangling"));
+    await writeFile(join(root, "source", "moved.txt"), "contents");
 
-    await expect(moveWorkspaceDirectory(root, "source", "empty")).rejects.toThrow();
-    await expect(moveWorkspaceDirectory(root, "source", "dangling")).rejects.toThrow();
-    expect((await lstat(join(root, "empty"))).ino).toBe(before.ino);
-    await expect(readlink(join(root, "dangling"))).resolves.toBe(linkTarget);
-    await expect(readFile(join(root, "source", "keep.txt"), "utf8")).resolves.toBe("keep");
+    await moveWorkspaceDirectory(root, "source", "empty");
+
+    await expect(lstat(join(root, "source"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(join(root, "empty", "moved.txt"), "utf8")).resolves.toBe("contents");
+  });
+
+  it("leaves a populated destination directory and a destination file unchanged", async () => {
+    const root = await createTempWorkspace();
+    await mkdir(join(root, "source"));
+    await mkdir(join(root, "destination"));
+    await writeFile(join(root, "source", "keep.txt"), "source");
+    await writeFile(join(root, "destination", "keep.txt"), "destination");
+    await writeFile(join(root, "file.txt"), "file");
+
+    await expect(moveWorkspaceDirectory(root, "source", "destination")).rejects.toThrow();
+    await expect(moveWorkspaceDirectory(root, "source", "file.txt")).rejects.toThrow();
+    await expect(readFile(join(root, "source", "keep.txt"), "utf8")).resolves.toBe("source");
+    await expect(readFile(join(root, "destination", "keep.txt"), "utf8")).resolves.toBe("destination");
+    await expect(readFile(join(root, "file.txt"), "utf8")).resolves.toBe("file");
   });
 
   it("permits an in-workspace parent alias but rejects nesting a directory inside itself through an alias", async () => {
@@ -70,7 +80,9 @@ describe("moveWorkspaceDirectory", () => {
     await symlink(join(root, "child", "nested"), join(root, "alias"), "junction");
     await mkdir(join(root, "other"));
 
-    await expect(moveWorkspaceDirectory(root, "child", "alias/invalid")).rejects.toThrow("Cannot move a directory into itself");
+    await expect(moveWorkspaceDirectory(root, "child", "alias/invalid")).rejects.toThrow();
+    expect((await lstat(join(root, "child", "nested"))).isDirectory()).toBe(true);
+    await expect(lstat(join(root, "child", "nested", "invalid"))).rejects.toMatchObject({ code: "ENOENT" });
     await expect(moveWorkspaceDirectory(root, "other", "alias/valid")).resolves.toEqual({ fromPath: "other", toPath: "alias/valid" });
     expect((await lstat(join(root, "child", "nested", "valid"))).isDirectory()).toBe(true);
   });
@@ -86,25 +98,6 @@ describe("moveWorkspaceDirectory", () => {
     await expect(moveWorkspaceDirectory(root, "folder", "escape/outside")).rejects.toThrow("Path escapes workspace");
     expect((await lstat(join(outside, "folder"))).isDirectory()).toBe(true);
     await expect(lstat(join(outside, "outside"))).rejects.toMatchObject({ code: "ENOENT" });
-  });
-
-  it.each(["source", "destination"] as const)("refuses a link inserted into the canonical %s parent path before the native move", async (side) => {
-    const root = await createTempWorkspace();
-    const outside = await createTempWorkspace();
-    await mkdir(join(outside, "parent", "from"), { recursive: true });
-    await mkdir(join(root, "from"));
-    await symlink(outside, join(root, "replaced"), "junction");
-    const substitutedParent = ["replaced", "parent"];
-
-    await expect(renameEntryNoReplace({
-      root,
-      source: { parent: side === "source" ? substitutedParent : [], name: "from" },
-      destination: { parent: side === "destination" ? substitutedParent : [], name: "to" },
-    })).rejects.toThrow();
-    expect((await lstat(join(root, "from"))).isDirectory()).toBe(true);
-    expect((await lstat(join(outside, "parent", "from"))).isDirectory()).toBe(true);
-    await expect(lstat(join(root, "to"))).rejects.toMatchObject({ code: "ENOENT" });
-    await expect(lstat(join(outside, "parent", "to"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
   it("rejects root paths, invalid paths, files, and missing destination parents", async () => {

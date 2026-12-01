@@ -110,13 +110,14 @@ describe("createWorkspaceFiles", () => {
 
   it("moves directories on the bound machine and publishes invalidation only on success", async () => {
     const result = { fromPath: "reports", toPath: "archive/reports" };
+    const failure = new Error("Directory move failed");
     const moveWorkspaceDirectory = vi.fn<WorkspaceFilesApi["moveWorkspaceDirectory"]>()
-      .mockRejectedValueOnce(new Error("Destination already exists"))
+      .mockRejectedValueOnce(failure)
       .mockResolvedValueOnce(result);
     const onInvalidate = vi.fn();
     const files = createWorkspaceFiles(fakeApi({ moveWorkspaceDirectory }), workspace, "remote-1", hostOptions({ onInvalidate }));
 
-    await expect(files.moveDirectory?.(result.fromPath, result.toPath)).rejects.toThrow("Destination already exists");
+    await expect(files.moveDirectory?.(result.fromPath, result.toPath)).rejects.toBe(failure);
     expect(onInvalidate).not.toHaveBeenCalled();
 
     await expect(files.moveDirectory?.(result.fromPath, result.toPath)).resolves.toBe(result);
