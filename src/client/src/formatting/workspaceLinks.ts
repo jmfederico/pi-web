@@ -1,3 +1,4 @@
+import type { TokenizerExtension, Tokens } from "marked";
 import type { SessionRef, Workspace } from "../../../shared/apiTypes";
 
 export interface MarkdownWorkspaceContext {
@@ -17,9 +18,17 @@ export interface WorkspaceFileOpenRequest extends MarkdownWorkspaceContext {
   path: string;
 }
 
+const FILE_URI_PREFIX = /^file:\/\//i;
+
 /** Classification only: filesystem containment and symlink checks belong to the server. */
 export function workspaceMarkdownFilePath(href: string, context: MarkdownWorkspaceContext): string | undefined {
-  const reference = href.trim();
+  let reference = href.trim();
+  const fileUri = FILE_URI_PREFIX.test(reference);
+  if (fileUri) {
+    reference = reference.replace(FILE_URI_PREFIX, "");
+    // Hostless absolute URL or PI WEB's workspace-relative shorthand.
+    if (!reference.startsWith("/") && !reference.startsWith("./")) return undefined;
+  }
   if (reference === "" || /^[#?]/.test(reference) || reference.startsWith("//") || /^[a-z][a-z\d+.-]*:/i.test(reference)) return undefined;
   // Markdown destinations are URL references. Decode the path once, after removing URL suffixes.
   let path: string;
@@ -32,15 +41,44 @@ export function workspaceMarkdownFilePath(href: string, context: MarkdownWorkspa
   // oxlint-disable-next-line no-control-regex -- Explicitly reject control characters in file references.
   if (path === "" || /[\\\u0000-\u001f\u007f]/.test(path)) return undefined;
   if (path.startsWith("/")) {
-    const prefix = `${trimTrailingSlashes(context.root)}/`;
+    const root = fileUri && /^[a-z]:[\\/]/i.test(context.root)
+      ? `/${context.root.replaceAll("\\", "/")}`
+      : context.root;
+    const prefix = `${trimTrailingSlashes(root)}/`;
     if (!path.startsWith(prefix)) return undefined;
     path = path.slice(prefix.length);
     if (path === "") return undefined;
   }
-  // Match server file identity without collapsing traversal segments: the server
-  // must still reject any `..` and enforce filesystem/symlink containment.
-  const normalized = path.split("/").filter((part) => part !== "" && part !== ".").join("/");
-  return normalized === "" ? undefined : normalized;
+  // Never collapse traversal segments. The server also enforces containment,
+  // including symlinks, for every request.
+  const parts = path.split("/").filter((part) => part !== "" && part !== ".");
+  if (fileUri && parts.includes("..")) return undefined;
+  const normalized = parts.join("/");
+  // The endpoint also accepts configured external roots; chat links must send
+  // workspace-relative paths, never a home-relative or drive-absolute request.
+  return normalized === "" || /^(?:~(?:\/|$)|[a-z]:)/i.test(normalized) ? undefined : normalized;
+}
+
+/** Bare file URLs in chat prose use the same path policy as Markdown destinations. */
+export function workspaceFileAutolinks(workspace: MarkdownWorkspaceContext): TokenizerExtension {
+  return {
+    name: "pi-web-workspace-file-autolink",
+    level: "inline",
+    start(source) { return source.search(/file:\/\//i); },
+    tokenizer(source, tokens) {
+      if (this.lexer.state.inLink || this.lexer.state.inRawBlock) return undefined;
+      const previous = tokens.at(-1)?.raw;
+      if (previous !== undefined && !/[\s([{<>"']$/.test(previous)) return undefined;
+      // Spaces and punctuation used as delimiters can be percent-encoded in filenames.
+      const raw = /^file:\/\/[^\s<>()[\]{}"'`]+/i.exec(source)?.[0].replace(/[.,;:!?]+$/, "");
+      if (raw === undefined || workspaceMarkdownFilePath(raw, workspace) === undefined) return undefined;
+      const link: Tokens.Link = {
+        type: "link", raw, href: raw, text: raw, autolink: true,
+        tokens: [{ type: "text", raw, text: raw }],
+      };
+      return link;
+    },
+  };
 }
 
 function trimTrailingSlashes(path: string): string {

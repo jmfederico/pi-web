@@ -407,7 +407,7 @@ Agent shells, terminals, and child sessions inherit the daemon environment, incl
 
 `PI_WEB_SESSION=1` marks nested processes. Inherited `PI_WEB_*` values still point to the hosting instance. Use a separate data directory, daemon endpoint, and web port for a second instance. Do not restart the hosting session daemon from inside an active session you need to preserve.
 
-`environmentFacts` includes nesting and deployment guidance in session system prompts by default. Set it to `false`, or use `PI_WEB_ENVIRONMENT_FACTS=false`, to omit that guidance. Restart sessiond after changing it.
+`environmentFacts` includes PI WEB guidance in session system prompts by default, including workspace file links, nesting, and deployment. Set it to `false`, or use `PI_WEB_ENVIRONMENT_FACTS=false`, to omit that guidance. Restart sessiond after changing it.
 
 ### External path access
 

@@ -1313,7 +1313,7 @@ describe("application rendering boundaries", () => {
     const app = await mountApp({
       selectedProject: { id: "project", name: "Project", path: "/repo", createdAt: "now" },
       selectedWorkspace: workspace, workspaces: [workspace], selectedSession: session, sessions: [session],
-      mainView: "chat", messages: [{ role: "assistant", parts: [{ type: "text", text: "[file](./reports/a%20%231.txt)" }] }],
+      mainView: "chat", messages: [{ role: "assistant", parts: [{ type: "text", text: "file://./reports/a%20%231.txt" }] }],
     });
     const registry: unknown = Reflect.get(app, "plugins");
     if (!(registry instanceof PluginRegistry)) throw new Error("Expected plugin registry");
