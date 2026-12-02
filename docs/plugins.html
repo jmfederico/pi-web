@@ -131,7 +131,7 @@ Here's what I want:
                 <li>Follow the reload or restart guidance shown there.</li>
               </ol>
               <p>Browser-only changes need a page reload. By default, server-backed changes need a restart of the target session daemon, then a page reload. <strong>A daemon restart can interrupt active sessions and terminals.</strong> Check active work first. Reloading the page or using Pi's <code>/reload</code> does not activate server-plugin changes.</p>
-              <p>Relays, Workflows, Session naming, and MCP manager are included automatically. Remove packages you do not need in <strong>Settings → Pi packages</strong>; restore them from <strong>Available packages</strong>.</p>
+              <p>Relays, Workflows, Session naming, MCP manager, and Private input are included automatically. Remove packages you do not need in <strong>Settings → Pi packages</strong>; restore them from <strong>Available packages</strong>.</p>
               <details class="config-details"><summary>Upgrading after removing a bundled package</summary><p>Older command-line or manual removals may receive one last automatic reinstall. Remove the package again to keep it absent. See <a href="plugins.md#one-time-package-provisioning">package provisioning and migration</a> for details.</p></details>
               <h3 id="mcp-manager">MCP manager</h3>
               <p>Connect your agents to external tools and data through the <strong>MCP</strong> tab. Connections follow the selected machine and also work in Pi’s terminal interface.</p>
@@ -140,9 +140,9 @@ Here's what I want:
               <ul>
                 <li><strong>Session naming</strong> names conversations from their first prompt. <a href="config#session-naming">Customize naming</a>.</li>
                 <li><strong>Scheduled agent tasks (beta)</strong> lets an agent schedule work for later and shows its execution history. <a href="scheduled-tasks.md">Setup and limits</a>.</li>
-                <li><strong>Private input</strong> lets you save a secret to a new file without putting its value in the conversation. <a href="private-input.md">Setup and privacy boundaries</a>.</li>
+                <li><strong>Private input</strong> lets you save a secret to a new file without putting its value in the conversation. <a href="private-input.md">Settings and privacy boundaries</a>.</li>
               </ul>
-              <p>Scheduled tasks and Private input are optional: install them from <strong>Available packages</strong> and enable their web plugins.</p>
+              <p>Scheduled tasks are optional: install the package from <strong>Available packages</strong> and enable its web plugin.</p>
               <h3 id="pi-packages-extensions-and-plugins">Packages, extensions, and plugins</h3>
               <span id="packages-vs-plugins"></span><span id="pi-packages"></span>
               <p>A <strong>Pi package</strong> is an installable bundle. A <strong>Pi extension</strong> changes agent behavior; a <strong>PI WEB plugin</strong> adds web tools. One package can include both. Disabling its web plugin leaves its extensions, skills, and prompts available.</p>
