@@ -37,6 +37,6 @@ export function isNodeErrorWithCode(error: unknown, code: string): error is Node
 export function ensureInside(root: string, target: string): void {
   const rel = relative(root, target);
   if (rel === "") return;
-  if (rel.startsWith("..") || isAbsolute(rel)) throw new Error("Path escapes workspace");
+  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) throw new Error("Path escapes workspace");
   if (sep !== "/" && rel.split(sep).includes("..")) throw new Error("Path escapes workspace");
 }

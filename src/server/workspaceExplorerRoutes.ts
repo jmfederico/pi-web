@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import type { WriteWorkspaceFileOptions } from "../shared/apiTypes.js";
 import type { PiWebConfigService } from "./configRoutes.js";
 import type { ProjectService } from "./projects/projectService.js";
+import { moveWorkspaceDirectory } from "./workspaces/directoryMoveService.js";
 import { deleteWorkspaceDirectory, deleteWorkspaceFile, moveWorkspaceFile, readWorkspaceFile, writeWorkspaceFile } from "./workspaces/fileContentService.js";
 import { isAbsoluteishFileSuggestionQuery, listFileSuggestions, listPathSuggestions } from "./workspaces/fileSuggestions.js";
 import { listWorkspaceTree } from "./workspaces/fileTreeService.js";
@@ -82,6 +83,15 @@ export function registerWorkspaceExplorerRoutes(app: FastifyInstance, projects: 
         createDirs: request.query.createDirs !== "false",
         overwrite: request.query.overwrite === "true",
       });
+    } catch (error) {
+      return sendWorkspaceRequestError(reply, error, 400);
+    }
+  });
+
+  app.post<{ Params: { projectId: string; workspaceId: string }; Querystring: { fromPath?: string; toPath?: string } }>(`${prefix}/projects/:projectId/workspaces/:workspaceId/directory/move`, async (request, reply) => {
+    try {
+      const context = await resolveWorkspaceContext(projects, workspaces, request.params.projectId, request.params.workspaceId);
+      return await moveWorkspaceDirectory(context.root, request.query.fromPath, request.query.toPath);
     } catch (error) {
       return sendWorkspaceRequestError(reply, error, 400);
     }

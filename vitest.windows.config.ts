@@ -29,6 +29,7 @@ export default defineConfig({
       "src/server/workspaces/fileContentService.read.test.ts",
       "src/server/workspaces/fileContentService.write.test.ts",
       "src/server/workspaces/fileContentService.move.test.ts",
+      "src/server/workspaces/directoryMoveService.test.ts",
       "src/server/workspaces/fileContentService.delete.test.ts",
       "src/server/workspaces/filePreviewService.test.ts",
       "src/server/piWebPluginCatalog.test.ts",

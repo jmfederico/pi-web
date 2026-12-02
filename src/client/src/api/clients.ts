@@ -27,6 +27,7 @@ import {
   parseModelSelectionResponse,
   parseMcpAuthServersResponse,
   parseSessionModelCatalogResponse,
+  parseMoveWorkspaceDirectoryResponse,
   parseMoveWorkspaceFileResponse,
   parseOAuthFlowState,
   parsePiPackageMutationResponse,
@@ -237,6 +238,14 @@ export const workspacesApi = {
     const params = new URLSearchParams({ path });
     if (options?.recursive === true) params.set("recursive", "true");
     return request(`${machinePrefix(machineId)}/projects/${encodeURIComponent(projectId)}/workspaces/${encodeURIComponent(workspaceId)}/directory?${params.toString()}`, parseDeleteWorkspaceFileResponse, { method: "DELETE" });
+  },
+  moveWorkspaceDirectory: (projectId: string, workspaceId: string, fromPath: string, toPath: string, machineId = "local") => {
+    const params = new URLSearchParams({ fromPath, toPath });
+    return request(
+      `${machinePrefix(machineId)}/projects/${encodeURIComponent(projectId)}/workspaces/${encodeURIComponent(workspaceId)}/directory/move?${params.toString()}`,
+      parseMoveWorkspaceDirectoryResponse,
+      { method: "POST" },
+    );
   },
   moveWorkspaceFile: (projectId: string, workspaceId: string, fromPath: string, toPath: string, options?: MoveWorkspaceFileOptions, machineId = "local") => {
     const params = new URLSearchParams({ fromPath, toPath });
