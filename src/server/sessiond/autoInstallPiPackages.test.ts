@@ -184,8 +184,9 @@ describe("one-time Pi package provisioning", () => {
     expect(install).toHaveBeenCalledWith(join(PACKAGE_ROOT, "dist", "pi-packages", "workflows"));
     expect(install).toHaveBeenCalledWith(join(PACKAGE_ROOT, "dist", "pi-packages", "session-naming"));
     expect(install).toHaveBeenCalledWith(join(PACKAGE_ROOT, "dist", "pi-packages", "mcp-manager"));
-    expect(install).toHaveBeenCalledTimes(3);
-    await reconcileAutoInstallablePiPackages({ ...options, profileDir: "/new-agent", knownPackages: KNOWN_PACKAGES });
+    expect(install).toHaveBeenCalledWith(join(PACKAGE_ROOT, "dist", "pi-packages", "private-input"));
     expect(install).toHaveBeenCalledTimes(4);
+    await reconcileAutoInstallablePiPackages({ ...options, profileDir: "/new-agent", knownPackages: KNOWN_PACKAGES });
+    expect(install).toHaveBeenCalledTimes(5);
   });
 });

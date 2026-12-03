@@ -44,6 +44,12 @@ export const KNOWN_AUTO_INSTALLABLE_PI_PACKAGES: readonly KnownAutoInstallablePi
     shippedPathSegments: ["dist", "pi-packages", "relays"],
   },
   {
+    id: "@jmfederico/pi-web-private-input",
+    label: "Private input",
+    description: "Save a secret to a new file without including its value in the conversation.",
+    shippedPathSegments: ["dist", "pi-packages", "private-input"],
+  },
+  {
     id: "@jmfederico/pi-web-workflows",
     label: "Workflows",
     description: "Opinionated workflow prompts and shortcuts, starting with /worktree for named Git worktrees based on the invoking checkout's HEAD.",
