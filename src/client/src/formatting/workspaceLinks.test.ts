@@ -18,8 +18,9 @@ describe("workspace Markdown path normalization", () => {
 
   it("maps a Windows file URL against the session's drive and workspace root", () => {
     const windows = { ...workspace, root: "C:\\work" };
-    expect(workspaceMarkdownFilePath("file:///C:/work/report.pdf", windows)).toBe("report.pdf");
+    expect(workspaceMarkdownFilePath("file:///c:/work/Report.pdf", windows)).toBe("Report.pdf");
     expect(workspaceMarkdownFilePath("file:///D:/work/report.pdf", windows)).toBeUndefined();
+    expect(workspaceMarkdownFilePath("file:///c:/work-other/report.pdf", windows)).toBeUndefined();
   });
 
   it("decodes only once and preserves meaningful filename characters", () => {

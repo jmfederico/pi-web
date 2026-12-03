@@ -41,9 +41,11 @@ export function workspaceMarkdownFilePath(href: string, context: MarkdownWorkspa
   // oxlint-disable-next-line no-control-regex -- Explicitly reject control characters in file references.
   if (path === "" || /[\\\u0000-\u001f\u007f]/.test(path)) return undefined;
   if (path.startsWith("/")) {
-    const root = fileUri && /^[a-z]:[\\/]/i.test(context.root)
-      ? `/${context.root.replaceAll("\\", "/")}`
-      : context.root;
+    let root = context.root;
+    if (fileUri && /^[a-z]:[\\/]/i.test(root)) {
+      root = normalizeFileUrlDrive(`/${root.replaceAll("\\", "/")}`);
+      path = normalizeFileUrlDrive(path);
+    }
     const prefix = `${trimTrailingSlashes(root)}/`;
     if (!path.startsWith(prefix)) return undefined;
     path = path.slice(prefix.length);
@@ -79,6 +81,10 @@ export function workspaceFileAutolinks(workspace: MarkdownWorkspaceContext): Tok
       return link;
     },
   };
+}
+
+function normalizeFileUrlDrive(path: string): string {
+  return path.replace(/^\/[a-z]:/i, (drive) => drive.toUpperCase());
 }
 
 function trimTrailingSlashes(path: string): string {
