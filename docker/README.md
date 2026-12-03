@@ -48,7 +48,7 @@ Install with the bootstrap one-liner:
 curl -fsSL https://raw.githubusercontent.com/jmfederico/pi-web/main/docker/install.sh | sh
 ```
 
-The one-liner is idempotent. Each run refreshes Docker assets from the requested Git ref, writes host-specific `.env` values, rebuilds the local image from npm with `--pull --no-cache`, and recreates the split services without deleting persistent data. After installation, use the canonical runtime command in the install directory, for example `~/.local/share/pi-web-docker/pi-web-docker update`.
+The one-liner is idempotent. Each run refreshes Docker assets from the requested Git ref, writes host-specific `.env` values, rebuilds the local image from npm, and recreates the split services without deleting persistent data. After installation, use the canonical runtime command in the install directory, for example `~/.local/share/pi-web-docker/pi-web-docker update`.
 
 Defaults:
 
@@ -60,6 +60,8 @@ Defaults:
 Updating recreates the Docker `sessiond` container. Active Pi agent runtimes in this Docker install may stop, so update while sessions are idle. Persisted PI WEB state, Pi config, and session history under the data directory are kept.
 
 A runtime update always runs the installer in the install directory, so every update refreshes the Docker asset files, regenerates the Compose environment, rebuilds the image, and recreates the services. Changes to `compose.yml`, the `Dockerfile`, `pi-web-docker`, and the internal helpers therefore reach a running install no matter where the update was started.
+
+Rebuilds use Docker's build cache, so routine updates mostly reinstall the PI WEB npm package. The installer always reinstalls that package and pulls newer base images. When the Ubuntu, Node.js, or Docker CLI base image changes, the layers built on it are rebuilt, including their apt packages. Upstream Ubuntu images are refreshed about twice a month. Other layers, including [custom image hooks](#custom-image-hooks), are rebuilt only when their inputs or an earlier layer change. To force a full rebuild, for example to pick up apt security updates sooner, clear the build cache with `docker builder prune` before updating. This clears the build cache for every project using that Docker daemon.
 
 The installer picks its behavior from where it runs, without a flag. On the host it detects the Docker host setup and records it in `.env`. Inside a container, such as an update started from the Updates panel, it reuses those recorded facts, because a container cannot observe its host: from inside a Linux container, a Docker Desktop for Mac host looks like native Linux Docker. Rerun the installer on the host after changing the host itself, for example moving the Docker socket or changing the docker group.
 
@@ -212,7 +214,7 @@ The runtime image can be extended without changing PI WEB's Dockerfile. Put loca
 ~/.local/share/pi-web-docker/custom-image.d/
 ```
 
-The installer preserves that directory, includes the `*.sh` files in the Docker build context, and runs each script as `root` during the image build in lexical order. Use this for optional tools such as `glab`, `kubectl`, cloud CLIs, or language toolchains that you do not want in the default image.
+The installer preserves that directory, includes the `*.sh` files in the Docker build context, and runs each script as `root` during the image build in lexical order. Hooks run before the PI WEB npm package is installed and are cached like other image layers. A hook reruns when the hook files change or an earlier layer is rebuilt, not on every update. Clear the build cache to force a hook to fetch newer software sooner. Use this for optional tools such as `glab`, `kubectl`, cloud CLIs, or language toolchains that you do not want in the default image.
 
 Example:
 

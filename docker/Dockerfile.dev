@@ -6,6 +6,14 @@ ARG DOCKER_CLI_VERSION=29-cli
 
 FROM docker:${DOCKER_CLI_VERSION} AS docker-cli
 FROM ${NODE_IMAGE} AS node-runtime
+
+# Reduce the lockfile to the Playwright version. The dev stage copies only this
+# file, so its system-dependency layer is rebuilt when that version changes,
+# not on every lockfile change.
+FROM node-runtime AS playwright-version
+COPY package-lock.json /tmp/package-lock.json
+RUN node -e 'const lock = require("/tmp/package-lock.json"); const version = lock.packages["node_modules/playwright"]?.version; if (!version) throw new Error("playwright is missing from package-lock.json"); process.stdout.write(version)' > /playwright-version
+
 FROM ${UBUNTU_IMAGE} AS dev
 
 ARG UBUNTU_IMAGE
@@ -48,6 +56,12 @@ RUN ln -s /usr/local/lib/pi-web-node/bin/node /usr/local/bin/node \
   && ln -s /usr/local/lib/pi-web-node/bin/npx /usr/local/bin/npx
 COPY --chmod=0755 docker/internal/image/install-ubuntu-base /usr/local/sbin/install-pi-web-ubuntu-base
 RUN install-pi-web-ubuntu-base
+COPY --from=playwright-version /playwright-version /tmp/playwright-version
+RUN --mount=type=cache,id=pi-web-dev-npm,target=/var/cache/pi-web-npm,sharing=locked \
+  HOME=/root NPM_CONFIG_CACHE=/var/cache/pi-web-npm \
+    npm exec --yes --package="playwright@$(cat /tmp/playwright-version)" -- playwright install-deps \
+  && rm /tmp/playwright-version \
+  && apt-get clean && rm -rf /var/lib/apt/lists/*
 
 # Match the production npm installation so shared Pi package paths are valid in both images.
 RUN install -d -m 0777 /usr/local/lib/node_modules/@jmfederico/pi-web \
@@ -60,15 +74,15 @@ COPY package.json package-lock.json ./
 COPY scripts/install-git-hooks.mjs scripts/install-git-hooks.mjs
 # /opt is intentionally only the dependency seed used by data-init, not a
 # runtime tool path. Stamp its generation after custom hooks have completed.
-RUN npm ci \
-  && node node_modules/playwright/cli.js install-deps \
+# The npm cache mount reuses downloaded packages when the lockfile changes.
+RUN --mount=type=cache,id=pi-web-dev-npm,target=/var/cache/pi-web-npm,sharing=locked \
+  NPM_CONFIG_CACHE=/var/cache/pi-web-npm npm ci \
   && install -d -m 0755 /opt/pi-web-dev-dependencies \
   && cp package.json package-lock.json /opt/pi-web-dev-dependencies/ \
   && chmod -R a+rwX /usr/local/lib/node_modules/@jmfederico/pi-web/node_modules \
   && mv /usr/local/lib/node_modules/@jmfederico/pi-web/node_modules /opt/pi-web-dev-dependencies/node_modules \
   && ln -s /opt/pi-web-dev-dependencies/node_modules /usr/local/lib/node_modules/@jmfederico/pi-web/node_modules \
   && ln -sf /usr/local/lib/node_modules/@jmfederico/pi-web/node_modules/.bin/pi /usr/local/bin/pi \
-  && npm cache clean --force \
   && chmod -R a+rwX /data \
   && chmod 0777 /usr/local/lib/node_modules/@jmfederico/pi-web
 
