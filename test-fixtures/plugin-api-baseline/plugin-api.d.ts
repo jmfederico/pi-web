@@ -762,11 +762,13 @@ export interface WorkspaceFiles {
      *  Works for local and federated machines. Rejects when the directory does not
      *  exist or cannot be read, matching readFile error behavior. */
     listFiles(path: string): Promise<FileTreeResponse>;
-    /** Write content to a workspace file. Creates intermediate directories by default. */
+    /** Write content to a workspace file. Creates intermediate directories by default.
+     *  A symlink updates its existing target inside the workspace; other links are refused. */
     writeFile(path: string, content: string | Uint8Array, options?: WriteWorkspaceFileOptions): Promise<WriteWorkspaceFileResponse>;
-    /** Delete a file from the workspace. Idempotent — returns { existed: false } if it does not exist. */
+    /** Delete a file or symlink, never a symlink's target. Idempotent — returns { existed: false } if it does not exist. */
     deleteFile(path: string): Promise<DeleteWorkspaceFileResponse>;
-    /** Move or rename a file within the workspace. Default overwrite: false. */
+    /** Move or rename a file or symlink entry within the workspace; a symlink is moved, not its target.
+     *  Default overwrite: false, checked before the rename rather than reserved. */
     moveFile(fromPath: string, toPath: string, options?: MoveWorkspaceFileOptions): Promise<MoveWorkspaceFileResponse>;
 }
 /** Structural workspace-files value supplied by browser API v2 hosts before capability versioning. */

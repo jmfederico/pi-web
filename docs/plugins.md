@@ -145,6 +145,14 @@ Plugins can stage labeled, removable text chips in a ready, non-archived convers
 
 Chips clear when the server accepts the prompt, not when the agent finishes. Failed sends retain them for retry. Staging is browser-memory-only and clears on reload unless the plugin restores its own saved data. Older hosts may lack chip support; update PI WEB to use it.
 
+### Write, move, and delete workspace files
+
+`context.files.writeFile`, `moveFile`, and `deleteFile` take workspace-relative paths. The host refuses paths that escape the workspace, including through symlinked folders, and checks this before creating missing parent folders. These checks don't lock the workspace against concurrent changes.
+
+- **Write:** `writeFile(path, content)` replaces existing content by default and creates missing parent folders unless `createDirs: false`. With `{ overwrite: false }`, the filesystem refuses any existing entry. Writing to a symlink updates the existing file it points to inside the workspace; links to missing or outside targets are refused.
+- **Move:** `moveFile(fromPath, toPath)` renames a file or symlink entry. A symlink is moved, not its target. By default, the host refuses a destination that exists when checked, but it can't reserve the destination; an entry created concurrently can still be replaced. With `{ overwrite: true }`, an existing file or symlink is replaced; directories aren't. Moves across filesystems fail; there is no copy fallback. The result's `size` and `modifiedAt` describe the moved entry, which for a symlink is the link itself.
+- **Delete:** `deleteFile(path)` removes a file or symlink, never a symlink's target.
+
 ### Delete workspace directories
 
 Browser plugins can remove an empty directory with `context.files.deleteDirectory(path)` without running a terminal command or installing a server plugin. Pass a workspace-relative path. To remove a non-empty directory and all its contents, explicitly pass `{ recursive: true }`. The operation deletes directly, not to trash; the plugin decides when to ask for confirmation.

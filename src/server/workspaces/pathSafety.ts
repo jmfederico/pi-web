@@ -1,16 +1,33 @@
-import { realpath } from "node:fs/promises";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { lstat, mkdir, realpath } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 
-export async function resolveInsideWorkspace(rootPath: string, relativePath: string | undefined): Promise<{ root: string; target: string; relativePath: string }> {
+/** Resolve the parent directories of a workspace entry, leaving the entry itself unresolved.
+ *  Operations on the returned path act on a symlink rather than its target. */
+export async function resolveWorkspaceEntry(rootPath: string, relativePath: string, options: { createParents?: boolean } = {}): Promise<{ root: string; entry: string; relativePath: string }> {
   const requested = normalizeRelativePath(relativePath);
+  if (requested === "") throw new Error("Path must name an entry inside the workspace");
   const root = await realpath(rootPath);
-  const joined = join(root, requested);
-  const target = await realpath(joined).catch((error: unknown) => {
-    if (isNodeErrorWithCode(error, "ENOENT")) throw new Error("Path does not exist");
-    throw error;
-  });
-  ensureInside(root, target);
-  return { root, target, relativePath: requested };
+  const target = join(root, requested);
+  const parent = dirname(target);
+  if (options.createParents === true) {
+    // Check the deepest existing folder before creating anything below it.
+    ensureInside(root, await realpath(await nearestExistingPath(parent)));
+    await mkdir(parent, { recursive: true });
+  }
+  const entry = join(await realpath(parent), basename(target));
+  ensureInside(root, entry);
+  return { root, entry, relativePath: requested };
+}
+
+async function nearestExistingPath(path: string): Promise<string> {
+  for (let current = path; ; current = dirname(current)) {
+    try {
+      await lstat(current);
+      return current;
+    } catch (error: unknown) {
+      if (!isNodeErrorWithCode(error, "ENOENT") || dirname(current) === current) throw error;
+    }
+  }
 }
 
 export async function resolveParentInsideWorkspace(rootPath: string, relativePath: string): Promise<{ root: string; target: string; relativePath: string }> {

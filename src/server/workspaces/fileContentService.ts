@@ -1,9 +1,9 @@
-import { lstat, mkdir, open, realpath, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
+import { lstat, open, realpath, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative } from "node:path";
 import type { DeleteWorkspaceDirectoryOptions, DeleteWorkspaceFileResponse, FileContentMediaType, FileContentResponse, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, PiWebPathAccessConfig, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse } from "../../shared/apiTypes.js";
 import { classifyWorkspaceFile, MAX_WORKSPACE_FILE_CONTENT_BYTES, type WorkspaceFileClassification } from "../../shared/workspaceFiles.js";
 import { resolveWorkspacePathAccessTarget } from "./pathAccessPolicy.js";
-import { ensureInside, isNodeErrorWithCode, resolveInsideWorkspace, resolveParentInsideWorkspace } from "./pathSafety.js";
+import { ensureInside, isNodeErrorWithCode, resolveParentInsideWorkspace, resolveWorkspaceEntry } from "./pathSafety.js";
 
 export async function readWorkspaceFile(rootPath: string, path: string | undefined, pathAccess?: PiWebPathAccessConfig): Promise<FileContentResponse> {
   if (path === undefined || path === "") throw new Error("path query parameter is required");
@@ -48,39 +48,46 @@ export async function writeWorkspaceFile(rootPath: string, path: string | undefi
 
   const createDirs = options.createDirs ?? true;
   const overwrite = options.overwrite ?? true;
-
-  let exists = false;
+  const { root, entry, relativePath } = await resolveWorkspaceEntry(rootPath, path, { createParents: createDirs });
+  const existing = await lstatIfExists(entry);
+  if (existing !== undefined && !existing.isFile() && !existing.isSymbolicLink()) throw new Error("Path is not a file");
+  if (existing !== undefined && !overwrite) throw new Error(`File already exists: ${relativePath}`);
+  // Saving content through a link updates the file it points to, as an editor does.
+  const target = existing?.isSymbolicLink() === true ? await linkedWorkspaceFile(root, entry) : entry;
   try {
-    const { target, relativePath } = await resolveInsideWorkspace(rootPath, path);
-    const s = await stat(target);
-    if (!s.isFile()) throw new Error("Path is not a file");
-    if (!overwrite) throw new Error(`File already exists: ${relativePath}`);
-    exists = true;
+    // With overwrite disabled, the exclusive flag makes the filesystem refuse an existing entry.
+    await writeFile(target, content, { flag: overwrite ? "w" : "wx" });
   } catch (error: unknown) {
-    if (error instanceof Error && error.message.startsWith("File already exists")) throw error;
-    if (isNodeErrorWithCode(error, "ENOENT")) { /* expected for creation — continue */ }
-    else if (error instanceof Error && error.message === "Path does not exist") { /* expected for creation — continue */ }
-    else throw error; // re-throw permission errors, "not a file", traversal errors, etc.
+    if (isNodeErrorWithCode(error, "EEXIST")) throw new Error(`File already exists: ${relativePath}`, { cause: error });
+    throw error;
   }
 
-  // Use resolveParentInsideWorkspace for the actual write since the target may not exist yet
-  const { root, target, relativePath } = await resolveParentInsideWorkspace(rootPath, path);
-
-  if (createDirs) await mkdir(dirname(target), { recursive: true });
-
-  // Resolve symlinks in the parent path to prevent escape via symlink
-  const realParent = await realpath(dirname(target));
-  const realTarget = join(realParent, basename(target));
-  ensureInside(root, realTarget);
-  await writeFile(realTarget, content);
-
-  const s = await stat(realTarget);
+  const s = await stat(target);
   return {
     path: relativePath,
     size: s.size,
     modifiedAt: s.mtime.toISOString(),
-    created: !exists,
+    created: existing === undefined,
   };
+}
+
+async function linkedWorkspaceFile(root: string, link: string): Promise<string> {
+  const target = await realpath(link).catch((error: unknown) => {
+    if (isNodeErrorWithCode(error, "ENOENT")) throw new Error("Symlink target does not exist", { cause: error });
+    throw error;
+  });
+  ensureInside(root, target);
+  if (!(await stat(target)).isFile()) throw new Error("Path is not a file");
+  return target;
+}
+
+async function lstatIfExists(path: string): Promise<Awaited<ReturnType<typeof lstat>> | undefined> {
+  try {
+    return await lstat(path);
+  } catch (error: unknown) {
+    if (isNodeErrorWithCode(error, "ENOENT")) return undefined;
+    throw error;
+  }
 }
 
 export async function deleteWorkspaceFile(rootPath: string, path: string | undefined): Promise<DeleteWorkspaceFileResponse> {
@@ -105,7 +112,6 @@ export async function deleteWorkspaceFile(rootPath: string, path: string | undef
     return { path: relativePath, existed: true };
   } catch (error: unknown) {
     if (isNodeErrorWithCode(error, "ENOENT")) return { path: relativePath, existed: false };
-    if (error instanceof Error && error.message === "Path does not exist") return { path: relativePath, existed: false };
     throw error;
   }
 }
@@ -149,35 +155,20 @@ export async function moveWorkspaceFile(rootPath: string, fromPath: string | und
   const createDirs = options.createDirs ?? true;
   const overwrite = options.overwrite ?? false;
 
-  // Source: must exist and be a file (uses realpath via resolveInsideWorkspace)
-  const { target: source, relativePath: fromRelative } = await resolveInsideWorkspace(rootPath, fromPath);
-  const sourceStat = await stat(source);
-  if (!sourceStat.isFile()) throw new Error("Source path is not a file");
+  // Move the selected entry: a symlink is renamed, not its target.
+  const { entry: source, relativePath: fromRelative } = await resolveWorkspaceEntry(rootPath, fromPath);
+  const sourceEntry = await lstatIfExists(source);
+  if (sourceEntry === undefined) throw new Error("Path does not exist");
+  if (!sourceEntry.isFile() && !sourceEntry.isSymbolicLink()) throw new Error("Source path is not a file or symlink");
 
-  // Target: uses resolveParentInsideWorkspace + realpath(dirname) pattern (same as writeFile)
-  const { root, target: dest, relativePath: destRelative } = await resolveParentInsideWorkspace(rootPath, toPath);
+  const { entry: destination, relativePath: destRelative } = await resolveWorkspaceEntry(rootPath, toPath, { createParents: createDirs });
+  // Node's rename has no portable no-replace option. This check refuses an
+  // existing destination but cannot reserve it until the rename.
+  if (!overwrite && await lstatIfExists(destination) !== undefined) throw new Error(`File already exists: ${destRelative}`);
 
-  if (createDirs) await mkdir(dirname(dest), { recursive: true });
-
-  // Resolve symlinks in the parent path to prevent escape via symlink
-  const realParent = await realpath(dirname(dest));
-  const realDest = join(realParent, basename(dest));
-  ensureInside(root, realDest);
-
-  if (!overwrite) {
-    try {
-      const destStat = await stat(realDest);
-      if (destStat.isFile()) throw new Error(`File already exists: ${destRelative}`);
-    } catch (error: unknown) {
-      if (isNodeErrorWithCode(error, "ENOENT")) { /* expected — target doesn't exist */ }
-      else if (error instanceof Error && error.message.startsWith("File already exists")) throw error;
-      else throw error;
-    }
-  }
-
-  await rename(source, realDest);
-  const finalStat = await stat(realDest);
-  return { fromPath: fromRelative, toPath: destRelative, size: finalStat.size, modifiedAt: finalStat.mtime.toISOString() };
+  await rename(source, destination);
+  const moved = await lstat(destination);
+  return { fromPath: fromRelative, toPath: destRelative, size: moved.size, modifiedAt: moved.mtime.toISOString() };
 }
 
 function isProbablyBinary(buffer: Buffer): boolean {
