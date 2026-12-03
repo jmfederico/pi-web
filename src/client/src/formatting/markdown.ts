@@ -5,7 +5,7 @@ import { DEFAULT_CODE_BLOCK_POLICY, type CodeBlockPolicy } from "./codeBlockPoli
 import { replaceLocalMarkdownImages } from "./markdownImages";
 import { workspaceFilePreviewUrl } from "../api/urls";
 import { resolveAppUrl } from "../appUrl";
-import { workspaceMarkdownFilePath, type MarkdownWorkspaceContext } from "./workspaceLinks";
+import { workspaceFileAutolinks, workspaceMarkdownFilePath, type MarkdownWorkspaceContext } from "./workspaceLinks";
 
 const nativeCodeRenderer = new Renderer();
 
@@ -55,7 +55,12 @@ export function parseChatMarkdown(text: string, workspace?: MarkdownWorkspaceCon
   ]]);
   const cached = markdownHtmlCache.get(key);
   if (cached !== undefined) return cached;
-  const parsed = engine.parse(text, markdownRenderer(codeBlocks), (html) => sanitizeHtml(html, workspace, imageIntentKey, imagesEnabled));
+  const parsed = engine.parse(
+    text,
+    markdownRenderer(codeBlocks),
+    (html) => sanitizeHtml(html, workspace, imageIntentKey, imagesEnabled),
+    workspace !== undefined && /file:\/\//i.test(text) ? workspaceFileAutolinks(workspace) : undefined,
+  );
   markdownHtmlCache.set(key, parsed);
   cache.characters += cachedCharacters(key, parsed);
   while (markdownHtmlCache.size > MAX_MARKDOWN_CACHE_ENTRIES || cache.characters > MAX_MARKDOWN_CACHE_CHARACTERS) {

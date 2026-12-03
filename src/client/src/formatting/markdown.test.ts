@@ -183,6 +183,35 @@ describe("workspace Markdown downloads", () => {
     expect(url.searchParams.get("download")).toBe("1");
   });
 
+  it.each([
+    ["file://./reports/my_report%20%231.pdf", "reports/my_report #1.pdf"],
+    ["file:///srv/work/reports/report.pdf", "reports/report.pdf"],
+  ])("auto-links %s in prose without consuming surrounding punctuation", (reference, path) => {
+    const result = render(`Open (${reference}), please.`, workspace);
+    const anchor = result.querySelector("a");
+    expect(anchor?.textContent).toBe(reference);
+    expect(anchor?.getAttribute("data-workspace-file")).toBe(path);
+    const url = new URL(anchor?.href ?? "");
+    expect(url.searchParams.get("path")).toBe(path);
+    expect(url.searchParams.get("download")).toBe("1");
+    expect(result.textContent.trim()).toBe(`Open (${reference}), please.`);
+  });
+
+  it.each([
+    "./reports/report.pdf", "xfile://./report.pdf", "file:///srv/other/report.pdf", "file://other/report.pdf",
+    "file:////srv/work/report.pdf", "file://./%2e%2e/report.pdf", "file://./~/report.pdf", "file://./C:/report.pdf",
+    "file://./report%ZZ.pdf", "`file://./report.pdf`", "```\nfile://./report.pdf\n```",
+  ])("does not create a link for %s", (text) => {
+    expect(render(text, workspace).querySelector("a[href]")).toBeNull();
+  });
+
+  it("only auto-links with workspace context and leaves existing Markdown links intact", () => {
+    const reference = "file://./reports/report.pdf";
+    expect(render(reference).querySelector("a[href]")).toBeNull();
+    expect(link(`[${reference}](https://example.com/report.pdf)`, workspace).href).toBe("https://example.com/report.pdf");
+    expect(link(`[Report](${reference})`, workspace).getAttribute("data-workspace-file")).toBe("reports/report.pdf");
+  });
+
   it.each(["https://example.com/file", "http://example.com", "mailto:hello@example.com", "#section", "/api/status", "/srv/work-other/file", "//example.com/file"])("preserves browser link %s", (destination) => {
     const anchor = link(`[link](${destination})`, workspace);
     expect(anchor.getAttribute("href")).toBe(destination);
