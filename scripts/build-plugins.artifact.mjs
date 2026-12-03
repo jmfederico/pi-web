@@ -218,7 +218,7 @@ describe("plugin delivery artifacts", () => {
   it("ships private-input with an isolated browser bundle, standalone backend and model-only companion", async () => {
     const source = join(repoRoot, "dist", "pi-packages", "private-input");
     const packageProvider = { listPackages: () => [{ source, installedPath: source, scope: "user" }], getInstalledPath: () => source };
-    const catalog = new PiWebPluginCatalog({ roots: [], packageProvider });
+    const catalog = new PiWebPluginCatalog({ roots: [], packageProvider, configProvider: () => ({}) });
     expect((await catalog.snapshot()).plugins).toContainEqual(expect.objectContaining({
       id: "private-input", enabled: true, defaultEnabled: true, machineSpecific: true,
       browserModule: expect.objectContaining({ path: "browser/pi-web-plugin.js" }),
