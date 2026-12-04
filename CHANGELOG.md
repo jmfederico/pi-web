@@ -1,5 +1,11 @@
 # @jmfederico/pi-web
 
+## 1.202612.1
+
+### Patch Changes
+
+- 40d273d: Let the session daemon finish cleaning up when it receives a shutdown signal, even when a Pi dependency also handles that signal.
+
 ## 1.202612.0
 
 ### Patch Changes
