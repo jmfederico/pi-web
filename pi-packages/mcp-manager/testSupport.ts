@@ -6,7 +6,7 @@ export function createTestModelRuntime(): Promise<ModelRuntime> {
 }
 const catalog = await createTestModelRuntime();
 export function testModel() {
-  const model = catalog.getModel("anthropic", "claude-sonnet-4-5-20250929");
+  const model = catalog.getModel("anthropic", "claude-sonnet-4-6");
   if (model === undefined) throw new Error("Test model unavailable");
   return model;
 }
