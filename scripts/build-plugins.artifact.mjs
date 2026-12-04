@@ -217,9 +217,17 @@ describe("plugin delivery artifacts", () => {
 
   it("ships private-input with an isolated browser bundle, standalone backend and model-only companion", async () => {
     const source = join(repoRoot, "dist", "pi-packages", "private-input");
-    const metadata = JSON.parse(await readFile(join(source, "package.json"), "utf8"));
-    expect(metadata.piWeb.plugins).toEqual([{ id: "private-input", defaultEnabled: false, machineSpecific: true,
-      serverModule: "server-plugin.js", browserRoot: "browser", module: "browser/pi-web-plugin.js" }]);
+    const packageProvider = { listPackages: () => [{ source, installedPath: source, scope: "user" }], getInstalledPath: () => source };
+    const catalog = new PiWebPluginCatalog({ roots: [], packageProvider, configProvider: () => ({}) });
+    expect((await catalog.snapshot()).plugins).toContainEqual(expect.objectContaining({
+      id: "private-input", enabled: true, defaultEnabled: true, machineSpecific: true,
+      browserModule: expect.objectContaining({ path: "browser/pi-web-plugin.js" }),
+      serverModule: expect.objectContaining({ path: "server-plugin.js" }),
+    }));
+    const disabled = new PiWebPluginCatalog({ roots: [], packageProvider,
+      configProvider: () => ({ plugins: { "private-input": { enabled: false } } }),
+    });
+    expect((await disabled.snapshot()).plugins).toContainEqual(expect.objectContaining({ id: "private-input", enabled: false }));
     const browserEntry = await readFile(join(source, "browser", "pi-web-plugin.js"), "utf8");
     expect(moduleSpecifiers(browserEntry)).toEqual([]);
     expect((await readdir(join(source, "browser"))).sort()).toEqual(["pi-web-plugin.js", "pi-web-plugin.licenses.md"]);

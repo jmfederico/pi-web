@@ -17,8 +17,9 @@ Usage: docker/install.sh [options]
 
 Install or update the local-build PI WEB Docker runtime. The installer refreshes
 Docker assets in the install directory, writes host-specific .env values,
-rebuilds the image without using cache, and recreates the split sessiond/web
-services without deleting persistent data.
+rebuilds the image, and recreates the split sessiond/web services without
+deleting persistent data. Rebuilds pull newer base images and always reinstall
+the PI WEB npm package; other layers are reused until their inputs change.
 
 Options:
   --install-dir DIR       Install directory (default: $XDG_DATA_HOME/pi-web-docker
@@ -562,10 +563,10 @@ log "WARNING: updating recreates the PI WEB Docker session daemon."
 log "Active Pi agent runtimes inside this Docker install can stop; update while sessions are idle."
 log "Persistent data under $data_dir is kept. The installer does not run 'docker compose down -v'."
 log ""
-log "Building $pi_web_image with --pull --no-cache (CACHE_BUST=$cache_bust) ..."
+log "Building $pi_web_image with --pull (CACHE_BUST=$cache_bust) ..."
 (
   cd "$install_dir"
-  CACHE_BUST=$cache_bust run_runtime_compose build --pull --no-cache
+  CACHE_BUST=$cache_bust run_runtime_compose build --pull
 )
 
 log "Recreating split PI WEB Docker services ..."

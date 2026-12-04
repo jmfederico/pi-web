@@ -10,7 +10,7 @@
   "piWeb": {
     "plugins": [{
       "id": "private-input",
-      "defaultEnabled": false,
+      "defaultEnabled": true,
       "serverModule": "server-plugin.js",
       "module": "browser/pi-web-plugin.js",
       "browserRoot": "browser",

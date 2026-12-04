@@ -179,6 +179,14 @@ Plugins can stage labeled, removable text chips in a ready, non-archived convers
 
 Chips clear when the server accepts the prompt, not when the agent finishes. Failed sends retain them for retry. Staging is browser-memory-only and clears on reload unless the plugin restores its own saved data. Older hosts may lack chip support; update PI WEB to use it.
 
+### Write, move, and delete workspace files
+
+`context.files.writeFile`, `moveFile`, and `deleteFile` take workspace-relative paths. The host refuses paths that escape the workspace, including through symlinked folders, and checks this before creating missing parent folders. These checks don't lock the workspace against concurrent changes.
+
+- **Write:** `writeFile(path, content)` replaces existing content by default and creates missing parent folders unless `createDirs: false`. With `{ overwrite: false }`, the filesystem refuses any existing entry. Writing to a symlink updates the existing file it points to inside the workspace; links to missing or outside targets are refused.
+- **Move:** `moveFile(fromPath, toPath)` renames a file or symlink entry. A symlink is moved, not its target. By default, the host refuses a destination that exists when checked, but it can't reserve the destination; an entry created concurrently can still be replaced. With `{ overwrite: true }`, an existing file or symlink is replaced; directories aren't. Moves across filesystems fail; there is no copy fallback. The result's `size` and `modifiedAt` describe the moved entry, which for a symlink is the link itself.
+- **Delete:** `deleteFile(path)` removes a file or symlink, never a symlink's target.
+
 ### Delete workspace directories
 
 Browser plugins can remove an empty directory with `context.files.deleteDirectory(path)` without running a terminal command or installing a server plugin. Pass a workspace-relative path. To remove a non-empty directory and all its contents, explicitly pass `{ recursive: true }`. The operation deletes directly, not to trash; the plugin decides when to ask for confirmation.
@@ -197,7 +205,11 @@ Check `files.capabilityVersion === 1` and `typeof files.moveDirectory === "funct
 
 ### Opening workspace files from chat
 
-Chat Markdown links to relative files (including `./file`) or absolute paths inside the session workspace open in the bundled Files panel. The link retains a download URL for modifier/new-tab clicks and when no panel accepts it. File access still uses server-side workspace containment checks.
+Chat links such as `[Report](./reports/report.pdf)` open in the bundled Files panel, where you can preview supported formats or download the file. Relative paths resolve from the session’s workspace root; absolute paths must be inside that workspace.
+
+Bare file URLs also become links in chat prose: `file://./reports/report.pdf` is relative to the workspace root, and `file:///absolute/path/to/report.pdf` works for absolute paths inside the workspace. Paths in code and bare paths without `file://` stay as text. Use percent encoding for spaces (`%20`) and reserved filename characters such as `#` (`%23`) and `?` (`%3F`).
+
+Links retain a download URL for modifier/new-tab clicks and when no panel accepts them. PI WEB never sends a `file://` link to the browser’s local filesystem. The server still checks that the file is inside the workspace.
 
 Other workspace panels can handle these links too, letting a plugin open a file in its own viewer.
 
@@ -583,7 +595,7 @@ pi-web workspaces notify --project ID --plugin git
 
 Use **Settings → Pi packages** to install, update, or remove a package. Enter its npm, git/URL, or local package source. Use **Settings → PI WEB plugins** to enable or disable its web integration and see whether it is active or needs a restart.
 
-Relays, Workflows, Session naming, and MCP manager ship with PI WEB and are automatically provisioned once per agent profile. At session-daemon startup, configured copies follow the running PI WEB installation while preserving resource filters. Once provisioning is recorded, removing a package through **Settings → Pi packages**, `pi remove`, or manual removal from Pi's package settings keeps it absent across daemon restarts. Reinstall explicitly from **Available packages** if you change your mind; reinstalling does not reset the provisioning record.
+Relays, Workflows, Session naming, MCP manager, and Private input ship with PI WEB and are automatically provisioned once per agent profile. At session-daemon startup, configured copies follow the running PI WEB installation while preserving resource filters. Once provisioning is recorded, removing a package through **Settings → Pi packages**, `pi remove`, or manual removal from Pi's package settings keeps it absent across daemon restarts. Reinstall explicitly from **Available packages** if you change your mind; reinstalling does not reset the provisioning record.
 
 ### One-time package provisioning
 
@@ -665,7 +677,7 @@ Keep gateways and targets compatible. During this plugin API transition, upgrade
 - **Updates** shows update/restart guidance when relevant and offers a manual update check. Run uses the selected machine's maintenance terminal in `$PI_WEB_DATA_DIR/maintenance` (default `~/.pi-web/maintenance`), whether or not a workspace is selected. Restart buttons use the core machine-lifecycle capability and launch directly, without another dialog; the panel shows their machine, services, and interruption warnings. While preparing the command and opening its terminal, restart buttons on that machine are disabled. Pending feedback ends at terminal acceptance, without tracking the restart itself. Update commands retain the update CLI's confirmation. Execution requires an available Terminal provider on that machine; guidance and Copy remain available without one. See [restarting from PI WEB](config.md#restarting-from-pi-web).
 - **Workspace Tasks** turns project commands into runnable buttons.
 - **Scheduled agent tasks (beta)** is an optional, disabled-by-default package for agent-managed schedules and a read-only **Scheduled tasks** dashboard. See [installation, timezone settings, and execution behavior](scheduled-tasks.md).
-- **Private input** is an optional, disabled-by-default package that lets an agent request a secret through an inline form and save it to a new file without including its value in the conversation. See [installation, use, recovery, and privacy boundaries](private-input.md).
+- **Private input** is enabled by default. It lets an agent request a secret through an inline form so you can save it to a new file without including its value in the conversation. See [settings, use, recovery, and privacy boundaries](private-input.md).
 - **Spanish / Español** and **Swedish / Svenska** are optional interface language packs, included but disabled by default. See [Language packs](#language-packs) to enable them.
 
 ### Language packs

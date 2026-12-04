@@ -4,7 +4,7 @@ import {
 } from "./knownAutoInstallPiPackages.js";
 
 describe("isKnownAutoInstallablePiPackageId", () => {
-  it.each(["@jmfederico/pi-relay", "@jmfederico/pi-web-workflows", "@jmfederico/pi-session-naming", "@jmfederico/pi-mcp-manager"])("recognizes %s as a known auto-installable package", (id) => {
+  it.each(["@jmfederico/pi-relay", "@jmfederico/pi-web-workflows", "@jmfederico/pi-session-naming", "@jmfederico/pi-mcp-manager", "@jmfederico/pi-web-private-input"])("recognizes %s as a known auto-installable package", (id) => {
     expect(isKnownAutoInstallablePiPackageId(id)).toBe(true);
   });
 

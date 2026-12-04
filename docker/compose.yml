@@ -44,7 +44,7 @@ services:
     build: *pi-web-build
     image: ${PI_WEB_IMAGE:-pi-web:local}
     command: ["pi-web-service", "/usr/local/lib/node_modules/@jmfederico/pi-web/dist/server/sessiond.js"]
-    restart: unless-stopped
+    restart: always
     user: "${PI_WEB_UID:-1000}:${PI_WEB_GID:-1000}"
     group_add:
       - "${DOCKER_GID:-0}"
@@ -64,7 +64,7 @@ services:
     build: *pi-web-build
     image: ${PI_WEB_IMAGE:-pi-web:local}
     command: ["pi-web-service", "/usr/local/lib/node_modules/@jmfederico/pi-web/dist/server/index.js"]
-    restart: unless-stopped
+    restart: always
     depends_on:
       sessiond:
         condition: service_healthy

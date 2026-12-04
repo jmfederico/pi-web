@@ -38,18 +38,9 @@ RUN npm exec --yes --package=playwright@1.64.1 -- playwright install-deps \
   && npm cache clean --force \
   && apt-get clean && rm -rf /var/lib/apt/lists/*
 
-FROM base AS package
-
-ARG PI_WEB_VERSION=latest
-ARG CACHE_BUST=local
-
-RUN set -eux; \
-  echo "PI WEB Docker build cache bust: ${CACHE_BUST}"; \
-  npm install -g --omit=dev --no-audit --no-fund @earendil-works/pi-coding-agent "@jmfederico/pi-web@${PI_WEB_VERSION}" --allow-scripts=node-pty; \
-  command -v pi; \
-  npm cache clean --force
-
-FROM base AS runtime
+# Image tooling and custom hooks come before the PI WEB package so routine
+# updates, which only change the package layer, reuse them from the cache.
+FROM base AS tools
 
 # Empty lets npm derive its prefix from the selected Node installation, so
 # mise-managed Node can own persistent global packages instead of /usr/local.
@@ -73,8 +64,6 @@ ENV NPM_CONFIG_PREFIX="" \
   HOSTEXEC_IMAGE=alpine:3.22
 ENV PATH=/workspace/node_modules/.bin:/data/home/.local/share/mise/shims:/usr/local/share/pi-web/mise/shims:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
-COPY --from=package /usr/local/lib/node_modules /usr/local/lib/node_modules
-COPY --from=package /usr/local/bin /usr/local/bin
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins /usr/local/libexec/docker/cli-plugins
 COPY --chmod=0755 internal/bin/hostexec internal/bin/pi-web-service internal/bin/pi-web-image-doctor /usr/local/bin/
@@ -91,8 +80,27 @@ RUN set -eux; \
   done; \
   rm -rf /tmp/pi-web-custom-image.d; \
   apt-get clean; \
-  rm -rf /var/lib/apt/lists/*; \
-  pi-web-write-image-manifest
+  rm -rf /var/lib/apt/lists/*
+
+FROM tools AS package
+
+ARG PI_WEB_VERSION=latest
+ARG CACHE_BUST=local
+
+# CACHE_BUST invalidates only this layer. The npm cache mount keeps unchanged
+# dependency tarballs across updates without storing them in the image.
+RUN --mount=type=cache,id=pi-web-npm,target=/var/cache/pi-web-npm,sharing=locked \
+  set -eux; \
+  echo "PI WEB Docker build cache bust: ${CACHE_BUST}"; \
+  HOME=/root NPM_CONFIG_PREFIX=/usr/local NPM_CONFIG_CACHE=/var/cache/pi-web-npm \
+    npm install -g --omit=dev --no-audit --no-fund @earendil-works/pi-coding-agent "@jmfederico/pi-web@${PI_WEB_VERSION}" --allow-scripts=node-pty; \
+  command -v pi
+
+FROM tools AS runtime
+
+COPY --from=package /usr/local/lib/node_modules /usr/local/lib/node_modules
+COPY --from=package /usr/local/bin /usr/local/bin
+RUN pi-web-write-image-manifest
 
 WORKDIR /workspace
 USER pi-web

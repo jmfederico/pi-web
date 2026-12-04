@@ -1,4 +1,4 @@
-import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readlink, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { moveWorkspaceFile, readWorkspaceFile } from "./fileContentService.js";
@@ -60,8 +60,13 @@ describe("moveWorkspaceFile", () => {
     const root = await createTempWorkspace();
     await writeFile(join(root, "source.txt"), "source");
     await writeFile(join(root, "target.txt"), "target");
+    await mkdir(join(root, "empty"));
+    await symlink(join(root, "missing.txt"), join(root, "dangling.txt"));
 
     await expect(moveWorkspaceFile(root, "source.txt", "target.txt")).rejects.toThrow("File already exists");
+    await expect(moveWorkspaceFile(root, "source.txt", "empty")).rejects.toThrow("File already exists");
+    await expect(moveWorkspaceFile(root, "source.txt", "dangling.txt")).rejects.toThrow("File already exists");
+    expect((await lstat(join(root, "dangling.txt"))).isSymbolicLink()).toBe(true);
     // Source and target should remain unchanged
     const source = await readWorkspaceFile(root, "source.txt");
     expect(source.content).toBe("source");
@@ -88,7 +93,8 @@ describe("moveWorkspaceFile", () => {
     const root = await createTempWorkspace();
     await mkdir(join(root, "mydir"), { recursive: true });
 
-    await expect(moveWorkspaceFile(root, "mydir", "newdir")).rejects.toThrow("Source path is not a file");
+    await expect(moveWorkspaceFile(root, "mydir", "newdir")).rejects.toThrow("Source path is not a file or symlink");
+    await expect(moveWorkspaceFile(root, "missing.txt", "newdir")).rejects.toThrow("Path does not exist");
   });
 
   it("rejects missing fromPath or toPath", async () => {
@@ -109,19 +115,23 @@ describe("moveWorkspaceFile", () => {
     await symlink(outsideDir, join(root, "subdir", "escape"), "junction");
 
     await expect(moveWorkspaceFile(root, "subdir/file.txt", "subdir/escape/evil.txt")).rejects.toThrow("Path escapes workspace");
+    await expect(moveWorkspaceFile(root, "subdir/file.txt", "subdir/escape/new/evil.txt")).rejects.toThrow("Path escapes workspace");
     const source = await readWorkspaceFile(root, "subdir/file.txt");
     expect(source.content).toBe("data");
     await expect(readFile(join(outsideDir, "evil.txt"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(lstat(join(outsideDir, "new"))).rejects.toMatchObject({ code: "ENOENT" });
   });
 
-  it("prevents moving a source symlink that escapes the workspace", async () => {
+  it("moves a source symlink itself, leaving its target in place", async () => {
     const root = await createTempWorkspace();
     const outsideDir = await createTempWorkspace("pi-web-move-source-outside-");
     await writeFile(join(outsideDir, "secret.txt"), "secret");
     await symlink(join(outsideDir, "secret.txt"), join(root, "source-link.txt"));
+    const linkTarget = await readlink(join(root, "source-link.txt"));
 
-    await expect(moveWorkspaceFile(root, "source-link.txt", "moved.txt")).rejects.toThrow("Path escapes workspace");
-    await expect(readWorkspaceFile(root, "moved.txt")).rejects.toThrow("Path does not exist");
+    await expect(moveWorkspaceFile(root, "source-link.txt", "moved.txt")).resolves.toMatchObject({ fromPath: "source-link.txt", toPath: "moved.txt" });
+    await expect(lstat(join(root, "source-link.txt"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readlink(join(root, "moved.txt"))).resolves.toBe(linkTarget);
     await expect(readFile(join(outsideDir, "secret.txt"), "utf8")).resolves.toBe("secret");
   });
 });

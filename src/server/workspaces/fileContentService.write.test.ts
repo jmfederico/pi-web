@@ -1,4 +1,4 @@
-import { mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readlink, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { writeWorkspaceFile } from "./fileContentService.js";
@@ -89,5 +89,28 @@ describe("writeWorkspaceFile", () => {
 
     await expect(writeWorkspaceFile(root, "subdir/escape/evil.txt", Buffer.from("evil"))).rejects.toThrow("Path escapes workspace");
     await expect(readFile(join(outsideDir, "evil.txt"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(writeWorkspaceFile(root, "subdir/escape/new/evil.txt", Buffer.from("evil"))).rejects.toThrow("Path escapes workspace");
+    await expect(lstat(join(outsideDir, "new"))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("writes through a link to an existing workspace file but refuses dangling and outside links", async () => {
+    const root = await createTempWorkspace();
+    const outsideDir = await createTempWorkspace("pi-web-outside-");
+    await writeFile(join(root, "target.txt"), "old");
+    await writeFile(join(outsideDir, "outside.txt"), "outside");
+    await symlink(join(root, "target.txt"), join(root, "link.txt"));
+    await symlink(join(outsideDir, "created.txt"), join(root, "dangling.txt"));
+    await symlink(join(outsideDir, "outside.txt"), join(root, "outside-link.txt"));
+    const linkTarget = await readlink(join(root, "link.txt"));
+
+    await expect(writeWorkspaceFile(root, "link.txt", Buffer.from("new"))).resolves.toMatchObject({ path: "link.txt", created: false });
+    await expect(readFile(join(root, "target.txt"), "utf8")).resolves.toBe("new");
+    await expect(readlink(join(root, "link.txt"))).resolves.toBe(linkTarget);
+
+    await expect(writeWorkspaceFile(root, "dangling.txt", Buffer.from("evil"))).rejects.toThrow("Symlink target does not exist");
+    await expect(writeWorkspaceFile(root, "dangling.txt", Buffer.from("evil"), { overwrite: false })).rejects.toThrow("File already exists");
+    await expect(writeWorkspaceFile(root, "outside-link.txt", Buffer.from("evil"))).rejects.toThrow("Path escapes workspace");
+    await expect(lstat(join(outsideDir, "created.txt"))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(readFile(join(outsideDir, "outside.txt"), "utf8")).resolves.toBe("outside");
   });
 });

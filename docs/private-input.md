@@ -4,15 +4,13 @@ Save a secret to a new file from an inline PI WEB form, without putting its valu
 
 This is a capture workflow, not a credential store or an access-control boundary. After capture, ordinary filesystem access applies—including access by agent tools. Do not ask the agent to read the saved file to verify success.
 
-## Install and enable
+## Availability and settings
 
-Private input ships with PI WEB as the optional package `@jmfederico/pi-web-private-input`. It is not installed automatically, and its web plugin is disabled by default.
+Private input ships with PI WEB as `@jmfederico/pi-web-private-input`. The session daemon [installs it once per agent profile](plugins.md#one-time-package-provisioning) on startup, including after an upgrade. Its web plugin is enabled by default; an explicit disable still takes precedence.
 
-1. Select the conversation's machine in Settings. Open **Settings → Pi packages → Available packages** and install **Private input**. Use the shipped package offered there; no separate npm publication is required.
-2. Open **Settings → PI WEB plugins** and enable `private-input`.
-3. When safe, manually restart that machine's session daemon, then reload the browser. Start a new conversation, or run `/reload` in an existing idle conversation to load the extension.
+To turn off the form, select the conversation's machine and disable `private-input` in **Settings → PI WEB plugins**. To remove the agent tool too, remove **Private input** in **Settings → Pi packages**. Once provisioned, removal persists across daemon restarts. Reinstall it from **Available packages** if you change your mind, and enable the plugin if you previously disabled it.
 
-**Restarting the session daemon interrupts active sessions and terminals.** Check active work first and restart from outside its hosted sessions. Follow the [plugin activation guidance](plugins.md#activate-package-changes) for your deployment. A browser refresh, web/API restart, or conversation `/reload` alone does not activate the backend or changed plugin settings.
+After an upgrade or a change to the package or plugin settings, follow the [plugin activation guidance](plugins.md#activate-package-changes). **Restarting the session daemon interrupts active sessions and terminals.** Restart the target daemon when safe, then reload the browser. Start a new conversation or run `/reload` in an existing idle conversation to pick up extension changes. A browser refresh or `/reload` alone does not activate a backend change.
 
 Installation and settings apply to the machine selected in Settings. Each private-input request stays bound to its conversation's machine and workspace, even if you later select another machine. The file is written on that machine, not downloaded to your browser. In a container deployment, the destination is in the container's filesystem; use persistent storage if the file must survive container replacement.
 
@@ -78,4 +76,4 @@ The value still passes through browser memory and PI WEB's backend transport to 
 
 This workflow cannot protect against browser developer tools, clipboard history, screenshots, malicious plugins, compromised hosts, or later reads of the destination file. Clearing a form is not a guarantee of secure memory erasure. File retention, backups, later use, rotation, deletion, and access enforcement are outside this feature's scope.
 
-Disabling or removing the package does not delete captured files or conversation records. Server-plugin enablement changes require the session-daemon restart described above.
+Disabling the plugin or removing the package does not delete captured files or conversation records.

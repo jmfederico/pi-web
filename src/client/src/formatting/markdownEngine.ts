@@ -1,4 +1,4 @@
-import { Marked, Renderer, type Token, type Tokens, type TokenizerAndRendererExtension } from "marked";
+import { Marked, Renderer, type Token, type Tokens, type TokenizerAndRendererExtension, type TokenizerExtension } from "marked";
 import type { MarkdownExtensionContribution, MarkdownExtensionToken } from "../../../shared/markdownTypes";
 import { sanitizeMarkdownExtensionHtml } from "./markdownExtensionHtml";
 
@@ -9,7 +9,7 @@ export interface MarkdownParseResult {
 
 export interface MarkdownEngine {
   /** The caller owns ordinary Markdown HTML policy, including escaping raw HTML. */
-  parse(text: string, renderer: Renderer, sanitize: (html: string) => string): MarkdownParseResult;
+  parse(text: string, renderer: Renderer, sanitize: (html: string) => string, inlineTokenizer?: TokenizerExtension): MarkdownParseResult;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -131,10 +131,11 @@ function restoreFragments(html: string, prefix: string, fragments: readonly stri
 export function createMarkdownEngine(extensions: readonly MarkdownExtensionContribution[] = []): MarkdownEngine {
   const contributions = extensions.map((value) => ({ extension: snapshotMarkdownExtension(value), memo: createRenderMemo() }));
   return {
-    parse(text, renderer, sanitize) {
+    parse(text, renderer, sanitize, inlineTokenizer) {
       // A fresh Marked instance keeps its mutable lexer/renderer options local to
       // this call; only bounded extension render memos survive streaming parses.
       const marked = new Marked({ gfm: true, breaks: true, async: false });
+      if (inlineTokenizer !== undefined) marked.use({ extensions: [inlineTokenizer] });
       // Marked writes parser/options onto its renderer. Copy own overrides and
       // retain subclass methods without mutating the caller's renderer instance.
       const callRenderer = Object.assign(new Renderer(), renderer);
