@@ -10,7 +10,7 @@ import { applyEnabledModelToggle, catalogWithEnabledFirst, liveScopedModelIds, p
 
 const PROVIDER = "anthropic";
 const FIRST_MODEL = "claude-opus-4-6";
-const DEFAULT_MODEL = "claude-sonnet-4-5";
+const DEFAULT_MODEL = "claude-sonnet-4-6";
 
 let modelRuntime: ModelRuntime;
 const tempDirs: string[] = [];

@@ -94,7 +94,7 @@ export function sessionRef(id: string, cwd = "/workspace") {
 }
 
 export const TEST_MODEL_PROVIDER = "anthropic";
-export const TEST_MODEL_ID = "claude-sonnet-4-5-20250929";
+export const TEST_MODEL_ID = "claude-sonnet-4-6";
 
 /**
  * Seed a credential into an {@link InMemoryCredentialStore}. `modify` is the
