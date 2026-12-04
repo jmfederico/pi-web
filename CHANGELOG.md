@@ -1,5 +1,20 @@
 # @jmfederico/pi-web
 
+## 1.202612.0
+
+### Patch Changes
+
+- 018141e: Open bare `file://` references from chat in Files, including workspace-relative references like `file://./reports/report.pdf`. The default session prompt now explains which file references users can open and download.
+- b387437: Open message details and actions with one click on the three dots. Model and time appear beside the actions when space allows, without moving the trigger.
+- 272a1f3: Install PI WEB with the runtime dependencies tested for the release, using your existing Pi. Locked updates keep the previous release available for rollback and leave service restarts up to you. Global npm installs remain supported.
+- 658771d: Verify the locked install's runtime dependency versions against a five-day npm publication cooldown, with documented exceptions for urgent security fixes. Standard global npm installs keep normal npm dependency resolution.
+- 3a60251: Enable Private input by default. PI WEB installs the package once per agent profile at session-daemon startup. Explicit plugin disables and removals after provisioning are respected. Users still review the destination and choose whether to save each secret.
+- 2e83664: Update Markdown rendering to Marked 18.4 and image dimension detection to image-size 2.3. Update the workspace-provider plugin example to build with TypeScript 7.
+- 67afabc: Allow separate PI WEB instances on the same host to share a session archive without sharing the rest of their data directories.
+- ae62d90: Let browser plugins move or rename workspace directories without copying the tree. An existing empty destination directory may be replaced.
+- 548ec4f: Keep plugin file writes and moves inside the workspace. Writing through a missing or outside symlink is now refused, folders are no longer created outside the workspace before a path is rejected, and moving a symlink renames the link instead of its target.
+- 73e77b8: Allow workspace entries with names such as `..cache` without allowing parent-directory traversal.
+
 ## 1.202611.7
 
 ### Patch Changes
