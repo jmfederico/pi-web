@@ -166,10 +166,14 @@ async function requestShutdown(signal: NodeJS.Signals): Promise<void> {
   app.log.info({ signal }, "shutting down session daemon");
   await runtimeShutdown();
 }
-// Keep our handlers registered during async teardown. Otherwise a dependency's
-// signal-exit hook can see only its own listeners and re-send the signal.
-process.on("SIGINT", (signal) => { void requestShutdown(signal); });
-process.on("SIGTERM", (signal) => { void requestShutdown(signal); });
+function handleShutdownSignal(signal: "SIGINT" | "SIGTERM"): void {
+  // Stay registered until dispatch finishes so a dependency's signal-exit hook
+  // does not re-send this signal. The next identical signal can still force exit.
+  queueMicrotask(() => { process.off(signal, handleShutdownSignal); });
+  void requestShutdown(signal);
+}
+process.on("SIGINT", handleShutdownSignal);
+process.on("SIGTERM", handleShutdownSignal);
 
 // Agent-executed processes (bash tool, terminals, subsessions) are spawned from
 // this process and inherit its environment. The scrub removes only the keys
