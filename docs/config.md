@@ -412,6 +412,8 @@ PI_WEB_SESSION_ARCHIVE='{"root":"/shared/pi-web/archive"}'
 
 The root holds `archived-sessions.json`, the archive write lock, and the default `archived-sessions/` directory. Leave `sessionArchive.directory` unset unless both instances can also access the explicit transcript destination at the same path. PI WEB coordinates archive, restore, and delete writes across the daemons. This does not share live sessions or coordinate work on them. Use matching workspace and live session paths if a restored transcript should appear in both stacks.
 
+If a crash leaves an empty `.archive.lock` directory in the root, archive writes time out rather than taking over the lock. Stop **all** daemons using the archive, remove the lock directory, then start them again. Do not remove the lock while a daemon may still be writing.
+
 Upgrade all participating daemons before sharing a store and stop archive writes while moving it. PI WEB does not migrate archives automatically: copy the existing index to the new root and keep the indexed transcript paths accessible to both daemons, or move the files and update their recorded paths together. Restart the daemons to apply the new configuration. Network filesystems and mixed Windows/WSL access to the same store are not covered by this setup.
 
 ### Agent process environment

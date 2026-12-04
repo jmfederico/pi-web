@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { constants } from "node:fs";
 import { promisify } from "node:util";
-import { access, appendFile, chmod, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, appendFile, chmod, mkdtemp, mkdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -107,6 +107,26 @@ describe("SessionArchiveStore", () => {
     await expect(devStore.get("prod-0")).resolves.toBeUndefined();
     await expect(readFile(join(root, "prod-0.jsonl"), "utf8")).resolves.toBe("prod-0");
   }, 15_000);
+
+  it("refuses to take over an old lock and leaves the archive untouched", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pi-web-locked-archive-"));
+    tempRoots.push(root);
+    const lock = join(root, ".archive.lock");
+    await mkdir(lock);
+    await utimes(lock, 1, 1);
+    const sourcePath = join(root, "active.jsonl");
+    await writeFile(sourcePath, "session contents");
+    const store = createConfiguredSessionArchiveStore({}, { sessionArchive: { root } });
+
+    await expect(store.archive({
+      sessionId: "active", cwd: root, path: sourcePath,
+      created: "2026-01-01T00:00:00.000Z", modified: "2026-01-01T00:01:00.000Z",
+      messageCount: 1, firstMessage: "hello",
+    })).rejects.toThrow("Shared session archive is busy");
+    await expect(access(lock)).resolves.toBeUndefined();
+    await expect(store.list()).resolves.toEqual([]);
+    await expect(readFile(sourcePath, "utf8")).resolves.toBe("session contents");
+  }, 10_000);
 
   it("keeps old and new archives in the same index when the destination changes", async () => {
     const root = await mkdtemp(join(tmpdir(), "pi-web-archive-destination-"));

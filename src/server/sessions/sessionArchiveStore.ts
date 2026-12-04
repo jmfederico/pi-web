@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { access, copyFile, mkdir, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, readFile, rename, rmdir, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import lockfile from "proper-lockfile";
+import { setTimeout as delay } from "node:timers/promises";
 import { piWebDataDir, sessionArchiveDirectory, sessionArchiveRoot, type PiWebConfig } from "../../config.js";
 import { canonicalizeStoredCwd } from "../workingDirectory.js";
 import type { SessionUiMetadata } from "../../shared/pluginApiTypes.js";
@@ -212,18 +212,24 @@ export class SessionArchiveStore {
   }
 
   private async lockSharedIndex(): Promise<() => Promise<void>> {
-    try {
-      const directory = dirname(this.filePath);
-      await mkdir(directory, { recursive: true });
-      const root = await realpath(directory);
-      // The index is replaced by rename; lock a stable name beside it instead.
-      return await lockfile.lock(root, {
-        lockfilePath: join(root, ".archive.lock"),
-        stale: 30_000,
-        retries: { retries: 35, minTimeout: 100, maxTimeout: 1_000 },
-      });
-    } catch (error) {
-      throw new Error(`Could not lock the shared session archive at ${this.filePath}: ${errorMessage(error)}`, { cause: error });
+    const root = dirname(this.filePath);
+    const lockPath = join(root, ".archive.lock");
+    await mkdir(root, { recursive: true });
+    for (let attempt = 0; ; attempt++) {
+      try {
+        // Atomic directory creation works across processes. Never take over by age:
+        // a suspended writer can resume with an old index snapshot.
+        await mkdir(lockPath);
+        return () => rmdir(lockPath);
+      } catch (error) {
+        if (!isNodeErrorWithCode(error, "EEXIST")) {
+          throw new Error(`Could not lock the shared session archive at ${lockPath}: ${errorMessage(error)}`, { cause: error });
+        }
+        if (attempt === 50) {
+          throw new Error(`Shared session archive is busy (${lockPath}). If the lock was left after a crash, stop all daemons using the archive before removing it.`, { cause: error });
+        }
+        await delay(100);
+      }
     }
   }
 
