@@ -137,7 +137,7 @@ enforced environment > browser-local choice > supported project override
 
 Browser-local choices apply to colour theme, file icon theme, and localization. Project config participates only for supported keys. Environment policy wins over both; it is not a default that projects or browsers can override.
 
-Each declared setting replaces its lower-priority value, including arrays and dictionaries; there is no general recursive merge. The schema declares these namespace leaves: `uploads.defaultFolder`, `attachments.defaultFolder`, `sessionArchive.directory`, `pathAccess.allowedPaths`, and `defaultLocalization.language`, `.formatLocale`, `.timeZone`, `.hourCycle`. Each inherits independently across deployment defaults, writable config, applicable project config, and environment policy. An empty namespace `{}` contributes no overrides; missing leaves inherit.
+Each declared setting replaces its lower-priority value, including arrays and dictionaries; there is no general recursive merge. The schema declares these namespace leaves: `uploads.defaultFolder`, `attachments.defaultFolder`, `sessionArchive.directory`, `sessionArchive.root`, `pathAccess.allowedPaths`, and `defaultLocalization.language`, `.formatLocale`, `.timeZone`, `.hourCycle`. Each inherits independently across deployment defaults, writable config, applicable project config, and environment policy. An empty namespace `{}` contributes no overrides; missing leaves inherit.
 
 Each plugin's `enabled` and each top-level `plugins.<id>.settings.<key>` also resolve independently. An individual array/dictionary-valued setting still replaces entirely, including an explicit empty value. `defaultTheme` remains one atomic, coherent preference; `shortcuts` and deprecated `agent` are also atomic. JSON depth alone does not define a setting. Path additions have the separate composition rules below.
 
@@ -359,6 +359,7 @@ Rows with JSON key `—` are runtime-only environment variables, not config-file
 | Project config version | `version` | — | Project | Project-local only; must be `1` when present | Next project-config read |
 | **Runtime-only environment variables** |  |  |  |  |  |
 | Deployment defaults file path | — | `PI_WEB_DEFAULTS_CONFIG` | Process/env | Optional read-only file; same global schema | Set in both services; restart after env changes |
+| Shared session archive root | `sessionArchive.root` | `PI_WEB_SESSION_ARCHIVE` (JSON `root`) | Global | Not supported locally | Restart all participating session daemons |
 | Global config file path | — | `PI_WEB_CONFIG` (`XDG_CONFIG_HOME` affects the default path) | Process/env | Selects the global config file; not a project config | Restart services/processes after changing env |
 | Managed data directory | — | `PI_WEB_DATA_DIR` | Process/env | Not supported locally | Restart web/API and session daemon |
 | Git hook instance namespace | — | `PI_WEB_INSTANCE_NAMESPACE` | Session daemon env | Not supported locally | Restart session daemon; see [running multiple instances](#git-instance-namespace) |
@@ -397,9 +398,21 @@ Set `sessionArchive.directory` in the global config file to choose where new ses
 
 `PI_WEB_SESSION_ARCHIVE` accepts a JSON object such as `{"directory":"/srv/pi-web/archives"}`. The nonempty `PI_WEB_SESSION_ARCHIVE_DIR` path alias takes precedence over both JSON environment policy and config files; an empty alias is ignored. Relative paths resolve against the process working directory. Use an absolute path for a predictable destination; do not rely on tilde expansion.
 
-Restart the session daemon on the affected machine after changing either value. Only the destination for new archives changes: the index stays at `$PI_WEB_DATA_DIR/archived-sessions.json`, existing records keep their stored paths, and no migration occurs.
+With no `root` configured, changing `directory` only affects new archive files. The index stays at `$PI_WEB_DATA_DIR/archived-sessions.json` and existing records keep their stored paths. Restart the session daemon to apply changes.
 
-Edit the global config file or daemon environment directly. Neither this destination nor the managed data directory is exposed in Settings.
+Edit the global config file or daemon environment directly. Archive paths and the managed data directory are not exposed in Settings.
+
+#### Share an archive between local instances
+
+Keep a separate `PI_WEB_DATA_DIR` for each instance. Give both session daemons the same writable directory on a local filesystem, mounted at the same absolute path. Set `sessionArchive.root` in global config or set this environment override on each daemon:
+
+```sh
+PI_WEB_SESSION_ARCHIVE='{"root":"/shared/pi-web/archive"}'
+```
+
+The root holds `archived-sessions.json`, the archive write lock, and the default `archived-sessions/` directory. Leave `sessionArchive.directory` unset unless both instances can also access the explicit transcript destination at the same path. PI WEB coordinates archive, restore, and delete writes across the daemons. This does not share live sessions or coordinate work on them. Use matching workspace and live session paths if a restored transcript should appear in both stacks.
+
+Upgrade all participating daemons before sharing a store and stop archive writes while moving it. PI WEB does not migrate archives automatically: copy the existing index to the new root and keep the indexed transcript paths accessible to both daemons, or move the files and update their recorded paths together. Restart the daemons to apply the new configuration. Network filesystems and mixed Windows/WSL access to the same store are not covered by this setup.
 
 ### Agent process environment
 

@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { access, copyFile, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { access, copyFile, mkdir, readFile, realpath, rename, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { piWebDataDir } from "../../config.js";
+import lockfile from "proper-lockfile";
+import { piWebDataDir, sessionArchiveDirectory, sessionArchiveRoot, type PiWebConfig } from "../../config.js";
 import { canonicalizeStoredCwd } from "../workingDirectory.js";
 import type { SessionUiMetadata } from "../../shared/pluginApiTypes.js";
 import { requireSessionUiMetadata } from "./sessionMetadata.js";
@@ -50,6 +51,16 @@ export interface SessionArchiveLogger {
 
 const noopLogger: SessionArchiveLogger = { warn() { /* no-op */ } };
 
+export function createConfiguredSessionArchiveStore(
+  env: NodeJS.ProcessEnv,
+  config: Pick<PiWebConfig, "sessionArchive">,
+  logger?: SessionArchiveLogger,
+): SessionArchiveStore {
+  const root = sessionArchiveRoot(config);
+  const index = root === undefined ? defaultSessionArchiveFilePath(env) : join(root, "archived-sessions.json");
+  return new SessionArchiveStore(index, sessionArchiveDirectory(env, config), logger, { shared: root !== undefined });
+}
+
 export class SessionArchiveStore {
   private operationQueue: Promise<void> = Promise.resolve();
 
@@ -57,6 +68,7 @@ export class SessionArchiveStore {
     private readonly filePath = defaultSessionArchiveFilePath(),
     private readonly archiveDir = join(dirname(filePath), "archived-sessions"),
     private readonly logger: SessionArchiveLogger = noopLogger,
+    private readonly options: { shared?: boolean } = {},
   ) {}
 
   async list(): Promise<ArchivedSessionRecord[]> {
@@ -187,9 +199,31 @@ export class SessionArchiveStore {
     this.operationQueue = new Promise<void>((resolve) => { release = resolve; });
     await previous.catch(() => undefined);
     try {
-      return await operation();
+      if (this.options.shared !== true) return await operation();
+      const unlock = await this.lockSharedIndex();
+      try {
+        return await operation();
+      } finally {
+        await unlock();
+      }
     } finally {
       release();
+    }
+  }
+
+  private async lockSharedIndex(): Promise<() => Promise<void>> {
+    try {
+      const directory = dirname(this.filePath);
+      await mkdir(directory, { recursive: true });
+      const root = await realpath(directory);
+      // The index is replaced by rename; lock a stable name beside it instead.
+      return await lockfile.lock(root, {
+        lockfilePath: join(root, ".archive.lock"),
+        stale: 30_000,
+        retries: { retries: 35, minTimeout: 100, maxTimeout: 1_000 },
+      });
+    } catch (error) {
+      throw new Error(`Could not lock the shared session archive at ${this.filePath}: ${errorMessage(error)}`, { cause: error });
     }
   }
 

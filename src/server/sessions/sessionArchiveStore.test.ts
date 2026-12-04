@@ -1,10 +1,13 @@
+import { execFile } from "node:child_process";
+import { once } from "node:events";
 import { constants } from "node:fs";
+import { promisify } from "node:util";
 import { access, appendFile, chmod, mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sessionArchiveDirectory } from "../../config.js";
-import { defaultSessionArchiveFilePath, SessionArchiveStore } from "./sessionArchiveStore.js";
+import { createConfiguredSessionArchiveStore, defaultSessionArchiveFilePath, SessionArchiveStore } from "./sessionArchiveStore.js";
 
 const tempRoots: string[] = [];
 
@@ -50,6 +53,60 @@ describe("SessionArchiveStore", () => {
     await expect(readFile(archivePath, "utf8")).resolves.toBe("session contents\n");
     await expect(readFile(join(dataDir, "archived-sessions.json"), "utf8")).resolves.toContain('"sessionId": "managed"');
   });
+
+  it("preserves updates from independent processes with separate data directories", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pi-web-shared-archive-"));
+    tempRoots.push(root);
+    const shared = join(root, "shared");
+    const makeBatch = (stack: string) => Array.from({ length: 16 }, (_, index) => {
+      const sessionId = `${stack}-${String(index)}`;
+      return {
+        sessionId, cwd: root, path: join(root, `${sessionId}.jsonl`),
+        created: "2026-01-01T00:00:00.000Z", modified: "2026-01-01T00:01:00.000Z",
+        messageCount: 1, firstMessage: "hello",
+      };
+    });
+    const dev = makeBatch("dev");
+    const prod = makeBatch("prod");
+    await Promise.all([...dev, ...prod].map((session) => writeFile(session.path, session.sessionId)));
+
+    const command = `
+      import { once } from "node:events";
+      import { createConfiguredSessionArchiveStore } from "./src/server/sessions/sessionArchiveStore.ts";
+      const [dataDir, root, inputs] = process.argv.slice(1);
+      const store = createConfiguredSessionArchiveStore({ PI_WEB_DATA_DIR: dataDir }, { sessionArchive: { root } });
+      const start = once(process.stdin, "end");
+      process.stdin.resume();
+      process.stdout.write("ready");
+      await start;
+      await store.archiveMany(JSON.parse(inputs));
+    `;
+    const run = promisify(execFile);
+    const children = Object.entries({ dev, prod }).map(([stack, inputs]) =>
+      run(process.execPath, ["--import", "tsx", "--input-type=module", "--eval", command, join(root, stack), shared, JSON.stringify(inputs)], { timeout: 10_000 }),
+    );
+    try {
+      // Neither process starts writing until both have loaded the store.
+      await Promise.all(children.map(async (child) => {
+        if (child.child.stdout === null) throw new Error("Missing archive process stdout");
+        await Promise.race([once(child.child.stdout, "data"), child]);
+      }));
+      for (const child of children) child.child.stdin?.end();
+      await Promise.all(children);
+    } finally {
+      for (const child of children) if (child.child.exitCode === null) child.child.kill();
+      await Promise.allSettled(children);
+    }
+
+    const devStore = createConfiguredSessionArchiveStore({ PI_WEB_DATA_DIR: join(root, "dev") }, { sessionArchive: { root: shared } });
+    const prodStore = createConfiguredSessionArchiveStore({ PI_WEB_DATA_DIR: join(root, "prod") }, { sessionArchive: { root: shared } });
+    const records = await devStore.list();
+    expect(records.map((record) => record.sessionId).sort()).toEqual([...dev, ...prod].map((session) => session.sessionId).sort());
+    await expect(readFile(join(shared, "archived-sessions", "prod-0.jsonl"), "utf8")).resolves.toBe("prod-0");
+    await prodStore.restore("prod-0");
+    await expect(devStore.get("prod-0")).resolves.toBeUndefined();
+    await expect(readFile(join(root, "prod-0.jsonl"), "utf8")).resolves.toBe("prod-0");
+  }, 15_000);
 
   it("keeps old and new archives in the same index when the destination changes", async () => {
     const root = await mkdtemp(join(tmpdir(), "pi-web-archive-destination-"));
