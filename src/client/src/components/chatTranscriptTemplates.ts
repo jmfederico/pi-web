@@ -6,9 +6,8 @@ import { localizedArgumentSummary, localizedChatText } from "../localizedChatPre
 import { chatTranscriptMessages as messages } from "../chatTranscriptMessages";
 import { live } from "lit/directives/live.js";
 import { cache } from "lit/directives/cache.js";
-import { MessageActionsMenu } from "./chat/MessageActionsMenu";
+import "./chat/MessageActionsMenu";
 import { renderMessageFrame } from "./chat/MessageFrame";
-import { renderSessionWarningIcon } from "./shared";
 import { chatToolOutputLabel, chatMessageGroupClassName, chatMessageGroupLabel, localizedChatGroupSummary } from "./chat/transcriptLabels";
 import { interventionRequestText } from "../chatInterventions";
 import { chatMessageHasHeader, summarizeChatGroup, type ChatDisplayGroup, type ChatGroup } from "../chatGroups";
@@ -51,11 +50,7 @@ export interface TranscriptRenderContext {
     isOpen: (key: string, defaultOpen: boolean) => boolean;
     toggle: (key: string, event: Event, defaultOpen: boolean) => void;
   };
-  metadata: {
-    expandedKey: string | undefined;
-    label: (message: ChatLine) => string;
-    expand: (key: string | undefined) => void;
-  };
+  metadataLabel: (message: ChatLine) => string;
   actions: ChatMessageActionController;
   openQuestionId: () => string | undefined;
   questionOutcomes: ReadonlyMap<string, AskUserOutcome[]>;
@@ -192,7 +187,6 @@ function renderFramedMessage(context: TranscriptRenderContext, message: ChatLine
     heading: options.label ?? renderMessageHeading(context, message),
     ...(body === undefined ? {} : { body }),
     actions: renderMessageMenu(context, message, key, index, entryActionHeaders),
-    metadata: renderMessageMetadata(context, message, key),
   });
 }
 
@@ -212,25 +206,15 @@ function renderMessageHeading(context: TranscriptRenderContext, message: ChatLin
 }
 
 function renderMessageMenu(context: TranscriptRenderContext, message: ChatLine, key: string, index: number, entryActionHeaders: ReadonlySet<ChatLine>) {
-    const meta = context.metadata.label(message);
-    const expanded = context.metadata.expandedKey === key;
-    const detailId = `message-meta-${key}`;
-    return html`
-        <pi-message-actions-menu>
-          <div class="msg-actions-strip">
-            ${renderMessageActions(context, message, key, context.messages[index - context.messageStart] ?? message, entryActionHeaders.has(message))}
-            <button type="button" class="msg-meta ui-button ui-button--icon ui-button--small" title=${meta} aria-label=${messages.t("information")} aria-controls=${detailId} aria-expanded=${String(expanded)} @click=${(event: MouseEvent) => {
-              context.metadata.expand(expanded ? undefined : key);
-              const menu = event.currentTarget instanceof HTMLElement ? event.currentTarget.closest("pi-message-actions-menu") : null;
-              if (menu instanceof MessageActionsMenu) menu.close();
-            }}>${renderSessionWarningIcon("info", "msg-info-icon")}</button>
-          </div>
-        </pi-message-actions-menu>
-    `;
-  }
-
-function renderMessageMetadata(context: TranscriptRenderContext, message: ChatLine, key: string) {
-  return html`<div id=${`message-meta-${key}`} class="msg-meta-details chat-message-meta message-frame-meta" ?hidden=${context.metadata.expandedKey !== key}>${context.metadata.label(message)}</div>`;
+  const actions = renderMessageActions(context, message, key, context.messages[index - context.messageStart] ?? message, entryActionHeaders.has(message));
+  return html`
+    <pi-message-actions-menu>
+      <div class="msg-actions-panel">
+        <div class="msg-meta-details chat-message-meta">${context.metadataLabel(message)}</div>
+        ${actions === null ? nothing : html`<div class="msg-actions-strip">${actions}</div>`}
+      </div>
+    </pi-message-actions-menu>
+  `;
 }
 
 export function renderPart(context: TranscriptRenderContext, part: ChatPart, message: ChatLine, messageIndex: number, partIndex: number): TemplateResult | null {

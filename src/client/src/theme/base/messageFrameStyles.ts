@@ -8,6 +8,5 @@ export const messageFrameStyles = css`
   .message-frame-body { min-width: 0; box-sizing: border-box; }
   .message-frame--corner > .message-frame-header { position: absolute; inset-block-end: 0; inset-inline-end: 0; z-index: 6; min-height: 0; margin: 0; padding: 0; }
   .message-frame--corner > .message-frame-body { min-height: 28px; }
-  .message-frame-meta { padding: var(--message-frame-meta-padding, 6px 0); }
   }
 `;

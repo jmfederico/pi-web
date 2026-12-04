@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
+import { installPopoverFake } from "./anchoredPopup.testSupport";
 import { installNativeDialogFake } from "./nativeDialog.testSupport";
 installNativeDialogFake();
+installPopoverFake();
 import { afterEach, expect, it } from "vitest";
 import { localization } from "../localization/browser";
 import { chatTranscriptMessages as messages } from "../chatTranscriptMessages";
@@ -37,7 +39,7 @@ async function language(view: ChatView, language: string): Promise<void> {
 
 it("updates metadata, role headings and part disclosures without replacing controls or raw content", async () => {
   release = localization.registerCatalog({ id: "transcript-test", namespace: "core.chatTranscript", locale: "de", load: () => Promise.resolve({
-    thinking: "Gedanken", information: "Nachrichteninformationen", actions: "Nachrichtenaktionen",
+    thinking: "Gedanken", actions: "Nachrichtenaktionen",
   }) });
   const timestamp = "2026-10-15T20:10:00Z";
   const view = new ChatView();
@@ -59,14 +61,15 @@ it("updates metadata, role headings and part disclosures without replacing contr
   const thinking = required(root.querySelector<HTMLDetailsElement>(".thinking"));
   const skill = required(root.querySelector<HTMLDetailsElement>(".skill-invocation"));
   skill.open = true; skill.dispatchEvent(new Event("toggle")); await view.updateComplete;
-  const info = required(root.querySelector<HTMLButtonElement>(".msg-meta"));
-  info.click(); await view.updateComplete; info.focus();
+  const menu = required(root.querySelector<MessageActionsMenu>("pi-message-actions-menu"));
+  await menu.updateComplete;
+  const trigger = required(menu.shadowRoot?.querySelector("button"));
+  trigger.focus(); trigger.click(); await view.updateComplete;
   for (const locale of ["de", "en-XA", "ar-XB"]) {
-    await language(view, locale);
-    expect(root.querySelector(".msg-meta")).toBe(info);
-    expect(root.activeElement).toBe(info);
-    expect(info.getAttribute("aria-label")).toBe(messages.t("information"));
-    expect(info.getAttribute("aria-expanded")).toBe("true");
+    await language(view, locale); await menu.updateComplete;
+    expect(menu.shadowRoot?.activeElement).toBe(trigger);
+    expect(trigger.getAttribute("aria-label")).toBe(messages.t("actions"));
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
     expect(group.open).toBe(true); expect(skill.open).toBe(true); expect(thinking.open).toBe(true);
     expect(thinking.querySelector("summary")?.textContent).toBe(messages.t("thinking"));
     expect(root.querySelector(".skill-read strong")?.textContent).toBe(messages.t("loadedSkill", { name: "Raw <skill>" }));
@@ -74,14 +77,11 @@ it("updates metadata, role headings and part disclosures without replacing contr
     expect(root.querySelector(".tool-result summary")?.textContent).toContain(messages.t("toolResult", { name: "raw_tool", failed: "yes" }));
     expect(root.querySelector(".visually-hidden")?.textContent).toBe(messages.t("role", { role: "assistant" }));
     expect(root.querySelector(".msg-meta-details")?.textContent).toBe(chatMessageMetadataLabel(required(view.messages[0])));
-    const menu = required(root.querySelector<MessageActionsMenu>("pi-message-actions-menu"));
-    await menu.updateComplete;
-    expect(menu.shadowRoot?.querySelector("button")?.getAttribute("aria-label")).toBe(messages.t("actions"));
     expect(thinking.querySelector("formatted-text")).toHaveProperty("text", "Raw thinking <tag> العربية");
     expect(root.querySelector("skill, model, .skill-read path")).toBeNull();
   }
   const expectedDate = new Intl.DateTimeFormat("ar-EG", { dateStyle: "medium", timeStyle: "medium", timeZone: "Asia/Tokyo", hourCycle: "h23" }).format(new Date(timestamp));
-  expect(chatMessageMetadataLabel(required(view.messages[0]))).toBe(localization.list([expectedDate, "Raw <model>", "high"]));
+  expect(chatMessageMetadataLabel(required(view.messages[0]))).toBe(`${expectedDate} · Raw <model> · high`);
   expect(chatMessageMetadataLabel({ role: "user", parts: [], meta: { timestamp: "invalid" } })).toBe(messages.t("noMetadata"));
   thinking.open = false; thinking.dispatchEvent(new Event("toggle")); await view.updateComplete;
   await language(view, "de");

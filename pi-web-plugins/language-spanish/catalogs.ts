@@ -240,7 +240,6 @@ const catalogs: Record<string, Record<string, string>> = {
     "groupLabel": "{live, select, yes {eventos en directo} other {eventos}}",
     "groupSummary": "{kind, select, compaction {{count, plural, one {# resumen de compactación del historial} other {# resúmenes de compactación del historial}}} branch {{count, plural, one {# resumen de rama} other {# resúmenes de rama}}} other {{count, plural, one {# evento} other {# eventos}} · {roles}}}",
     "roleCount": "{role, select, user {usuario: {count, number}} assistant {asistente: {count, number}} tool {herramienta: {count, number}} system {sistema: {count, number}} bash {intérprete de comandos: {count, number}} other {habilidad: {count, number}}}",
-    "information": "Información del mensaje",
     "actions": "Acciones del mensaje",
     "noMetadata": "No hay metadatos del mensaje de Pi",
     "thinking": "Razonamiento",
