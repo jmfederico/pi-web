@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { installNativeDialogFake } from "./nativeDialog.testSupport";
+import { installPopoverFake } from "./anchoredPopup.testSupport";
 installNativeDialogFake();
+installPopoverFake();
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatView } from "./ChatView";
@@ -8,6 +10,7 @@ import { settleDeferredContent, useDeferredContent } from "../formatting/deferre
 
 useDeferredContent();
 import type { ImageGalleryDialog } from "./ImageGalleryDialog";
+import type { MessageActionsMenu } from "./chat/MessageActionsMenu";
 import { deepActiveElement } from "./modalLayerRegistry";
 import { ModalSurface } from "./ModalSurface";
 import { hasRenderedModal } from "./modalLayerRegistry";
@@ -135,9 +138,11 @@ describe("ChatView tool-image gallery", () => {
     sources.dispatchEvent(new Event("toggle"));
     await view.updateComplete;
     const second = requiredElement(sources.querySelector('[aria-label="Output 2"]'), "second source");
-    const info = requiredElement(second.querySelector<HTMLButtonElement>('[aria-label="Message information"]'), "source information");
-    info.click();
-    await view.updateComplete;
+    const menu = requiredElement(second.querySelector<MessageActionsMenu>("pi-message-actions-menu"), "source actions menu");
+    const trigger = requiredElement(menu.shadowRoot?.querySelector("button"), "source actions trigger");
+    trigger.click();
+    await menu.updateComplete;
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
     expect(second.querySelector(".msg-meta-details")?.textContent).toContain("second-model");
     requiredElement(second.querySelector<HTMLButtonElement>('[aria-label="Inspect output"]'), "source action").click();
     await view.updateComplete;
