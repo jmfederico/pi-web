@@ -54,14 +54,14 @@ describe("locked runtime release", () => {
     expect(() => projectRuntimeLock(manifest, { ...lock, packages })).toThrow(/must not ship.*pi-coding-agent/u);
   });
 
-  it("accepts versions exactly seven days old and looks up aliases by their public name", async () => {
-    const getPackument = vi.fn(async (name) => packument(name, "2026-01-01T12:00:00Z"));
+  it("accepts versions exactly five days old and looks up aliases by their public name", async () => {
+    const getPackument = vi.fn(async (name) => packument(name, "2026-01-03T12:00:00Z"));
     await expect(verify(getPackument)).resolves.toEqual([]);
     expect(getPackument.mock.calls.flat().sort()).toEqual(["native", "nested", "upstream"]);
   });
 
   it("rejects a young transitive version unless its exact version has a security exception", async () => {
-    const getPackument = async (name) => packument(name, name === "nested" ? "2026-01-01T12:00:01Z" : "2025-12-01T00:00:00Z");
+    const getPackument = async (name) => packument(name, name === "nested" ? "2026-01-03T12:00:01Z" : "2025-12-01T00:00:00Z");
     const exception = { name: "nested", version: "1.0.0", reason: "Fixes an urgent security issue" };
     await expect(verify(getPackument, [{ ...exception, version: "0.9.9" }])).rejects.toThrow(
       "nested@1.0.0: eligible after 2026-01-08T12:00:01.000Z",

@@ -222,7 +222,7 @@ export interface PiWebConfigValues {
   /** Machine default parent folder for new Git worktrees. */
   defaultWorktreeFolder?: string;
   /** Destination for newly archived transcripts; the index remains in the PI WEB data directory. */
-  sessionArchive?: { directory?: string };
+  sessionArchive?: { directory?: string; root?: string };
   /** When true, LLMs can start new sessions via the spawn_session tool. */
   spawnSessions?: boolean;
   /** When true, LLMs can send messages to other sessions. On by default; independent of spawning. */

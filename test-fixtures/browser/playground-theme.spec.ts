@@ -65,7 +65,6 @@ for (const scheme of ["dark", "light"] as const) {
     }
     // Real clicks protect hit targeting around the decorative cue and metadata.
     await request.getByRole("button", { name: "Message actions", exact: true }).click();
-    await request.getByRole("button", { name: "Message information" }).click();
     await expect(request.locator(".chat-message-meta")).toBeVisible();
 
     // Resolve the real CSS custom properties, including color-mix, in the browser.

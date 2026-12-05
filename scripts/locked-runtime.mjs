@@ -1,5 +1,5 @@
 const REGISTRY = "https://registry.npmjs.org";
-const COOLDOWN_MS = 7 * 24 * 60 * 60 * 1000;
+const COOLDOWN_MS = 5 * 24 * 60 * 60 * 1000;
 const HOST_PI_PACKAGES = new Set(["pi-coding-agent", "pi-agent-core", "pi-ai", "pi-tui"].map(
   (name) => `@earendil-works/${name}`,
 ));

@@ -19,7 +19,7 @@ test("conversation hooks support theme edges, speaker masks, alignment, and cue 
   const user = chat.locator('.chat-message[data-speaker="user"]');
   const assistant = chat.locator('.chat-message[data-speaker="assistant"]');
   const userContent = user.locator(".chat-message-content");
-  const info = user.getByRole("button", { name: "Message information", includeHidden: true });
+  const trigger = user.getByRole("button", { name: "Message actions", exact: true });
   const originalBorder = await user.evaluate((element) => getComputedStyle(element).borderInlineStartWidth);
   const person = encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="4" r="3"/><path d="M2 16v-3a6 6 0 0 1 12 0v3Z"/></svg>');
   const robot = encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M7 0h2v3h5v12H2V3h5Z"/></svg>');
@@ -54,13 +54,12 @@ test("conversation hooks support theme edges, speaker masks, alignment, and cue 
     const scroller = element.shadowRoot?.querySelector(".chat");
     return scroller !== null && scroller !== undefined && scroller.scrollWidth <= scroller.clientWidth;
   })).toBe(true);
-  await user.getByRole("button", { name: "Message actions", exact: true }).click();
-  await info.click();
+  await trigger.click();
   await expect(user.locator(".chat-message-meta")).toBeVisible();
   const screenshot = test.info().outputPath("speaker-theme.png");
   await chat.screenshot({ path: screenshot });
   await test.info().attach("speaker-theme", { path: screenshot, contentType: "image/png" });
-  await expect(info).toHaveAttribute("aria-expanded", "true");
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
 
   // A structural theme can remove icons altogether, without changing component semantics.
   await chat.evaluate((element) => {
@@ -73,10 +72,9 @@ test("conversation hooks support theme edges, speaker masks, alignment, and cue 
   });
   expect(await userContent.evaluate((element) => getComputedStyle(element, "::before").content)).toBe("none");
   expect((await user.boundingBox())?.x).toBeCloseTo(userBox.x, 0);
-  await user.getByRole("button", { name: "Message actions", exact: true }).click();
-  await info.click();
+  await trigger.click();
   await expect(user.locator(".chat-message-meta")).toBeHidden();
-  await expect(info).toHaveAttribute("aria-expanded", "false");
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
 
   await chat.evaluate((element) => { element.shadowRoot?.querySelector("#contract-theme")?.remove(); });
   await expect(user).toHaveCSS("border-inline-start-width", originalBorder);

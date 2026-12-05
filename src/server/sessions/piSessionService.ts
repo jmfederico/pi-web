@@ -3681,6 +3681,9 @@ export class PiSessionService implements SessionRouteService {
       if (retainCustomMessage && options.summarize === true) {
         throw new Error("Retaining a custom-message checkpoint requires navigation without a branch summary");
       }
+      // Pi treats selecting the current custom message as an edit. A retained
+      // checkpoint is already in context and must not emit a native tree event.
+      if (retainCustomMessage && targetId === oldLeafId) return { cancelled: false };
       const activeEditableTargetParentId = retainCustomMessage ? undefined : activeEditableTreeTargetParentId(
         session.sessionManager,
         targetId,

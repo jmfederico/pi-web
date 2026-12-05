@@ -1,1 +1,12 @@
-[]
+[
+  {
+    "name": "image-size",
+    "version": "2.3.0",
+    "reason": "One-time v1.202612.1 transition waiver: pinned on main in #525 before the cooldown gate landed in #527. v1.202612.0 did not publish to npm. Remove after this release."
+  },
+  {
+    "name": "marked",
+    "version": "18.4.0",
+    "reason": "One-time v1.202612.1 transition waiver: pinned on main in #525 before the cooldown gate landed in #527. v1.202612.0 did not publish to npm. Remove after this release."
+  }
+]

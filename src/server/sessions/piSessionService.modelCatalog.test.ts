@@ -5,11 +5,11 @@ import { InMemoryCredentialStore } from "@earendil-works/pi-ai";
 import { ModelRuntime, ProjectTrustStore, SessionManager } from "../../piSdk.js";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { PiSessionService } from "./piSessionService.js";
-import { CapturingSessionEventHub, sessionGateway } from "./piSessionService.testSupport.js";
+import { CapturingSessionEventHub, sessionGateway, sessionRecord } from "./piSessionService.testSupport.js";
 
 const PROVIDER = "anthropic";
 const FIRST_MODEL = "claude-opus-4-6";
-const DEFAULT_MODEL = "claude-sonnet-4-5";
+const DEFAULT_MODEL = "claude-sonnet-4-6";
 
 let modelRuntime: ModelRuntime;
 const tempDirs: string[] = [];
@@ -92,6 +92,35 @@ async function expectPersistedEnabledModels(agentDir: string, expected: string[]
 const catalogIds = (catalog: readonly { provider: string; id: string }[]): string[] => catalog.map((entry) => `${entry.provider}/${entry.id}`);
 
 describe("PiSessionService global startup defaults", () => {
+  it("reopens a saved conversation with the configured default when its previous model is gone", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pi-web-resume-model-"));
+    tempDirs.push(root);
+    const agentDir = join(root, "agent");
+    const sessionDir = join(root, "sessions");
+    await mkdir(agentDir);
+    await writeFile(join(agentDir, "settings.json"), JSON.stringify({
+      defaultProvider: PROVIDER,
+      defaultModel: FIRST_MODEL,
+    }));
+    const saved = SessionManager.create(root, sessionDir);
+    saved.appendModelChange(PROVIDER, "claude-sonnet-4-5-20250929");
+    saved.appendMessage({ role: "user", content: "Keep this conversation", timestamp: 1 });
+    const path = saved.getSessionFile();
+    if (path === undefined) throw new Error("Expected a persisted session");
+    const id = saved.getSessionId();
+    const gateway = sessionGateway([{ ...sessionRecord(id, root), path }]);
+    gateway.open = (file) => SessionManager.open(file, sessionDir);
+    const service = new PiSessionService(new CapturingSessionEventHub(), { agentDir, modelRuntime, sessionManager: gateway });
+    try {
+      await expect(service.status({ id, cwd: root })).resolves.toMatchObject({
+        model: { provider: PROVIDER, id: FIRST_MODEL },
+        messageCount: 1,
+      });
+    } finally {
+      await service.dispose();
+    }
+  });
+
   it("persists each pin globally, preserves external edits, and leaves current session state unchanged", async () => {
     const { service, ref, agentDir } = await startSessionWithSettings({ defaultProvider: PROVIDER, defaultModel: DEFAULT_MODEL, defaultThinkingLevel: "low" });
     try {

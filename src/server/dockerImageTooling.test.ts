@@ -122,6 +122,20 @@ source "$NPM_TEST_LAUNCHER" run fixture:service -- --fixture-argument
     }
   });
 
+  it("installs the runtime npm package after cached image tooling and hooks", async () => {
+    const dockerfile = await readFile("docker/Dockerfile", "utf8");
+    const hooks = dockerfile.indexOf("for script in /tmp/pi-web-custom-image.d/*.sh");
+    const cacheBust = dockerfile.indexOf("ARG CACHE_BUST");
+    const packageInstall = dockerfile.indexOf("\"@jmfederico/pi-web@${PI_WEB_VERSION}\"");
+    expect(hooks).toBeGreaterThanOrEqual(0);
+    expect(cacheBust).toBeGreaterThan(hooks);
+    expect(packageInstall).toBeGreaterThan(cacheBust);
+    expect(dockerfile.indexOf("RUN pi-web-write-image-manifest")).toBeGreaterThan(packageInstall);
+    const installer = await readFile("docker/install.sh", "utf8");
+    expect(installer).toContain("run_runtime_compose build --pull\n");
+    expect(installer).not.toContain("--no-cache");
+  });
+
   it("keeps expensive ownership walks out of dev startup and stamps dependencies after hooks", async () => {
     const compose = await readFile("docker/compose.dev.yml", "utf8");
     expect(compose).not.toMatch(/chown\s+-R/u);
