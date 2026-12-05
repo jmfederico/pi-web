@@ -2,4 +2,4 @@
 "@jmfederico/pi-web": patch
 ---
 
-Reduce the traffic a long-running Bash tool sends to the browser by holding intermediate output updates and publishing only the latest one, so a tool that streams a build log no longer re-sends everything it has printed so far.
+Reduce how often a long-running Bash tool sends its streamed output to the browser, so a build log no longer resends everything it has printed so far on every update.

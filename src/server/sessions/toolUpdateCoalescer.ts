@@ -27,9 +27,11 @@ export interface ToolUpdateCoalescerOptions {
 interface StreamState {
   /** The latest update waiting for the window to close. */
   held: (() => void) | undefined;
+  /** Whether the held update carries output. */
+  heldCarriesOutput: boolean;
   /** Timer that closes the current window, while one is open. */
   timer: ReturnType<typeof setTimeout> | undefined;
-  /** When the last update was published, or undefined when none was. */
+  /** When an update carrying output was published, or undefined when none was. */
   publishedAt: number | undefined;
 }
 
@@ -55,32 +57,29 @@ export class ToolUpdateCoalescer {
   /**
    * Submit an update for a tool call.
    *
-   * `hasOutput` says whether the update carries output. The first update
-   * that does is published immediately, so the browser shows the tool's
-   * output as soon as there is any; a tool that opens with an empty update
-   * does not spend its first window on nothing. Later updates are held, and
-   * the producer runs only when an update is published, so a held update
-   * costs no conversion either.
+   * `hasOutput` says whether the update carries output. It is a callback
+   * because it is only needed while the tool call is still waiting for its
+   * first output, and deciding it can cost as much as the update itself.
+   *
+   * The first update that carries output is published immediately, so the
+   * browser shows the tool's output as soon as there is any; a tool that
+   * opens with an empty update does not spend its first window on nothing.
+   * Later updates are held, and the producer runs only when an update is
+   * published, so a held update costs no conversion either.
    */
-  submit(sessionId: string, toolCallId: string, produce: () => void, hasOutput: boolean): void {
+  submit(sessionId: string, toolCallId: string, produce: () => void, hasOutput: () => boolean): void {
     if (this.intervalMs <= 0) {
       produce();
       return;
     }
-    const state = this.state(sessionId, toolCallId);
-    if (state === undefined) {
-      this.streams.set(sessionId, new Map([[toolCallId, { held: undefined, timer: undefined, publishedAt: undefined }]]));
-      if (hasOutput) this.publish(sessionId, toolCallId, produce);
-      else this.hold(sessionId, toolCallId, produce);
-      return;
-    }
+    const state = this.stateFor(sessionId, toolCallId);
     if (state.publishedAt === undefined) {
-      // Nothing has been published for this tool call yet.
-      if (hasOutput) {
+      // Nothing carrying output has been published for this tool call yet.
+      if (hasOutput()) {
         this.publish(sessionId, toolCallId, produce);
         return;
       }
-      this.hold(sessionId, toolCallId, produce);
+      this.hold(sessionId, toolCallId, produce, false);
       return;
     }
     if (this.now() - state.publishedAt >= this.intervalMs) {
@@ -91,7 +90,7 @@ export class ToolUpdateCoalescer {
     }
     // Inside the window: hold the latest update. Only the latest matters,
     // because the consumer replaces the output wholesale.
-    this.hold(sessionId, toolCallId, produce);
+    this.hold(sessionId, toolCallId, produce, true);
   }
 
   /**
@@ -129,7 +128,7 @@ export class ToolUpdateCoalescer {
     const held = state.held;
     if (held !== undefined) {
       state.held = undefined;
-      this.publish(sessionId, toolCallId, held);
+      this.publish(sessionId, toolCallId, held, state.heldCarriesOutput);
     }
   }
 
@@ -158,22 +157,47 @@ export class ToolUpdateCoalescer {
     return this.streams.get(sessionId)?.get(toolCallId);
   }
 
+  /**
+   * The state of a tool call, created if it is new.
+   *
+   * The session's other tool calls are kept: one call's update must not
+   * disturb another's pending update or timer.
+   */
+  private stateFor(sessionId: string, toolCallId: string): StreamState {
+    const existing = this.state(sessionId, toolCallId);
+    if (existing !== undefined) return existing;
+    const calls = this.streams.get(sessionId) ?? new Map<string, StreamState>();
+    this.streams.set(sessionId, calls);
+    const created: StreamState = { held: undefined, heldCarriesOutput: false, timer: undefined, publishedAt: undefined };
+    calls.set(toolCallId, created);
+    return created;
+  }
+
   /** Hold the latest update and make sure a window is open to publish it. */
-  private hold(sessionId: string, toolCallId: string, produce: () => void): void {
+  private hold(sessionId: string, toolCallId: string, produce: () => void, carriesOutput: boolean): void {
     const state = this.state(sessionId, toolCallId);
     if (state === undefined) return;
     state.held = produce;
+    state.heldCarriesOutput = carriesOutput;
     if (state.timer !== undefined) return;
     const timer = setTimeout(() => { this.closeWindow(sessionId, toolCallId); }, this.intervalMs);
     timer.unref();
     state.timer = timer;
   }
 
-  private publish(sessionId: string, toolCallId: string, produce: () => void): void {
+  private publish(sessionId: string, toolCallId: string, produce: () => void, carriesOutput = true): void {
     produce();
     const state = this.state(sessionId, toolCallId);
     if (state === undefined) return;
     state.held = undefined;
+    // The window this update closes is over, so its timer must not publish
+    // the next update early.
+    if (state.timer !== undefined) clearTimeout(state.timer);
+    state.timer = undefined;
+    // An update without output does not count as published: the tool call is
+    // still waiting for its first output, which goes out as soon as it
+    // arrives rather than after another window.
+    if (!carriesOutput) return;
     state.publishedAt = this.now();
   }
 
@@ -186,9 +210,12 @@ export class ToolUpdateCoalescer {
     const state = this.state(sessionId, toolCallId);
     if (state === undefined) return;
     const held = state.held;
+    const carriesOutput = state.heldCarriesOutput;
     state.timer = undefined;
     if (held === undefined) return;
     state.held = undefined;
-    this.publish(sessionId, toolCallId, held);
+    // The window closed on an update that may carry no output at all, which
+    // must not make the tool call wait another window for its first output.
+    this.publish(sessionId, toolCallId, held, carriesOutput);
   }
 }

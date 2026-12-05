@@ -5437,7 +5437,7 @@ export class PiSessionService implements SessionRouteService {
           // displays.
           publishUpdate();
         } else {
-          this.toolUpdates.submit(sessionId, toolCallId, publishUpdate, hasToolOutput(partialResult));
+          this.toolUpdates.submit(sessionId, toolCallId, publishUpdate, () => hasToolOutput(partialResult));
         }
       } else {
         const clientEvent = toClientEvent(event, session.thinkingLevel, streamId);
@@ -6818,11 +6818,23 @@ function shortToolValue(value: unknown): string {
 /**
  * Whether a tool result carries any output.
  *
- * The built-in Bash tool opens with an empty update, so the first update
- * that carries output is the one the browser should see immediately.
+ * The built-in Bash tool opens with an empty update, so the first update that
+ * carries output is the one the browser should see immediately.
+ *
+ * The check looks for output without building it: the output text is already
+ * a string, so reading it costs nothing, while assembling it would cost as
+ * much as the update the check is deciding about.
  */
 function hasToolOutput(result: unknown): boolean {
-  return stringifyToolResult(result) !== "";
+  const content = getProperty(result, "content");
+  if (Array.isArray(content)) {
+    for (const block of content) {
+      if (getString(block, "type") === "image") return true;
+      if (getString(block, "type") === "text" && getString(block, "text") !== "") return true;
+    }
+    return false;
+  }
+  return getString(result, "text") !== "" || getString(result, "output") !== "";
 }
 
 /**
