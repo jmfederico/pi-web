@@ -70,6 +70,12 @@ export interface TestSession extends PiAgentSession {
   pendingMessageCount: number;
   getSteeringMessages: () => readonly string[];
   getFollowUpMessages: () => readonly string[];
+  /**
+   * The tools the session reports, as the SDK's registry does. A built-in
+   * tool carries the source path `builtin:<name>`; a tool an extension
+   * registers carries that extension's own path.
+   */
+  getAllTools: () => readonly { name: string; sourceInfo?: { path: string } }[];
 }
 
 export function fakeSessionManager(cwd = "/workspace", patch: Partial<PiSessionManager> = {}): PiSessionManager {
@@ -191,6 +197,7 @@ export function fakeRuntime(sessionId = "session-1", patch: Partial<TestSession>
     },
     promptTemplates: [],
     resourceLoader: { getSkills: () => ({ skills: [] }) },
+    getAllTools: () => [],
     subscribe: (listener: (event: unknown) => void) => {
       listeners.push(listener);
       return () => {

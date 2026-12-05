@@ -8,6 +8,7 @@ import type { ImageContent } from "@earendil-works/pi-ai";
 import type { AgentMessage, StreamFn } from "@earendil-works/pi-agent-core";
 import type { McpAuthServerOption, McpAuthServersResponse, OAuthFlowState, SessionActivity, SessionQueueMessageMutation } from "../../shared/apiTypes.js";
 import { runtimeActivityFallbackLabel, type RuntimeActivityPresentation } from "../../shared/sessionActivityPresentation.js";
+import { ToolUpdateCoalescer } from "./toolUpdateCoalescer.js";
 import { normalizeSessionDisplayName } from "../../shared/sessionDisplayName.js";
 import { QueueCompatibilityGuard, mirroredQueueEntries, mutableQueueAgent, mutableTextMirror, parseQueueMessageMutation, queuedMessageAttachmentCounts, queuedMessageAttachmentCount, snapshotAgentQueues, type QueueAgent } from "./queuedMessageMutation.js";
 import {
@@ -532,6 +533,16 @@ export interface PiAgentSession {
   isCompacting: boolean;
   isBashRunning: boolean;
   pendingMessageCount: number;
+  /**
+   * Narrow read of the SDK `AgentSession`'s tool registry.
+   *
+   * Only the tool's name and source path are consumed: a built-in tool's
+   * source path is `builtin:<name>`, while a tool an extension registers
+   * carries that extension's own path. The two are told apart by source,
+   * not by name, because an extension may register a tool under a built-in
+   * tool's name.
+   */
+  getAllTools?(): readonly { name: string; sourceInfo?: { path: string } }[];
   extensionRunner: {
     getRegisteredCommands(): readonly ({ invocationName: string; description?: string; sourceInfo?: { path: string } } & Pick<RegisteredCommand, "getArgumentCompletions">)[];
     getMarkdownTransformers(): MarkdownTransformer[];
@@ -1161,6 +1172,11 @@ export interface PiSessionServiceDependencies {
   createAgentRuntime?: CreateAgentRuntime;
   modelRuntime: ModelRuntime;
   heartbeatIntervalMs?: number;
+  /**
+   * Window during which streamed tool-output updates are held and only the
+   * latest is published. Zero publishes every update.
+   */
+  toolUpdateCoalesceMs?: number;
   /** Refresh browser session lists after agent-requested archival. */
   onSessionArchived?: (cwd: string) => void | Promise<void>;
   workspaceActivity?: Pick<WorkspaceActivityService, "applySessionStatus" | "applySessionActivity" | "removeSession" | "reconcileSessionActivity" | "applySessionIntervention">;
@@ -1233,6 +1249,16 @@ export interface PiSessionServiceDependencies {
   config?: Pick<PiWebConfigService, "read">;
 }
 
+/**
+ * Pi's built-in Bash tool. Its output is the only tool output PI WEB
+ * coalesces: the SDK gives a built-in tool the source path `builtin:<name>`
+ * (earendil-works/pi `packages/coding-agent/src/core/source-info.ts`,
+ * `BUILTIN_PATH_PREFIX`), and a tool an extension registers carries that
+ * extension's own path.
+ */
+const BUILTIN_BASH_TOOL_NAME = "bash";
+const BUILTIN_PATH_PREFIX = "builtin:";
+
 export class PiSessionService implements SessionRouteService {
   private readonly active = new Map<string, ActiveSession<PiSessionRuntime>>();
   private readonly sessionEvents: PiSessionEventConnections;
@@ -1247,6 +1273,10 @@ export class PiSessionService implements SessionRouteService {
   private readonly startupSessions = new Map<string, PiAgentSession>();
   private readonly activities = new Map<string, Omit<SessionActivity, "sessionId" | "runtimePresentation"> & { runtimePresentation: RuntimeActivityPresentation }>();
   private readonly heartbeat: NodeJS.Timeout;
+  /** Coalesces streamed tool-output updates; owns its pending timers. */
+  private readonly toolUpdates: ToolUpdateCoalescer;
+  /** Tool calls whose output may be coalesced, by session and tool call. */
+  private readonly coalescedToolCalls = new Map<string, Set<string>>();
   private readonly statistics = new SessionStatistics();
   private readonly commandService: SessionCommandService<PiAgentSession>;
   /** Runtime-identity gate held while Pi may await abandoned-branch summarization. */
@@ -1427,6 +1457,7 @@ export class PiSessionService implements SessionRouteService {
     this.createAgentRuntime = deps.createAgentRuntime ?? defaultCreateAgentRuntime;
     this.workspaceActivity = deps.workspaceActivity;
     this.heartbeat = setInterval(() => { this.publishHeartbeats(); }, deps.heartbeatIntervalMs ?? 2000);
+    this.toolUpdates = new ToolUpdateCoalescer({ ...(deps.toolUpdateCoalesceMs === undefined ? {} : { intervalMs: deps.toolUpdateCoalesceMs }) });
     this.commandService = new SessionCommandService(
       (sessionId) => this.getActive(this.activeSessionRef(sessionId)),
       (sessionId, text) => this.prompt(this.activeSessionRef(sessionId), text, undefined, undefined, { echoUserMessage: false }),
@@ -1573,6 +1604,7 @@ export class PiSessionService implements SessionRouteService {
     this.unreadPublicationStopped = true;
     this.clearUnreadPublicationRetry();
     clearInterval(this.heartbeat);
+    this.toolUpdates.dispose();
     this.clearCompactionDrainTimers();
     // Same startup-park hazard as closeActive(): settle `session_start` dialogs
     // of sessions still binding extensions before awaiting their pending opens.
@@ -1601,6 +1633,10 @@ export class PiSessionService implements SessionRouteService {
     try {
       const teardowns = await Promise.allSettled(activeSessions.map(async (active) => {
         active.unsubscribe();
+        // The abort below can still publish an update, and a held one would
+        // be published after the service is gone. Drop the session's held
+        // updates now that the runtime no longer publishes them.
+        this.toolUpdates.discardSession(active.runtime.session.sessionId);
         active.runtime.setRebindSession(undefined);
         this.workspaceActivity?.removeSession(active.runtime.session.sessionId, active.runtime.session.sessionManager.getCwd());
         try {
@@ -4312,6 +4348,10 @@ export class PiSessionService implements SessionRouteService {
       this.publishActivity(active.runtime.session, { kind: "stopFailed" }, "error", message);
       throw error;
     } finally {
+      // The abort leaves the runtime's listener attached, so the SDK can
+      // still publish a tool update. Drop the held ones now that the session
+      // has stopped, so none of them is published afterwards.
+      this.toolUpdates.discardSession(sessionId);
       this.publishStatus(active.runtime.session);
     }
   }
@@ -4518,6 +4558,46 @@ export class PiSessionService implements SessionRouteService {
     return [...names];
   }
 
+  /**
+   * Decide whether a tool call's output may be coalesced, and remember it.
+   *
+   * Only the built-in Bash tool qualifies. The browser keeps the fields an
+   * earlier update carried when a later one omits them, so dropping an
+   * update can change what a tool displays. The built-in Bash tool always
+   * sends its complete accumulated text, so its display converges either way.
+   *
+   * The tool is identified by its source, not its name: an extension may
+   * register a tool under a built-in tool's name, and that tool's updates
+   * keep their own shape.
+   */
+  private recordCoalescingEligibility(session: PiAgentSession, event: unknown): void {
+    const sessionId = session.sessionId;
+    const toolName = getString(event, "toolName") ?? "";
+    const toolCallId = getString(event, "toolCallId") ?? "";
+    const calls = this.coalescedToolCalls.get(sessionId) ?? new Set<string>();
+    this.coalescedToolCalls.set(sessionId, calls);
+    if (this.isBuiltinBashTool(session, toolName)) calls.add(toolCallId);
+    else calls.delete(toolCallId);
+  }
+
+  /** Whether a tool call's output may be coalesced. */
+  private coalescesToolCall(sessionId: string, toolCallId: string): boolean {
+    return this.coalescedToolCalls.get(sessionId)?.has(toolCallId) === true;
+  }
+
+  /**
+   * Whether a tool is Pi's built-in Bash tool.
+   *
+   * The SDK gives a built-in tool the source path `builtin:<name>`, and a
+   * tool an extension registers carries that extension's own path. An
+   * extension that registers a tool named `bash` therefore does not match.
+   */
+  private isBuiltinBashTool(session: PiAgentSession, toolName: string): boolean {
+    if (toolName !== BUILTIN_BASH_TOOL_NAME) return false;
+    const tool = session.getAllTools?.().find((candidate) => candidate.name === BUILTIN_BASH_TOOL_NAME);
+    return tool?.sourceInfo?.path === `${BUILTIN_PATH_PREFIX}${BUILTIN_BASH_TOOL_NAME}`;
+  }
+
   private async closeActive(sessionId: string, notificationPolicy: NotificationClosePolicy = CLEAR_RUNTIME_NOTIFICATIONS): Promise<void> {
     // A session whose open is parked on a `session_start` dialog holds its
     // pending open until the dialog settles; settle it first so closing cannot
@@ -4559,6 +4639,9 @@ export class PiSessionService implements SessionRouteService {
     if (this.subsessionLinkForActiveChild(active.runtime.session) !== undefined) this.subsessionNotifyArmed.delete(sessionId);
     clearSessionQueue(active.runtime.session);
     active.unsubscribe();
+    // The session's tool calls never report completing, so a held update
+    // would be published after the runtime is gone.
+    this.toolUpdates.discardSession(sessionId);
     active.runtime.setRebindSession(undefined);
     try {
       await this.abortSessionOperations(active.runtime.session);
@@ -5323,13 +5406,58 @@ export class PiSessionService implements SessionRouteService {
       } else if ((eventType === "message_end" && getString(message, "role") === "assistant") || eventType === "agent_end") {
         this.publishedAssistantPartials.delete(session);
       }
-      const clientEvent = toClientEvent(event, session.thinkingLevel, streamId);
-      if ((clientEvent.type === "message.end" || clientEvent.type === "message.append") && clientEvent.message !== undefined) {
-        clientEvent.message = this.browserTranscriptMessage(session, clientEvent.message);
+      if (eventType === "tool_execution_start") {
+        // A tool call's eligibility is decided once, when it starts: the
+        // built-in Bash tool's output may be coalesced, another tool's may not.
+        this.recordCoalescingEligibility(session, event);
       }
-      this.events.publish(session.sessionId, clientEvent, { id: session.sessionId, cwd: session.sessionManager.getCwd() });
+      if (eventType === "tool_execution_update" && getString(event, "parentToolCallId") === undefined) {
+        // The SDK reports a tool's whole output on every update
+        // (`AgentToolUpdateCallback`, earendil-works/pi
+        // packages/agent/src/types.ts:463), so publishing each one re-sends
+        // the output on a growing schedule. A browser replaces the output
+        // wholesale, so intermediate updates carry nothing the latest one does
+        // not; the coalescer publishes only the latest per window.
+        //
+        // A nested tool's output belongs to its parent's result, so it keeps
+        // the projection guard in `toClientEvent` and is not published as a
+        // tool update of its own.
+        const toolName = getString(event, "toolName") ?? "";
+        const toolCallId = getString(event, "toolCallId") ?? "";
+        const partialResult = getProperty(event, "partialResult");
+        const publishUpdate = () => {
+          this.events.publish(
+            session.sessionId,
+            toolUpdateEvent(toolName, toolCallId, partialResult),
+            { id: session.sessionId, cwd: session.sessionManager.getCwd() },
+          );
+        };
+        const sessionId = session.sessionId;
+        if (!this.coalescesToolCall(sessionId, toolCallId)) {
+          // Only the built-in Bash tool's output is coalesced. A browser keeps
+          // the fields an earlier update carried when a later one omits
+          // them, so dropping an update can change what another tool
+          // displays.
+          publishUpdate();
+        } else {
+          this.toolUpdates.submit(sessionId, toolCallId, publishUpdate, () => hasToolOutput(partialResult));
+        }
+      } else {
+        const clientEvent = toClientEvent(event, session.thinkingLevel, streamId);
+        if ((clientEvent.type === "message.end" || clientEvent.type === "message.append") && clientEvent.message !== undefined) {
+          clientEvent.message = this.browserTranscriptMessage(session, clientEvent.message);
+        }
+        this.events.publish(session.sessionId, clientEvent, { id: session.sessionId, cwd: session.sessionManager.getCwd() });
+      }
       if ((eventType === "message_end" && getString(message, "role") === "assistant") || eventType === "agent_end") {
         this.assistantStreamIds.delete(session);
+      }
+      if (eventType === "tool_execution_end") {
+        // The completion event carries the complete result, so a held update
+        // for this tool call is redundant.
+        const toolCallId = getString(event, "toolCallId") ?? "";
+        this.toolUpdates.discard(session.sessionId, toolCallId);
+        this.coalescedToolCalls.get(session.sessionId)?.delete(toolCallId);
       }
       this.publishActivityForEvent(session, event);
       if (eventType === "message_start" && getString(message, "role") === "user") this.suggestedInputs.delete(session.sessionId);
@@ -5350,6 +5478,10 @@ export class PiSessionService implements SessionRouteService {
     active.unsubscribe = () => {
       this.clearSubsessionDelivery(session);
       this.sessionEvents.close(session);
+      // The runtime no longer publishes, so its pending updates must not be
+      // published afterwards.
+      this.toolUpdates.discardSession(session.sessionId);
+      this.coalescedToolCalls.delete(session.sessionId);
       unsubscribe();
       this.publishedAssistantPartials.delete(session);
       this.assistantStreamIds.delete(session);
@@ -6641,8 +6773,7 @@ function toClientEvent(event: unknown, thinkingLevel?: string, streamId?: string
     return { type: "tool.start", toolName: getString(event, "toolName") ?? "", toolCallId: getString(event, "toolCallId") ?? "", summary: summarizeToolArgs(args), args };
   }
   if (eventType === "tool_execution_update") {
-    const partialResult = getProperty(event, "partialResult");
-    return { type: "tool.update", toolName: getString(event, "toolName") ?? "", toolCallId: getString(event, "toolCallId") ?? "", text: stringifyToolResult(partialResult), content: toolResultContent(partialResult), details: toolResultDetails(partialResult) };
+    return toolUpdateEvent(getString(event, "toolName") ?? "", getString(event, "toolCallId") ?? "", getProperty(event, "partialResult"));
   }
   if (eventType === "tool_execution_end") {
     const result = getProperty(event, "result");
@@ -6685,6 +6816,39 @@ function shortToolValue(value: unknown): string {
   if (Array.isArray(value)) return `${String(value.length)} item${value.length === 1 ? "" : "s"}`;
   if (typeof value === "object" && value !== null) return "object";
   return "";
+}
+
+/**
+ * Whether a tool result carries any output.
+ *
+ * The built-in Bash tool opens with an empty update, so the first update that
+ * carries output is the one the browser should see immediately.
+ *
+ * The check looks for output without building it: the output text is already
+ * a string, so reading it costs nothing, while assembling it would cost as
+ * much as the update the check is deciding about.
+ */
+function hasToolOutput(result: unknown): boolean {
+  const content = getProperty(result, "content");
+  if (Array.isArray(content)) {
+    for (const block of content) {
+      if (getString(block, "type") === "image") return true;
+      if (getString(block, "type") === "text" && getString(block, "text") !== "") return true;
+    }
+    return false;
+  }
+  return getString(result, "text") !== "" || getString(result, "output") !== "";
+}
+
+/**
+ * Build the browser event for a streamed tool-output update.
+ *
+ * The event carries the output twice: once as plain text and once inside the
+ * structured content. The browser reads the text for the default view and
+ * the content for custom tool renderers, so neither is dropped.
+ */
+function toolUpdateEvent(toolName: string, toolCallId: string, partialResult: unknown): SessionUiEvent {
+  return { type: "tool.update", toolName, toolCallId, text: stringifyToolResult(partialResult), content: toolResultContent(partialResult), details: toolResultDetails(partialResult) };
 }
 
 function toolResultContent(result: unknown): unknown {
