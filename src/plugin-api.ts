@@ -251,7 +251,10 @@ export interface ContentRendererContribution {
   fileExtensions?: readonly string[];
   /** Defaults to manual: render is not called until the user chooses Render. */
   renderMode?: "manual" | "automatic";
-  /** Synchronous Lit template; own async work and activation efficiency in a component and honor signal. */
+  /**
+   * Synchronous Lit template; own async work and activation efficiency in a component and honor signal.
+   * Height reservation uses the same `content-layout-pending` and `content-layout-settled` events as v5.
+   */
   render(input: ContentRendererInput): TemplateResult;
 }
 
@@ -266,6 +269,19 @@ export interface ContentRendererContributionV5 extends Omit<ContentRendererContr
   title?: string;
   /** Synchronous eligibility; replaces absent selectors or further restricts declared selectors. */
   supports?(request: Readonly<ContentRenderRequest>): boolean;
+  /**
+   * Synchronous Lit template; own async work in a component and honor `signal`.
+   *
+   * A view switch keeps the previous content height so a short loading state
+   * does not move the transcript. Dispatch bubbling, composed
+   * `content-layout-pending` from the preview while its settled size is not yet
+   * in the document, then `content-layout-settled` once that size is committed.
+   * Send pending before the next animation frame after mounting; otherwise the
+   * host releases the hold on that frame. Leaving the view or calling `fail`
+   * also releases it on the next frame, without waiting for settlement. An
+   * aborted render that stays selected and has already reported pending keeps
+   * the hold until it settles, fails, or the reader leaves.
+   */
   render(input: ContentRendererInputV5): TemplateResult;
 }
 

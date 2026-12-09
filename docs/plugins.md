@@ -270,6 +270,8 @@ The last matching automatic renderer in plugin discovery order is the default. B
 
 Incomplete, truncated, or oversized input is not rendered. Files also limits the size of inline previews. Failed previews fall back to source. Renderers must treat text as untrusted, sanitize output, and avoid executing source. For implementation, see the [Files consumer](https://github.com/jmfederico/pi-web/blob/main/pi-web-plugins/files/pi-web-plugin.ts) and [Mermaid contribution](https://github.com/jmfederico/pi-web/tree/main/pi-web-plugins/mermaid).
 
+Switching views keeps the block's current height until the replacement settles, so a short loading state does not move the transcript. From the preview element, dispatch bubbling, composed `content-layout-pending` while its settled size is not yet in the document, then `content-layout-settled` once that size is committed. Send pending before the next animation frame after the preview mounts; otherwise the host releases the hold on that frame. Leaving the view or calling `fail` also releases it on the next frame, without waiting for settlement. An aborted render that stays selected and has already reported pending keeps the hold until it settles, fails, or the reader leaves. `ContentRendererContributionV5.render` states the same contract.
+
 ### Shared Markdown and syntax extensions
 
 Browser v5 plugins can add Markdown syntax shared by chat and host-rendered documents, including Files previews. Plugins that display Markdown can use the host's `pi-web/markdown-rendering@1` capability instead of maintaining a parser. Code fences still use the existing [content-preview pipeline](#content-previews-in-chat-and-files).
