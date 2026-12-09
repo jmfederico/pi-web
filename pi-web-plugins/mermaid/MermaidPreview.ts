@@ -51,9 +51,24 @@ export class MermaidPreview extends LitElement {
   @property({ attribute: false }) engine: MermaidRenderer | undefined;
   @state() private diagram: Diagram | undefined;
   private generation = 0;
+  /** Set when the image is assigned, so updated can tell the host the size is real. */
+  private diagramLayoutReady = false;
 
   protected override updated(changes: PropertyValues<this>): void {
-    if (changes.has("input") || changes.has("engine")) void this.draw();
+    const redraw = changes.has("input") || changes.has("engine");
+    if (redraw) void this.draw();
+    // The image is in the document, so the host can drop the height it held
+    // for the loading status and let this diagram take its own size.
+    else if (this.diagramLayoutReady) {
+      this.diagramLayoutReady = false;
+      this.reportLayout(false);
+    }
+  }
+
+  /** Ask the content host to keep the previous view's height until the image exists. */
+  private reportLayout(pending: boolean): void {
+    if (!this.isConnected) return;
+    this.dispatchEvent(new CustomEvent(pending ? "content-layout-pending" : "content-layout-settled", { bubbles: true, composed: true }));
   }
 
   override connectedCallback(): void {
@@ -75,15 +90,20 @@ export class MermaidPreview extends LitElement {
   }
 
   private async draw(): Promise<void> {
+    this.diagramLayoutReady = false;
     this.diagram = undefined;
     const { input, engine } = this;
     const generation = ++this.generation;
     if (input === undefined || engine === undefined || input.signal.aborted) return;
+    this.reportLayout(true);
     const current = () => this.isConnected && !input.signal.aborted && generation === this.generation;
     input.signal.addEventListener("abort", () => { if (generation === this.generation) this.diagram = undefined; }, { once: true });
     try {
       const { svg, ...drawing } = await engine.render({ text: input.text, width: this.clientWidth || 800, signal: input.signal });
-      if (current()) this.diagram = { url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`, ...drawing };
+      if (current()) {
+        this.diagramLayoutReady = true;
+        this.diagram = { url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`, ...drawing };
+      }
     } catch (error) {
       if (current()) input.fail(error);
     }
