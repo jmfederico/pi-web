@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { Guard } from "pi-web-typebox/guard";
 import {
   ASK_USER_COMMENT_MAX_LENGTH,
   ASK_USER_CONTEXT_MAX_LENGTH,
@@ -222,7 +223,7 @@ function validateAnswer(question: AskUserQuestion, answer: Record<string, unknow
 function normalizeContext(context: unknown): string | undefined {
   if (context === undefined) return undefined;
   if (typeof context !== "string") throw new AskUserValidationError("context must be a string");
-  if (context.length > ASK_USER_CONTEXT_MAX_LENGTH) throw new AskUserValidationError("context exceeds its length limit");
+  if (!Guard.IsMaxLength(context, ASK_USER_CONTEXT_MAX_LENGTH)) throw new AskUserValidationError("context exceeds its length limit");
   return context.trim() === "" ? undefined : context;
 }
 

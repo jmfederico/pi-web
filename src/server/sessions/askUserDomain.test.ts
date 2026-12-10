@@ -51,7 +51,9 @@ describe("durable ask validation", () => {
     expect(create("  **Proposal**\n- item").context).toBe("  **Proposal**\n- item");
     expect(create(" \n ")).not.toHaveProperty("context");
     expect(() => create(42)).toThrow("context must be a string");
-    expect(() => create("x".repeat(ASK_USER_CONTEXT_MAX_LENGTH + 1))).toThrow("context exceeds its length limit");
+    const atLimit = "😀".repeat(ASK_USER_CONTEXT_MAX_LENGTH);
+    expect(create(atLimit).context).toBe(atLimit);
+    expect(() => create(`${atLimit}x`)).toThrow("context exceeds its length limit");
   });
 
   it("accepts optionless questions", () => {
