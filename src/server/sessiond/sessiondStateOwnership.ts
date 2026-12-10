@@ -10,14 +10,11 @@
  * `<data dir>/sessiond-owner.json` at startup and refuses to start while a
  * live owner holds the marker.
  *
- * Liveness uses the owning process's Linux `/proc` start-time ticks when both
- * the marker and the probe have them: the recorded value distinguishes the
- * original owner from a reused pid — including the same numeric pid in a
- * recreated container's fresh PID namespace — so stale markers never block
- * startup and live owners always do. Otherwise it falls back to a
- * `kill(pid, 0)` probe. Detection is scoped to one PID namespace; two daemons
- * in different containers sharing one data volume cannot see each other's
- * processes, an operator error no pid-based mechanism can catch.
+ * When the marker and probe have comparable process start times (Linux
+ * `/proc` ticks or the macOS process birth timestamp), a mismatch identifies
+ * a reused pid. Otherwise liveness falls back to `kill(pid, 0)`. Detection is
+ * scoped to one PID namespace; daemons in different containers sharing a
+ * data volume cannot see each other's processes.
  *
  * Service and `tsx watch` restarts briefly overlap the outgoing daemon, so a
  * claimant that finds a live owner waits a short grace for the owner to
@@ -29,6 +26,7 @@
  * and web port.
  */
 
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -43,8 +41,8 @@ export interface SessiondStateOwnershipRecord {
   /** Wall-clock start of the owning daemon; for humans and release identity. */
   readonly startedAt: string;
   /**
-   * Linux `/proc/<pid>/stat` start-time ticks of the owner, when readable. A
-   * mismatch means the recorded pid now names a different process.
+   * The owner's birth token, when readable: Linux `/proc` ticks or a tagged
+   * macOS timestamp. Only tokens from the same platform are comparable.
    */
   readonly processStartTime?: string;
   /** Human description of the daemon endpoint: socket path or host:port. */
@@ -212,36 +210,70 @@ export function parseOwnershipRecord(content: string): SessiondStateOwnershipRec
   }
 }
 
+const LINUX_START_TIME = /^(?:0|[1-9][0-9]*)$/;
+const DARWIN_START_TIME_PREFIX = "darwin:";
+
 /**
  * Whether the process a marker records is still that same running process.
  *
- * With both the recorded and the current `/proc` start time available, a
- * mismatch pins down pid reuse; otherwise the pid probe is all there is.
+ * A valid birth token from this platform can distinguish a reused PID.
+ * Missing, unreadable, or unfamiliar tokens must fall back to PID liveness.
  */
 export function isOwnershipRecordAlive(record: Pick<SessiondStateOwnershipRecord, "pid" | "processStartTime">): boolean {
-  const currentStartTime = readProcessStartTime(record.pid);
-  if (currentStartTime !== undefined && record.processStartTime !== undefined) {
-    return currentStartTime === record.processStartTime;
+  const recorded = record.processStartTime;
+  if (recorded !== undefined && isCurrentPlatformStartTime(recorded)) {
+    const current = readProcessStartTime(record.pid);
+    if (current !== undefined) return current === recorded;
   }
   return isProcessAlive(record.pid);
 }
 
-/**
- * Linux-only precise process identity: `/proc/<pid>/stat` field 22 (start time
- * in clock ticks since boot). `undefined` off Linux or when the process is
- * gone. The `comm` field may contain spaces and parentheses, so parsing starts
- * after its closing parenthesis.
- */
+function isCurrentPlatformStartTime(value: string): boolean {
+  if (process.platform === "linux") return LINUX_START_TIME.test(value);
+  return process.platform === "darwin" && value.startsWith(DARWIN_START_TIME_PREFIX) &&
+    parseDarwinProcessStartTime(value.slice(DARWIN_START_TIME_PREFIX.length)) === value;
+}
+
+/** Returns a start token for one process without guessing if the probe fails. */
 export function readProcessStartTime(pid: number): string | undefined {
+  if (!Number.isSafeInteger(pid) || pid < 1 || pid > 0x7fffffff) return undefined;
   try {
+    if (process.platform === "darwin") {
+      // Darwin ps reports birth time to the second. A same-second PID reuse
+      // cannot be distinguished and is conservatively treated as still alive.
+      const output = execFileSync("/bin/ps", ["-p", String(pid), "-o", "lstart="], {
+        encoding: "utf8",
+        env: { LC_ALL: "C", TZ: "UTC" },
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 1_000,
+        killSignal: "SIGKILL",
+        maxBuffer: 1_024,
+      });
+      return parseDarwinProcessStartTime(output);
+    }
+    if (process.platform !== "linux") return undefined;
     const stat = readFileSync(`/proc/${String(pid)}/stat`, "utf8");
+    // Field 22 is clock ticks since boot. Skip comm, which may contain spaces
+    // and parentheses, by splitting only after its closing parenthesis.
     const closeParen = stat.lastIndexOf(")");
     if (closeParen === -1) return undefined;
-    const afterComm = stat.slice(closeParen + 2).split(" ");
-    return afterComm[19];
+    const ticks = stat.slice(closeParen + 2).split(" ")[19];
+    return ticks !== undefined && LINUX_START_TIME.test(ticks) ? ticks : undefined;
   } catch {
     return undefined;
   }
+}
+
+/** Parses a single Darwin ps lstart value from the C locale in UTC. */
+export function parseDarwinProcessStartTime(output: string): string | undefined {
+  const stamp = output.trim();
+  const match = /^([A-Z][a-z]{2}) ([A-Z][a-z]{2}) ( [1-9]|[12][0-9]|3[01]) ([0-9]{2}:[0-9]{2}:[0-9]{2}) ([0-9]{4})$/.exec(stamp);
+  if (match === null) return undefined;
+  const [, weekday, month, day, clock, year] = match;
+  if (weekday === undefined || month === undefined || day === undefined || clock === undefined || year === undefined) return undefined;
+  // Round-trip to reject impossible dates, normalized times, or bad weekdays.
+  const canonical = `${weekday}, ${day.replace(/^ /, "0")} ${month} ${year} ${clock} GMT`;
+  return new Date(canonical).toUTCString() === canonical ? DARWIN_START_TIME_PREFIX + stamp : undefined;
 }
 
 async function readOwnershipRecord(markerPath: string): Promise<SessiondStateOwnershipRecord | "invalid" | undefined> {
