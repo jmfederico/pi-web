@@ -2,7 +2,6 @@ import { expect, test, type Locator } from "@playwright/test";
 
 async function typeComposerText(input: Locator, text: string): Promise<void> {
   // Exercise CodeMirror through keyboard input, not contenteditable DOM filling.
-  // WebKit can finish fill() without inserting text into this shadow-root editor.
   await input.press("ControlOrMeta+A");
   await input.press("Backspace");
   await input.pressSequentially(text);
