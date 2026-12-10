@@ -44,6 +44,23 @@ describe("PiWebPluginCatalog", () => {
     expect(backendEdit?.serverModule?.revision).not.toBe(updated?.serverModule?.revision);
   });
 
+  it("includes root package metadata in the backend revision even when it points into the browser directory", async () => {
+    const pluginsRoot = join(tempDir, "plugins");
+    const pluginRoot = join(pluginsRoot, "metadata-revision");
+    const metadata = { piWeb: { plugins: [{ id: "metadata-revision", browserRoot: "public", module: "public/browser.js", serverModule: "server.js" }] } };
+    await mkdir(join(pluginRoot, "public"), { recursive: true });
+    await writeFile(join(pluginRoot, "public", "browser.js"), "export default {};");
+    await writeFile(join(pluginRoot, "server.js"), "export default {};");
+    const manifestPath = join(pluginRoot, "public", "metadata.json");
+    await writeFile(manifestPath, JSON.stringify({ ...metadata, imports: { "#implementation": "./one.js" } }));
+    await symlink(manifestPath, join(pluginRoot, "package.json"));
+    const catalog = new PiWebPluginCatalog({ roots: [{ path: pluginsRoot, source: "fixture", scope: "local" }], packageProvider: false });
+    const original = (await catalog.snapshot()).plugins[0]?.serverModule?.revision;
+    expect(original).toBeDefined();
+    await writeFile(manifestPath, JSON.stringify({ ...metadata, imports: { "#implementation": "./two.js" } }));
+    expect((await catalog.snapshot()).plugins[0]?.serverModule?.revision).not.toBe(original);
+  });
+
   it("uses deployment defaults and environment enforcement in its default config provider", async () => {
     await writePlugin(join(tempDir, "plugins", "browser-only"), {
       packageJson: { piWeb: { plugins: [{ id: "browser-only", browserRoot: "dist", module: "dist/plugin.js" }] } },

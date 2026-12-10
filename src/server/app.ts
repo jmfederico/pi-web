@@ -236,13 +236,16 @@ export async function buildApp(deps: AppDependencies = {}): Promise<FastifyInsta
   app.get("/pi-web-plugins/manifest.json", async (_request, reply) => withProfileDependency(reply, () => piWebPlugins.manifest()));
 
   app.get<{ Params: { pluginId: string; "*": string } }>("/pi-web-plugins/:pluginId/*", async (request, reply) => {
-    if (await proxyMachinePluginAsset(machines, request.params.pluginId, request.params["*"], request.url, reply)) return;
+    const assetPath = request.params["*"];
+    if (await proxyMachinePluginAsset(machines, request.params.pluginId, assetPath, request.url, reply)) return;
 
+    // Keep serving old query-revision URLs, but a revision in the path is authoritative.
+    const revisionPath = /^revisions\/(sha256:[a-f0-9]{64})\/(.+)$/u.exec(assetPath);
     return withProfileDependency(reply, async () => {
       const asset = await piWebPlugins.readAsset(
         request.params.pluginId,
-        request.params["*"],
-        new URL(request.url, "http://pi-web.local").searchParams.get("v") ?? undefined,
+        revisionPath?.[2] ?? assetPath,
+        revisionPath?.[1] ?? new URL(request.url, "http://pi-web.local").searchParams.get("v") ?? undefined,
       );
       if (asset === undefined) return reply.code(404).send({ error: "Plugin asset not found" });
       return reply.type(asset.contentType).send(asset.content);

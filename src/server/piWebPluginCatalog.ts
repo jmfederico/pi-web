@@ -619,7 +619,9 @@ async function hashPackageDirectory(
     const backendHash = state.backendHash;
     const record = (kind: string, ...values: (string | Buffer)[]) => {
       updatePackageHash(hash, kind, logicalPath, ...values);
-      if (backendHash !== undefined && (canonicalPath === undefined || !backendHash.isBrowserOnly(canonicalPath))) {
+      // Package metadata can change Node's backend resolution even when its target is public.
+      if (backendHash !== undefined
+        && (logicalPath === "package.json" || canonicalPath === undefined || !backendHash.isBrowserOnly(canonicalPath))) {
         updatePackageHash(backendHash.hash, kind, logicalPath, ...values);
       }
     };

@@ -57,8 +57,7 @@ describe("PiWebPluginService", () => {
     });
     const manifest = await service.manifest();
     const module = manifest.plugins[0]?.module;
-    expect(module).toMatch(/^\/pi-web-plugins\/info\/pi-web-plugin\.js\?v=sha256%3A[a-f\d]{64}$/u);
-    expect(new URL(module ?? "", "http://old-gateway.test/pi-web-plugins/info/").pathname).toBe("/pi-web-plugins/info/pi-web-plugin.js");
+    expect(module).toMatch(/^\/pi-web-plugins\/info\/revisions\/sha256%3A[a-f\d]{64}\/pi-web-plugin\.js\?v=sha256%3A[a-f\d]{64}$/u);
     await expect(service.plugins()).resolves.toMatchObject({ plugins: [{ module }] });
 
     const asset = await service.readAsset("info", "pi-web-plugin.js");
@@ -100,7 +99,7 @@ describe("PiWebPluginService", () => {
     const service = new PiWebPluginService({ roots: [{ path: join(tempDir, "plugins"), source: "test", scope: "local" }], packageProvider: false });
 
     const manifest = await service.manifest();
-    expect(manifest.plugins[0]?.module).toContain("/icons/public/pi-web-plugin.mjs?");
+    expect(manifest.plugins[0]?.module).toContain("/public/pi-web-plugin.mjs?");
     await expect(service.readAsset("icons", "public/pi-web-plugin.mjs")).resolves.toMatchObject({ contentType: "application/javascript; charset=utf-8" });
     const svgAsset = await service.readAsset("icons", "public/assets/icon.svg");
     expect(svgAsset?.contentType).toBe("image/svg+xml");
@@ -235,7 +234,7 @@ describe("PiWebPluginService", () => {
     expect(manifest.plugins[0]?.backendRevision).toMatch(/^sha256:[a-f\d]{64}$/u);
     const plugins = await service.plugins();
     expect(plugins.plugins[0]).toMatchObject({ id: "dual", enabled: true, machineSpecific: true });
-    expect(plugins.plugins[0]?.module).toContain("/dual/browser.js?v=");
+    expect(plugins.plugins[0]?.module).toContain("/browser.js?v=");
     expect(plugins.plugins[1]).toMatchObject({
       id: "server-only",
       source: "test",
@@ -510,7 +509,7 @@ describe("PiWebPluginService", () => {
 
     const manifest = await service.manifest();
 
-    expect(manifest.plugins[0]?.module).toMatch(/^\/pi-web-plugins\/encoded\/dist\/plugin%20file%231\.js\?v=sha256%3A[a-f\d]{64}$/u);
+    expect(manifest.plugins[0]?.module).toMatch(/^\/pi-web-plugins\/encoded\/revisions\/sha256%3A[a-f\d]{64}\/dist\/plugin%20file%231\.js\?v=sha256%3A[a-f\d]{64}$/u);
   });
 
   it("serves an immutable cached browser artifact until a new manifest revision replaces it", async () => {
@@ -623,13 +622,13 @@ describe("PiWebPluginService", () => {
     // Model a fresh metadata snapshot with the same package revision to isolate cache identity from hashing.
     currentSnapshot = narrowSnapshot;
     const narrowManifest = await service.manifest();
-    expect(narrowManifest.plugins[0]?.module).toContain("/cache-identity/public/browser.js?");
+    expect(narrowManifest.plugins[0]?.module).toContain("/public/browser.js?");
     await expect(service.readAsset("cache-identity", "private.txt")).resolves.toBeUndefined();
     await expect(service.readAsset("cache-identity", "public/browser.js")).resolves.toBeDefined();
 
     currentSnapshot = alternateSnapshot;
     const alternateManifest = await service.manifest();
-    expect(alternateManifest.plugins[0]?.module).toContain("/cache-identity/public/alternate.js?");
+    expect(alternateManifest.plugins[0]?.module).toContain("/public/alternate.js?");
     await expect(service.readAsset("cache-identity", "public/alternate.js", "sha256:stale")).resolves.toBeUndefined();
   });
 
@@ -645,7 +644,7 @@ describe("PiWebPluginService", () => {
 
     const manifest = await service.manifest();
     const moduleUrl = new URL(manifest.plugins[0]?.module ?? "", "http://pi-web.test/pi-web-plugins/manifest.json");
-    expect(moduleUrl.pathname).toBe("/pi-web-plugins/updates/pi-web-plugin.js");
+    expect(moduleUrl.pathname).toMatch(/^\/pi-web-plugins\/updates\/revisions\/sha256%3A[a-f\d]{64}\/pi-web-plugin\.js$/u);
     expect(moduleUrl.searchParams.get("v")).toMatch(/^sha256:[a-f\d]{64}$/u);
     expect(moduleUrl.searchParams.get("piWebDockerMode")).toBe("dev");
   });
@@ -666,7 +665,7 @@ describe("PiWebPluginService", () => {
     const manifest = await service.manifest();
     expect(manifest.plugins).toHaveLength(1);
     expect(manifest.plugins[0]).toMatchObject({ id: "review", source: "npm:@acme/review", scope: "user" });
-    expect(manifest.plugins[0]?.module).toMatch(/^\/pi-web-plugins\/review\/dist\/review\.js\?v=sha256%3A[a-f\d]{64}$/u);
+    expect(manifest.plugins[0]?.module).toMatch(/^\/pi-web-plugins\/review\/revisions\/sha256%3A[a-f\d]{64}\/dist\/review\.js\?v=sha256%3A[a-f\d]{64}$/u);
   });
 
   it("uses the active agent directory on every Pi package plugin discovery", async () => {

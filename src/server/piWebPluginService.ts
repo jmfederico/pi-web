@@ -308,7 +308,8 @@ function browserModuleUrl(plugin: PiWebPluginCatalogEntry): string {
 
 function revisionedBrowserModuleUrl(pluginId: string, entryPath: string, revision: string): string {
   const path = entryPath.split("/").map((segment) => encodeURIComponent(segment)).join("/");
-  return `/pi-web-plugins/${encodeURIComponent(pluginId)}/${path}?${pluginModuleQuery(pluginId, revision)}`;
+  // Relative imports and asset URLs inherit the revision directory, not the entry query.
+  return `/pi-web-plugins/${encodeURIComponent(pluginId)}/revisions/${encodeURIComponent(revision)}/${path}?${pluginModuleQuery(pluginId, revision)}`;
 }
 
 function pluginModuleQuery(pluginId: string, revision: string): string {
