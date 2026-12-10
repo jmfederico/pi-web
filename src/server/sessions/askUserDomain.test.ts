@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  ASK_USER_COMMENT_MAX_LENGTH, ASK_USER_ID_MAX_LENGTH, ASK_USER_OPTION_LIMIT, ASK_USER_OTHER_TEXT_MAX_LENGTH, ASK_USER_QUESTION_LIMIT, ASK_USER_TEXT_MAX_LENGTH,
+  ASK_USER_COMMENT_MAX_LENGTH, ASK_USER_CONTEXT_MAX_LENGTH, ASK_USER_ID_MAX_LENGTH, ASK_USER_OPTION_LIMIT, ASK_USER_OTHER_TEXT_MAX_LENGTH, ASK_USER_QUESTION_LIMIT, ASK_USER_TEXT_MAX_LENGTH,
   type AskUserQuestion,
 } from "../../shared/apiTypes.js";
 import { AskUserValidationError, createAskUserOutcome, createAskUserRequest, renderAskUserAnswersText, resolveAskUserRequest } from "./askUserDomain.js";
@@ -13,7 +13,7 @@ function question(id: string, overrides: Partial<AskUserQuestion> = {}): AskUser
 }
 
 function request(questions: AskUserQuestion[] = [question("q1"), question("q2")]) {
-  return createAskUserRequest(questions, { createAskId: () => "ask-1", now: () => new Date(askedAt) });
+  return createAskUserRequest({ questions }, { createAskId: () => "ask-1", now: () => new Date(askedAt) });
 }
 
 function resultEntry(ask: unknown, patch: Record<string, unknown> = {}) {
@@ -46,12 +46,27 @@ describe("durable ask validation", () => {
     expect(() => request(questions)).toThrow(error);
   });
 
+  it("keeps Markdown context verbatim, omits blank context, and bounds it", () => {
+    const create = (context: unknown) => createAskUserRequest({ questions: [question("q1")], context }, { createAskId: () => "ask-1", now: () => new Date(askedAt) });
+    expect(create("  **Proposal**\n- item").context).toBe("  **Proposal**\n- item");
+    expect(create(" \n ")).not.toHaveProperty("context");
+    expect(() => create(42)).toThrow("context must be a string");
+    const atLimit = "😀".repeat(ASK_USER_CONTEXT_MAX_LENGTH);
+    expect(create(atLimit).context).toBe(atLimit);
+    expect(() => create(`${atLimit}x`)).toThrow("context exceeds its length limit");
+  });
+
   it("accepts optionless questions", () => {
     expect(request([question("q1", { options: [] })]).questions[0]?.options).toEqual([]);
   });
 });
 
 describe("durable branch request resolution", () => {
+  it("resolves context with its request", () => {
+    const ask = createAskUserRequest({ questions: [question("q1")], context: "Proposal" }, { createAskId: () => "ask-1", now: () => new Date(askedAt) });
+    expect(resolveAskUserRequest([resultEntry(ask)], ask.askId).context).toBe("Proposal");
+  });
+
   it("resolves full successful result payloads, even before later replies and requests", () => {
     const ask = request();
     const laterAsk = { ...request([question("later")]), askId: "ask-2" };

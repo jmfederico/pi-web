@@ -660,7 +660,7 @@ Restart the session daemon after upgrading to activate the tool and state tracki
 
 Use **Settings → Session daemon → Allow agents to ask questions** to change `askUser` on the selected machine. An environment override makes the toggle read-only.
 
-Agents can ask questions with choices or free-text answers. You may leave questions unanswered; partial submissions are confirmed before sending. Answering or skipping resumes the agent.
+Agents can ask questions with choices or free-text answers. A form can show Markdown context above its questions, such as a proposal to approve; it renders like chat text and stays visible in closed forms. You may leave questions unanswered; partial submissions are confirmed before sending. Answering or skipping resumes the agent.
 
 Forms are saved in the conversation and survive restarts. Only the latest form in the active conversation can be open, and the same rule that clears **Needs input** closes it: answering, skipping, a later message, or an agent reply. Passive entries after the form leave it open. Earlier forms remain expandable for read-only review. Returning the conversation to a question reopens it; archived conversations remain read-only.
 

@@ -3,7 +3,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AskUserOutcome, AskUserQuestion, AskUserRequest } from "../../../shared/apiTypes";
 import { loadAskDraft, saveAskDraft } from "../askDrafts";
-import { AskUserCard, type AskUserSubmitCallback } from "./AskUserCard";
+import { html } from "lit";
+import { AskUserCard, type AskUserMarkdownRenderer, type AskUserSubmitCallback } from "./AskUserCard";
 
 afterEach(() => {
   document.body.replaceChildren();
@@ -410,6 +411,35 @@ describe("ask-user-card live form", () => {
     expect(onSubmit).toHaveBeenCalledWith("ask-1", {
       answers: [{ id: "editor", values: ["vim"] }],
     });
+  });
+});
+
+describe("ask-user-card context", () => {
+  const renderMarkdown = vi.fn<AskUserMarkdownRenderer>((markdown) => html`<div class="rendered-markdown">${markdown}</div>`);
+
+  it("renders context through the transcript Markdown renderer in open and closed forms", async () => {
+    const ask = { ...openAsk([question("approve", "Approve?", [option("yes", "Yes")])]), context: "**Task:** nightly check" };
+    const card = new AskUserCard();
+    card.renderMarkdown = renderMarkdown;
+    card.ask = ask;
+    card.open = true;
+    card.onSubmit = vi.fn<AskUserSubmitCallback>();
+    document.body.append(card);
+    await card.updateComplete;
+    expect(renderRoot(card).querySelector(".rendered-markdown")?.textContent).toBe("**Task:** nightly check");
+
+    card.open = false;
+    await card.updateComplete;
+    expect(renderRoot(card).querySelector("details .rendered-markdown")?.textContent).toBe("**Task:** nightly check");
+    expect(renderMarkdown).toHaveBeenCalledWith("**Task:** nightly check");
+  });
+
+  it("falls back to plain text without a renderer and omits the section without context", async () => {
+    const withContext = await mountOpenAsk({ ...openAsk([question("q", "Q?", [])]), context: "Line one\nLine two" });
+    expect(renderRoot(withContext).textContent).toContain("Line one\nLine two");
+    document.body.replaceChildren();
+    const withoutContext = await mountOpenAsk(openAsk([question("q", "Q?", [])]));
+    expect(renderRoot(withoutContext).querySelector(".ask-context")).toBeNull();
   });
 });
 

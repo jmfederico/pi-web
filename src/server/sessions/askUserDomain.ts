@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { Guard } from "pi-web-typebox/guard";
 import {
   ASK_USER_COMMENT_MAX_LENGTH,
+  ASK_USER_CONTEXT_MAX_LENGTH,
   ASK_USER_ID_MAX_LENGTH,
   ASK_USER_OPTION_LIMIT,
   ASK_USER_OTHER_TEXT_MAX_LENGTH,
@@ -26,13 +28,21 @@ export class AskUserValidationError extends Error {
   }
 }
 
+/** Model-authored content of one ask, before validation. */
+export interface AskUserInput {
+  questions: unknown;
+  context?: unknown;
+}
+
 /** Build the complete payload that a successful ask_user result persists. */
-export function createAskUserRequest(questions: unknown, options: AskUserRequestOptions = {}): AskUserRequest {
-  const validated = validateQuestions(questions);
+export function createAskUserRequest(input: AskUserInput, options: AskUserRequestOptions = {}): AskUserRequest {
+  const questions = validateQuestions(input.questions);
+  const context = normalizeContext(input.context);
   return {
     askId: requireId((options.createAskId ?? randomUUID)(), "askId"),
     askedAt: (options.now ?? (() => new Date()))().toISOString(),
-    questions: validated,
+    ...(context === undefined ? {} : { context }),
+    questions,
   };
 }
 
@@ -51,9 +61,11 @@ export function resolveAskUserRequest(branch: readonly unknown[], askId: string)
     const ask = isRecord(details) ? details["ask"] : undefined;
     if (!isRecord(ask) || ask["askId"] !== askId) continue;
     try {
+      const context = normalizeContext(ask["context"]);
       return {
         askId: requireId(ask["askId"], "askId"),
         askedAt: requireTimestamp(ask["askedAt"]),
+        ...(context === undefined ? {} : { context }),
         questions: validateQuestions(ask["questions"]),
       };
     } catch (error: unknown) {
@@ -205,6 +217,14 @@ function validateAnswer(question: AskUserQuestion, answer: Record<string, unknow
     ...(otherText === undefined ? {} : { otherText }),
     ...(comment === undefined || answer["otherText"] !== undefined || values.length === 0 ? {} : { comment }),
   };
+}
+
+/** Blank context is treated as omitted so a model's empty field never renders an empty section. */
+function normalizeContext(context: unknown): string | undefined {
+  if (context === undefined) return undefined;
+  if (typeof context !== "string") throw new AskUserValidationError("context must be a string");
+  if (!Guard.IsMaxLength(context, ASK_USER_CONTEXT_MAX_LENGTH)) throw new AskUserValidationError("context exceeds its length limit");
+  return context.trim() === "" ? undefined : context;
 }
 
 function normalizeComment(question: AskUserQuestion, comment: unknown): string | undefined {
