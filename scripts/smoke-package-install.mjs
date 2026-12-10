@@ -13,7 +13,7 @@ import { smokeLockedInstall } from "./smoke-locked-install.mjs";
 
 const NPM_VERSION = "12.0.1";
 // These are independently provisioned fixture hosts, never PI WEB dependencies.
-const HOST_PI_VERSIONS = ["1.3.0", "1.2.0"];
+const HOST_PI_VERSIONS = ["1.8.0", "1.3.0"];
 const MARKER = "pi-web-package-pty-ok";
 const execFileAsync = promisify(execFile);
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");

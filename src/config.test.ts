@@ -153,7 +153,7 @@ describe("installation name", () => {
 
 describe("sessionArchive config", () => {
   it("round-trips, preserves on unrelated saves, and removes the override", () => {
-    const sessionArchive = { directory: "archive-files" };
+    const sessionArchive = { directory: "archive-files", root: "shared" };
     savePiWebConfig({ sessionArchive }, testOptions());
     expect(loadPiWebConfig(testOptions()).config.sessionArchive).toEqual(sessionArchive);
     savePiWebConfig({ ...loadPiWebConfig(testOptions()).config, port: 9000 }, testOptions());
@@ -162,7 +162,7 @@ describe("sessionArchive config", () => {
     expect(loadPiWebConfig(testOptions()).config).not.toHaveProperty("sessionArchive");
   });
 
-  it.each([null, [], "archive", { unknown: true }, { directory: "" }, { directory: "   " }, { directory: 1 }, { directory: null }, { directory: "a\u0000b" }])("rejects invalid archive config %j", async (sessionArchive) => {
+  it.each([null, [], "archive", { unknown: true }, { directory: "" }, { directory: "   " }, { directory: 1 }, { directory: null }, { directory: "a\u0000b" }, { root: " " }, { root: 1 }])("rejects invalid archive config %j", async (sessionArchive) => {
     await writeFile(configPath, JSON.stringify({ sessionArchive }), "utf8");
     expect(() => loadPiWebConfig(testOptions())).toThrow("PI WEB config sessionArchive");
   });
@@ -176,6 +176,8 @@ describe("sessionArchive config", () => {
     expect(sessionArchiveDirectory({ ...env, PI_WEB_SESSION_ARCHIVE_DIR: "" }, config, tempDir)).toBe(join(tempDir, "configured"));
     expect(sessionArchiveDirectory({}, { sessionArchive: { directory: tempDir } }, resolve(tempDir, "other"))).toBe(tempDir);
     expect(sessionArchiveDirectory(env, { sessionArchive: {} }, tempDir)).toBe(join(tempDir, "state", "archived-sessions"));
+    expect(sessionArchiveDirectory(env, { sessionArchive: { root: "shared" } }, tempDir)).toBe(join(tempDir, "shared", "archived-sessions"));
+    expect(sessionArchiveDirectory(env, { sessionArchive: { root: "shared", directory: "configured" } }, tempDir)).toBe(join(tempDir, "configured"));
   });
 });
 
@@ -821,9 +823,11 @@ describe("environment setting resolution", () => {
     expect(applyPiWebConfigEnv({}, { PI_WEB_ALLOWED_HOSTS: "true" }).allowedHosts).toBe(true);
     expect(applyPiWebConfigEnv({}, { PORT: "9001" }).port).toBe(9001);
     expect(piWebConfigEnforcedSettings({ PORT: "9001", PI_WEB_PORT: "9002" })).toEqual({ "/port": "PI_WEB_PORT" });
-    const env = { PI_WEB_SESSION_ARCHIVE: '{"directory":"json"}', PI_WEB_SESSION_ARCHIVE_DIR: "legacy" };
-    expect(applyPiWebConfigEnv({}, env).sessionArchive).toEqual({ directory: "legacy" });
-    expect(piWebConfigEnforcedSettings(env)).toEqual({ "/sessionArchive/directory": "PI_WEB_SESSION_ARCHIVE_DIR" });
+    const env = { PI_WEB_SESSION_ARCHIVE: '{"root":"shared","directory":"json"}', PI_WEB_SESSION_ARCHIVE_DIR: "legacy" };
+    expect(applyPiWebConfigEnv({ sessionArchive: { root: "saved" } }, env).sessionArchive).toEqual({ root: "shared", directory: "legacy" });
+    expect(piWebConfigEnforcedSettings(env)).toEqual({
+      "/sessionArchive/root": "PI_WEB_SESSION_ARCHIVE", "/sessionArchive/directory": "PI_WEB_SESSION_ARCHIVE_DIR",
+    });
   });
 
   it.each([

@@ -29,7 +29,7 @@ export const chatStyles = css`
   .msg.tool-execution-shell, .msg.ask-user-record-shell { padding: 0; border: 0; background: transparent; color: var(--pi-text); }
   .msg.ask-user-record-shell ask-user-card { margin: 0 auto; }
   .msg.system, .group-msg.system { --ui-transcript-bg: var(--pi-chat-system-bg, color-mix(in srgb, var(--pi-surface) 40%, var(--pi-bg))); color: var(--pi-text); }
-  .msg.system { --message-frame-header-padding: 8px 12px; --message-frame-meta-padding: 6px 12px; padding: 0; border-inline-start: 3px solid var(--pi-border); }
+  .msg.system { --message-frame-header-padding: 8px 12px; padding: 0; border-inline-start: 3px solid var(--pi-border); }
   .system > .message-frame-content > .message-frame-header { margin-bottom: 0; }
   .system > .message-frame-content > .message-frame-header > .label { color: var(--pi-text-secondary); font-weight: 600; }
   .msg.system > .message-frame-content > .message-frame-body { padding: 0 12px 12px; }
@@ -52,7 +52,7 @@ export const chatStyles = css`
   .image-output-sources { margin-top: 4px; }
   .image-output-source { padding: 4px 12px; }
   .image-output-source + .image-output-source { border-top: 1px solid var(--pi-border-muted); }
-  .group-msg { --message-frame-header-padding: 8px 12px; --message-frame-meta-padding: 6px 12px; display: flow-root; max-width: 100%; min-width: 0; padding: 0; color: var(--pi-text); overflow: visible; }
+  .group-msg { --message-frame-header-padding: 8px 12px; display: flow-root; max-width: 100%; min-width: 0; padding: 0; color: var(--pi-text); overflow: visible; }
   .history-boundary { position: relative; z-index: 5; display: grid; gap: 3px; justify-items: center; margin: 0 0 14px; color: var(--pi-muted); font-size: 12px; text-align: center; }
   .history-load-button { color: var(--pi-text-secondary); }
   .queued-messages { --ui-transcript-bg: color-mix(in srgb, var(--pi-warning) 5%, var(--pi-bg)); max-width: 100%; min-width: 0; display: grid; gap: 8px; margin: 0; padding: 12px 16px; color: var(--pi-text); overflow: hidden; }
@@ -75,20 +75,20 @@ export const chatStyles = css`
   .session-activity strong { color: var(--pi-purple); }
   .session-activity span, .session-activity small { color: var(--pi-muted); }
   .history-boundary small { color: var(--pi-dim); }
-  .msg.conversation-layout { --message-frame-meta-padding: 6px 12px; padding: 0; }
+  .msg.conversation-layout { padding: 0; }
   .conversation-body { padding: 12px; }
   .msg-actions { display: contents; }
-  .msg-actions-strip { display: flex; flex-wrap: nowrap; width: max-content; background: var(--ui-transcript-bg, var(--pi-bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pi-text) 12%, transparent); }
+  .msg-actions-panel { display: flex; flex-wrap: wrap; align-items: center; background: var(--ui-transcript-bg, var(--pi-bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pi-text) 12%, transparent); }
+  .msg-actions-strip { display: flex; flex: 0 0 auto; width: max-content; margin-inline-start: auto; }
   pi-message-actions-menu[open] { background: var(--ui-transcript-bg, var(--pi-bg)); }
   .msg-actions-strip .ui-button { flex: 0 0 auto; white-space: nowrap; }
   .msg-actions [role="alert"] { max-width: 240px; padding: 4px 10px; color: var(--pi-danger); }
   .msg-fork-icon { font-size: 14px; }
-  .msg-info-icon { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   pi-message-actions-menu { flex: 0 0 auto; }
   .label { display: block; color: var(--pi-muted); font-size: 12px; font-weight: 400; }
   .msg-header .label { min-width: 0; margin: 0; overflow-wrap: anywhere; }
-  .msg-actions-strip .ui-button:hover:not(:disabled), .msg-meta[aria-expanded="true"] { background: color-mix(in srgb, var(--pi-text) 8%, transparent); color: var(--pi-text); }
-  .msg-meta-details { clear: both; min-width: 0; color: var(--pi-muted); font: 12px/18px var(--pi-font, system-ui, sans-serif); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+  .msg-actions-strip .ui-button:hover:not(:disabled) { background: color-mix(in srgb, var(--pi-text) 8%, transparent); color: var(--pi-text); }
+  .msg-meta-details { padding: 5px 12px; color: var(--pi-muted); font: 12px/18px var(--pi-font, system-ui, sans-serif); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
   formatted-text.part { display: block; }
   formatted-text.part, .queued-message formatted-text { text-align: start; unicode-bidi: plaintext; }
   .part { max-width: 100%; min-width: 0; box-sizing: border-box; overflow: visible; overflow-wrap: anywhere; }

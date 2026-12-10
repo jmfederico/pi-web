@@ -177,11 +177,16 @@ export function piWebDataDir(env: NodeJS.ProcessEnv = process.env, cwd = process
   return resolve(cwd, configured);
 }
 
-/** Resolve new archive destinations without changing the archive index location. */
+export function sessionArchiveRoot(config: Pick<PiWebConfig, "sessionArchive">, cwd = process.cwd()): string | undefined {
+  const root = config.sessionArchive?.root;
+  return root === undefined ? undefined : resolve(cwd, root);
+}
+
+/** Resolve the destination for new archived transcripts. */
 export function sessionArchiveDirectory(env: NodeJS.ProcessEnv = process.env, config: Pick<PiWebConfig, "sessionArchive"> = {}, cwd = process.cwd()): string {
   const fromEnv = env["PI_WEB_SESSION_ARCHIVE_DIR"];
   const configured = fromEnv !== undefined && fromEnv !== "" ? fromEnv : config.sessionArchive?.directory;
-  return configured === undefined ? join(piWebDataDir(env, cwd), "archived-sessions") : resolve(cwd, configured);
+  return configured === undefined ? join(sessionArchiveRoot(config, cwd) ?? piWebDataDir(env, cwd), "archived-sessions") : resolve(cwd, configured);
 }
 
 export function piWebConfigPath(env: NodeJS.ProcessEnv = process.env, cwd = process.cwd()): string {
@@ -434,12 +439,16 @@ export function parsePiWebConfig(value: Record<string, unknown>, path = "request
 export function parseSessionArchiveConfig(value: unknown, path: string): NonNullable<PiWebConfigValues["sessionArchive"]> {
   if (!isRecord(value)) throw new Error(`PI WEB config sessionArchive must be an object: ${path}`);
   requireNamespaceKeys(value, "sessionArchive", path);
-  const directory = value["directory"];
-  if (directory === undefined) return {};
-  if (typeof directory !== "string" || directory.trim() === "" || directory.includes("\u0000")) {
-    throw new Error(`PI WEB config sessionArchive.directory must be a non-empty path: ${path}`);
+  const result: NonNullable<PiWebConfigValues["sessionArchive"]> = {};
+  for (const key of ["directory", "root"] as const) {
+    const entry = value[key];
+    if (entry === undefined) continue;
+    if (typeof entry !== "string" || entry.trim() === "" || entry.includes("\u0000")) {
+      throw new Error(`PI WEB config sessionArchive.${key} must be a non-empty path: ${path}`);
+    }
+    result[key] = entry;
   }
-  return { directory };
+  return result;
 }
 
 function parseMaxUploadBytes(value: unknown, key: string, path = "environment"): number {

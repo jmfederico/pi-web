@@ -27,7 +27,6 @@ export default {
   groupLabel: message<{ live: string }>("{live, select, yes {live events} other {events}}", "Activity group heading, independent of disclosure state"),
   groupSummary: message<{ kind: string; count: number; roles: string }>("{kind, select, compaction {{count, plural, one {# history compaction summary} other {# history compaction summaries}}} branch {{count, plural, one {# branch summary} other {# branch summaries}}} other {{count, plural, one {# event} other {# events}} · {roles}}}", "Activity group summary; roles is a locale-formatted list of role counts"),
   roleCount: message<{ role: string; count: number }>("{role, select, user {{count, number} user} assistant {{count, number} assistant} tool {{count, number} tool} system {{count, number} system} bash {{count, number} shell} other {{count, number} skill}}", "Count of events of one role in an activity group"),
-  information: message("Message information", "Show metadata for this message"),
   actions: message("Message actions", "Message action menu and action toolbar accessible name"),
   noMetadata: message("No Pi message metadata available", "Fallback for a message with no valid timestamp, model or thinking level"),
   thinking: message("Thinking", "Disclosure of raw model thinking text"),

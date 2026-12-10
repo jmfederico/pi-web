@@ -35,7 +35,7 @@ For each schema-declared setting, the highest-priority supplied value replaces t
 
 Approved namespaces:
 
-- Static containers: `uploads.defaultFolder`, `attachments.defaultFolder`, `sessionArchive.directory`, `pathAccess.allowedPaths`, and `defaultLocalization.language`, `.formatLocale`, `.timeZone`, `.hourCycle`. Keep the existing object representations and scopes. Empty project `uploads`/`attachments` objects preserve inherited folder defaults.
+- Static containers: `uploads.defaultFolder`, `attachments.defaultFolder`, `sessionArchive.directory`, `sessionArchive.root`, `pathAccess.allowedPaths`, and `defaultLocalization.language`, `.formatLocale`, `.timeZone`, `.hourCycle`. Keep the existing object representations and scopes. Empty project `uploads`/`attachments` objects preserve inherited folder defaults.
 - Plugins: plugin IDs coexist; each plugin's `enabled` and each top-level plugin-specific setting resolve independently. An individual plugin setting's object/array value replaces completely. No recursive merging inside it. Preserve required-plugin and project-enablement constraints.
 
 `sessionNaming` is retired from the core schema and API. The file loader alone recognizes old values to migrate them into the removable naming package's profile config. Publish the package file before removing the writable legacy key; preserve existing package files, unrelated config, symlinks, and permissions. Never edit deployment defaults. Log migration errors and retain source data for retry without blocking startup. The package alone consumes its environment override and subsequent tuning.

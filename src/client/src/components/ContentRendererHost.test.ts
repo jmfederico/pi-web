@@ -35,6 +35,21 @@ function setDetailsOpen(details: HTMLDetailsElement, open: boolean): void {
   details.open = open;
 }
 
+class LayoutPendingPreview extends HTMLElement {
+  connectedCallback(): void {
+    queueMicrotask(() => {
+      if (this.isConnected) this.dispatchEvent(new CustomEvent("content-layout-pending", { bubbles: true, composed: true }));
+    });
+  }
+}
+if (customElements.get("layout-pending-preview") === undefined) customElements.define("layout-pending-preview", LayoutPendingPreview);
+
+function contentElement(host: ContentRendererHost): HTMLElement {
+  const content = host.renderRoot.querySelector("#content");
+  if (!(content instanceof HTMLElement)) throw new Error("Missing content");
+  return content;
+}
+
 function button(host: ContentRendererHost, label: string): HTMLButtonElement {
   const found = [...host.renderRoot.querySelectorAll("button")].find((item) => item.getAttribute("aria-label") === label || item.textContent.trim() === label);
   if (found === undefined) throw new Error(`Missing ${label} button`);
@@ -484,6 +499,75 @@ describe("content renderer disclosure lifecycle", () => {
     setDetailsOpen(inner, false);
     await settleDeferredContent(host);
     expect(draw.mock.calls[1]?.[0].signal.aborted).toBe(true);
+  });
+
+  it("keeps the outgoing body height until an async preview settles, then releases it", async () => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return new DOMRect(0, 0, 0, this.id === "content" ? 240 : 0);
+    });
+    const host = hostWith([
+      { id: "highlighted", label: "Highlighted", renderer: { id: "highlighted", title: "Highlighted", renderMode: "automatic", render: () => html`<b>Highlighted source</b>` } },
+      { id: "diagram", label: "Diagram", renderer: { id: "diagram", title: "Diagram", render: () => html`<layout-pending-preview></layout-pending-preview>` } },
+    ]);
+    document.body.append(host);
+    await settleDeferredContent(host);
+    const content = () => {
+      const element = host.renderRoot.querySelector("#content");
+      if (!(element instanceof HTMLElement)) throw new Error("Missing content");
+      return element;
+    };
+    expect(content().style.minHeight).toBe("");
+
+    button(host, "Raw").click();
+    await host.updateComplete;
+    expect(content().style.minHeight).toBe("240px");
+    await settleDeferredContent(host);
+    expect(content().style.minHeight).toBe("");
+    expect(host.renderRoot.querySelector("pre")).not.toBeNull();
+
+    button(host, "Diagram").click();
+    await settleDeferredContent(host);
+    expect(content().style.minHeight).toBe("240px");
+    expect(content().querySelector("layout-pending-preview")).not.toBeNull();
+
+    content().querySelector("layout-pending-preview")?.dispatchEvent(new CustomEvent("content-layout-settled", { bubbles: true, composed: true }));
+    await host.updateComplete;
+    expect(content().style.minHeight).toBe("");
+    expect(content().querySelector("layout-pending-preview")).not.toBeNull();
+  });
+
+  it("drops a pending height hold when the async preview fails or the reader leaves it", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return new DOMRect(0, 0, 0, this.id === "content" ? 180 : 0);
+    });
+    const host = hostWith([
+      { id: "highlighted", label: "Highlighted", renderer: { id: "highlighted", renderMode: "automatic", render: () => html`<b>Highlighted source</b>` } },
+      { id: "diagram", label: "Diagram", renderer: { id: "diagram", render: (input) => {
+        queueMicrotask(() => { input.fail(new Error("diagram failed")); });
+        return html`<layout-pending-preview></layout-pending-preview>`;
+      } } },
+    ]);
+    document.body.append(host);
+    await settleDeferredContent(host);
+    button(host, "Diagram").click();
+    await settleDeferredContent(host);
+    expect(contentElement(host).style.minHeight).toBe("");
+    expect(host.renderRoot.textContent).toContain("Preview failed");
+
+    const staying = hostWith([
+      { id: "highlighted", label: "Highlighted", renderer: { id: "highlighted", renderMode: "automatic", render: () => html`<b>Highlighted source</b>` } },
+      { id: "diagram", label: "Diagram", renderer: { id: "diagram", render: () => html`<layout-pending-preview></layout-pending-preview>` } },
+    ]);
+    document.body.append(staying);
+    await settleDeferredContent(staying);
+    button(staying, "Diagram").click();
+    await settleDeferredContent(staying);
+    expect(contentElement(staying).style.minHeight).toBe("180px");
+    button(staying, "Raw").click();
+    await settleDeferredContent(staying);
+    expect(contentElement(staying).style.minHeight).toBe("");
+    expect(staying.renderRoot.querySelector("pre")?.textContent).toBe("source");
   });
 
   it("cancels on detach, removes old listeners, and collects new ancestors on reconnect", async () => {

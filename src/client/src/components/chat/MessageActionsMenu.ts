@@ -21,13 +21,12 @@ export class MessageActionsMenu extends LitElement {
   @state() private expanded = false;
   readonly popup = new AnchoredPopupController(this, () => this.expanded ? {
     anchor: this.trigger, panel: this.panel,
-    onClose: () => { this.expanded = false; this.removeAttribute("open"); },
+    onClose: () => { this.setExpanded(false); },
     options: { placement: "inline-start-end", padding: 8 },
   } : undefined);
 
   override disconnectedCallback() {
-    this.expanded = false;
-    this.removeAttribute("open");
+    this.setExpanded(false);
     if (this.hasUpdated) this.trigger.setAttribute("aria-expanded", "false");
     super.disconnectedCallback();
   }
@@ -38,16 +37,18 @@ export class MessageActionsMenu extends LitElement {
     this.trigger.focus();
   }
 
-  private toggle() {
-    this.expanded = !this.expanded;
-    this.toggleAttribute("open", this.expanded);
+  private setExpanded(open: boolean) {
+    if (this.expanded === open) return;
+    this.expanded = open;
+    this.toggleAttribute("open", open);
   }
 
   override render() {
+    // The native invoker participates in light dismissal; the controller owns opening.
     return html`
       <button type="button" class="ui-button ui-button--small ui-button--icon ui-popup-trigger"
-        aria-label=${messages.t("actions")} aria-expanded=${String(this.expanded)} aria-controls="actions"
-        @click=${() => { this.toggle(); }}><span aria-hidden="true">⋯</span></button>
+        aria-label=${messages.t("actions")} aria-expanded=${String(this.expanded)} aria-controls="actions" popovertarget="actions"
+        @click=${(event: MouseEvent) => { event.preventDefault(); this.setExpanded(!this.expanded); }}><span aria-hidden="true">⋯</span></button>
       <div id="actions" class="ui-popup-panel" data-ui-context="message-actions" popover="auto"><slot></slot></div>
     `;
   }

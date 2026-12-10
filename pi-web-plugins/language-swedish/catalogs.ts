@@ -299,7 +299,6 @@ const catalogs: Record<string, Record<string, string>> = {
     "groupLabel": "{live, select, yes {direkthändelser} other {händelser}}",
     "groupSummary": "{kind, select, compaction {{count, plural, one {# sammanfattning av historikkomprimering} other {# sammanfattningar av historikkomprimering}}} branch {{count, plural, one {# grensammanfattning} other {# grensammanfattningar}}} other {{count, plural, one {# händelse} other {# händelser}} · {roles}}}",
     "roleCount": "{role, select, user {{count, plural, one {# användarmeddelande} other {# användarmeddelanden}}} assistant {{count, plural, one {# assistentmeddelande} other {# assistentmeddelanden}}} tool {{count, plural, one {# verktygsresultat} other {# verktygsresultat}}} system {{count, plural, one {# systemmeddelande} other {# systemmeddelanden}}} bash {{count, plural, one {# skalkommando} other {# skalkommandon}}} other {{count, plural, one {# färdighetsanrop} other {# färdighetsanrop}}}}",
-    "information": "Meddelandeinformation",
     "actions": "Meddelandeåtgärder",
     "noMetadata": "Inga Pi-metadata för meddelandet",
     "thinking": "Resonemang",

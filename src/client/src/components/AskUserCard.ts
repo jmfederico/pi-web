@@ -42,6 +42,8 @@ export function askUserOutcomeSummary(outcome: AskUserOutcome): string {
 }
 
 export type AskUserSubmitCallback = (askId: string, submission: AskUserSubmission) => void | Promise<void>;
+/** Renders ask context Markdown the same way the surrounding transcript renders message text. */
+export type AskUserMarkdownRenderer = (markdown: string) => TemplateResult;
 
 interface DisplayedRecordAnswer {
   values: string[];
@@ -74,6 +76,8 @@ export class AskUserCard extends LitElement {
   @property({ attribute: false }) draftSessionId = "";
   @property({ attribute: false }) onSubmit: AskUserSubmitCallback | undefined;
   @property({ attribute: false }) onActionsChange: QuestionActionsCallback | undefined;
+  /** Without a renderer, context is shown as preformatted plain text. */
+  @property({ attribute: false }) renderMarkdown: AskUserMarkdownRenderer | undefined;
   private editVersion = 0;
   private focusPartialAction = false;
   private readonly focusConfirmation = (element: Element | undefined): void => {
@@ -127,6 +131,7 @@ export class AskUserCard extends LitElement {
             ${askUserMessages.t("progress", { answered: count, total: ask.questions.length })}
           </span>
         </header>
+        ${this.renderContext(ask)}
         <form class="ask-form" @submit=${(event: SubmitEvent) => { this.handleSubmit(event, ask); }}>
           <div class="questions">
             ${ask.questions.map((question, index) => this.renderQuestion(ask, question, index))}
@@ -259,6 +264,7 @@ export class AskUserCard extends LitElement {
       <details class="ui-transcript-surface card closed-card">
         <summary class="ui-transcript-disclosure ui-transcript-card-header card-header"><h2>${askUserMessages.t("questions")}</h2><span class="ui-transcript-card-status header-status">${askUserMessages.t("closed", { total: ask.questions.length })}</span></summary>
         ${this.outcomes.map((outcome) => html`<p class="record-summary">${askUserOutcomeSummary(outcome)}</p>`)}
+        ${this.renderContext(ask)}
         <div class="record-questions">
           ${ask.questions.map((question, index) => html`
             <section class="record-question" aria-labelledby=${this.recordQuestionHeadingId(index)}>
@@ -276,6 +282,13 @@ export class AskUserCard extends LitElement {
         </div>
       </details>
     `;
+  }
+
+  private renderContext(ask: AskUserRequest): TemplateResult | null {
+    if (ask.context === undefined) return null;
+    return html`<div class="ask-context">${this.renderMarkdown === undefined
+      ? html`<p class="ask-context-plain" dir="auto">${ask.context}</p>`
+      : this.renderMarkdown(ask.context)}</div>`;
   }
 
   private renderOfferedOptions(question: AskUserQuestion): TemplateResult {
@@ -543,6 +556,13 @@ export class AskUserCard extends LitElement {
       text-transform: uppercase;
     }
     .questions { display: grid; padding-top: 8px; }
+    .ask-context {
+      min-width: 0;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--pi-border-muted);
+      overflow-wrap: anywhere;
+    }
+    .ask-context-plain { margin: 0; white-space: pre-wrap; }
     fieldset.question {
       min-width: 0;
       margin: 0;
@@ -624,6 +644,7 @@ export class AskUserCard extends LitElement {
       fieldset.question { padding: 0 12px 14px; }
       .record-question { padding: 14px 12px; }
       .record-summary { padding-inline: 12px; }
+      .ask-context { padding-inline: 12px; }
     }
   `];
 }

@@ -44,6 +44,39 @@ describe("Mermaid preview", () => {
     ]));
   });
 
+  it("asks the host to hold layout until the diagram image is committed", async () => {
+    const events: string[] = [];
+    const pending = deferred();
+    const element = new MermaidPreview();
+    element.addEventListener("content-layout-pending", () => { events.push("pending"); });
+    element.addEventListener("content-layout-settled", () => { events.push("settled"); });
+    element.content = createMermaidContent(createPluginLocalization(new LocalizationService(), "mermaid", "mermaid", new AbortController().signal));
+    element.engine = { render: () => pending.promise };
+    element.input = { text: "graph TD; A-->B", signal: new AbortController().signal, fail: vi.fn() };
+    document.body.append(element);
+    await element.updateComplete;
+    expect(events).toEqual(["pending"]);
+    expect(element.shadowRoot?.querySelector('[role="status"]')).not.toBeNull();
+
+    pending.resolve({ svg, width: 300, height: 120 });
+    await vi.waitFor(() => { expect(events).toEqual(["pending", "settled"]); });
+    expect(image(element)).not.toBeNull();
+
+    const controller = new AbortController();
+    const aborted = new MermaidPreview();
+    const abortedEvents: string[] = [];
+    aborted.addEventListener("content-layout-pending", () => { abortedEvents.push("pending"); });
+    aborted.addEventListener("content-layout-settled", () => { abortedEvents.push("settled"); });
+    aborted.content = element.content;
+    aborted.engine = { render: () => new Promise(() => undefined) };
+    aborted.input = { text: "graph TD; C", signal: controller.signal, fail: vi.fn() };
+    document.body.append(aborted);
+    await aborted.updateComplete;
+    controller.abort();
+    await aborted.updateComplete;
+    expect(abortedEvents).toEqual(["pending"]);
+  });
+
   it("shows the shared engine's output as a script-free image that reserves its size", async () => {
     const pending = deferred();
     const render = vi.fn<MermaidRenderer["render"]>(() => pending.promise);

@@ -1,7 +1,7 @@
 import { stylesheetIntegrationCapability } from "../plugins/styles";
 import { localization, LocalizationController } from "../localization/browser";
 import definitions from "./contentRenderer.messages";
-import { LitElement, css, html, type PropertyValues, type TemplateResult } from "lit";
+import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import type { ContentRendererContribution } from "../../../plugin-api";
@@ -58,6 +58,10 @@ export class ContentRendererHost extends LitElement {
   private preview: TemplateResult | undefined;
   private previewScheduled = false;
   private displayedPreview: TemplateResult | undefined;
+  /** Outgoing body height, held so a shorter loading view cannot clamp transcript scroll. */
+  private reservedContentHeight: number | undefined;
+  private reservationPending = false;
+  private reservationEpoch = 0;
   private readonly enhancement = new VisibleContentController(this, () => {
     // Scrolling offscreen keeps a started preview: swapping back to source
     // changes its height, which can move it into view again and loop.
@@ -98,6 +102,75 @@ export class ContentRendererHost extends LitElement {
       this.activateSelected = false;
     }
     if (this.externalControls) this.manuallyActivated = this.allowManualPreview;
+    this.preserveContentHeight();
+  }
+
+  /** True when the next render shows source instead of a preview body. */
+  private get showingSource(): boolean {
+    return !this.previewActive || this.preview === undefined || this.failure !== undefined;
+  }
+
+  /** Source is on screen only while the selected preview element is still being created. */
+  private get previewStarting(): boolean {
+    return this.previewActive && this.preview === undefined && this.failure === undefined;
+  }
+
+  /**
+   * Keep the current body height across a view change. Highlighted source is
+   * replaced by a one-line diagram status before the image exists; that
+   * collapse clamps scroll and leaves the reader higher in the transcript.
+   * Async previews hold the reservation with content-layout-pending until
+   * content-layout-settled. Synchronous views release on the next frame.
+   */
+  private preserveContentHeight(): void {
+    if (!this.hasUpdated) return;
+    const content = this.renderRoot.querySelector("#content");
+    if (!(content instanceof HTMLElement)) return;
+    const domIsSource = content.querySelector(".preview") === null;
+    if (domIsSource === this.showingSource) return;
+    // The highlighted view is briefly replaced by source before the diagram
+    // element exists. Keep the first measurement so that intermediate source
+    // cannot change the reserved height.
+    this.reservationPending = false;
+    this.reservationEpoch += 1;
+    if (this.reservedContentHeight !== undefined) return;
+    const height = Math.ceil(content.getBoundingClientRect().height);
+    if (height <= 0) return;
+    this.reservedContentHeight = height;
+  }
+
+  private releaseReservedContent(): void {
+    this.reservationEpoch += 1;
+    this.reservationPending = false;
+    if (this.reservedContentHeight === undefined) return;
+    this.reservedContentHeight = undefined;
+    this.requestUpdate();
+  }
+
+  private reservationEventCurrent(event: Event): boolean {
+    const content = this.renderRoot.querySelector("#content");
+    return event.target instanceof Node && content?.contains(event.target) === true;
+  }
+
+  private holdReservedContent(event: Event): void {
+    if (this.reservedContentHeight === undefined || !this.reservationEventCurrent(event)) return;
+    event.stopPropagation();
+    this.reservationPending = true;
+  }
+
+  private settleReservedContent(event: Event): void {
+    if (this.reservedContentHeight === undefined || !this.reservationEventCurrent(event)) return;
+    event.stopPropagation();
+    this.releaseReservedContent();
+  }
+
+  private armContentReservationRelease(): void {
+    if (this.reservedContentHeight === undefined || this.reservationPending || this.previewStarting) return;
+    const epoch = this.reservationEpoch;
+    requestAnimationFrame(() => {
+      if (this.reservationEpoch !== epoch || this.reservationPending || this.previewStarting) return;
+      this.releaseReservedContent();
+    });
   }
 
   override disconnectedCallback(): void {
@@ -105,6 +178,9 @@ export class ContentRendererHost extends LitElement {
     this.restoreIntent = true;
     this.manuallyActivated = false;
     this.cancelPreview();
+    this.reservationEpoch += 1;
+    this.reservationPending = false;
+    this.reservedContentHeight = undefined;
   }
 
   override connectedCallback(): void {
@@ -199,6 +275,7 @@ export class ContentRendererHost extends LitElement {
         if (this.isConnected) this.dispatchEvent(new CustomEvent("content-layout-changed", { bubbles: true, composed: true }));
       });
     }
+    this.armContentReservationRelease();
     if (!this.previewActive) {
       this.cancelPreview();
       return;
@@ -217,8 +294,9 @@ export class ContentRendererHost extends LitElement {
     const preview = this.previewActive ? this.preview : undefined;
     const diagnostic = this.failure;
     const copyLabel = messages.t(copyMessage[this.copyStatus]);
-    const showingRaw = preview === undefined || diagnostic !== undefined;
+    const showingRaw = this.showingSource;
     const sourceClass = this.codeBlocks?.overflow === "wrap" ? "source-wrap" : "source-scroll";
+    const reserved = this.reservedContentHeight;
     return html`<div class=${this.externalControls ? "" : "code-block-frame"}>
       ${this.externalControls ? null : html`<div class="controls code-block-header" role="group" aria-label=${messages.t("controls")}>
         <div class="views" data-ui-context="content-views">
@@ -234,7 +312,8 @@ export class ContentRendererHost extends LitElement {
           <span class="sr-only" role="status">${this.copyStatus === "idle" ? "" : copyLabel}</span>
         `}
       </div>`}
-      <div id="content">
+      <div id="content" style=${reserved === undefined ? nothing : `box-sizing:border-box;min-height:${String(reserved)}px`}
+        @content-layout-pending=${(event: Event) => { this.holdReservedContent(event); }} @content-layout-settled=${(event: Event) => { this.settleReservedContent(event); }}>
         ${diagnostic === undefined ? null : html`<p role="status">${messages.t(diagnostic)}</p>`}
         ${showingRaw
           ? this.codeBlocks?.presentation === "plain"

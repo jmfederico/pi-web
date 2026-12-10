@@ -1,4 +1,3 @@
-import { localization } from "../localization/browser";
 import { describe, expect, it } from "vitest";
 import type { QueuedSessionMessage, SessionStatus, SessionWarning } from "../api";
 import {
@@ -85,7 +84,7 @@ describe("chatMessageMetadataLabel", () => {
       role: "assistant",
       parts: [],
       meta: { timestamp, model: { provider: "provider", id: "model" } },
-    })).toBe(localization.list([formattedTimestamp, "provider/model"]));
+    })).toBe(`${formattedTimestamp} · provider/model`);
   });
 
   it("appends the thinking level after the model when present", () => {
@@ -96,7 +95,7 @@ describe("chatMessageMetadataLabel", () => {
       role: "assistant",
       parts: [],
       meta: { timestamp, model: { provider: "provider", id: "model" }, thinkingLevel: "high" },
-    })).toBe(localization.list([formattedTimestamp, "provider/model", "high"]));
+    })).toBe(`${formattedTimestamp} · provider/model · high`);
   });
 });
 

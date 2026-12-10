@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { PiSessionService, type PiAgentSession } from "./piSessionService.js";
 import type { SpawnTargetDecision } from "./spawnTargetResolver.js";
-import { CapturingSessionEventHub, fakeRuntime, fakeSessionManager, runtimeCreator, sessionGateway, testModel, testModelRuntime, type RuntimeCreator } from "./piSessionService.testSupport.js";
+import { CapturingSessionEventHub, fakeRuntime, fakeSessionManager, runtimeCreator, sessionGateway, TEST_MODEL_ID, TEST_MODEL_PROVIDER, testModel, testModelRuntime, type RuntimeCreator } from "./piSessionService.testSupport.js";
 
 const TEST_AGENT_DIR = "/tmp/pi-web-test-agent";
-const TEST_MODEL_SPEC = "anthropic/claude-sonnet-4-5-20250929";
+const TEST_MODEL_SPEC = `${TEST_MODEL_PROVIDER}/${TEST_MODEL_ID}`;
 
 describe("PiSessionService", () => {
   describe("spawnSession", () => {
@@ -211,7 +211,7 @@ describe("PiSessionService", () => {
 
         const result = await service.spawnSession({ spawningCwd: "/workspace", spawningSessionId: "spawner-1", prompt: "go", cwd: "/workspace-feature", modelSpec: TEST_MODEL_SPEC });
 
-        expect(initialModels[1]).toMatchObject({ provider: "anthropic", id: "claude-sonnet-4-5-20250929" });
+        expect(initialModels[1]).toMatchObject({ provider: TEST_MODEL_PROVIDER, id: TEST_MODEL_ID });
         expect(result).toEqual({ sessionId: "spawned-2", cwd: "/workspace-feature", model: TEST_MODEL_SPEC });
         await service.dispose();
       });

@@ -14,7 +14,7 @@ import { CapturingSessionEventHub, createTestModelRuntime, emptyArchiveStore, fa
 
 const SESSION_ID = "ask-session";
 const questions = [{ id: "db", question: "Which database?", options: [{ value: "pg", label: "Postgres" }] }];
-const ask = createAskUserRequest(questions, { createAskId: () => "ask-1", now: () => new Date("2026-02-01T10:00:00.000Z") });
+const ask = createAskUserRequest({ questions }, { createAskId: () => "ask-1", now: () => new Date("2026-02-01T10:00:00.000Z") });
 
 function appendRequest(manager: SessionManager, request: AskUserRequest = ask) {
   return manager.appendMessage({

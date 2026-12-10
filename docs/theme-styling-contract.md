@@ -27,8 +27,10 @@ Inside `:host(chat-view)`, these hooks identify ordinary user and assistant mess
 | `.chat-message-content` | Direct child containing the header and body; positioned relative by default |
 | `.chat-message-header` | Header inside the content wrapper; contains the accessible speaker label and message actions |
 | `.chat-message-body` | Body inside the content wrapper; contains message parts |
-| `.chat-message-meta` | Metadata region immediately after the content wrapper; native `hidden` tracks whether it is open |
+| `.chat-message-meta` | Metadata before the buttons in the message actions popover, visible only while the popover is open |
 | `.chat-message-content::before` | Reserved for an optional theme-owned decorative speaker cue; unused by the base theme |
+
+Themes that used `.chat-message-content + .chat-message-meta` should target `.chat-message .chat-message-meta` instead; the hook now lives inside the message actions popover.
 
 Activity groups, tool-image bundles, tools, and system notices are not conversation bubbles and do not expose `.chat-message`. Do not infer these roles from colours or use the older internal `.user`, `.assistant`, or `.conversation-*` classes as the compatibility boundary.
 

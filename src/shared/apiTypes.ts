@@ -222,7 +222,7 @@ export interface PiWebConfigValues {
   /** Machine default parent folder for new Git worktrees. */
   defaultWorktreeFolder?: string;
   /** Destination for newly archived transcripts; the index remains in the PI WEB data directory. */
-  sessionArchive?: { directory?: string };
+  sessionArchive?: { directory?: string; root?: string };
   /** When true, LLMs can start new sessions via the spawn_session tool. */
   spawnSessions?: boolean;
   /** When true, LLMs can send messages to other sessions. On by default; independent of spawning. */
@@ -857,6 +857,8 @@ export const ASK_USER_OPTION_LIMIT = 12;
 export const ASK_USER_ID_MAX_LENGTH = 128;
 /** Length bound for model-authored prose: questions, details, and option labels. */
 export const ASK_USER_TEXT_MAX_LENGTH = 1_000;
+/** Review Markdown limit in Unicode code points; fits a scheduled task's 48 KiB prompt and definition metadata. */
+export const ASK_USER_CONTEXT_MAX_LENGTH = 64 * 1024;
 /** Length bound for the free text a user types as a custom answer. */
 export const ASK_USER_OTHER_TEXT_MAX_LENGTH = 4_000;
 /** Length bound for the free text a user types alongside a question's selection. */
@@ -898,6 +900,8 @@ export interface AskUserQuestion {
 export interface AskUserRequest {
   askId: string;
   askedAt: string;
+  /** Optional Markdown the user reviews before answering, rendered above the questions. */
+  context?: string;
   questions: AskUserQuestion[];
 }
 
