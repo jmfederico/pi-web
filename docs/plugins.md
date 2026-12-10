@@ -581,7 +581,7 @@ After a record exists, PI WEB never automatically recreates an absent package fo
 
 | Change | What to do next |
 | --- | --- |
-| Install a browser-only plugin or theme-only package, or rebuild just a plugin’s browser assets | Reload the browser page |
+| Install a browser-only plugin or theme-only package, or rebuild assets that PI WEB can identify as browser-only | Reload the browser page. For a server-backed plugin with `browserRoot: "."`, only its declared browser module is recognized as browser-only. |
 | Install a server-backed plugin, or change its backend, settings, or enablement | Restart the target session daemon to apply the server change, then reload the browser |
 | Change ordinary Pi resources such as extensions, skills, or prompts | Run `/reload` in each idle session |
 | Change an extension that registers model providers | Follow the separate [provider restart guidance](https://pi-web.dev/config#pi-extension-provider-baseline) |

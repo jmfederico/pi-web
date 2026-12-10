@@ -422,10 +422,10 @@ async function discoverPluginEntries(
       || isWithin(browserRoot.directoryPath, server.filePath)) ? [] : [browserRoot]);
   const browserEntries = new Set(plugins.flatMap(({ browserModule }) => browserModule === undefined
     || serverModules.some((server) => server.path === browserModule.path || server.filePath === browserModule.filePath)
-    ? [] : [browserModule.path]));
+    ? [] : [browserModule.filePath]));
   const backendHash = serverModules.length === 0 ? undefined : {
     hash: createHash("sha256"),
-    isBrowserOnly: (path: string) => browserEntries.has(path) || browserRoots.some((root) => isLogicalPathWithin(root.path, path)),
+    isBrowserOnly: (filePath: string) => browserEntries.has(filePath) || browserRoots.some((root) => isWithin(root.directoryPath, filePath)),
   };
   const { revision } = await scanPiWebPluginPackage(packageRoot, undefined, backendHash);
   const backendRevision = backendHash === undefined ? revision : digestPackageHash(backendHash.hash);
@@ -561,7 +561,7 @@ interface PackageHashState {
 
 interface BackendPackageHash {
   hash: Hash;
-  isBrowserOnly(path: string): boolean;
+  isBrowserOnly(canonicalPath: string): boolean;
 }
 
 export async function computePiWebPluginPackageRevision(packageRoot: string): Promise<string> {
@@ -614,15 +614,15 @@ async function hashPackageDirectory(
 
   for (const entry of entries) {
     const logicalPath = logicalDirectory === "" ? entry.name : `${logicalDirectory}/${entry.name}`;
+    const candidate = join(directory, entry.name);
+    const canonicalPath = await realpath(candidate).catch(() => undefined);
     const backendHash = state.backendHash;
     const record = (kind: string, ...values: (string | Buffer)[]) => {
       updatePackageHash(hash, kind, logicalPath, ...values);
-      if (backendHash !== undefined && !backendHash.isBrowserOnly(logicalPath)) {
+      if (backendHash !== undefined && (canonicalPath === undefined || !backendHash.isBrowserOnly(canonicalPath))) {
         updatePackageHash(backendHash.hash, kind, logicalPath, ...values);
       }
     };
-    const candidate = join(directory, entry.name);
-    const canonicalPath = await realpath(candidate).catch(() => undefined);
     if (canonicalPath === undefined || !isWithin(packageRoot, canonicalPath)) {
       record("unavailable");
       continue;
