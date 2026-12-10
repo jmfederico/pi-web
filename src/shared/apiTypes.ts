@@ -857,6 +857,8 @@ export const ASK_USER_OPTION_LIMIT = 12;
 export const ASK_USER_ID_MAX_LENGTH = 128;
 /** Length bound for model-authored prose: questions, details, and option labels. */
 export const ASK_USER_TEXT_MAX_LENGTH = 1_000;
+/** Length bound for the Markdown an ask shows above its questions, such as a proposal under review. */
+export const ASK_USER_CONTEXT_MAX_LENGTH = 20_000;
 /** Length bound for the free text a user types as a custom answer. */
 export const ASK_USER_OTHER_TEXT_MAX_LENGTH = 4_000;
 /** Length bound for the free text a user types alongside a question's selection. */
@@ -898,6 +900,8 @@ export interface AskUserQuestion {
 export interface AskUserRequest {
   askId: string;
   askedAt: string;
+  /** Optional Markdown the user reviews before answering, rendered above the questions. */
+  context?: string;
   questions: AskUserQuestion[];
 }
 

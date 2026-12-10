@@ -270,6 +270,7 @@ export function renderPart(context: TranscriptRenderContext, part: ChatPart, mes
         .draftSessionId=${context.askDraftSessionId}
         .onSubmit=${open ? context.onSubmitAsk : undefined}
         .onActionsChange=${open ? context.onQuestionActionsChange : undefined}
+        .renderMarkdown=${(markdown: string) => html`<formatted-text .imagesEnabled=${context.behaviors.loadImages} .codeBlocks=${context.behaviors.codeBlocks} .intentKey=${`${intentKey}:ask-context`} .contentRendering=${context.contentRendering} .machineId=${context.machineId} .workspaceContext=${context.workspaceContext} .text=${markdown}></formatted-text>`}
       ></ask-user-card>`;
     }
     if (part.type === "askUserRecord") return html`

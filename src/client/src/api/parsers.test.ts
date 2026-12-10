@@ -1406,6 +1406,11 @@ describe("API parsers", () => {
     });
   });
 
+  it("keeps ask context and rejects blank context", () => {
+    expect(parseAskUserRequest({ ...askRequestWire(), context: "**Proposal**" }).context).toBe("**Proposal**");
+    expect(() => parseAskUserRequest({ ...askRequestWire(), context: "" })).toThrow("Expected non-empty string field: context");
+  });
+
   it("does not adopt legacy pending-question status as conversation state", () => {
     expect(parseSessionStatus({ ...statusWire(), pendingAsk: askRequestWire() })).not.toHaveProperty("pendingAsk");
   });

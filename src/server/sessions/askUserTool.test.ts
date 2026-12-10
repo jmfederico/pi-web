@@ -73,6 +73,12 @@ describe("createAskUserToolDefinition", () => {
     expect(result.details.ask.questions).toEqual(rich);
   });
 
+  it("stores context for the form to show above the questions", async () => {
+    const { tool } = testTool();
+    const result = await tool.execute("call-context", { ...twoQuestions, context: "**Proposed task**" }, undefined, undefined, ctx);
+    expect(result.details).toMatchObject({ ask: { context: "**Proposed task**" } });
+  });
+
   it("builds independent results without superseding prior questions", async () => {
     const { tool } = testTool();
     const first = await tool.execute("call-first", twoQuestions, undefined, undefined, ctx);
