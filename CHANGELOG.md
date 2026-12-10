@@ -1,5 +1,14 @@
 # @jmfederico/pi-web
 
+## 1.202612.2
+
+### Patch Changes
+
+- 0435447: Show proposals in agent question forms. `ask_user` accepts optional Markdown context that the form renders above its questions, and the scheduled-tasks skill puts the proposed task there. Claude models often drafted proposals only in hidden thinking before asking for approval, so the user never saw what they were approving.
+- 84af9d8: Keep a code block's height while a Mermaid diagram replaces highlighted source, so the chat transcript does not jump. Asynchronous content renderers can hold that height until their settled size is ready.
+- 5a0fc21: Update the supported Pi line to 1.8. If you have Claude Sonnet 4.5 selected as a default or enabled model, choose a model available in Pi 1.8; Pi no longer includes that model in its built-in Anthropic catalog.
+- 74aada8: Fix workspace tool tabs so a trackpad can scroll them horizontally in Chrome. Reaching the last tab no longer leaves the row stuck, bouncing in place.
+
 ## 1.202612.1
 
 ### Patch Changes
