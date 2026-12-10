@@ -10,6 +10,7 @@ import { isPiWebBundledPluginId, isPiWebPluginId, isReservedPiWebPluginId } from
 import { REQUIRED_TERMINAL_PLUGIN_ID } from "../shared/requiredTerminalPlugin.js";
 import type { PiWebThemeMetadata, PiWebThemePairMetadata } from "../shared/themeCatalog.js";
 import { parseThemeMetadata } from "./themeMetadata.js";
+import { KNOWN_AUTO_INSTALLABLE_PI_PACKAGES, resolveShippedPiPackagePath } from "./knownAutoInstallPiPackages.js";
 
 export interface ConfiguredPiPackage {
   source: string;
@@ -33,7 +34,7 @@ export interface PiWebPluginCatalogModule {
   path: string;
   /** Canonical file path, already checked to remain inside packageRoot. */
   filePath: string;
-  /** Content revision used to pair browser and server startup snapshots. */
+  /** Content revision for this side of the plugin. */
   revision: string;
 }
 
@@ -58,6 +59,8 @@ export interface PiWebPluginPackageEntry {
   themeRevision?: string;
   source: string;
   scope: PiWebPluginScope;
+  /** Set by discovery for live directories, not by package metadata. */
+  localDirectory?: true;
   machineSpecific: boolean;
 }
 
@@ -339,7 +342,10 @@ async function discoverLocalPlugin(
   const config = await readPiWebPackageConfig(root, trustedBundledRoot);
   if (config === undefined) return [];
   const plugins = await discoverPluginEntries(root, config, directoryEntryNamesProvider);
-  return plugins.map((plugin) => ({ ...plugin, source: localRoot.source, scope: localRoot.scope }));
+  return plugins.map((plugin) => ({
+    ...plugin, source: localRoot.source, scope: localRoot.scope,
+    ...(localRoot.scope === "local" ? { localDirectory: true as const } : {}),
+  }));
 }
 
 async function discoverPackageRoot(
@@ -350,7 +356,23 @@ async function discoverPackageRoot(
   const config = await readPiWebPackageConfig(root);
   if (config === undefined) return [];
   const plugins = await discoverPluginEntries(root, config, directoryEntryNamesProvider);
-  return plugins.map((plugin) => ({ ...plugin, source: configuredPackage.source, scope: configuredPackage.scope }));
+  const localDirectory = await isLocalPackageDirectory(configuredPackage.source, plugins[0]?.packageRoot);
+  return plugins.map((plugin) => ({
+    ...plugin, source: configuredPackage.source, scope: configuredPackage.scope,
+    ...(localDirectory ? { localDirectory: true as const } : {}),
+  }));
+}
+
+async function isLocalPackageDirectory(source: string, canonicalRoot: string | undefined): Promise<boolean> {
+  const path = source.trim();
+  if (canonicalRoot === undefined || /\.(?:tgz|tar(?:\.gz)?)\/?$/iu.test(path)) return false;
+  if (/^[a-z][\w+.-]*:/iu.test(path) && !path.startsWith("file:") && !win32.isAbsolute(path)) return false;
+  // The host provisions these release packages with a directory path too.
+  for (const known of KNOWN_AUTO_INSTALLABLE_PI_PACKAGES) {
+    const shippedRoot = resolveShippedPiPackagePath(known);
+    if (canonicalRoot === shippedRoot || canonicalRoot === await realpath(shippedRoot).catch(() => undefined)) return false;
+  }
+  return true;
 }
 
 async function discoverPluginEntries(
@@ -359,27 +381,30 @@ async function discoverPluginEntries(
   directoryEntryNamesProvider: DirectoryEntryNamesProvider,
 ): Promise<Omit<PiWebPluginPackageEntry, "source" | "scope">[]> {
   const packageRoot = await realpath(root);
-  const revision = await computePiWebPluginPackageRevision(packageRoot);
-  const plugins: Omit<PiWebPluginPackageEntry, "source" | "scope">[] = [];
+  type PendingModule = Omit<PiWebPluginCatalogModule, "revision">;
+  const plugins: (Omit<PiWebPluginPackageEntry, "source" | "scope" | "browserModule" | "serverModule"> & {
+    browserModule?: PendingModule;
+    serverModule?: PendingModule;
+  })[] = [];
   for (const entry of config.plugins) {
     const browserRoot = entry.browserRoot === undefined
       ? undefined
       : await discoverBrowserRoot(packageRoot, entry.id, entry.browserRoot, directoryEntryNamesProvider);
     const browserModule = entry.module === undefined
       ? undefined
-      : await discoverModule(packageRoot, entry.id, "browser", entry.module, revision, directoryEntryNamesProvider, browserRoot);
+      : await discoverModule(packageRoot, entry.id, "browser", entry.module, directoryEntryNamesProvider, browserRoot);
     const serverModule = entry.serverModule === undefined
       ? undefined
-      : await discoverModule(packageRoot, entry.id, "server", entry.serverModule, revision, directoryEntryNamesProvider);
+      : await discoverModule(packageRoot, entry.id, "server", entry.serverModule, directoryEntryNamesProvider);
     for (const theme of entry.themes ?? []) {
       for (const sheet of theme.stylesheets) {
         const sheetPath = browserRoot?.path === "." ? sheet.path : `${browserRoot?.path ?? ""}/${sheet.path}`;
-        await discoverModule(packageRoot, entry.id, "browser", sheetPath, revision, directoryEntryNamesProvider, browserRoot);
+        await discoverModule(packageRoot, entry.id, "browser", sheetPath, directoryEntryNamesProvider, browserRoot);
       }
     }
     plugins.push({
       id: entry.id,
-      ...(entry.themes === undefined ? {} : { themes: entry.themes, themeRevision: revision }),
+      ...(entry.themes === undefined ? {} : { themes: entry.themes }),
       ...(entry.themePairs === undefined ? {} : { themePairs: entry.themePairs }),
       packageRoot,
       ...(browserRoot === undefined ? {} : { browserRoot }),
@@ -389,7 +414,27 @@ async function discoverPluginEntries(
       ...(entry.defaultEnabled === undefined ? {} : { defaultEnabled: entry.defaultEnabled }),
     });
   }
-  return plugins;
+  const serverModules = plugins.flatMap(({ serverModule }) => serverModule === undefined ? [] : [serverModule]);
+  // A dedicated public directory is browser-owned. With a package-wide
+  // browser root, only the explicitly declared browser entry is unambiguous.
+  const browserRoots = plugins.flatMap(({ browserRoot }) => browserRoot === undefined || browserRoot.path === "."
+    || serverModules.some((server) => isLogicalPathWithin(browserRoot.path, server.path)
+      || isWithin(browserRoot.directoryPath, server.filePath)) ? [] : [browserRoot]);
+  const browserEntries = new Set(plugins.flatMap(({ browserModule }) => browserModule === undefined
+    || serverModules.some((server) => server.path === browserModule.path || server.filePath === browserModule.filePath)
+    ? [] : [browserModule.path]));
+  const backendHash = serverModules.length === 0 ? undefined : {
+    hash: createHash("sha256"),
+    isBrowserOnly: (path: string) => browserEntries.has(path) || browserRoots.some((root) => isLogicalPathWithin(root.path, path)),
+  };
+  const { revision } = await scanPiWebPluginPackage(packageRoot, undefined, backendHash);
+  const backendRevision = backendHash === undefined ? revision : digestPackageHash(backendHash.hash);
+  return plugins.map(({ browserModule, serverModule, ...plugin }) => ({
+    ...plugin,
+    ...(plugin.themes === undefined ? {} : { themeRevision: revision }),
+    ...(browserModule === undefined ? {} : { browserModule: { ...browserModule, revision } }),
+    ...(serverModule === undefined ? {} : { serverModule: { ...serverModule, revision: backendRevision } }),
+  }));
 }
 
 async function discoverBrowserRoot(
@@ -420,10 +465,9 @@ async function discoverModule(
   pluginId: string,
   kind: "browser" | "server",
   path: string,
-  revision: string,
   directoryEntryNamesProvider: DirectoryEntryNamesProvider,
   browserRoot?: PiWebPluginCatalogBrowserRoot,
-): Promise<PiWebPluginCatalogModule> {
+): Promise<Omit<PiWebPluginCatalogModule, "revision">> {
   if (!isSafeRelativeModulePath(path)) throw new Error(`Unsafe PI WEB plugin ${kind} module path for ${pluginId}: ${path}`);
   const candidate = resolve(packageRoot, path);
   const [entryStat, filePath] = await Promise.all([
@@ -444,7 +488,7 @@ async function discoverModule(
     await validateBrowserDirectoryPrefixes(packageRoot, pluginId, "browser module", path, pathSegments.slice(0, -1));
     await validateBrowserPathSpelling(packageRoot, pluginId, "browser module", path, pathSegments, directoryEntryNamesProvider);
   }
-  return { path, filePath, revision };
+  return { path, filePath };
 }
 
 async function validateBrowserPathSpelling(
@@ -512,6 +556,12 @@ interface PackageHashState {
   entries: number;
   byteLength: number;
   capture?: PackageArtifactCapture;
+  backendHash?: BackendPackageHash;
+}
+
+interface BackendPackageHash {
+  hash: Hash;
+  isBrowserOnly(path: string): boolean;
 }
 
 export async function computePiWebPluginPackageRevision(packageRoot: string): Promise<string> {
@@ -530,12 +580,21 @@ export async function readPiWebPluginPackageArtifact(
 async function scanPiWebPluginPackage(
   packageRoot: string,
   capture?: PackageArtifactCapture,
+  backendHash?: BackendPackageHash,
 ): Promise<{ revision: string; byteLength: number }> {
   const canonicalRoot = await realpath(packageRoot);
   const hash = createHash("sha256");
-  const state: PackageHashState = { entries: 0, byteLength: 0, ...(capture === undefined ? {} : { capture }) };
+  const state: PackageHashState = {
+    entries: 0, byteLength: 0,
+    ...(capture === undefined ? {} : { capture }),
+    ...(backendHash === undefined ? {} : { backendHash }),
+  };
   await hashPackageDirectory(hash, canonicalRoot, canonicalRoot, "", new Set<string>(), state);
-  return { revision: `sha256:${hash.digest("hex")}`, byteLength: state.byteLength };
+  return { revision: digestPackageHash(hash), byteLength: state.byteLength };
+}
+
+function digestPackageHash(hash: Hash): string {
+  return `sha256:${hash.digest("hex")}`;
 }
 
 async function hashPackageDirectory(
@@ -555,26 +614,33 @@ async function hashPackageDirectory(
 
   for (const entry of entries) {
     const logicalPath = logicalDirectory === "" ? entry.name : `${logicalDirectory}/${entry.name}`;
+    const backendHash = state.backendHash;
+    const record = (kind: string, ...values: (string | Buffer)[]) => {
+      updatePackageHash(hash, kind, logicalPath, ...values);
+      if (backendHash !== undefined && !backendHash.isBrowserOnly(logicalPath)) {
+        updatePackageHash(backendHash.hash, kind, logicalPath, ...values);
+      }
+    };
     const candidate = join(directory, entry.name);
     const canonicalPath = await realpath(candidate).catch(() => undefined);
     if (canonicalPath === undefined || !isWithin(packageRoot, canonicalPath)) {
-      updatePackageHash(hash, "unavailable", logicalPath);
+      record("unavailable");
       continue;
     }
     const candidateStat = await stat(candidate).catch(() => undefined);
     if (candidateStat?.isDirectory() === true) {
       if (EXCLUDED_ARTIFACT_DIRECTORIES.has(entry.name)
         || excludedArtifactDirectory(packageRoot, canonicalPath) !== undefined) {
-        updatePackageHash(hash, "excluded-directory", logicalPath);
+        record("excluded-directory");
         continue;
       }
-      updatePackageHash(hash, "directory", logicalPath, relative(packageRoot, canonicalPath));
+      record("directory", relative(packageRoot, canonicalPath));
       await hashPackageDirectory(hash, packageRoot, candidate, logicalPath, nextAncestors, state);
       continue;
     }
     if (candidateStat?.isFile() === true) {
       if (excludedArtifactDirectory(packageRoot, dirname(canonicalPath)) !== undefined) {
-        updatePackageHash(hash, "excluded-directory", logicalPath);
+        record("excluded-directory");
         continue;
       }
       const remainingBytes = PI_WEB_PLUGIN_ARTIFACT_MAX_BYTES - state.byteLength;
@@ -585,10 +651,10 @@ async function hashPackageDirectory(
         && isWithin(state.capture.browserRoot.directoryPath, canonicalPath)) {
         state.capture.files.set(logicalPath, content);
       }
-      updatePackageHash(hash, "file", logicalPath, relative(packageRoot, canonicalPath), content);
+      record("file", relative(packageRoot, canonicalPath), content);
       continue;
     }
-    updatePackageHash(hash, "other", logicalPath);
+    record("other");
   }
 }
 

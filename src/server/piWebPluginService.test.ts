@@ -338,38 +338,57 @@ describe("PiWebPluginService", () => {
     expect(lifecycle.plugins[0]).not.toHaveProperty("module");
   });
 
-  it("pins every server-backed browser asset to the active package content revision", async () => {
-    const pluginDir = join(tempDir, "plugins", "dual-assets");
-    const chunkPath = join(pluginDir, "chunk.js");
+  it.each([
+    ["npm:dual-assets", false],
+    ["git:https://example.com/dual-assets", false],
+    ["./dual-assets.tgz", false],
+    ["./dual-assets", true],
+  ])("refreshes browser assets and applies the backend pairing policy for %s", async (source, local) => {
+    const pluginDir = join(tempDir, "dual-assets");
+    const chunkPath = join(pluginDir, "browser", "chunk.js");
     await writePlugin(pluginDir, {
-      packageJson: { piWeb: { plugins: [{ id: "dual-assets", browserRoot: ".", module: "browser.js", serverModule: "server.js" }] } },
+      packageJson: { piWeb: { plugins: [{ id: "dual-assets", browserRoot: "browser", module: "browser/index.js", serverModule: "server.js" }] } },
       files: {
-        "browser.js": "import './chunk.js'; export default {};",
-        "chunk.js": "export const value = 'active';",
-        "server.js": "export default {};",
+        "browser/index.js": "import './chunk.js'; export default {};",
+        "browser/chunk.js": "export const value = 'initial';",
+        "server.js": "import './server-helper.js'; export default {};",
+        "server-helper.js": "export const version = 1;",
       },
     });
     const catalog = new PiWebPluginCatalog({
-      roots: [{ path: join(tempDir, "plugins"), source: "test", scope: "local" }],
-      packageProvider: false,
+      roots: [],
+      packageProvider: { listPackages: () => [{ source, scope: "user", installedPath: pluginDir }], getInstalledPath: () => undefined },
     });
-    const service = new PiWebPluginService({ catalog, runtimeProvider: activeRuntimeProvider(catalog) });
+    const runtimeProvider = activeRuntimeProvider(catalog);
+    const service = new PiWebPluginService({ catalog, runtimeProvider });
+    const initial = (await service.manifest()).plugins[0];
+    expect(initial?.backendRevision).toBeDefined();
 
-    const module = (await service.manifest()).plugins[0]?.module;
-    const activeRevision = new URL(module ?? "", "http://pi-web.local").searchParams.get("v");
-    if (activeRevision === null) throw new Error("Expected active browser revision");
-    await expect(service.readAsset("dual-assets", "chunk.js")).resolves.toBeDefined();
+    await writeFile(chunkPath, "export const value = 'browser-only edit';");
+    const refreshed = (await service.manifest()).plugins[0];
+    expect(refreshed?.module).not.toBe(initial?.module);
+    expect(refreshed?.backendRevision).toBe(initial?.backendRevision);
+    expect((await service.readAsset("dual-assets", "browser/chunk.js"))?.content.toString()).toContain("browser-only edit");
+    expect((await service.plugins()).serverRuntime.restartRequired).toBe(false);
 
-    await writeFile(chunkPath, "export const value = 'desired-update';");
-
-    await expect(service.manifest()).resolves.toEqual({ lifecycleVersion: 2, terminalMode: "recovery-disabled", plugins: [] });
-    const pinnedChunk = await service.readAsset("dual-assets", "chunk.js");
-    expect(pinnedChunk?.content.toString("utf8")).toBe("export const value = 'active';");
-    const desiredRevision = (await catalog.snapshot()).plugins[0]?.browserModule?.revision;
-    if (desiredRevision === undefined) throw new Error("Expected desired browser revision");
-    expect(desiredRevision).not.toBe(activeRevision);
-    await expect(service.readAsset("dual-assets", "browser.js", desiredRevision)).resolves.toBeUndefined();
-    await expect(service.readAsset("dual-assets", "browser.js", activeRevision)).resolves.toBeDefined();
+    await writeFile(join(pluginDir, "server-helper.js"), "export const version = 2;");
+    await writeFile(chunkPath, "export const value = 'mixed build';");
+    const latest = (await service.manifest()).plugins[0];
+    expect(latest?.backendRevision).toBe(initial?.backendRevision);
+    expect((await service.plugins()).serverRuntime.restartRequired).toBe(true);
+    const coldService = new PiWebPluginService({ catalog, runtimeProvider });
+    if (local) {
+      expect(latest?.module).not.toBe(refreshed?.module);
+      expect((await service.readAsset("dual-assets", "browser/chunk.js"))?.content.toString()).toContain("mixed build");
+      expect((await coldService.manifest()).plugins).toEqual([latest]);
+    } else {
+      expect(latest).toEqual(refreshed);
+      expect((await service.readAsset("dual-assets", "browser/chunk.js"))?.content.toString()).toContain("browser-only edit");
+      expect((await coldService.manifest()).plugins).toEqual([]);
+      const desiredRevision = (await catalog.snapshot()).plugins[0]?.browserModule?.revision;
+      expect(desiredRevision).toBeDefined();
+      await expect(service.readAsset("dual-assets", "browser/index.js", desiredRevision)).resolves.toBeUndefined();
+    }
   });
 
   it("serves rebuilt development assets while retaining the running backend revision and mismatch diagnostics", async () => {
@@ -408,13 +427,14 @@ describe("PiWebPluginService", () => {
     expect(updated).toMatchObject({ backendRevision: initial?.backendRevision, pairedRequestVersion: 1 });
     expect(updated?.module).not.toBe(initial?.module);
     await expect(service.plugins()).resolves.toMatchObject({
-      plugins: [{ server: { state: "active", staleRevision: true, restartRequired: true } }],
+      plugins: [{ server: { state: "active", staleRevision: false, restartRequired: false } }],
     });
 
     await writeFile(join(pluginDir, "server.js"), "export default { changed: true };");
     const afterBackendEdit = (await service.manifest()).plugins[0];
     expect(afterBackendEdit?.backendRevision).toBe(initial?.backendRevision);
     expect(afterBackendEdit?.module).not.toBe(updated?.module);
+    expect((await service.plugins()).serverRuntime.restartRequired).toBe(true);
 
     unhealthy = true;
     expect((await service.manifest()).plugins).toEqual([]);

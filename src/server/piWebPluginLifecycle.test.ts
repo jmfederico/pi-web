@@ -48,7 +48,10 @@ describe("PI WEB plugin desired/active lifecycle reconciliation", () => {
 
     const reconciled = reconcilePiWebPluginLifecycle(desired, { status: "available", snapshot: runtime }, moduleUrl);
 
-    expect(reconciled.browserPlugins.map(({ plugin }) => plugin.id)).toEqual(["active-dual", "browser-on", "desired-off-active"]);
+    expect(reconciled.browserPlugins.map(({ plugin }) => plugin.id)).toEqual([
+      "active-dual", "browser-on", "desired-off-active", "stale-browser", "stale-server",
+    ]);
+    expect(reconciled.browserPlugins.find(({ plugin }) => plugin.id === "stale-server")).toMatchObject({ assetMode: "cached" });
     expect(reconciled.browserPlugins.find(({ plugin }) => plugin.id === "active-dual")).toMatchObject({
       backendRevision: "server-1",
       pairedRequestVersion: 1,
@@ -64,7 +67,7 @@ describe("PI WEB plugin desired/active lifecycle reconciliation", () => {
       server: { state: "active", health: { status: "degraded" }, restartRequired: true, staleRevision: false },
     });
     expect(plugin(reconciled, "stale-server").server).toMatchObject({ state: "active", staleRevision: true, restartRequired: true });
-    expect(plugin(reconciled, "stale-browser").server).toMatchObject({ state: "active", staleRevision: true, restartRequired: true });
+    expect(plugin(reconciled, "stale-browser").server).toMatchObject({ state: "active", staleRevision: false, restartRequired: false });
     expect(plugin(reconciled, "stale-settings").server).toMatchObject({ state: "active", staleRevision: true, restartRequired: true });
     expect(plugin(reconciled, "stale-source").server).toMatchObject({ state: "active", staleRevision: true, restartRequired: true });
     expect(plugin(reconciled, "failed").server).toMatchObject({ state: "failed", phase: "start", message: "startup exploded", restartRequired: true });

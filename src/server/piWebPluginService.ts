@@ -8,7 +8,7 @@ import {
   type PiWebPluginCatalogOptions,
   type PiWebPluginPackageEntry,
 } from "./piWebPluginCatalog.js";
-import { reconcilePiWebPluginLifecycle, type ProviderRuntimeLoadResult } from "./piWebPluginLifecycle.js";
+import { reconcilePiWebPluginLifecycle, type ProviderRuntimeLoadResult, type ReconciledBrowserPlugin } from "./piWebPluginLifecycle.js";
 import { WorkspaceCatalogProtocolError, type WorkspaceProviderRuntimeReader } from "./workspaces/workspaceCatalog.js";
 
 export type { PiWebPluginInfo, PiWebPluginsResponse, PiWebPluginScope } from "../shared/apiTypes.js";
@@ -68,6 +68,7 @@ interface CachedBrowserArtifact {
   browserRootDirectoryPath: string;
   packageRoot: string;
   backendRevision?: string;
+  mixedBuild?: true;
   files: ReadonlyMap<string, Buffer>;
   byteLength: number;
 }
@@ -109,12 +110,13 @@ export class PiWebPluginService {
       );
     }
     const plugins: PiWebPluginManifestEntry[] = [];
-    for (const { plugin, backendRevision, pairedRequestVersion, pairedChannelVersion, pairedResourceVersion } of lifecycle.browserPlugins) {
-      const artifact = await this.captureBrowserArtifact(plugin, backendRevision);
+    for (const selection of lifecycle.browserPlugins) {
+      const { plugin, backendRevision, pairedRequestVersion, pairedChannelVersion, pairedResourceVersion } = selection;
+      const artifact = await this.selectedBrowserArtifact(selection);
       if (artifact === undefined) continue;
       plugins.push({
         id: plugin.id,
-        module: browserModuleUrl(plugin),
+        module: revisionedBrowserModuleUrl(plugin.id, artifact.entryPath, artifact.revision),
         ...(backendRevision === undefined ? {} : { backendRevision }),
         ...(pairedRequestVersion === undefined ? {} : { pairedRequestVersion }),
         ...(pairedChannelVersion === undefined ? {} : { pairedChannelVersion }),
@@ -137,11 +139,7 @@ export class PiWebPluginService {
     if (!isPiWebPluginId(pluginId)) return undefined;
     let artifact = this.browserArtifacts.get(pluginId);
     if (artifact !== undefined && !await this.cachedArtifactIsActive(artifact)) artifact = undefined;
-    artifact ??= await this.loadBrowserArtifact(pluginId);
-    // Refresh advertised revisions for browser-only and relaxed development
-    // snapshots; production server-backed assets stay pinned to sessiond.
-    if (artifact !== undefined && (artifact.backendRevision === undefined || this.relaxBrowserPairing)
-      && browserRevision !== undefined && artifact.revision !== browserRevision) {
+    if (artifact === undefined || (browserRevision !== undefined && artifact.revision !== browserRevision)) {
       artifact = await this.loadBrowserArtifact(pluginId);
     }
     if (artifact === undefined) return undefined;
@@ -157,7 +155,7 @@ export class PiWebPluginService {
       const lifecycle = await this.lifecycle();
       const browserPlugin = lifecycle.browserPlugins.find(({ plugin }) => plugin.id === pluginId);
       if (browserPlugin === undefined) return undefined;
-      return await this.captureBrowserArtifact(browserPlugin.plugin, browserPlugin.backendRevision);
+      return await this.selectedBrowserArtifact(browserPlugin);
     } catch (error) {
       const localPlugin = await this.catalog.browserPlugin(pluginId);
       if (localPlugin?.serverModule !== undefined) throw error;
@@ -165,9 +163,20 @@ export class PiWebPluginService {
     }
   }
 
+  private async selectedBrowserArtifact(selection: ReconciledBrowserPlugin): Promise<CachedBrowserArtifact | undefined> {
+    const { plugin, backendRevision, assetMode } = selection;
+    if (assetMode !== "cached") return this.captureBrowserArtifact(plugin, backendRevision, assetMode === "mixed" ? true : undefined);
+    const cached = this.browserArtifacts.get(plugin.id);
+    if (cached === undefined || cached.packageRoot !== plugin.packageRoot || cached.backendRevision !== backendRevision
+      || cached.mixedBuild === true) return undefined;
+    this.touchBrowserArtifact(cached);
+    return cached;
+  }
+
   private async captureBrowserArtifact(
     plugin: PiWebPluginPackageEntry,
     backendRevision?: string,
+    mixedBuild?: true,
   ): Promise<CachedBrowserArtifact | undefined> {
     const module = plugin.browserModule;
     if (module === undefined) return undefined;
@@ -181,7 +190,8 @@ export class PiWebPluginService {
         && cached.browserRootPath === browserRoot.path
         && cached.browserRootDirectoryPath === browserRoot.directoryPath
         && cached.packageRoot === plugin.packageRoot
-        && cached.backendRevision === backendRevision;
+        && cached.backendRevision === backendRevision
+        && cached.mixedBuild === mixedBuild;
       if (matches) {
         this.touchBrowserArtifact(cached);
         return cached;
@@ -198,6 +208,7 @@ export class PiWebPluginService {
       browserRootDirectoryPath: browserRoot.directoryPath,
       packageRoot: plugin.packageRoot,
       ...(backendRevision === undefined ? {} : { backendRevision }),
+      ...(mixedBuild === undefined ? {} : { mixedBuild }),
       files: packageArtifact.files,
       byteLength: packageArtifact.byteLength,
     };
@@ -207,10 +218,11 @@ export class PiWebPluginService {
 
   private async cachedArtifactIsActive(artifact: CachedBrowserArtifact): Promise<boolean> {
     if (artifact.backendRevision === undefined) return true;
-    if (this.relaxBrowserPairing) {
+    if (this.relaxBrowserPairing || artifact.mixedBuild === true) {
       const lifecycle = await this.lifecycle();
-      return lifecycle.browserPlugins.some(({ plugin, backendRevision }) =>
-        plugin.id === artifact.pluginId && backendRevision === artifact.backendRevision);
+      return lifecycle.browserPlugins.some(({ plugin, backendRevision, assetMode }) =>
+        plugin.id === artifact.pluginId && plugin.packageRoot === artifact.packageRoot
+        && backendRevision === artifact.backendRevision && assetMode !== "cached");
     }
     const runtime = await this.loadRuntime();
     if (runtime.status !== "available") return false;
@@ -218,7 +230,6 @@ export class PiWebPluginService {
     const health = runtime.snapshot.health.find(({ pluginId }) => pluginId === artifact.pluginId);
     return record?.state === "active"
       && record.moduleRevision === artifact.backendRevision
-      && record.browserRevision === artifact.revision
       && health?.health.status !== "unhealthy";
   }
 
@@ -292,8 +303,12 @@ function requireTerminalManifestEntry(plugins: readonly PiWebPluginManifestEntry
 function browserModuleUrl(plugin: PiWebPluginCatalogEntry): string {
   const browserModule = plugin.browserModule;
   if (browserModule === undefined) throw new Error(`PI WEB plugin has no browser module: ${plugin.id}`);
-  const path = browserModule.path.split("/").map((segment) => encodeURIComponent(segment)).join("/");
-  return `/pi-web-plugins/${encodeURIComponent(plugin.id)}/${path}?${pluginModuleQuery(plugin.id, browserModule.revision)}`;
+  return revisionedBrowserModuleUrl(plugin.id, browserModule.path, browserModule.revision);
+}
+
+function revisionedBrowserModuleUrl(pluginId: string, entryPath: string, revision: string): string {
+  const path = entryPath.split("/").map((segment) => encodeURIComponent(segment)).join("/");
+  return `/pi-web-plugins/${encodeURIComponent(pluginId)}/${path}?${pluginModuleQuery(pluginId, revision)}`;
 }
 
 function pluginModuleQuery(pluginId: string, revision: string): string {
