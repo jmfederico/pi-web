@@ -43,9 +43,11 @@ describe("builtin extension factories load through DefaultResourceLoader", () =>
         .filter((p) => p.startsWith("builtin:"));
 
       expect(extensionsResult.errors).toEqual([]);
-      expect(builtinPaths).toContain("builtin:mcp");
-      expect(builtinPaths).toContain("builtin:codemode");
-      expect(builtinPaths).toContain("builtin:tool-search");
+      expect(builtinPaths).toEqual([
+        "builtin:codemode",
+        "builtin:tool-search",
+        "builtin:mcp",
+      ]);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
