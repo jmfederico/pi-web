@@ -1,3 +1,4 @@
+import { constants } from "node:buffer";
 import type { Dirent, Stats } from "node:fs";
 import { open, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -230,13 +231,16 @@ function transcriptFileSignature(file: Stats): string {
  *
  * Returns `undefined` when the append assumption does not hold — the file was
  * replaced since the stat that produced `identity`, the byte before the
- * offset is not a line boundary, the first appended line does not parse, or
- * the read came back short (truncated mid-read) — so the caller falls back to
- * a full re-read. An unparseable line later in the chunk is skipped, matching
+ * offset is not a line boundary, the first appended line does not parse, the
+ * read came back short (truncated mid-read), or the appended bytes could
+ * decode to a string longer than V8 can build — so the caller falls back to
+ * the chunked full re-read. An unparseable line later in the chunk is skipped, matching
  * full-read behavior, and a final line still being written simply fails to
  * parse until the next poll completes it.
  */
 async function readAppendedEntries(path: string, offset: number, size: number, identity: string): Promise<Record<string, unknown>[] | undefined> {
+  // UTF-8 decodes to at most one UTF-16 code unit per byte.
+  if (size - offset > constants.MAX_STRING_LENGTH) return undefined;
   const handle = await open(path, "r");
   try {
     const current = await handle.stat();

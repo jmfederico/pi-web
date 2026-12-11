@@ -10,7 +10,7 @@ import type { PiSessionManager } from "./piSessionService.js";
 import { readSessionHeaderSummary } from "./sessionFileHeader.js";
 import { isRecord } from "./sessionFileFormat.js";
 import { rewriteHeaderWithoutParentSession } from "./sessionFileRewrite.testSupport.js";
-import { writeOversizedSessionFile } from "./oversizedSessionFile.testSupport.js";
+import { appendOversizedEntries, writeOversizedSessionFile } from "./oversizedSessionFile.testSupport.js";
 import { sep } from "node:path";
 
 // Use a mutable copy of the builtin exports to intercept the first open.
@@ -277,6 +277,19 @@ describe("Pi session manager gateway", () => {
     if (gateway.readBranch === undefined) throw new Error("Expected transcript snapshot reader");
 
     expect(branchIds(await gateway.readBranch(path))).toEqual(ids);
+  }, 60_000);
+
+  it("reads an append longer than the longest string V8 can build onto a memoized transcript", async () => {
+    const store = join(tempDir, "oversized-append");
+    const path = await writeNamedSessionFile(store, "growing.jsonl", { id: "growing-session", cwd });
+    await appendFile(path, `${snapshotMessage("before", "root", "before")}\n`);
+    const gateway = createPiSessionManagerGateway(piProfileOptions({ PI_CODING_AGENT_SESSION_DIR: store }));
+    if (gateway.readEntries === undefined) throw new Error("Expected transcript entry reader");
+    expect(branchIds(await gateway.readEntries(path))).toEqual(["before"]);
+
+    const ids = await appendOversizedEntries(path);
+
+    expect(branchIds(await gateway.readEntries(path))).toEqual(["before", ...ids]);
   }, 60_000);
 
   it("resolves no snapshot for a transcript path with no file on disk, without memoizing the miss", async () => {
