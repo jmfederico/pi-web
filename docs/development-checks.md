@@ -70,13 +70,13 @@ Docker's `pi-web-npm` wrapper selects the image's Node/npm for startup tooling. 
 For popup, modal, or conversation-boundary changes, run the isolated component browser suite:
 
 ```sh
-npx playwright install chromium firefox webkit
+npx playwright install chromium
 npm run test:browser
 ```
 
-On Linux, browser system libraries may also be needed; Playwright documents missing dependencies when a browser cannot launch. CI installs them with `npx playwright install --with-deps chromium firefox webkit`.
+On Linux, browser system libraries may also be needed; Playwright documents missing dependencies when a browser cannot launch. CI installs them with `npx playwright install --with-deps chromium`.
 
-The npm command generates the Material file-icon matching rules before building fixtures, so a clean checkout does not depend on a prior app build or unit-test run. The suite builds an isolated component fixture into `node_modules/.cache/pi-web/browser-fixture` and starts its own Vite preview server on `127.0.0.1:8516`. It uses fake completion data and does not start or connect to a session daemon. It does not rebuild the published app or use the running development server. It covers Chromium, Firefox, WebKit, and a touch/mobile Chromium profile. Use `npm run test:browser -- --project=chromium` for focused iteration. Failure traces are written under `test-results/` and can be opened with `npx playwright show-trace <trace.zip>`.
+The npm command generates the Material file-icon matching rules before building fixtures, so a clean checkout does not depend on a prior app build or unit-test run. The suite builds an isolated component fixture into `node_modules/.cache/pi-web/browser-fixture` and starts its own Vite preview server on `127.0.0.1:8516`. It uses fake completion data and does not start or connect to a session daemon. It does not rebuild the published app or use the running development server. It covers desktop Chromium (`chromium`) and a touch/mobile Chromium profile (`touch`). Following the [testing policy](testing.md), the suite focuses on PI WEB's real-browser composition and desktop/touch modality rather than repeating the full matrix across Firefox and WebKit; add browser-specific coverage only for a known engine quirk that reproduces in CI. Use `npm run test:browser -- --project=chromium` for focused iteration. Failure traces are written under `test-results/` and can be opened with `npx playwright show-trace <trace.zip>`.
 
 These tests prove browser painting, hit targeting, anchoring, and focus/dismissal composition; happy-dom tests remain responsible for component event wiring and state. They are a separate CI job, not part of `npm test` or `npm run verify`.
 
