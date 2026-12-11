@@ -110,28 +110,46 @@
               <h2>Reach your machines from one place</h2>
               <p>
                 The PI WEB instance you open is your gateway. Its local machine is available automatically;
-                add another machine's PI WEB URL to reach that machine through the same browser connection.
+                add another machine's PI WEB URL to reach it without opening a different site in your browser.
                 This is machine federation, also called Fleet.
               </p>
               <details class="config-details">
                 <summary>How the gateway connects machines</summary>
-                <p>The browser talks to the gateway, which forwards selected-machine requests to the remote PI WEB server.</p>
-              <div class="code-card">
-                <div class="copy-row">
-                  <strong>Fleet shape</strong>
-                  <button class="copy-button" data-copy="#federated-shape">Copy</button>
-                </div>
-                <pre id="federated-shape"><code>Browser
-  ↓
-PI WEB gateway you opened
-  ├─ [ Local runtime ]
-  │
-  ├─ [ Remote PI WEB runtime A ]
-  │     ↓ selected machine
-  │     projects, workspaces, sessions, terminals, Pi packages, plugins
-  │
-  └─ [ Remote PI WEB runtime B ]</code></pre>
-              </div>
+                <svg class="doc-diagram" width="420" height="367" viewBox="0 0 342 299" role="img" aria-labelledby="fleet-title fleet-desc" font-family="var(--font-sans)">
+                  <title id="fleet-title">Browser, gateway, and selected machine</title>
+                  <desc id="fleet-desc">The browser reaches the gateway over HTTP and WebSocket. The gateway handles local work on its own machine or forwards remote traffic to the selected machine, where that machine's sessions and terminals run.</desc>
+                  <g stroke="var(--line-bright)" fill="var(--bg-soft)">
+                    <rect x="81" y="8" width="180" height="42" rx="6" />
+                    <rect x="57" y="104" width="228" height="64" rx="6" />
+                    <rect x="1" y="223" width="158" height="69" rx="6" />
+                    <rect x="183" y="223" width="158" height="69" rx="6" />
+                  </g>
+                  <g fill="none" stroke="var(--brand-2)" stroke-width="1.5">
+                    <path d="M171 50v54m-4-5 4 5 4-5" />
+                    <path d="M171 168v23H80v32m-4-5 4 5 4-5" />
+                    <path d="M171 191h91v32m-4-5 4 5 4-5" />
+                  </g>
+                  <g text-anchor="middle" fill="var(--text)" font-size="17" font-weight="600">
+                    <text x="171" y="35">Browser</text>
+                    <text x="171" y="131">PI WEB gateway</text>
+                    <text x="80" y="250">Local machine</text>
+                    <text x="262" y="250">Remote machine</text>
+                  </g>
+                  <g text-anchor="middle" fill="var(--muted)" font-size="15">
+                    <text x="171" y="151">The site you opened</text>
+                    <text x="80" y="273">Runs local work</text>
+                    <text x="262" y="273">Runs remote work</text>
+                  </g>
+                  <g fill="var(--brand-2)" font-size="15">
+                    <text x="181" y="82">HTTP(S) + WebSocket</text>
+                    <text x="252" y="213" text-anchor="end">Forwarded traffic</text>
+                  </g>
+                </svg>
+                <p>
+                  Your browser sends machine-scoped requests to the gateway (<code>/api/machines/{id}/…</code>).
+                  For a remote machine, the gateway forwards HTTP and WebSocket traffic to that machine's PI WEB API
+                  (<code>/api/…</code> under its registered URL). The gateway must be able to reach that URL.
+                </p>
               </details>
             </section>
 
