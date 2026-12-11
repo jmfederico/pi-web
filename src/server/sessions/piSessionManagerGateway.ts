@@ -1,7 +1,9 @@
+import { constants } from "node:buffer";
 import type { Dirent, Stats } from "node:fs";
-import { open, readFile, readdir, stat } from "node:fs/promises";
+import { open, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { SessionManager, SettingsManager } from "../../piSdk.js";
 import { AGENT_SESSION_DIR_ENV_KEYS } from "../../config.js";
 import { canonicalizeStoredCwd, cwdPathsEqual } from "../workingDirectory.js";
@@ -185,7 +187,8 @@ class SettingsAwarePiSessionManagerGateway implements PiSessionManagerGateway {
         return { signature, identity, size: file.size, entries, branch: deriveTranscriptBranch(entries) };
       }
     }
-    const entries = parseTranscriptEntries(await readFile(path, "utf8"));
+    // Do not read past the cached append offset if the file grows during the scan.
+    const entries = await readTranscriptEntries(path, file.size);
     return { signature, identity, size: file.size, entries, branch: deriveTranscriptBranch(entries) };
   }
 
@@ -228,13 +231,16 @@ function transcriptFileSignature(file: Stats): string {
  *
  * Returns `undefined` when the append assumption does not hold — the file was
  * replaced since the stat that produced `identity`, the byte before the
- * offset is not a line boundary, the first appended line does not parse, or
- * the read came back short (truncated mid-read) — so the caller falls back to
- * a full re-read. An unparseable line later in the chunk is skipped, matching
+ * offset is not a line boundary, the first appended line does not parse, the
+ * read came back short (truncated mid-read), or the appended bytes could
+ * decode to a string longer than V8 can build — so the caller falls back to
+ * the chunked full re-read. An unparseable line later in the chunk is skipped, matching
  * full-read behavior, and a final line still being written simply fails to
  * parse until the next poll completes it.
  */
 async function readAppendedEntries(path: string, offset: number, size: number, identity: string): Promise<Record<string, unknown>[] | undefined> {
+  // UTF-8 decodes to at most one UTF-16 code unit per byte.
+  if (size - offset > constants.MAX_STRING_LENGTH) return undefined;
   const handle = await open(path, "r");
   try {
     const current = await handle.stat();
@@ -268,12 +274,45 @@ async function readAppendedEntries(path: string, offset: number, size: number, i
   }
 }
 
-/** Parse every entry line in transcript `content`, skipping unreadable lines and session headers. */
-function parseTranscriptEntries(content: string): Record<string, unknown>[] {
+/** Chunk size for reading a whole transcript. */
+const TRANSCRIPT_READ_CHUNK_BYTES = 1024 * 1024;
+
+/**
+ * Parse every entry line of the transcript at `path`, skipping unreadable
+ * lines and session headers. Reads in chunks because a transcript can be
+ * longer than the longest string V8 can build (about 512 MiB).
+ */
+async function readTranscriptEntries(path: string, size: number): Promise<Record<string, unknown>[]> {
   const entries: Record<string, unknown>[] = [];
-  for (const line of content.split("\n")) {
+  const addLine = (line: string): void => {
     const entry = tryParseEntry(line);
     if (entry !== undefined && entry["type"] !== "session") entries.push(entry);
+  };
+  const handle = await open(path, "r");
+  try {
+    const decoder = new StringDecoder("utf8");
+    const buffer = Buffer.allocUnsafe(TRANSCRIPT_READ_CHUNK_BYTES);
+    let pending = "";
+    let remaining = size;
+    while (remaining > 0) {
+      const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, remaining), null);
+      if (bytesRead === 0) break;
+      remaining -= bytesRead;
+      const text = decoder.write(buffer.subarray(0, bytesRead));
+      // Scan only the new text, so a line spanning many chunks is not rescanned per chunk.
+      let lineStart = 0;
+      let newlineAt = text.indexOf("\n");
+      while (newlineAt !== -1) {
+        addLine(pending + text.slice(lineStart, newlineAt));
+        pending = "";
+        lineStart = newlineAt + 1;
+        newlineAt = text.indexOf("\n", lineStart);
+      }
+      pending += text.slice(lineStart);
+    }
+    addLine(pending + decoder.end());
+  } finally {
+    await handle.close();
   }
   return entries;
 }
