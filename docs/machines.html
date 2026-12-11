@@ -110,28 +110,18 @@
               <h2>Reach your machines from one place</h2>
               <p>
                 The PI WEB instance you open is your gateway. Its local machine is available automatically;
-                add another machine's PI WEB URL to reach that machine through the same browser connection.
+                add another machine's PI WEB URL to reach it without opening a different site in your browser.
                 This is machine federation, also called Fleet.
               </p>
               <details class="config-details">
                 <summary>How the gateway connects machines</summary>
-                <p>The browser talks to the gateway, which forwards selected-machine requests to the remote PI WEB server.</p>
-              <div class="code-card">
-                <div class="copy-row">
-                  <strong>Fleet shape</strong>
-                  <button class="copy-button" data-copy="#federated-shape">Copy</button>
-                </div>
-                <pre id="federated-shape"><code>Browser
-  ↓
-PI WEB gateway you opened
-  ├─ [ Local runtime ]
-  │
-  ├─ [ Remote PI WEB runtime A ]
-  │     ↓ selected machine
-  │     projects, workspaces, sessions, terminals, Pi packages, plugins
-  │
-  └─ [ Remote PI WEB runtime B ]</code></pre>
-              </div>
+                <img class="doc-diagram" src="diagrams/fleet.svg" width="420" height="367"
+                  alt="The browser connects to the PI WEB gateway. The gateway runs local work on its own machine or forwards traffic to the selected remote machine, where remote work runs." />
+                <p>
+                  Your browser sends machine-scoped requests to the gateway (<code>/api/machines/{id}/…</code>).
+                  For a remote machine, the gateway forwards HTTP and WebSocket traffic to that machine's PI WEB API
+                  (<code>/api/…</code> under its registered URL). The gateway must be able to reach that URL.
+                </p>
               </details>
             </section>
 
