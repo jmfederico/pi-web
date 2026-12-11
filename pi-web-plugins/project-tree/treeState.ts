@@ -1,0 +1,189 @@
+import type { PluginCatalog, PluginCatalogProject, PluginCatalogWorkspace, PluginSelectionSnapshot, PluginSessionLifecycle, PluginSessionSnapshot, PluginWorkspaceSelection } from "@jmfederico/pi-web/plugin-api";
+
+export class TreeList<Row> {
+  rows: readonly Row[] | undefined;
+  error: string | undefined;
+  pending: Promise<void> | undefined;
+
+  constructor(private readonly read: () => Promise<readonly Row[]>, private readonly signal: AbortSignal, private readonly changed: () => void) {}
+
+  load(refresh = false): Promise<void> {
+    if (this.pending !== undefined) return this.pending;
+    if (this.signal.aborted || (!refresh && this.rows !== undefined)) return Promise.resolve();
+    this.error = undefined;
+    this.pending = this.read().then((rows) => { this.rows = rows; }, (error: unknown) => { this.error = errorText(error); }).finally(() => {
+      this.pending = undefined;
+      if (!this.signal.aborted) this.changed();
+    });
+    this.changed();
+    return this.pending;
+  }
+}
+
+export interface ProjectBranch {
+  readonly workspaces: TreeList<PluginCatalogWorkspace>;
+  readonly children: Map<string, WorkspaceBranch>;
+  expanded: boolean;
+}
+
+export interface WorkspaceBranch {
+  readonly target: PluginWorkspaceSelection;
+  readonly sessions: TreeList<PluginSessionSnapshot>;
+  expanded: boolean;
+  archived: boolean;
+}
+
+interface Batch {
+  readonly workspace: WorkspaceBranch;
+  readonly checked: Set<string>;
+  saving: boolean;
+}
+
+export interface BatchResult {
+  readonly archived: boolean;
+  readonly updated: number;
+  readonly failed: number;
+  readonly firstError: string | undefined;
+}
+
+export class ProjectTreeState {
+  private readonly lifetime = new AbortController();
+  private previous: PluginSelectionSnapshot | undefined;
+  private readonly branches = new Map<string, ProjectBranch>();
+  readonly projects: TreeList<PluginCatalogProject>;
+  selection: Batch | undefined;
+  result: BatchResult | undefined;
+
+  constructor(private readonly catalog: PluginCatalog, private readonly changed: () => void) {
+    this.projects = this.list((signal) => catalog.projects.list({ signal }));
+  }
+
+  dispose(): void { this.lifetime.abort(); }
+
+  private isDisposed(): boolean { return this.lifetime.signal.aborted; }
+
+  private list<Row>(read: (signal: AbortSignal) => Promise<readonly Row[]>): TreeList<Row> {
+    const { signal } = this.lifetime;
+    return new TreeList(() => read(signal), signal, this.changed);
+  }
+
+  project(projectId: string): ProjectBranch {
+    let branch = this.branches.get(projectId);
+    if (branch === undefined) {
+      branch = { expanded: false, children: new Map(), workspaces: this.list((signal) => this.catalog.workspaces.list(projectId, { signal })) };
+      this.branches.set(projectId, branch);
+    }
+    return branch;
+  }
+
+  workspace(target: PluginWorkspaceSelection): WorkspaceBranch {
+    const { children } = this.project(target.projectId);
+    let branch = children.get(target.workspaceId);
+    if (branch === undefined) {
+      branch = { target, expanded: false, archived: false, sessions: this.list((signal) => this.catalog.sessions.list(target, { signal })) };
+      children.set(target.workspaceId, branch);
+    }
+    return branch;
+  }
+
+  reveal(next: PluginSelectionSnapshot): void {
+    const previous = this.previous;
+    this.previous = next;
+    const projectId = next.selectedProject?.id;
+    const workspaceId = next.selectedWorkspace?.id;
+    const session = next.selectedSession;
+    if (projectId === undefined || (previous?.selectedProject?.id === projectId
+      && previous.selectedWorkspace?.id === workspaceId && previous.selectedSession?.id === session?.id
+      && previous.selectedSession?.archived === session?.archived)) return;
+
+    const project = this.project(projectId);
+    project.expanded = true;
+    void project.workspaces.load();
+    if (workspaceId === undefined) return;
+    const workspace = this.workspace({ projectId, workspaceId });
+    workspace.expanded = true;
+    // Preserve the filter while operating on checked rows; a successful archive can update host selection.
+    if (session !== undefined && this.selection?.workspace !== workspace) workspace.archived = session.archived;
+    void workspace.sessions.load(session !== undefined && workspace.sessions.rows?.some((row) => row.id === session.id && row.archived === session.archived) === false);
+  }
+
+  async refresh(): Promise<void> {
+    await this.projects.load(true);
+    await Promise.all((this.projects.rows ?? []).map(async ({ id }) => {
+      const branch = this.project(id);
+      if (!branch.expanded) return;
+      await branch.workspaces.load(true);
+      await Promise.all((branch.workspaces.rows ?? []).map(async ({ id: workspaceId }) => {
+        const workspace = this.workspace({ projectId: id, workspaceId });
+        if (workspace.expanded) await workspace.sessions.load(true);
+      }));
+    }));
+    const batch = this.selection;
+    if (batch !== undefined) {
+      const { projectId, workspaceId } = batch.workspace.target;
+      if (this.projects.rows?.some((row) => row.id === projectId) === false
+        || this.project(projectId).workspaces.rows?.some((row) => row.id === workspaceId) === false) this.selection = undefined;
+      else this.prune(batch);
+      this.changed();
+    }
+  }
+
+  private prune(batch: Batch): void {
+    const rows = batch.workspace.sessions.rows;
+    if (rows === undefined) return;
+    const eligible = new Set(rows.filter((row) => canUpdate(row, batch.workspace.archived)).map(({ id }) => id));
+    for (const id of batch.checked) if (!eligible.has(id)) batch.checked.delete(id);
+  }
+
+  startSelection(workspace: WorkspaceBranch): void {
+    this.selection = { workspace, checked: new Set(), saving: false };
+    this.result = undefined;
+  }
+
+  async updateChecked(service: PluginSessionLifecycle, changedMessage: string): Promise<void> {
+    const batch = this.selection;
+    const { signal } = this.lifetime;
+    if (batch === undefined || batch.saving || batch.checked.size === 0 || this.isDisposed() || service.machineId !== this.catalog.machineId) return;
+    const { workspace, checked } = batch;
+    const { archived, target } = workspace;
+    batch.saving = true;
+    this.result = undefined;
+    this.changed();
+    let updated = 0;
+    let failed = 0;
+    let firstError: string | undefined;
+    for (const sessionId of checked) {
+      if (this.isDisposed()) return;
+      try {
+        const sessionTarget = { ...target, sessionId };
+        const current = await this.catalog.sessions.get(sessionTarget, { signal });
+        if (this.isDisposed()) return;
+        if (!canUpdate(current, archived)) throw new Error(changedMessage);
+        if (archived) await service.restore(sessionTarget, { signal });
+        else await service.archive(sessionTarget, { signal });
+        checked.delete(sessionId);
+        updated += 1;
+      } catch (error) {
+        failed += 1;
+        firstError ??= errorText(error);
+      }
+    }
+    if (this.isDisposed()) return;
+    // A read already in flight could describe pre-mutation state. Wait for it, then fetch again.
+    await workspace.sessions.pending;
+    await workspace.sessions.load(true);
+    if (this.isDisposed()) return;
+    this.prune(batch);
+    batch.saving = false;
+    this.result = { archived, updated, failed, firstError };
+    this.changed();
+  }
+}
+
+export function canUpdate(session: PluginSessionSnapshot, archived: boolean): boolean {
+  return session.archived === archived && session.runtime !== "busy";
+}
+
+export function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

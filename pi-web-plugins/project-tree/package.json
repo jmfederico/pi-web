@@ -1,0 +1,9 @@
+{
+  "name": "@pi-web/project-tree-plugin",
+  "private": true,
+  "piWeb": {
+    "plugins": [
+      { "id": "project-tree", "browserRoot": "browser", "module": "browser/pi-web-plugin.js" }
+    ]
+  }
+}

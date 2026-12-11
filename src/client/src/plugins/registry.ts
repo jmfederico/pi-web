@@ -91,7 +91,7 @@ type RegisteredPluginAction = Omit<PluginAction, "id"> & {
   sourcePluginId?: string;
 };
 
-type RegisteredSidebarPanel = Readonly<Pick<SidebarPanelContribution, "title">> & {
+type RegisteredSidebarPanel = Readonly<Pick<SidebarPanelContribution, "title" | "icon">> & {
   readonly id: QualifiedContributionId;
   readonly pluginId: string;
   readonly machineId?: string;
@@ -711,6 +711,7 @@ export class PluginRegistry {
       const binding = workspacePluginBinding(runtimePluginId, sourcePluginId, backendRevision, pairedRequestVersion, pairedChannelVersion, pairedResourceVersion);
       return Object.freeze(snapshotDisplayMetadata<RegisteredSidebarPanel>(panel, {
         id, title, pluginId: runtimePluginId,
+        ...(panel.icon === undefined ? {} : { icon: panel.icon }),
         ...(machineId === undefined ? {} : { machineId }),
         ...(sourcePluginId === undefined ? {} : { sourcePluginId }),
         render: ({ machine, selection, navigate, requestRender }) => {

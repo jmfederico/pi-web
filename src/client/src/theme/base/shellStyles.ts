@@ -25,10 +25,14 @@ export const appStyles = css`
   aside { grid-column: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
   aside app-navigation-panel, .sidebar-panel-body { flex: 1 1 auto; min-height: 0; }
   .sidebar-panel-body { display: flex; flex-direction: column; min-width: 0; overflow: auto; }
-  .sidebar-panel-picker { display: flex; flex: 0 0 auto; align-items: stretch; min-width: 0; border-bottom: 1px solid var(--pi-border-muted); }
-  .sidebar-panel-picker > .panel-toggle { border-inline-end: 1px solid var(--pi-border-muted); }
-  .sidebar-panel-picker label { display: flex; flex: 1 1 auto; align-items: center; gap: 8px; min-width: 0; padding-inline-start: 12px; color: var(--pi-muted); font-size: 12px; }
-  .sidebar-panel-picker .ui-select { flex: 1 1 auto; color: var(--pi-text); font-weight: 600; }
+  .sidebar-panel-switcher { display: flex; flex: 0 0 auto; align-items: stretch; min-width: 0; border-block-start: 1px solid var(--pi-border-muted); background: var(--pi-bg); }
+  .sidebar-panel-buttons { display: flex; flex: 1 1 auto; min-width: 0; overflow-x: auto; }
+  .sidebar-panel-buttons .ui-button { flex: 0 0 44px; min-block-size: 44px; border: 0; border-radius: 0; background: transparent; color: var(--pi-muted); }
+  .sidebar-panel-buttons .ui-button:hover { background: var(--pi-surface-hover); color: var(--pi-text); }
+  .sidebar-panel-buttons .ui-button[aria-pressed="true"] { background: var(--pi-selection-bg); box-shadow: inset 0 2px var(--pi-accent); color: var(--pi-text); }
+  .sidebar-panel-buttons .ui-button:focus-visible { outline-offset: -3px; }
+  .sidebar-panel-glyph { display: grid; place-items: center; inline-size: 22px; block-size: 22px; font-size: 13px; font-weight: 650; }
+  .sidebar-panel-glyph svg { inline-size: 20px; block-size: 20px; }
   header { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px; border-bottom: 1px solid var(--pi-border); }
   .header-actions { display: flex; align-items: center; gap: 8px; }
   main { grid-column: 3; display: flex; flex-direction: column; min-width: 0; min-height: 0; }

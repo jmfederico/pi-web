@@ -7,6 +7,7 @@ import { LitElement, html, type TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { guard } from "lit/directives/guard.js";
 import { keyed } from "lit/directives/keyed.js";
+import { repeat } from "lit/directives/repeat.js";
 import { markdownWorkspaceContext, type MarkdownWorkspaceContext, type WorkspaceFileOpenRequest } from "../formatting/workspaceLinks";
 import { DEFAULT_CHAT_BEHAVIORS, type ChatBehaviors } from "../chatBehaviors";
 import { configApi, piWebApi, projectsApi, effectiveWorkspaceAttachmentsFolder, effectiveWorkspaceUploadFolder, sessionsApi, workspacesApi, workspaceEffectiveAttachmentsFolder, workspaceEffectiveUploadFolder, type AskUserSubmission, type CommandOption, type ExtensionDialogAnswer, type Machine, type MachineHealth, type PiWebConfigResponse, type PiWebConfigValues, type PiWebShortcutConfig, type Project, type SessionCleanupExecuteResponse, type SessionCleanupPreviewResponse, type SessionCleanupRequest, type SessionInfo, type SessionLocation, type SessionModel, type SessionModelCatalogResponse, type SessionModelScopeMode, type SessionTreeForkResult, type SessionTreeNavigateResult, type SessionTreeSummaryChoice, type TerminalCommandRun, type Workspace } from "../api";
@@ -140,6 +141,7 @@ import { hostAccessNotices } from "./hostAccessNotices";
 import { appStyles } from "./shared";
 
 
+const SIDEBAR_TITLE_GRAPHEMES = new Intl.Segmenter();
 const PI_WEB_STATUS_REFRESH_MS = 15 * 60 * 1000;
 const SELECTED_SESSION_REFRESH_MS = 30_000;
 const PI_WEB_STATUS_DEFER_MS = 750;
@@ -220,7 +222,6 @@ export class PiWebApp extends LitElement {
   @state() private messageRevertTarget: PromptChipTarget | undefined;
   @state() private queuedMessageActionTarget: QueuedMessageActionTarget | undefined;
   @query("app-navigation-panel") private navigationPanel?: AppNavigationPanel;
-  @query(".sidebar-panel-picker select") private sidebarPanelPicker?: HTMLSelectElement | null;
   @state() private preferredSidebarPanel = readSidebarPanelPreference();
   @query("#navigation-panel") private navigationPanelFrame?: HTMLElement;
   @query("#workspace-panel") private workspacePanelFrame?: HTMLElement;
@@ -537,11 +538,6 @@ export class PiWebApp extends LitElement {
   }
 
   protected override updated(): void {
-    // Set the native value after Lit commits options, which can arrive when a
-    // plugin loads or be replaced when the selected machine changes.
-    const picker = this.sidebarPanelPicker;
-    const activeId = picker?.dataset["activePanel"];
-    if (picker != null && activeId !== undefined && picker.value !== activeId) picker.value = activeId;
     if (this.sessions.isChatLoadDeferred) this.readyChatIdentity = undefined;
     // Lit has now committed the selected chat and app-shell visibility state.
     // Recheck after every rendered transition; the unread controller
@@ -2284,7 +2280,7 @@ export class PiWebApp extends LitElement {
     if (hasRenderedModal(this.ownerDocument)) return;
     const collapsed = side === "navigation" ? this.panelCollapse.navigationPanelCollapsed : this.panelCollapse.workspacePanelCollapsed;
     if (!collapsed && side === "navigation") {
-      const sidebarToggle = this.navigationPanelFrame?.querySelector<HTMLButtonElement>('.sidebar-panel-picker > [data-panel-toggle="navigation"]');
+      const sidebarToggle = this.navigationPanelFrame?.querySelector<HTMLButtonElement>('.sidebar-panel-switcher > [data-panel-toggle="navigation"]');
       if (sidebarToggle != null) {
         focusElement(sidebarToggle);
         return;
@@ -2555,12 +2551,6 @@ export class PiWebApp extends LitElement {
     writeSidebarPanelPreference(id);
   }
 
-  private readonly onSidebarPanelChange = (event: Event): void => {
-    if (!(event.currentTarget instanceof HTMLSelectElement)) return;
-    const id = event.currentTarget.value;
-    if (this.plugins.getSidebarPanels(selectedMachineId(this.state)).some((panel) => panel.id === id)) this.chooseSidebarPanel(id);
-  };
-
   private showStandardSidebar(): void {
     const active = this.sidebarPanelFor(this.plugins.getSidebarPanels(selectedMachineId(this.state)));
     if (active !== undefined && active.id !== STANDARD_SIDEBAR_PANEL_ID) this.chooseSidebarPanel(STANDARD_SIDEBAR_PANEL_ID);
@@ -2596,19 +2586,21 @@ export class PiWebApp extends LitElement {
       body = standard?.render(context);
     }
     return html`
-      ${panels.length > 1 ? html`
-        <div class="sidebar-panel-picker">
-          ${rendered === standard || this.appShell.isMobileNavigationLayout ? null : renderPanelToggleButton("navigation", false, this.navigationPanelActions.toggle)}
-          <label>
-            <span>${appShellText.t("sidebarPanel")}</span>
-            <select class="ui-select" data-active-panel=${active?.id ?? ""} @change=${this.onSidebarPanelChange}>
-              ${panels.map((panel) => html`<option value=${panel.id}>${panel.title}</option>`)}
-            </select>
-          </label>
-        </div>
-      ` : null}
       ${failed ? html`<div class="error warning" role="status">${appShellText.t("sidebarPanelFailed")}</div>` : null}
       ${keyed(rendered, rendered === standard ? body : html`<div class="sidebar-panel-body">${body}</div>`)}
+      ${panels.length > 1 ? html`
+        <div class="sidebar-panel-switcher">
+          <div class="sidebar-panel-buttons" role="group" aria-label=${appShellText.t("sidebarPanel")}>
+            ${repeat(panels, ({ id }) => id, (panel) => html`
+              <button type="button" class="ui-button ui-button--icon" aria-pressed=${String(rendered === panel)}
+                aria-label=${panel.title} title=${panel.title} @click=${() => { this.chooseSidebarPanel(panel.id); }}>
+                <span class="sidebar-panel-glyph" aria-hidden="true">${panel.icon ?? SIDEBAR_TITLE_GRAPHEMES.segment(panel.title.trim()).containing(0)?.segment.toLocaleUpperCase()}</span>
+              </button>
+            `)}
+          </div>
+          ${rendered === standard || this.appShell.isMobileNavigationLayout ? null : renderPanelToggleButton("navigation", false, this.navigationPanelActions.toggle)}
+        </div>
+      ` : null}
     `;
   }
 

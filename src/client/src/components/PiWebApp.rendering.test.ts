@@ -112,27 +112,26 @@ describe("primary sidebar", () => {
     };
     const app = await mount();
     const frame = app.shadowRoot?.querySelector(mobile ? ".mobile-navigation-panel" : "aside");
-    expect(frame?.querySelector("select")).toBeNull();
+    expect(frame?.querySelector(".sidebar-panel-switcher")).toBeNull();
     expect(frame?.querySelector("app-navigation-panel")).not.toBeNull();
     await registerSidebar(app, panel);
-    const picker = sidebarPicker(app);
-    const standardId = picker.value;
-    picker.focus();
-    chooseSidebar(picker, "sidebar-test:custom");
+    const custom = sidebarButton(app, "Custom");
+    custom.focus();
+    custom.click();
     await settle(app);
     expect(frame?.querySelector("app-navigation-panel")).toBeNull();
-    expect(deepActiveElement(document)).toBe(picker);
+    expect(deepActiveElement(document)).toBe(custom);
     namedButton(frame, "Current chat: 0").click();
     await settle(app);
     expect(namedButton(frame, "Current chat: 1")).toBeDefined();
-    picker.blur();
+    custom.blur();
     app.remove();
 
     const reloaded = await mount();
     expect(reloaded.shadowRoot?.querySelector("app-navigation-panel")).not.toBeNull();
     await registerSidebar(reloaded, panel);
-    expect(sidebarPicker(reloaded).value).toBe("sidebar-test:custom");
-    chooseSidebar(sidebarPicker(reloaded), standardId);
+    expect(sidebarButton(reloaded, "Custom").getAttribute("aria-pressed")).toBe("true");
+    sidebarButton(reloaded, "Standard").click();
     await settle(reloaded);
     const standard = reloaded.shadowRoot?.querySelector("app-navigation-panel");
     expect(standard?.shadowRoot?.querySelector("session-list")?.shadowRoot?.textContent).toContain("Current chat");
@@ -145,20 +144,18 @@ describe("primary sidebar", () => {
     const app = await mountApp({});
     await registerSidebar(app, { id: "global", title: "Global", render: () => html`<p>Global panel</p>` });
     await registerSidebar(app, { id: "local", title: "Local only", render: () => html`<p>Local panel</p>` }, "local");
-    const picker = sidebarPicker(app);
-    const standardId = picker.value;
-    chooseSidebar(picker, "sidebar-local:local");
+    sidebarButton(app, "Local only").click();
     await settle(app);
     expect(app.shadowRoot?.querySelector("aside p")?.textContent).toBe("Local panel");
 
     patchState(app, { selectedMachine: { id: "remote", name: "Remote", kind: "remote", createdAt: "now", updatedAt: "now" } });
     await settle(app);
-    expect(picker.value).toBe(standardId);
+    expect(sidebarButton(app, "Standard").getAttribute("aria-pressed")).toBe("true");
     expect(app.shadowRoot?.querySelector("app-navigation-panel")).not.toBeNull();
 
     patchState(app, { selectedMachine: undefined });
     await settle(app);
-    expect(picker.value).toBe("sidebar-local:local");
+    expect(sidebarButton(app, "Local only").getAttribute("aria-pressed")).toBe("true");
     expect(app.shadowRoot?.querySelector("aside p")?.textContent).toBe("Local panel");
   });
 
@@ -167,14 +164,13 @@ describe("primary sidebar", () => {
     const error = new Error("Broken panel");
     const app = await mountApp({});
     await registerSidebar(app, { id: "broken", title: "Broken", render: () => { throw error; } });
-    const picker = sidebarPicker(app);
-    const standardId = picker.value;
-    chooseSidebar(picker, "sidebar-test:broken");
+    sidebarButton(app, "Broken").click();
     await settle(app);
     expect(app.shadowRoot?.querySelector("aside [role=status]")).not.toBeNull();
     expect(app.shadowRoot?.querySelector("app-navigation-panel")).not.toBeNull();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("sidebar-test:broken"), error);
-    chooseSidebar(picker, standardId);
+    expect(sidebarButton(app, "Standard").getAttribute("aria-pressed")).toBe("true");
+    sidebarButton(app, "Standard").click();
     await settle(app);
     expect(app.shadowRoot?.querySelector("aside [role=status]")).toBeNull();
   });
@@ -1610,15 +1606,10 @@ async function mountApp(patch: Partial<AppState>, panelRender?: (context: Worksp
   return app;
 }
 
-function sidebarPicker(app: PiWebApp): HTMLSelectElement {
-  const select = app.shadowRoot?.querySelector(".sidebar-panel-picker select");
-  if (!(select instanceof HTMLSelectElement)) throw new Error("Expected a sidebar panel picker");
-  return select;
-}
-
-function chooseSidebar(select: HTMLSelectElement, id: string): void {
-  select.value = id;
-  select.dispatchEvent(new Event("change", { bubbles: true }));
+function sidebarButton(app: PiWebApp, label: string): HTMLButtonElement {
+  const button = app.shadowRoot?.querySelector(`.sidebar-panel-buttons button[aria-label="${label}"]`);
+  if (!(button instanceof HTMLButtonElement)) throw new Error(`Expected sidebar panel button ${label}`);
+  return button;
 }
 
 async function registerSidebar(app: PiWebApp, panel: SidebarPanelContribution, machineId?: string): Promise<void> {

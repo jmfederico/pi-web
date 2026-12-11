@@ -407,8 +407,8 @@ describe("plugin delivery artifacts", () => {
     expect(loader.getPrompts().prompts.map(({ name }) => name)).toEqual(["worktree"]);
   });
 
-  it("ships Code highlighting as a self-contained, enabled portable browser plugin", async () => {
-    const target = join(repoRoot, "dist/pi-web-plugins/code-highlight");
+  it.each(["code-highlight", "project-tree"])("ships %s as a self-contained, enabled portable browser plugin", async (id) => {
+    const target = join(repoRoot, "dist/pi-web-plugins", id);
     expect(await recursiveFiles(target)).toEqual(["browser/pi-web-plugin.js", "browser/pi-web-plugin.licenses.md", "package.json"]);
     const entry = await readFile(join(target, "browser/pi-web-plugin.js"), "utf8");
     expect(moduleSpecifiers(entry)).toEqual([]);
@@ -420,7 +420,7 @@ describe("plugin delivery artifacts", () => {
     const snapshot = await catalog.snapshot();
     expect(snapshot.diagnostics).toEqual([]);
     expect(snapshot.plugins).toContainEqual(expect.objectContaining({
-      id: "code-highlight", enabled: true, machineSpecific: false,
+      id, enabled: true, machineSpecific: false,
     }));
   });
 
@@ -431,6 +431,7 @@ describe("plugin delivery artifacts", () => {
       ["dist/pi-web-plugins/terminal/browser/pi-web-plugin.licenses.md", "@xterm/xterm"],
       ["dist/pi-web-plugins/code-highlight/browser/pi-web-plugin.licenses.md", "highlight.js"],
       ["dist/pi-web-plugins/mermaid/browser/pi-web-plugin.licenses.md", "lit"],
+      ["dist/pi-web-plugins/project-tree/browser/pi-web-plugin.licenses.md", "lit"],
       ["dist/pi-packages/mcp-manager/browser/pi-web-plugin.licenses.md", "lit"],
       ["dist/pi-packages/private-input/browser/pi-web-plugin.licenses.md", "lit"],
       ["dist/pi-packages/scheduled-tasks/browser/pi-web-plugin.licenses.md", "lit"],

@@ -85,7 +85,9 @@ Older hosts may omit application tabs or maintenance commands; update PI WEB to 
 
 ### Primary sidebar panels
 
-Use `activate().contributions.sidebarPanels` in a browser v5 plugin to add a selectable body to the primary sidebar, shown in the **Navigation** view on mobile. The host shows one body at a time and owns the **Sidebar panel** picker above it. Users can return to **Standard**, the built-in navigation, using that picker. When the preferred panel is unavailable, the host shows Standard without forgetting the preference.
+Choose the **Project Tree** icon at the bottom of the sidebar to browse projects, workspaces, and sessions together. Expand a workspace to reveal **Archived sessions** and **Select sessions** on its row. Use **Clean Up Sessions** in the Actions palette for rule-based cleanup. To choose a workspace without opening a session, or to see third-party session indicators, switch back to **Standard**.
+
+Use `activate().contributions.sidebarPanels` in a browser v5 plugin to add a selectable body to the primary sidebar, shown in the **Navigation** view on mobile. The host shows one body at a time and owns the icon switcher at the bottom. When the preferred panel is unavailable, the host shows **Standard** without forgetting the preference.
 
 ```ts
 import type { PiWebPluginV5 } from "@jmfederico/pi-web/plugin-api";
@@ -109,7 +111,7 @@ export default {
 } satisfies PiWebPluginV5;
 ```
 
-Each panel has a stable local `id`, a picker `title`, and a synchronous `render(context)`. Return your own UI and handle its interactions; no navigation tree is required. The context includes the machine, a selection snapshot, and the [machine-bound catalog](#read-only-catalogs-and-scoped-backends-v5), even when nothing is selected on that machine. Keep `render` repeatable. Use event handlers or a component's lifecycle for effects, and call `context.requestRender()` when plugin-owned state changes and the panel needs another render.
+Each panel has a stable local `id`, a `title` used for the tooltip and accessible button name, an optional `icon` template, and a synchronous `render(context)`. Supply a decorative SVG icon that uses `currentColor` and fits within a 20×20 px box. Without an icon, the button shows the title’s first character. Return your own UI and handle its interactions; no navigation tree is required. The context includes the machine, a selection snapshot, and the [machine-bound catalog](#read-only-catalogs-and-scoped-backends-v5), even when nothing is selected on that machine. Keep `render` repeatable. Use event handlers or a component's lifecycle for effects, and call `context.requestRender()` when plugin-owned state changes and the panel needs another render.
 
 Switching panels changes a browser preference, not the current selection, URL, or history. To open a workspace, session, or other destination from a panel, call `context.navigate()` from an event handler using the [normal host destination fields](#panel-and-tab-navigation). Do not use a sidebar panel ID as `view` or `tool`. A shared link to a standard destination opens independently of the sender's sidebar plugin.
 

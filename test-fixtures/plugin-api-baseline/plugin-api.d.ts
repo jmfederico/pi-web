@@ -914,7 +914,9 @@ export interface SidebarPanelContext extends PluginDiscoveryContext {
 export interface SidebarPanelContribution {
     id: LocalContributionId;
     title: string;
-    /** Render the panel body synchronously. The host owns the picker and sidebar chrome. */
+    /** Optional switcher icon. The title still names the control; the host supplies a fallback when omitted. */
+    icon?: TemplateResult;
+    /** Render the panel body synchronously. The host owns the switcher and sidebar chrome. */
     render: (context: SidebarPanelContext) => TemplateResult;
 }
 export type WorkspacePanelIcon = TemplateResult;
