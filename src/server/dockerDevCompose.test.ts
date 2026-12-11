@@ -38,7 +38,7 @@ let checkoutDir = "";
 let dockerDir = "";
 let dataDir = "";
 
-describe.skipIf(!composeAvailable)("Docker Compose mount ownership (requires POSIX sh and Docker Compose CLI; no daemon required)", () => {
+describe.skipIf(!composeAvailable)("Docker Compose service configuration (requires POSIX sh and Docker Compose CLI; no daemon required)", () => {
   beforeEach(async () => {
     // Resolve temporary-directory symlinks (notably /var on macOS) so the checkout is canonical.
     tempDir = await realpath(await mkdtemp(join(tmpdir(), "pi-web-docker-compose-test-")));
@@ -63,6 +63,17 @@ describe.skipIf(!composeAvailable)("Docker Compose mount ownership (requires POS
     if (tempDir !== "") await rm(tempDir, { recursive: true, force: true });
     tempDir = "";
   });
+
+  it.each(["compose.yml", "compose.dev.yml"])("leaves upload policy to PI WEB unless container.env enforces it (%s)", async (file) => {
+    const defaults = await effectiveComposeConfig(file, "linux-native-docker", checkoutDir);
+    await writeFile(join(dataDir, "container.env"), "PI_WEB_MAX_UPLOAD_BYTES=123456\n");
+    const enforced = await effectiveComposeConfig(file, "linux-native-docker", checkoutDir);
+    for (const service of ["web", "sessiond"]) {
+      const path = `services.${service}.environment.PI_WEB_MAX_UPLOAD_BYTES`;
+      expect(defaults).not.toHaveProperty(path);
+      expect(enforced).toHaveProperty(path, "123456");
+    }
+  }, 15_000);
 
   it.each(devScenarios)("preserves dev mounts after host override ($profile, $checkout)", async ({ profile, checkout }) => {
     const hostCheckout = checkout === "absolute host path with spaces" ? checkoutDir : checkout;
