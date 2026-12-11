@@ -40,6 +40,16 @@ it("scans static imports, re-exports and dynamic imports without mistaking comme
   ).toEqual(["./static.js", "./export.js", "./dynamic.js"]);
 });
 
+it("emits every relative module the built CLI and server import", async () => {
+  const missing = await missingRelativeModules(repoRoot, [
+    "dist/cli.js",
+    "dist/runtimePreflight.js",
+    "dist/server/index.js",
+    "dist/server/sessiond.js",
+  ]);
+  expect(missing).toEqual([]);
+});
+
 describe("plugin delivery artifacts", () => {
   it("ships package-complete importable bundled server plugins", { timeout: 60_000 }, async () => {
     const fixtureRoot = repoRoot;
@@ -677,6 +687,28 @@ function packageFilePaths(output) {
 }
 function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+async function missingRelativeModules(root, entrypoints) {
+  const missing = [];
+  const seen = new Set();
+  async function walk(file) {
+    if (seen.has(file)) return;
+    seen.add(file);
+    let source;
+    try {
+      source = await readFile(file, "utf8");
+    } catch {
+      missing.push(relative(root, file).split(sep).join("/"));
+      return;
+    }
+    for (const specifier of moduleSpecifiers(source)) {
+      if (!specifier.startsWith(".")) continue;
+      await walk(resolve(dirname(file), specifier));
+    }
+  }
+  for (const entry of entrypoints) await walk(resolve(root, entry));
+  return missing.sort((left, right) => left.localeCompare(right));
 }
 
 function moduleSpecifiers(source) {
