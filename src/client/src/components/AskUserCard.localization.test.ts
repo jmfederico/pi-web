@@ -115,7 +115,7 @@ it("localizes historical status and structured summaries, retaining raw options/
   for (const locale of ["en", "en-XA", "ar-XB"]) {
     await language(card, locale);
     expect(details.open).toBe(true); expect(root.querySelector("details")).toBe(details);
-    expect(root.querySelector(".header-status")?.textContent).toBe(messages.t("closed", { total: 2 }));
+    expect(root.querySelector(".header-status")?.textContent.trim()).toBe(messages.t("closed", { total: 2 }));
     expect(root.querySelector(".record-summary")?.textContent).toBe(askUserOutcomeSummary(outcome()));
     expect(root.textContent).toContain(raw); expect(root.textContent).not.toContain("MODEL-ONLY");
     expect(root.querySelector("img")).toBeNull(); expect(root.querySelector("input,textarea,button")).toBeNull();

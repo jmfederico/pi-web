@@ -26,8 +26,9 @@ export const chatStyles = css`
   .msg.conversation-message { padding: 12px; --ui-transcript-bg: var(--pi-chat-conversation-bg, color-mix(in srgb, var(--pi-muted) 6%, var(--pi-bg))); --formatted-link-color: color-mix(in srgb, var(--pi-accent) 45%, var(--pi-text) 55%); --formatted-muted-color: color-mix(in srgb, var(--pi-text-secondary) 80%, var(--pi-text) 20%); border-inline-start: 3px solid var(--pi-chat-conversation-border, color-mix(in srgb, var(--pi-muted) 55%, var(--pi-border) 45%)); padding-inline-start: 12px; }
   .msg.user { --ui-transcript-bg: var(--pi-chat-user-bg, color-mix(in srgb, var(--pi-accent) 6%, var(--pi-bg))); border-inline-start-color: var(--pi-chat-user-border, color-mix(in srgb, var(--pi-accent) 55%, var(--pi-bg))); }
   .msg.tool { color: var(--pi-text); }
-  .msg.tool-execution-shell, .msg.ask-user-record-shell { padding: 0; border: 0; background: transparent; color: var(--pi-text); }
-  .msg.ask-user-record-shell ask-user-card { margin: 0 auto; }
+  .msg.tool-execution-shell, .msg.ask-user-request-shell, .msg.ask-user-record-shell { padding: 0; border: 0; background: transparent; color: var(--pi-text); }
+  .msg.ask-user-request-shell { --message-frame-header-padding: 0 12px; }
+  .msg:is(.ask-user-request-shell, .ask-user-record-shell) ask-user-card { margin: 0 auto; }
   .msg.system, .group-msg.system { --ui-transcript-bg: var(--pi-chat-system-bg, color-mix(in srgb, var(--pi-surface) 40%, var(--pi-bg))); color: var(--pi-text); }
   .msg.system { --message-frame-header-padding: 8px 12px; padding: 0; border-inline-start: 3px solid var(--pi-border); }
   .system > .message-frame-content > .message-frame-header { margin-bottom: 0; }

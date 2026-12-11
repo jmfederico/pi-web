@@ -8,6 +8,18 @@ for (const short of [false, true]) {
     const answer = page.getByRole("button", { name: "Send answers", exact: true });
     const discard = page.getByRole("button", { name: "Discard questions", exact: true });
     const normalSend = page.locator('prompt-editor [data-composer-action="send"]');
+    const request = page.locator(".ask-user-request");
+    const card = request.locator("ask-user-card");
+    const context = request.getByRole("heading", { name: "Proposal context", exact: true });
+    await expect(context).toBeInViewport();
+    const contextToCardGap = () => request.evaluate((element) => {
+      const markdown = element.querySelector("formatted-text");
+      const questions = element.querySelector("ask-user-card");
+      if (!markdown || !questions) throw new Error("Expected separate context and questions");
+      return questions.getBoundingClientRect().top - markdown.getBoundingClientRect().bottom;
+    });
+    const openGap = await contextToCardGap();
+    expect(openGap).toBeGreaterThanOrEqual(0);
     await expect(answer).toBeInViewport({ ratio: 1 });
     await expect(discard).toBeInViewport({ ratio: 1 });
     await expect(chat).toBeHidden();
@@ -39,6 +51,17 @@ for (const short of [false, true]) {
     await expect(chat).toBeVisible();
     await expect(chat).toHaveText("Unsent chat draft");
     await expect(answer).toHaveCount(0);
+    await expect(context).toBeVisible();
+    expect(await contextToCardGap()).toBeCloseTo(openGap);
+    const questionsHeading = await card.getByRole("heading", { name: /^questions$/i }).boundingBox();
+    const answersHeading = await page.getByRole("heading", { name: /^answers$/i }).boundingBox();
+    if (!questionsHeading || !answersHeading) throw new Error("Expected visible Questions and Answers headings");
+    expect(questionsHeading.x).toBeCloseTo(answersHeading.x);
+    const historicalOption = page.getByText("Keep the current approach", { exact: true });
+    await expect(historicalOption).toBeHidden();
+    await card.locator("summary").click();
+    await expect(historicalOption).toBeVisible();
+    await expect(context).toBeVisible();
     await expect.poll(() => page.evaluate(() => window.questionFixture.result())).toEqual({
       chats: 0, submissions: [{ answers: [{ id: "q11", values: [], otherText: "Edited while chatting" }] }],
     });
