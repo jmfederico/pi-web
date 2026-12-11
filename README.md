@@ -88,7 +88,7 @@ npm install
 npm run dev
 ```
 
-Open the Vite URL, usually <http://localhost:8505>. See [development checks](docs/development-checks.md) for verification guidance.
+Open the Vite URL, usually <http://localhost:8505>. See the [architecture overview](docs/architecture.md) for runtime boundaries and [development checks](docs/development-checks.md) for verification guidance.
 
 ## License
 

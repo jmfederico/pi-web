@@ -19,9 +19,9 @@ import { parsePersistedChildSubsessionLink, parsePersistedParentSubsessionLink, 
  * name (an empty or missing name clears it), and `created`/`id`/`cwd`/
  * `parentSessionPath` come from the header line. Three deliberate differences:
  *
- * - `modified` is the file mtime rather than the last message timestamp.
- *   Session files are append-only, so the mtime is a faithful "last activity"
- *   for listing order, the only thing `modified` is used for.
+ * - `modified` is the newest usable transcript timestamp (including the
+ *   header), excluding usage bookkeeping. Copies and touches do not become
+ *   activity. File mtime is a fallback when no timestamp is usable.
  * - `allMessagesText` is always empty. Building it required parsing every
  *   message body — the cost this scanner exists to remove — and PI WEB never
  *   consumes it.
@@ -38,9 +38,9 @@ import { parsePersistedChildSubsessionLink, parsePersistedParentSubsessionLink, 
  * `{"type":"..."` bytes without ever decoding them, and lines are only turned
  * into strings and JSON-parsed when they matter — the header, `session_info`
  * lines (rare, one per rename), custom entries for explicitly public metadata,
- * and message lines until the first user text
- * message has been found. Message bodies after that point (which hold the huge
- * tool results and assistant replies) are neither decoded nor parsed.
+ * and message lines until the first user text message has been found. For
+ * other SDK-shaped entries, only bounded slices are inspected for a timestamp;
+ * large tool results and assistant replies are not parsed.
  */
 
 /**
@@ -64,6 +64,13 @@ const TAB = 0x09;
 const MESSAGE_TYPE_BYTES = Buffer.from("message");
 const SESSION_INFO_TYPE_BYTES = Buffer.from("session_info");
 const CUSTOM_TYPE_BYTES = Buffer.from("custom");
+const USAGE_TYPE_BYTES = Buffer.from("usage");
+/** Regular SDK entries put their timestamp in the leading scalar fields, before the payload. */
+const ACTIVITY_TIMESTAMP_PREFIX_BYTES = 256;
+const ENTRY_TIMESTAMP_PREFIX = /^\{(?:"[\w]+":(?:"[^"\\]*"|null),)*"timestamp":"([^"\\]+)"(?=[,}])/u;
+/** Some SDK entries put their timestamp last, after potentially large content. */
+const ACTIVITY_TIMESTAMP_SUFFIX_BYTES = 64;
+const ENTRY_TIMESTAMP_SUFFIX = /,"timestamp":"([^"\\]+)"\}[ \t]*$/u;
 
 /** Same bound the SDK uses for its concurrent session-info builds. */
 const MAX_CONCURRENT_SESSION_SUMMARY_SCANS = 10;
@@ -95,8 +102,8 @@ export interface SessionSummaryScannerOptions {
  *
  * - Key: absolute file path. Trusted value: file identity (dev/ino) plus the
  *   size the cached summary was folded from.
- * - Identity and size unchanged → cached summary. The mtime is re-read from
- *   the same stat, so `modified` stays faithful even on a cache hit.
+ * - Identity and size unchanged → cached summary. If the file had no usable
+ *   timestamp, the mtime fallback is taken from the same stat.
  * - Identity or size changed → the cached summary is dropped and the file is
  *   scanned whole again. Nothing is folded incrementally, so a warm listing
  *   is always the fold of exactly the bytes it read.
@@ -246,6 +253,9 @@ interface SummaryFoldState {
   interventionRequired?: boolean;
   childLinks?: PersistedChildSubsessionLink[];
   parentLinks?: PersistedParentSubsessionLink[];
+  createdMs?: number;
+  /** Newest usable activity timestamp, excluding usage bookkeeping. */
+  lastActivityMs?: number;
 }
 
 function createEmptyFold(): SummaryFoldState {
@@ -364,13 +374,12 @@ function buildSummaryFromFold(fold: SummaryFoldState, filePath: string, mtime: D
 
   const headerCwd = fold.header["cwd"];
   const parentSessionPath = fold.header["parentSession"];
-  const headerTimestamp = fold.header["timestamp"];
   return {
     path: filePath,
     id,
     cwd: typeof headerCwd === "string" ? headerCwd : "",
-    created: typeof headerTimestamp === "string" || typeof headerTimestamp === "number" ? new Date(headerTimestamp) : new Date(Number.NaN),
-    modified: mtime,
+    created: fold.createdMs === undefined ? mtime : new Date(fold.createdMs),
+    modified: fold.lastActivityMs === undefined ? mtime : new Date(fold.lastActivityMs),
     messageCount: fold.messageCount,
     firstMessage: fold.firstMessageText ?? "(no messages)",
     ...(fold.interventionRequired === true ? { interventionRequired: true } : {}),
@@ -396,27 +405,13 @@ function processLineBytes(data: Buffer, start: number, end: number, state: Summa
       return;
     }
     state.header = outcome;
+    const createdMs = timestampMs(outcome["timestamp"]);
+    if (createdMs !== undefined) state.createdMs = state.lastActivityMs = createdMs;
     return;
   }
 
   const entryType = classifyLineType(data, start, end);
-  if (entryType === "session_info") {
-    const entry = tryParseEntry(data.toString("utf8", start, end));
-    if (entry !== undefined) state.name = sessionInfoName(entry);
-    return;
-  }
-  if (entryType === "custom") {
-    const entry = tryParseEntry(data.toString("utf8", start, end));
-    const intervention = interventionStateFromEntry(entry);
-    if (intervention !== undefined) state.interventionRequired = intervention;
-    const childLink = parsePersistedChildSubsessionLink(entry);
-    if (childLink !== undefined) (state.childLinks ??= []).push(childLink);
-    const parentLink = parsePersistedParentSubsessionLink(entry);
-    if (parentLink !== undefined) (state.parentLinks ??= []).push(parentLink);
-    const metadata = sessionUiMetadataFromEntry(entry);
-    if (metadata !== undefined) state.metadata = metadata;
-    return;
-  }
+  if (entryType === "usage") return;
   if (entryType === "message") {
     // A line still being written can be complete JSON only if its last
     // significant byte is `}`; treating anything else as malformed matches
@@ -427,33 +422,44 @@ function processLineBytes(data: Buffer, start: number, end: number, state: Summa
     state.messageCount += 1;
     // The expensive part of a listing was parsing message bodies; decode and
     // parse only until the first user text message is known.
-    if (state.firstMessageText !== undefined) return;
-    const entry = tryParseEntry(data.toString("utf8", start, end));
-    if (entry !== undefined) {
-      const userText = firstUserMessageText(entry);
-      if (userText !== undefined) state.firstMessageText = userText;
+    if (state.firstMessageText !== undefined) {
+      noteActivity(state, timestampFromBytes(data, start, end));
+    } else {
+      const entry = tryParseEntry(data.toString("utf8", start, end));
+      if (entry !== undefined) foldParsedEntry(entry, state);
     }
     return;
   }
-  if (entryType !== undefined) return;
+  if (entryType === "other") {
+    if (!endsWithClosingBrace(data, start, end)) return;
+    noteActivity(state, timestampFromBytes(data, start, end));
+    return;
+  }
 
-  // Lines that do not start with the SDK-style `{"type":"..."}` prefix
-  // (foreign writers, garbage) fall back to a parse so they are classified
-  // exactly like the SDK would.
+  // Also parse foreign-format lines that miss the byte classifier. Use the
+  // parsed top-level fields rather than searching payloads for markers.
   const entry = tryParseEntry(data.toString("utf8", start, end));
   if (entry === undefined) return;
-  if (entry["type"] === "session_info") state.name = sessionInfoName(entry);
-  else if (entry["type"] === "custom") {
+  if (entry["type"] === "message") state.messageCount += 1;
+  foldParsedEntry(entry, state);
+}
+
+function foldParsedEntry(entry: Record<string, unknown>, state: SummaryFoldState): void {
+  const type = entry["type"];
+  if (type === "usage") return;
+  noteActivity(state, entry["timestamp"]);
+  if (type === "session_info") state.name = sessionInfoName(entry);
+  else if (type === "custom") {
     const intervention = interventionStateFromEntry(entry);
     if (intervention !== undefined) state.interventionRequired = intervention;
+    const childLink = parsePersistedChildSubsessionLink(entry);
+    if (childLink !== undefined) (state.childLinks ??= []).push(childLink);
+    const parentLink = parsePersistedParentSubsessionLink(entry);
+    if (parentLink !== undefined) (state.parentLinks ??= []).push(parentLink);
     const metadata = sessionUiMetadataFromEntry(entry);
     if (metadata !== undefined) state.metadata = metadata;
-  } else if (entry["type"] === "message") {
-    state.messageCount += 1;
-    if (state.firstMessageText === undefined) {
-      const userText = firstUserMessageText(entry);
-      if (userText !== undefined) state.firstMessageText = userText;
-    }
+  } else if (type === "message" && state.firstMessageText === undefined) {
+    state.firstMessageText = firstUserMessageText(entry);
   }
 }
 
@@ -463,12 +469,13 @@ function processLineBytes(data: Buffer, start: number, end: number, state: Summa
  * them first would mask each byte's high bit — `Buffer.toString("ascii")`
  * turns bytes like `ed e5 f3 f3 e1 e7 e5` into "message" — fabricating
  * matches for corrupt input. Returns "other" when the line carries the
- * SDK-style prefix but not a known type (only message/session_info/custom matter
- * for the summary, so such lines need no parse), or undefined when the line
- * does not carry the prefix (or the type is unreasonably long), leaving
- * classification to the parse fallback.
+ * SDK-style prefix but not a known type (only message/session_info/custom
+ * need a parse in at least some cases; usage is recognized so it can be
+ * skipped), or undefined
+ * when the line does not carry the prefix (or the type is unreasonably long),
+ * leaving classification to the parse fallback.
  */
-function classifyLineType(data: Buffer, start: number, end: number): "message" | "session_info" | "custom" | "other" | undefined {
+function classifyLineType(data: Buffer, start: number, end: number): "message" | "session_info" | "custom" | "usage" | "other" | undefined {
   const prefixLength = ENTRY_TYPE_PREFIX.length;
   if (end - start < prefixLength + 1) return undefined;
   for (let i = 0; i < prefixLength; i += 1) {
@@ -480,7 +487,25 @@ function classifyLineType(data: Buffer, start: number, end: number): "message" |
   if (sameBytes(data, start + prefixLength, closeAt, MESSAGE_TYPE_BYTES)) return "message";
   if (sameBytes(data, start + prefixLength, closeAt, SESSION_INFO_TYPE_BYTES)) return "session_info";
   if (sameBytes(data, start + prefixLength, closeAt, CUSTOM_TYPE_BYTES)) return "custom";
+  if (sameBytes(data, start + prefixLength, closeAt, USAGE_TYPE_BYTES)) return "usage";
   return "other";
+}
+
+function timestampFromBytes(data: Buffer, start: number, end: number): string | undefined {
+  return ENTRY_TIMESTAMP_PREFIX.exec(data.toString("utf8", start, Math.min(end, start + ACTIVITY_TIMESTAMP_PREFIX_BYTES)))?.[1]
+    ?? ENTRY_TIMESTAMP_SUFFIX.exec(data.toString("utf8", Math.max(start, end - ACTIVITY_TIMESTAMP_SUFFIX_BYTES), end))?.[1];
+}
+
+function timestampMs(value: unknown): number | undefined {
+  const ms = typeof value === "string" ? Date.parse(value) : typeof value === "number" ? new Date(value).getTime() : Number.NaN;
+  return Number.isFinite(ms) ? ms : undefined;
+}
+
+function noteActivity(state: SummaryFoldState, value: unknown): void {
+  const ms = timestampMs(value);
+  // Forked sessions can contain entries older than their new header. Also,
+  // append order need not match timestamp order in imported transcripts.
+  if (ms !== undefined && (state.lastActivityMs === undefined || ms > state.lastActivityMs)) state.lastActivityMs = ms;
 }
 
 /** Whether `data[start, end)` holds exactly `expected`'s bytes. */

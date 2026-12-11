@@ -66,10 +66,11 @@ export function renderMessage(context: TranscriptRenderContext, message: ChatLin
     const toolOnly = isToolExecutionOnlyMessage(message);
     const hasHeader = chatMessageHasHeader(message);
     const shellClass = toolOnly ? "msg tool-execution-shell" : "msg ask-user-record-shell";
+    const requestClass = message.parts.every((part) => part.type === "askUserQuestion") ? " ask-user-request-shell" : "";
     const conversationClass = hasHeader && (message.role === "user" || message.role === "assistant") ? " conversation-message conversation-layout chat-message" : "";
     const body = html`${message.parts.map((part, partIndex) => renderPart(context, part, message, index, partIndex))}`;
     return html`
-      <article class=${`${hasHeader ? `msg ${message.role}${conversationClass}` : shellClass} ui-transcript-surface`} data-speaker=${conversationClass !== "" ? message.role : nothing} data-index=${index} data-scroll-anchor-id=${context.anchors.message(index, message) ?? nothing}>
+      <article class=${`${hasHeader ? `msg ${message.role}${conversationClass}${requestClass}` : shellClass} ui-transcript-surface`} data-speaker=${conversationClass !== "" ? message.role : nothing} data-index=${index} data-scroll-anchor-id=${context.anchors.message(index, message) ?? nothing}>
         ${hasHeader ? renderFramedMessage(context, message, String(index), index, entryActionHeaders, body, {
           actionPlacement: conversationClass !== "" ? "corner" : "header", conversation: conversationClass !== "",
         }) : body}
@@ -217,6 +218,12 @@ function renderMessageMenu(context: TranscriptRenderContext, message: ChatLine, 
   `;
 }
 
+function renderTranscriptMarkdown(context: TranscriptRenderContext, text: string, intentKey: string): TemplateResult {
+  return html`<formatted-text class="part" .imagesEnabled=${context.behaviors.loadImages} .codeBlocks=${context.behaviors.codeBlocks}
+    .intentKey=${intentKey} .contentRendering=${context.contentRendering} .machineId=${context.machineId}
+    .workspaceContext=${context.workspaceContext} .text=${text}></formatted-text>`;
+}
+
 export function renderPart(context: TranscriptRenderContext, part: ChatPart, message: ChatLine, messageIndex: number, partIndex: number): TemplateResult | null {
     const intentKey = JSON.stringify([context.machineId, context.sessionId, message.entryId ?? messageIndex, partIndex]);
     if (part.type === "customMessage") {
@@ -242,7 +249,7 @@ export function renderPart(context: TranscriptRenderContext, part: ChatPart, mes
       }
       if (part.presentation !== undefined && part.presentation.kind !== "bash" && part.presentation.kind !== "liveShell") return html`<div class="part generated-text" dir="auto">${text}</div>`;
       if (message.role === "bash") return html`<pre class="part shell-output">${text}</pre>`;
-      return html`<formatted-text .imagesEnabled=${context.behaviors.loadImages} .codeBlocks=${context.behaviors.codeBlocks} .intentKey=${intentKey} class="part" .contentRendering=${context.contentRendering} .machineId=${context.machineId} .workspaceContext=${context.workspaceContext} .text=${text}></formatted-text>`;
+      return renderTranscriptMarkdown(context, text, intentKey);
     }
     if (part.type === "skillInvocation") {
       const key = `skill:${intentKey}`;
@@ -263,15 +270,21 @@ export function renderPart(context: TranscriptRenderContext, part: ChatPart, mes
     `;
     if (part.type === "askUserQuestion") {
       const open = context.openQuestionId() === part.ask.askId;
-      return html`<ask-user-card
-        class=${open ? "part open-question-card" : "part closed-question-card"}
-        .ask=${part.ask} .open=${open}
-        .outcomes=${context.questionOutcomes.get(part.ask.askId) ?? []}
-        .draftSessionId=${context.askDraftSessionId}
-        .onSubmit=${open ? context.onSubmitAsk : undefined}
-        .onActionsChange=${open ? context.onQuestionActionsChange : undefined}
-        .renderMarkdown=${(markdown: string) => html`<formatted-text .imagesEnabled=${context.behaviors.loadImages} .codeBlocks=${context.behaviors.codeBlocks} .intentKey=${`${intentKey}:ask-context`} .contentRendering=${context.contentRendering} .machineId=${context.machineId} .workspaceContext=${context.workspaceContext} .text=${markdown}></formatted-text>`}
-      ></ask-user-card>`;
+      return html`
+        <div class="part ask-user-request">
+          ${part.ask.context === undefined ? nothing : html`
+            <div class="transcript-content">${renderTranscriptMarkdown(context, part.ask.context, `${intentKey}:ask-context`)}</div>
+          `}
+          <ask-user-card
+            class=${open ? "open-question-card" : "closed-question-card"}
+            .ask=${part.ask} .open=${open}
+            .outcomes=${context.questionOutcomes.get(part.ask.askId) ?? []}
+            .draftSessionId=${context.askDraftSessionId}
+            .onSubmit=${open ? context.onSubmitAsk : undefined}
+            .onActionsChange=${open ? context.onQuestionActionsChange : undefined}
+          ></ask-user-card>
+        </div>
+      `;
     }
     if (part.type === "askUserRecord") return html`
       <ask-user-card

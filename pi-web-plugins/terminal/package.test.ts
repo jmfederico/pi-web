@@ -68,7 +68,7 @@ describe("bundled Terminal package", () => {
           machineSpecific: true,
         }],
       });
-      expect(manifest.plugins[0]?.module).toMatch(/^\/pi-web-plugins\/pi-web\.terminal\/browser\/pi-web-plugin\.js\?v=sha256%3A[a-f\d]{64}$/u);
+      expect(manifest.plugins[0]?.module).toMatch(/^\/pi-web-plugins\/pi-web\.terminal\/revisions\/sha256%3A[a-f\d]{64}\/browser\/pi-web-plugin\.js\?v=sha256%3A[a-f\d]{64}$/u);
       const serverModule = (await catalog.snapshot()).plugins[0]?.serverModule;
       expect(serverModule === undefined ? undefined : pathToFileURL(serverModule.filePath).protocol).toBe("file:");
     } finally {

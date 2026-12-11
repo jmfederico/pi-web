@@ -9,9 +9,11 @@ import type { ChatLine } from "./shared";
 import { controlledChatViewport, manualChatFrames } from "./chatScroll.testSupport";
 import { AskUserCard } from "./AskUserCard";
 import { ChatView } from "./ChatView";
+import type { FormattedText } from "./FormattedText";
 
 const ask: AskUserRequest = {
   askId: "ask-open", askedAt: "2026-07-20T10:00:00.000Z",
+  context: "### Proposal context\n\nReview the **current approach**.",
   questions: [
     { id: "editor", question: "Which editor?", detail: "Used in examples.", options: [
       { value: "vim", label: "Vim", detail: "Modal editor" }, { value: "code", label: "VS Code", detail: "Graphical editor" },
@@ -55,7 +57,7 @@ describe("ChatView conversation-first questions", () => {
     expect(view.renderRoot.querySelector("[data-scroll-anchor-id]")).toBeNull();
   });
 
-  it("scrolls a newly discovered question form to its start", async () => {
+  it("scrolls a newly discovered question request to the start of its context", async () => {
     const flush = manualChatFrames();
     const view = await mountView([]);
     const { metrics, write } = controlledChatViewport(view);
@@ -63,7 +65,8 @@ describe("ChatView conversation-first questions", () => {
     view.messages = normalizeMessages(questionHistory);
     await view.updateComplete;
     const form = await questionCard(view);
-    vi.spyOn(form, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 400, 600, 800));
+    const request = requiredElement(form.closest(".ask-user-request"), "question request");
+    vi.spyOn(request, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 400, 600, 800));
     flush();
     expect(write).toHaveBeenCalledExactlyOnceWith(2000);
     expect(form.classList.contains("open-question-card")).toBe(true);
@@ -131,6 +134,10 @@ describe("ChatView conversation-first questions", () => {
   it("reconciles a partial response without duplicating it or recreating a question form at the reply position", async () => {
     const view = await mountView(normalizeMessages(questionHistory));
     const original = await questionCard(view);
+    const request = requiredElement(original.closest("article"), "question transcript entry");
+    const markdown = requiredElement(request.querySelector<FormattedText>("formatted-text"), "question context");
+    expect(markdown.text).toBe(ask.context);
+    expect(markdown.compareDocumentPosition(original) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const rawReply = { role: "custom", customType: ASK_USER_ANSWERS_CUSTOM_TYPE, content: "Answers sent", details: outcome, entryId: "answer-1" };
     view.messages = applyTranscriptEvent(view.messages, { type: "message.append", message: rawReply }) ?? view.messages;
     view.messages = applyTranscriptEvent(view.messages, { type: "message.end", message: rawReply }) ?? view.messages;
@@ -140,6 +147,7 @@ describe("ChatView conversation-first questions", () => {
     expect(cards).toHaveLength(2);
     expect(cards[0]).toBe(original);
     expect(original.open).toBe(false);
+    expect(request.querySelector("formatted-text")).toBe(markdown);
     expect(original.outcomes).toEqual([outcome]);
     expect(original.shadowRoot?.textContent).toContain("Vim");
     expect(original.shadowRoot?.textContent).toContain("VS Code");

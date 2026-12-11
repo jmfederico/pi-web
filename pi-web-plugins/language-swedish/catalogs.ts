@@ -150,6 +150,7 @@ const catalogs: Record<string, Record<string, string>> = {
     "keepEditing": "Fortsätt redigera",
     "sendAnyway": "Skicka ändå",
     "closed": "Stängd · {total, plural, one {# fråga} other {# frågor}}",
+    "originalQuestions": "Ursprungliga frågor",
     "multiple": "Flera val tillåtna",
     "skipped": "Frågorna hoppades över",
     "sent": "Svaren har skickats",

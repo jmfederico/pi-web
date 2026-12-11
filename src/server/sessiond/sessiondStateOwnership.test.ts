@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   claimSessiondStateOwnership,
   isOwnershipRecordAlive,
+  parseDarwinProcessStartTime,
   parseOwnershipRecord,
   readProcessStartTime,
   SessiondStateOwnershipConflictError,
@@ -65,6 +66,7 @@ describe("claimSessiondStateOwnership", () => {
     expect(record.pid).toBe(process.pid);
     expect(record.endpoint).toBe(join(dataDir, "sessiond.sock"));
     expect(Date.parse(record.startedAt)).not.toBeNaN();
+    if (process.platform === "darwin") expect(record.processStartTime).toMatch(/^darwin:/);
 
     await ownership.release();
     await expect(readFile(markerPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
@@ -211,12 +213,35 @@ describe("isOwnershipRecordAlive", () => {
     expect(isOwnershipRecordAlive({ pid: process.pid, processStartTime })).toBe(true);
     // A reused pid reports a different start time than the recorded owner.
     expect(isOwnershipRecordAlive({ pid: process.pid, processStartTime: "1" })).toBe(false);
+    expect(isOwnershipRecordAlive({ pid: process.pid, processStartTime: "darwin:Mon Jan  5 09:30:01 2026" })).toBe(true);
+  });
+
+  it.skipIf(process.platform !== "darwin")("distinguishes different macOS birth times but not Linux tokens", () => {
+    expect(isOwnershipRecordAlive({ pid: process.pid, processStartTime: "darwin:Mon Jan  5 09:30:01 2026" })).toBe(false);
+    expect(isOwnershipRecordAlive({ pid: process.pid, processStartTime: "4567" })).toBe(true);
+  });
+});
+
+describe("parseDarwinProcessStartTime", () => {
+  it("reads C-locale dates with either width of day of month", () => {
+    expect(parseDarwinProcessStartTime("Mon Jan  5 09:30:01 2026  \n")).toBe("darwin:Mon Jan  5 09:30:01 2026");
+    expect(parseDarwinProcessStartTime("Thu Dec 10 12:27:15 2026\n")).toBe("darwin:Thu Dec 10 12:27:15 2026");
+    expect(parseDarwinProcessStartTime("")).toBeUndefined();
   });
 });
 
 describe("readProcessStartTime", () => {
   it.skipIf(process.platform !== "linux")("reads the current process's start-time ticks on Linux", () => {
     expect(readProcessStartTime(process.pid)).toMatch(/^\d+$/);
+  });
+
+  it.skipIf(process.platform !== "darwin")("reads a stable start time for the current process on macOS", () => {
+    const started = readProcessStartTime(process.pid);
+
+    if (started === undefined) throw new Error("expected a macOS birth token");
+    expect(started).toMatch(/^darwin:/);
+    expect(readProcessStartTime(process.pid)).toBe(started);
+    expect(isOwnershipRecordAlive({ pid: process.pid, processStartTime: started })).toBe(true);
   });
 
   it("returns undefined for a nonexistent pid", () => {

@@ -314,8 +314,9 @@
               <p>
                 Yes. Put trusted plugin packages in <code>~/.pi-web/plugins/&lt;plugin-id&gt;/</code>, or symlink a
                 development folder there. If <code>PI_WEB_DATA_DIR</code> is set, use
-                <code>$PI_WEB_DATA_DIR/plugins</code> instead. Browser-only edits need a tab reload. A server-backed edit
-                requires a session-daemon restart followed by the reload, which can interrupt active sessions.
+                <code>$PI_WEB_DATA_DIR/plugins</code> instead. Rebuild and reload the tab to try UI changes. For local
+                plugins, the new UI can use the running backend even while a backend update is pending. Applying
+                that update requires a session-daemon restart, which can interrupt active sessions and terminals.
               </p>
               <p>
                 See <a href="plugins#install-and-manage">installing and managing plugins</a> for setup and restart steps.

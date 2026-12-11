@@ -72,15 +72,17 @@ describe("buildApp PI WEB plugin routes", () => {
     }
   });
 
-  it("does not serve newer entry bytes through stale noncanonical asset URLs", async () => {
+  it("does not mix browser assets across revisions, including relative imports and noncanonical URLs", async () => {
     const pluginsRoot = join(appTestContext.tempDir, "route-plugins");
     const pluginRoot = join(pluginsRoot, "route-revision");
     const browserPath = join(pluginRoot, "public", "browser.js");
+    const chunkPath = join(pluginRoot, "public", "chunk.js");
     await mkdir(join(pluginRoot, "public"), { recursive: true });
     await writeFile(join(pluginRoot, "package.json"), `${JSON.stringify({
       piWeb: { plugins: [{ id: "route-revision", browserRoot: "public", module: "public/browser.js" }] },
     }, null, 2)}\n`);
-    await writeFile(browserPath, "export const version = 'old';\n");
+    await writeFile(browserPath, "export { version } from './chunk.js'; // 'old'\n");
+    await writeFile(chunkPath, "export const version = 'old';\n");
     const service = new PiWebPluginService({
       roots: [{ path: pluginsRoot, source: "test", scope: "local" }],
       packageProvider: false,
@@ -108,7 +110,11 @@ describe("buildApp PI WEB plugin routes", () => {
       expect(initialAsset.statusCode).toBe(200);
       expect(initialAsset.body).toContain("'old'");
 
-      await writeFile(browserPath, "export const version = 'new';\n");
+      const oldChunk = new URL("./chunk.js", firstUrl).pathname;
+      expect((await routeApp.inject({ method: "GET", url: oldChunk })).body).toContain("'old'");
+
+      await writeFile(browserPath, "export { version } from './chunk.js'; // 'new'\n");
+      await writeFile(chunkPath, "export const version = 'new';\n");
       const secondManifest = await routeApp.inject({ method: "GET", url: "/pi-web-plugins/manifest.json" });
       const secondModule = secondManifest.json<{ plugins: { module: string }[] }>().plugins[0]?.module;
       if (secondModule === undefined) throw new Error("Expected updated plugin module URL");
@@ -117,6 +123,9 @@ describe("buildApp PI WEB plugin routes", () => {
       const freshAsset = await routeApp.inject({ method: "GET", url: secondModule });
       expect(freshAsset.statusCode).toBe(200);
       expect(freshAsset.body).toContain("'new'");
+      const freshChunk = new URL("./chunk.js", new URL(secondModule, firstUrl)).pathname;
+      expect((await routeApp.inject({ method: "GET", url: freshChunk })).body).toContain("'new'");
+      expect((await routeApp.inject({ method: "GET", url: oldChunk })).statusCode).toBe(404);
 
       const staleDottedAsset = await routeApp.inject({ method: "GET", url: dottedOldUrl });
       expect(staleDottedAsset.statusCode).toBe(404);
@@ -146,13 +155,14 @@ describe("buildApp PI WEB plugin routes", () => {
     expect(request).toHaveBeenCalledWith("GET", "/api/plugins", undefined);
   });
 
-  it("rewrites existing root-style remote plugin manifests and proxies their assets", async () => {
+  it("rewrites root-style remote plugin manifests and preserves the revision when proxying relative assets", async () => {
+    const revisionPath = `revisions/sha256%3A${"1".repeat(64)}`;
     const addResponse = await appTestContext.app.inject({ method: "POST", url: "/api/machines", payload: { name: "Remote", baseUrl: "https://remote.example.test/" } });
     const remote = addResponse.json<{ id: string }>();
     const requestJson = vi.fn(() => Promise.resolve({
       statusCode: 200,
       headers: { "content-type": "application/json" },
-      body: { lifecycleVersion: 2, terminalMode: "recovery-disabled", plugins: [{ id: "remote-tools", module: "/pi-web-plugins/remote-tools/pi-web-plugin.js?v=123", backendRevision: "server-r7", pairedRequestVersion: 1, pairedChannelVersion: 1, pairedResourceVersion: 1, source: "local", scope: "local", machineSpecific: true }] },
+      body: { lifecycleVersion: 2, terminalMode: "recovery-disabled", plugins: [{ id: "remote-tools", module: `/pi-web-plugins/remote-tools/${revisionPath}/pi-web-plugin.js`, backendRevision: "server-r7", pairedRequestVersion: 1, pairedChannelVersion: 1, pairedResourceVersion: 1, source: "local", scope: "local", machineSpecific: true }] },
     }));
     const request = vi.fn(() => Promise.resolve({
       statusCode: 200,
@@ -163,7 +173,7 @@ describe("buildApp PI WEB plugin routes", () => {
 
     const manifestResponse = await appTestContext.app.inject({ method: "GET", url: `/api/machines/${remote.id}/pi-web-plugins/manifest.json` });
     const scopedPluginId = machineScopedPluginId(remote.id, "remote-tools");
-    const rewrittenModule = `../../../../pi-web-plugins/${scopedPluginId}/pi-web-plugin.js?v=123`;
+    const rewrittenModule = `../../../../pi-web-plugins/${scopedPluginId}/${revisionPath}/pi-web-plugin.js`;
     expect(manifestResponse.statusCode).toBe(200);
     expect(manifestResponse.json()).toEqual({
       lifecycleVersion: 2,
@@ -171,17 +181,18 @@ describe("buildApp PI WEB plugin routes", () => {
       plugins: [{ id: "remote-tools", module: rewrittenModule, backendRevision: "server-r7", pairedRequestVersion: 1, pairedChannelVersion: 1, pairedResourceVersion: 1, source: "local", scope: "local", machineSpecific: true }],
     });
     expect(new URL(rewrittenModule, `https://gateway.example.test/api/machines/${remote.id}/pi-web-plugins/manifest.json`).toString())
-      .toBe(`https://gateway.example.test/pi-web-plugins/${scopedPluginId}/pi-web-plugin.js?v=123`);
+      .toBe(`https://gateway.example.test/pi-web-plugins/${scopedPluginId}/${revisionPath}/pi-web-plugin.js`);
     expect(new URL(rewrittenModule, `https://gateway.example.test/test/ai/api/machines/${remote.id}/pi-web-plugins/manifest.json`).toString())
-      .toBe(`https://gateway.example.test/test/ai/pi-web-plugins/${scopedPluginId}/pi-web-plugin.js?v=123`);
+      .toBe(`https://gateway.example.test/test/ai/pi-web-plugins/${scopedPluginId}/${revisionPath}/pi-web-plugin.js`);
     expect(requestJson).toHaveBeenCalledWith("GET", "/pi-web-plugins/manifest.json", undefined, { timeoutMs: 10000 });
 
-    const assetResponse = await appTestContext.app.inject({ method: "GET", url: `/pi-web-plugins/${scopedPluginId}/pi-web-plugin.js?v=123` });
+    const moduleUrl = new URL(rewrittenModule, `https://gateway.example.test/api/machines/${remote.id}/pi-web-plugins/manifest.json`);
+    const assetResponse = await appTestContext.app.inject({ method: "GET", url: new URL("./chunk.js", moduleUrl).pathname });
     expect(assetResponse.statusCode).toBe(200);
     expect(assetResponse.headers["content-type"]).toContain("application/javascript");
     expect(assetResponse.headers["set-cookie"]).toBeUndefined();
     expect(assetResponse.body).toBe("export default {};");
-    expect(request).toHaveBeenCalledWith("GET", "/pi-web-plugins/remote-tools/pi-web-plugin.js?v=123");
+    expect(request).toHaveBeenCalledWith("GET", `/pi-web-plugins/remote-tools/${revisionPath}/chunk.js`);
   });
 
   it("federates the required bundled Terminal identity and proxies its package assets", async () => {

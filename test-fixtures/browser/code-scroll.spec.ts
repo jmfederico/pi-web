@@ -26,19 +26,11 @@ async function recordEntry(page: Page) {
   await page.locator("chat-view .chat").hover();
   const before = await page.evaluate(() => window.codeScrollFixture.enterFromBelow());
   const viewport = page.locator("chat-view .chat");
-  const animatedWheel = page.context().browser()?.browserType().name() === "webkit";
-  if (animatedWheel) {
-    await viewport.evaluate((element) => {
-      element.removeAttribute("data-wheel-ended");
-      element.addEventListener("scrollend", () => { element.setAttribute("data-wheel-ended", "true"); }, { once: true });
-    });
-  }
   const startTop = await viewport.evaluate((element) => element.scrollTop);
   await page.mouse.wheel(0, -360);
-  if (animatedWheel) await expect(viewport).toHaveAttribute("data-wheel-ended", "true");
   // mouse.wheel() returns before scrolling finishes, and retained highlighting no longer
-  // delays recording. Firefox does not reliably fire scrollend here, so wait until the
-  // wheel has moved the transcript and the position holds for a few frames.
+  // delays recording, so wait until the wheel has moved the transcript and the position
+  // holds for a few frames.
   await viewport.evaluate((element, start) => new Promise<void>((resolve) => {
     let last = element.scrollTop;
     let stable = 0;
@@ -63,13 +55,7 @@ async function expectStableEntry(page: Page): Promise<void> {
   const { before, after, samples } = await recordEntry(page);
   // Deferred layout may change the scroll offset by the block's height delta;
   // the visible bottom edge should move only by the user's wheel travel.
-  if (page.context().browser()?.browserType().name() === "webkit") {
-    // WebKit may finish its animated wheel early when layout compensation
-    // changes scrollTop. The same bottom portion must still remain visible.
-    expect(after.blockBottom).toBeGreaterThan(0);
-  } else {
-    expect(Math.abs(after.blockBottom - before.blockBottom - 360), JSON.stringify({ before, after })).toBeLessThanOrEqual(1);
-  }
+  expect(Math.abs(after.blockBottom - before.blockBottom - 360), JSON.stringify({ before, after })).toBeLessThanOrEqual(1);
   for (const sample of samples) {
     expect(sample.blockBottom).toBeGreaterThanOrEqual(before.blockBottom - 1);
     expect(sample.blockBottom).toBeLessThanOrEqual(before.blockBottom + 361);

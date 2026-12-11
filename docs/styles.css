@@ -204,6 +204,7 @@ strong { font-weight: 600; }
 .doc-content a:not(.button):not(.text-link) { text-decoration: underline; text-underline-offset: 3px; }
 .doc-content strong { color: var(--text); }
 .doc-content :is(.doc-actions, .form-actions) a { text-decoration: none; }
+.doc-diagram { display: block; height: auto; margin: var(--space-4) auto; }
 .config-reference .reference-layout { width: min(1440px, calc(100% - var(--space-8))); gap: var(--space-7); }
 .reference-content { padding-bottom: var(--space-7); }
 .config-reference [id], .reference-anchor { scroll-margin-top: 32px; }

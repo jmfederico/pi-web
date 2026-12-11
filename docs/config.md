@@ -765,9 +765,9 @@ Keep the name stable. If you need to retire a name, disable [discovery hooks](#g
 
 #### Desired versus active plugin state
 
-Saving `plugins` config or replacing package files changes **desired** state, not the running server code. A disabled server plugin and its paired UI may remain active until the session daemon restarts. By default, PI WEB withholds a paired UI when its package/settings no longer match the running server code or the server plugin is unhealthy or incompatible.
+Saving `plugins` config or replacing package files changes **desired** state, not the running server code. A disabled server plugin and its paired UI may remain active until the session daemon restarts. Changes that PI WEB can identify as browser-only need only a tab reload. If backend code changes, PI WEB pairs newly built UI with the old backend automatically for local directory installs, but not for distributed packages by default. See [Local plugin development](plugins.md#local-development).
 
-The supported `npm run dev:web` launcher defaults the process-only `PI_WEB_DEV_PLUGIN_PAIRING` flag to `1`, allowing refreshed plugin UI to use the still-running old backend. Set `PI_WEB_DEV_PLUGIN_PAIRING=0` before launching to retain strict pairing. Production and other startup paths stay strict by default. The flag accepts `1`/`true` and `0`/`false` (case-insensitive); invalid values fail web/API startup. This is startup wiring, not a saved `plugins` setting. Mismatch notices remain in the existing restart diagnostics, and backend changes still require a session-daemon restart that interrupts active sessions and terminals. See [Local plugin development](plugins.md#local-development).
+The `npm run dev:web` launcher defaults the process-only `PI_WEB_DEV_PLUGIN_PAIRING` flag to `1`, allowing mixed builds for distributed packages too. Set it to `0` to use the normal distributed-package pairing rules. The flag accepts `1`/`true` and `0`/`false` (case-insensitive); invalid values fail web/API startup. It does not activate backend code or apply settings changes.
 
 **Settings → PI WEB plugins** distinguishes desired from active state and shows failures, compatibility problems, safe mode, and required restarts. If the daemon is unavailable, desired config may still be editable, but active state is unavailable.
 
@@ -779,8 +779,8 @@ Apply changes in this order:
 
 1. Install or update the package on the target machine.
 2. Save desired enablement/settings.
-3. For a browser-only plugin, reload the browser tab.
-4. For a server-backed plugin, manually restart the target session daemon, wait for it, then reload the browser tab.
+3. To apply backend, enablement, or settings changes for a server-backed plugin, manually restart the target session daemon and wait for it.
+4. Reload the browser tab. For [browser-only changes](plugins.md#local-development), this is the only activation step.
 
 > **Manual restart warning:** for the native user service, run `systemctl --user restart pi-web-sessiond` (unit `pi-web-sessiond.service`). Restarting sessiond may interrupt active sessions and runtime ownership. A browser reload, web/UI autoreload, restarting only web/API, and Pi's `/reload` do not activate server-plugin state.
 

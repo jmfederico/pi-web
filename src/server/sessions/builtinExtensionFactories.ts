@@ -4,13 +4,16 @@ import { createCodemodeExtension, createMcpExtension, createToolSearchExtension,
 
 // Pi 1.x guarantees these exports. Create factories lazily and share them across
 // session resource loaders; missing exports must not silently disable builtins.
+// Order matches Pi's builtInExtensions (codemode, tool-search, mcp): Pi 1.9's
+// mcp before_agent_start handler relies on codemode having already written its
+// system prompt section so connected MCP servers are not listed twice.
 let cachedPromise: Promise<InlineExtension[]> | undefined;
 
 export function getBuiltinExtensionFactories(): Promise<InlineExtension[]> {
   cachedPromise ??= Promise.resolve().then(() => [
-    { name: "mcp", factory: createMcpExtension({ openUrl: openMcpUrl }), builtin: true, replaceable: true },
     { name: "codemode", factory: createCodemodeExtension(), builtin: true, replaceable: true },
     { name: "tool-search", factory: createToolSearchExtension(), builtin: true, replaceable: true },
+    { name: "mcp", factory: createMcpExtension({ openUrl: openMcpUrl }), builtin: true, replaceable: true },
   ]);
   return cachedPromise;
 }

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="330" viewBox="0 0 680 330" role="img" aria-labelledby="title desc">
+  <title id="title">One machine, two processes</title>
+  <desc id="desc">The browser reaches the web/API over loopback or a trusted remote access path. The web/API forwards session traffic to the daemon, which hosts live Pi sessions and terminals.</desc>
+  <style>
+    svg { --bg: #f7f9fc; --node: #fff; --line: #9aa8b6; --ink: #172635; --muted: #46596c; --accent: #00736b; --group: #ecf1f6; }
+    @media (prefers-color-scheme: dark) {
+      svg { --bg: #111b29; --node: #1b2a3a; --line: #566a80; --ink: #edf4fa; --muted: #b7c8d8; --accent: #69e1d0; --group: #162333; }
+    }
+    text { font: 16px system-ui, sans-serif; fill: var(--ink); }
+    .name { font-weight: 650; font-size: 19px; }
+    .label { font-weight: 650; }
+    .muted { fill: var(--muted); }
+    .accent { fill: var(--accent); }
+    .node { fill: var(--node); stroke: var(--line); }
+  </style>
+  <rect x=".5" y=".5" width="679" height="329" rx="12" fill="var(--bg)" stroke="var(--line)"/>
+  <rect x="24" y="124" width="632" height="182" rx="9" fill="var(--group)" stroke="var(--line)" stroke-dasharray="5 4"/>
+  <text class="label" x="632" y="153" text-anchor="end">PI WEB machine</text>
+  <rect class="node" x="48" y="24" width="210" height="48" rx="6"/>
+  <text class="name" x="153" y="55" text-anchor="middle">Browser / PWA</text>
+  <path d="M153 72V177m-5-6 5 6 5-6 M258 236H422m-6-5 6 5-6 5" fill="none" stroke="var(--accent)" stroke-width="2"/>
+  <text class="accent label" x="171" y="94">HTTP(S) + WebSocket</text>
+  <text class="muted" x="171" y="116">Loopback or trusted remote access</text>
+  <rect class="node" x="48" y="178" width="210" height="102" rx="6"/>
+  <rect class="node" x="422" y="178" width="210" height="102" rx="6"/>
+  <text x="64" y="207" class="name">Web/API</text>
+  <text x="64" y="234" class="muted">Client assets, APIs,</text>
+  <text x="64" y="256" class="muted">session + fleet proxy</text>
+  <text x="438" y="207" class="name">Session daemon</text>
+  <text x="438" y="234" class="muted">Live Pi sessions,</text>
+  <text x="438" y="256" class="muted">events + terminals</text>
+  <text x="340" y="222" text-anchor="middle" class="accent label">Session traffic</text>
+  <text x="340" y="260" text-anchor="middle" class="muted">Unix socket</text>
+  <text x="340" y="280" text-anchor="middle" class="muted">by default</text>
+</svg>

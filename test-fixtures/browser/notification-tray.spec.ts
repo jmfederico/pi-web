@@ -95,7 +95,7 @@ for (const { width, pseudo } of [320, 360, 1280].flatMap((width) => [false, true
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(list).toBeHidden();
     await expectHeaderReachable(page);
-    if (testInfo.project.name === "chromium" || testInfo.project.name === "webkit") {
+    if (testInfo.project.name === "chromium") {
       await testInfo.attach(`notification-collapsed-${String(width)}`, { body: await page.screenshot({ path: testInfo.outputPath("notification-collapsed.png") }), contentType: "image/png" });
     }
     await toggle.press("Enter");
@@ -108,7 +108,7 @@ for (const { width, pseudo } of [320, 360, 1280].flatMap((width) => [false, true
 }
 
 for (const count of [1, 9] as const) {
-  test(`${String(count)} short notifications remain readable beside a long transcript on a phone`, async ({ page }, testInfo) => {
+  test(`${String(count)} short notifications remain readable beside a long transcript on a phone`, async ({ page }) => {
     await mountNotifications(page, 390, false, true, count);
     const area = page.locator("notification-area");
     const list = area.locator(".notification-list");
@@ -131,11 +131,6 @@ for (const count of [1, 9] as const) {
       await toggle.click();
       await list.evaluate((element) => { element.scrollTop = 0; });
       await expect(firstMessage).toBeInViewport({ ratio: 1 });
-      if (testInfo.project.name === "webkit") {
-        await testInfo.attach(`short-notifications-${String(count)}-${String(height)}`, {
-          body: await page.screenshot({ path: testInfo.outputPath(`short-notifications-${String(height)}.png`) }), contentType: "image/png",
-        });
-      }
     }
     await area.locator(".notification-row-dismiss").last().click();
     await expect(area.locator(".notification-row")).toHaveCount(count - 1);

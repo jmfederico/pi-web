@@ -30,14 +30,14 @@ function builtinCreators() {
 }
 
 describe("getBuiltinExtensionFactories", () => {
-  it("registers all Pi 1.x builtins as named, replaceable extensions", async () => {
+  it("registers all Pi 1.x builtins as named, replaceable extensions in Pi's order", async () => {
     const { factories, exports } = builtinCreators();
     const getFactories = await loadFactories(exports);
 
     expect(await getFactories()).toEqual([
-      { name: "mcp", factory: factories.mcp, builtin: true, replaceable: true },
       { name: "codemode", factory: factories.codemode, builtin: true, replaceable: true },
       { name: "tool-search", factory: factories.toolSearch, builtin: true, replaceable: true },
+      { name: "mcp", factory: factories.mcp, builtin: true, replaceable: true },
     ]);
   });
 

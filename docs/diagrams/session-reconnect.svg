@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="438" viewBox="0 0 680 438" role="img" aria-labelledby="title desc">
+  <title id="title">A chat turn through disconnect and reconnect</title>
+  <desc id="desc">The browser subscribes to events and posts a prompt through the web/API. When the connection drops, the daemon continues the turn. On reconnect, the browser opens a new stream and fetches a transcript snapshot through the web/API.</desc>
+  <style>
+    svg { --bg: #f7f9fc; --node: #fff; --line: #9aa8b6; --ink: #172635; --muted: #46596c; --accent: #00736b; --group: #ecf1f6; }
+    @media (prefers-color-scheme: dark) {
+      svg { --bg: #111b29; --node: #1b2a3a; --line: #566a80; --ink: #edf4fa; --muted: #b7c8d8; --accent: #69e1d0; --group: #162333; }
+    }
+    text { font: 16px system-ui, sans-serif; fill: var(--ink); }
+    .label { font-weight: 650; }
+    .muted { fill: var(--muted); }
+    .node { fill: var(--node); stroke: var(--line); }
+  </style>
+  <rect x=".5" y=".5" width="679" height="437" rx="12" fill="var(--bg)" stroke="var(--line)"/>
+  <g class="node">
+    <rect x="24" y="20" width="160" height="40" rx="6"/>
+    <rect x="260" y="20" width="160" height="40" rx="6"/>
+    <rect x="496" y="20" width="160" height="40" rx="6"/>
+  </g>
+  <g text-anchor="middle" class="label">
+    <text x="104" y="45">Browser</text>
+    <text x="340" y="45">Web/API</text>
+    <text x="576" y="45">Session daemon</text>
+  </g>
+  <path d="M104 60v143m0 88v123 M340 60v354 M576 60v354" stroke="var(--line)" stroke-dasharray="4 5" fill="none"/>
+  <rect x="24" y="203" width="632" height="88" rx="6" fill="var(--group)"/>
+  <path d="M576 203v88" stroke="var(--accent)" stroke-width="2"/>
+  <path d="M104 101H576m-6-5 6 5-6 5 M104 143H576m-6-5 6 5-6 5 M576 185H104m6-5-6 5 6 5 M104 329H576m-6-5 6 5-6 5 M104 369H576m-6-5 6 5-6 5 M576 409H104m6-5-6 5 6 5" fill="none" stroke="var(--accent)" stroke-width="2"/>
+  <g fill="var(--accent)">
+    <circle cx="340" cy="101" r="3"/><circle cx="340" cy="143" r="3"/><circle cx="340" cy="185" r="3"/>
+    <circle cx="340" cy="329" r="3"/><circle cx="340" cy="369" r="3"/><circle cx="340" cy="409" r="3"/>
+  </g>
+  <g>
+    <text x="119" y="92">Subscribe · WebSocket</text>
+    <text x="119" y="134">Submit prompt · HTTP</text>
+    <text x="355" y="176">Live session events</text>
+    <text class="label" x="43" y="240">Connection drops</text>
+    <text class="muted" x="43" y="264">Browser closes or web/API restarts</text>
+    <text class="label" x="558" y="240" text-anchor="end">Turn continues</text>
+    <text class="muted" x="558" y="264" text-anchor="end">Pi persists the transcript</text>
+    <text x="119" y="320">Reopen event stream</text>
+    <text x="119" y="360">Fetch snapshot · HTTP</text>
+    <text x="355" y="400">Transcript snapshot</text>
+  </g>
+</svg>

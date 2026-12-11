@@ -77,33 +77,109 @@ describe("session summary scanner parity with the SDK listing", () => {
     // Transcript text is never assembled by the scanner.
     expect(rich?.allMessagesText).toBe("");
   });
+});
 
-  it("uses the file mtime as the listing's modified time", async () => {
-    const path = await writeSession("2026-01-01T00-00-00-000Z_mtimed.jsonl", [
-      headerLine({ id: "mtimed", cwd: WORKSPACE }),
+describe("session summary scanner activity order", () => {
+  it("sorts by activity even when file mtimes disagree, falling back only without a usable transcript date", async () => {
+    const copied = await writeSession("copied.jsonl", [
+      headerLine({ id: "copied", cwd: WORKSPACE }),
       messageLine({ role: "user", content: textContent("hello") }),
+      // A nested timestamp is not an entry timestamp.
+      JSON.stringify({ type: "message", message: { role: "assistant", timestamp: "2026-05-01T00:00:00.000Z" } }),
     ]);
-    const pinned = new Date("2026-02-03T04:05:06.000Z");
-    await utimes(path, pinned, pinned);
-
-    const summary = await scanFileSummary(path);
-
-    expect(summary?.modified.getTime()).toBe(pinned.getTime());
-    expect(summary?.modified.getTime()).toBe((await stat(path)).mtime.getTime());
-  });
-
-  it("sorts listings by modified (mtime) descending", async () => {
-    const ids = ["oldest", "newest", "middle"] as const;
-    for (const id of ids) {
-      await writeSession(`2026-01-01T00-00-00-000Z_${id}.jsonl`, [headerLine({ id, cwd: WORKSPACE })]);
-    }
-    await utimes(join(sessionDir, "2026-01-01T00-00-00-000Z_oldest.jsonl"), new Date("2026-01-01T00:00:00Z"), new Date("2026-01-01T00:00:00Z"));
-    await utimes(join(sessionDir, "2026-01-01T00-00-00-000Z_newest.jsonl"), new Date("2026-01-03T00:00:00Z"), new Date("2026-01-03T00:00:00Z"));
-    await utimes(join(sessionDir, "2026-01-01T00-00-00-000Z_middle.jsonl"), new Date("2026-01-02T00:00:00Z"), new Date("2026-01-02T00:00:00Z"));
+    const forked = await writeSession("forked.jsonl", [
+      headerLine({ id: "forked", cwd: WORKSPACE, timestamp: "2026-02-01T00:00:00.000Z" }),
+      messageLine({ role: "user", content: textContent("older inherited message") }),
+    ]);
+    const undated = await writeSession("undated.jsonl", [
+      headerLine({ id: "undated", cwd: WORKSPACE, timestamp: "invalid" }),
+      messageLine({ role: "user", content: textContent("hello") }, "invalid"),
+    ]);
+    const fallback = new Date("2026-01-15T00:00:00.000Z");
+    const copiedAt = new Date("2026-03-01T00:00:00.000Z");
+    await utimes(copied, copiedAt, copiedAt);
+    await utimes(forked, fallback, fallback);
+    await utimes(undated, fallback, fallback);
 
     const sessions = await coldListing(sessionDir);
 
-    expect(sessions.map((session) => session.id)).toEqual(["newest", "middle", "oldest"]);
+    expect(sessions.find(({ id }) => id === "undated")?.created).toEqual(fallback);
+    expect(sessions.map(({ id, modified }) => [id, modified.toISOString()])).toEqual([
+      ["forked", "2026-02-01T00:00:00.000Z"],
+      ["undated", fallback.toISOString()],
+      ["copied", "2026-01-01T00:01:00.000Z"],
+    ]);
+  });
+
+  it("ignores usage bookkeeping and touches on stat-only listings, then picks up a later message timestamp", async () => {
+    const warmedPath = await writeSession("warmed.jsonl", [
+      headerLine({ id: "warmed", cwd: WORKSPACE }),
+      messageLine({ role: "user", content: textContent("x".repeat(20_000)) }),
+      sessionInfoLine("Named"),
+      usageLine("cache_warm", "2026-03-01T00:00:00.000Z"),
+      usageLine("extension", "2026-03-02T00:00:00.000Z"),
+      // Leading whitespace misses the byte prefix and uses the parse fallback.
+      `  ${usageLine("cache_warm", "2026-03-03T00:00:00.000Z")}`,
+    ]);
+    // Bookkeeping is still ignored if the last line has no trailing newline.
+    await appendFile(warmedPath, usageLine("cache_warm", "2026-03-04T00:00:00.000Z"));
+    const quietPath = await writeSession("quiet.jsonl", [headerLine({ id: "quiet", cwd: WORKSPACE, timestamp: "2026-02-01T00:00:00.000Z" })]);
+    await utimes(warmedPath, new Date("2026-03-04T00:00:00.000Z"), new Date("2026-03-04T00:00:00.000Z"));
+    await utimes(quietPath, new Date("2026-02-01T00:00:00.000Z"), new Date("2026-02-01T00:00:00.000Z"));
+
+    const scanner = new SessionSummaryScanner({ chunkBytes: 17 });
+    const first = await scanner.scanSessionSummariesInDir(sessionDir);
+    expect(first.map((session) => session.id)).toEqual(["quiet", "warmed"]);
+    expect(first.find((session) => session.id === "warmed")).toMatchObject({
+      messageCount: 1,
+      modified: new Date("2026-01-01T00:02:00.000Z"),
+    });
+
+    // Same-size mtime touch: the stat-only memo must not adopt the warmed mtime.
+    await utimes(warmedPath, new Date("2026-04-01T00:00:00.000Z"), new Date("2026-04-01T00:00:00.000Z"));
+    const openSpy = vi.spyOn(fsPromises, "open");
+    try {
+      expect(await scanner.scanSessionSummariesInDir(sessionDir)).toEqual(first);
+      expect(openSpy).not.toHaveBeenCalled();
+    } finally {
+      openSpy.mockRestore();
+    }
+
+    // The later message takes the byte fast path and earns its place despite the older mtime.
+    const resumedAt = new Date("2026-04-02T00:00:00.000Z");
+    await appendFile(warmedPath, `\n${messageLine({ role: "user", content: textContent("still here") }, resumedAt.toISOString())}\n`);
+    await utimes(warmedPath, new Date("2026-01-01"), new Date("2026-01-01"));
+    const resumed = await scanner.scanSessionSummariesInDir(sessionDir);
+    expect(resumed.map((session) => session.id)).toEqual(["warmed", "quiet"]);
+    expect(resumed[0]).toMatchObject({ id: "warmed", messageCount: 2, modified: resumedAt });
+  });
+
+  it("keeps header-only sessions at the header timestamp when cache warming is the only later write", async () => {
+    const path = await writeSession("header-warmed.jsonl", [
+      headerLine({ id: "header-warmed", cwd: WORKSPACE }),
+      usageLine("cache_warm", "2026-06-01T00:00:00.000Z"),
+    ]);
+    const warmedAt = new Date("2026-06-01T00:00:00.000Z");
+    await utimes(path, warmedAt, warmedAt);
+
+    const summary = await scanFileSummary(path);
+
+    expect(summary?.modified.toISOString()).toBe("2026-01-01T00:00:00.000Z");
+    expect(summary?.modified.getTime()).not.toBe(warmedAt.getTime());
+  });
+
+  it("uses parsed timestamps on foreign entries and finds SDK custom-message timestamps after large content", async () => {
+    const foreign = JSON.stringify({ timestamp: Date.parse("2026-02-01T00:00:00.000Z"), type: "session_info", name: "Renamed" });
+    const customMessage = JSON.stringify({ type: "custom_message", customType: "note", content: "x".repeat(1024), display: true,
+      id: "custom-1", parentId: "root", timestamp: "2026-03-01T00:00:00.000Z" });
+    const foreignPath = await writeSession("foreign.jsonl", [headerLine({ id: "foreign", cwd: WORKSPACE }), foreign]);
+    const customPath = await writeSession("custom.jsonl", [headerLine({ id: "custom", cwd: WORKSPACE }), customMessage, foreign]);
+
+    const sessions = await coldListing(sessionDir);
+
+    expect(sessions.map(({ path, modified }) => [path, modified.toISOString()])).toEqual([
+      [customPath, "2026-03-01T00:00:00.000Z"], [foreignPath, "2026-02-01T00:00:00.000Z"],
+    ]);
   });
 });
 
@@ -408,14 +484,10 @@ describe("session summary scanner memo", () => {
       messageLine({ role: "user", content: textContent("then user") }),
       messageLine({ role: "assistant", content: textContent("reply") }),
     ]);
-    // Pin the order deterministically instead of trusting write-time mtimes.
-    await utimes(join(sessionDir, "2026-01-03T00-00-00-000Z_named.jsonl"), new Date("2026-01-03T00:00:00Z"), new Date("2026-01-03T00:00:00Z"));
-    await utimes(join(sessionDir, "2026-01-02T00-00-00-000Z_bare.jsonl"), new Date("2026-01-02T00:00:00Z"), new Date("2026-01-02T00:00:00Z"));
-    await utimes(join(sessionDir, "2026-01-01T00-00-00-000Z_chatty.jsonl"), new Date("2026-01-01T00:00:00Z"), new Date("2026-01-01T00:00:00Z"));
     const scanner = new SessionSummaryScanner();
 
     const cold = await scanner.scanSessionSummariesInDir(sessionDir);
-    expect(cold.map((session) => session.id)).toEqual(["named", "bare", "chatty"]);
+    expect(cold.map((session) => session.id)).toEqual(["named", "chatty", "bare"]);
     expect(await scanner.scanSessionSummariesInDir(sessionDir)).toEqual(cold);
     expect(await scanner.scanSessionSummariesInDir(sessionDir)).toEqual(cold);
     // A warm memoized listing is field-for-field identical to a fresh scan.
@@ -586,10 +658,10 @@ describe("session summary scanner memo", () => {
     // A concurrent writer replaces the file atomically: write the successor
     // alongside, pin its mtime, then rename over the path (new inode).
     const replacementPath = await writeSession("raced-replacement.jsonl", [
-      headerLine({ id: "replacement", cwd: WORKSPACE }),
-      messageLine({ role: "user", content: textContent("new first") }),
-      messageLine({ role: "assistant", content: textContent("new second") }),
-      messageLine({ role: "user", content: textContent("new third") }),
+      headerLine({ id: "replacement", cwd: WORKSPACE, timestamp: "invalid" }),
+      messageLine({ role: "user", content: textContent("new first") }, "invalid"),
+      messageLine({ role: "assistant", content: textContent("new second") }, "invalid"),
+      messageLine({ role: "user", content: textContent("new third") }, "invalid"),
     ]);
     const replacementMtime = new Date("2026-02-03T04:05:06.000Z");
     await utimes(replacementPath, replacementMtime, replacementMtime);
@@ -850,23 +922,31 @@ function nextEntryId(): string {
   return `entry-${String(entryCounter)}`;
 }
 
-function headerLine(header: { id: string; cwd?: string; parentSession?: string }): string {
+function headerLine(header: { id: string; cwd?: string; parentSession?: string; timestamp?: string }): string {
   return JSON.stringify({
     type: "session",
     version: 3,
     id: header.id,
-    timestamp: "2026-01-01T00:00:00.000Z",
+    timestamp: header.timestamp ?? "2026-01-01T00:00:00.000Z",
     ...(header.cwd === undefined ? {} : { cwd: header.cwd }),
     ...(header.parentSession === undefined ? {} : { parentSession: header.parentSession }),
   });
 }
 
-function messageLine(message: { role: string; content: unknown }): string {
-  return JSON.stringify({ type: "message", id: nextEntryId(), parentId: "root", timestamp: "2026-01-01T00:01:00.000Z", message });
+function messageLine(message: { role: string; content: unknown }, timestamp = "2026-01-01T00:01:00.000Z"): string {
+  return JSON.stringify({ type: "message", id: nextEntryId(), parentId: "root", timestamp, message });
 }
 
 function sessionInfoLine(name: string | undefined): string {
   return JSON.stringify({ type: "session_info", id: nextEntryId(), parentId: "root", timestamp: "2026-01-01T00:02:00.000Z", ...(name === undefined ? {} : { name }) });
+}
+
+function usageLine(kind: string, timestamp: string): string {
+  return JSON.stringify({
+    type: "usage", id: nextEntryId(), parentId: "root", timestamp, kind,
+    provider: "anthropic", model: "claude",
+    usage: { input: 0, output: 0, cacheRead: 1, cacheWrite: 0, totalTokens: 1 },
+  });
 }
 
 function textContent(text: string): { type: "text"; text: string }[] {

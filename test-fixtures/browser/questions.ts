@@ -2,6 +2,7 @@ import { ConversationLayout } from "../../src/client/src/components/Conversation
 import { ChatView } from "../../src/client/src/components/ChatView";
 import { PromptEditor } from "../../src/client/src/components/PromptEditor";
 import { api, type AskUserSubmission } from "../../src/client/src/api";
+import type { AskUserRequest } from "../../src/shared/apiTypes";
 
 api.commands = () => Promise.resolve([]);
 api.models = () => Promise.resolve({ models: [] });
@@ -23,11 +24,27 @@ const editor = new PromptEditor();
 editor.sessionId = chat.sessionId;
 editor.slot = "composer";
 layout.onChatMode = () => { editor.focusInput(); };
+const ask: AskUserRequest = {
+  askId: "tall-questions", askedAt: "2026-07-20T10:00:00.000Z",
+  context: "### Proposal context\n\nReview the **current approach** before answering.",
+  questions: Array.from({ length: 12 }, (_, index) => ({
+    id: `q${String(index)}`, question: `Question ${String(index + 1)}: Which approach would you prefer for this part of the work?`,
+    options: index === 0 ? [{ value: "a", label: "Keep the current approach" }] : [],
+  })),
+};
 let submissions: AskUserSubmission[] = [];
 let chats = 0;
 chat.onSubmitAsk = (_id, submission) => {
   submissions.push(submission);
-  chat.messages = [...chat.messages, { role: "user", parts: [{ type: "text", text: "Answers delivered" }] }];
+  const questions = ask.questions.map((question) => {
+    const answer = submission.answers.find(({ id }) => id === question.id);
+    return { question, answered: answer !== undefined, values: answer?.values ?? [], ...(answer?.otherText === undefined ? {} : { otherText: answer.otherText }) };
+  });
+  chat.messages = [...chat.messages, { role: "user", parts: [{ type: "askUserRecord", outcome: {
+    askId: ask.askId, askedAt: ask.askedAt, closedAt: "2026-07-20T10:05:00.000Z", reason: "submitted",
+    questions, answeredCount: submission.answers.length, unansweredIds: questions.filter(({ answered }) => !answered).map(({ question }) => question.id),
+    summary: "Answers delivered",
+  } }] }];
 };
 editor.onSend = () => { chats++; return Promise.resolve(true); };
 layout.append(chat, editor);
@@ -40,13 +57,7 @@ function openQuestions(): void {
   chats = 0;
   chat.messages = [
     { role: "assistant", parts: [{ type: "text", text: "Please answer these questions before we continue." }] },
-    { role: "tool", parts: [{ type: "askUserQuestion", ask: {
-      askId: "tall-questions", askedAt: "2026-07-20T10:00:00.000Z",
-      questions: Array.from({ length: 12 }, (_, index) => ({
-        id: `q${String(index)}`, question: `Question ${String(index + 1)}: Which approach would you prefer for this part of the work?`,
-        options: index === 0 ? [{ value: "a", label: "Keep the current approach" }] : [],
-      })),
-    } }] },
+    { role: "tool", parts: [{ type: "askUserQuestion", ask }] },
   ];
 }
 window.questionFixture = { openQuestions, result: () => ({ submissions, chats }) };
