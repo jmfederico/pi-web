@@ -16,8 +16,8 @@ PI WEB is single-tenant. Agent tools, terminals, and server plugins have the per
 ![The browser opens an event stream and submits a prompt through the web/API. If its connection drops, the daemon keeps running the turn. On reconnect, the browser reopens the stream and reconciles it with an HTTP transcript snapshot.](diagrams/session-reconnect.svg)
 
 1. The browser subscribes to session events over WebSocket and submits the prompt over HTTP, both through the web/API. The daemon starts the turn for an idle session; a prompt sent during active work can be queued instead.
-2. If the browser disconnects or the web/API restarts, the live turn continues in the daemon. Pi writes the JSONL transcript to its [session storage](config.md#agent-state-directory), not to the workspace. Persistence is independent of the browser connection.
-3. On reconnect, the browser reopens the event stream and fetches an HTTP transcript snapshot. The snapshot includes the current transcript page, status, any partial message, and a sequence watermark. The client reconciles buffered live events newer than that watermark with the snapshot instead of expecting the socket to replay missed events.
+2. If the browser disconnects or the web/API restarts, the live turn continues in the daemon. Pi writes the JSONL transcript under its [agent state directory](config.md#agent-state-directory) by default. A configured session directory can place it elsewhere, including inside the workspace. Persistence is independent of the browser connection.
+3. On reconnect, the browser reopens the event stream and fetches an HTTP transcript snapshot instead of asking the socket to replay missed events. The snapshot includes the current transcript page, status, any partial message, and a sequence watermark. The client uses that watermark to avoid applying transcript updates already reflected in the snapshot. It still applies buffered events such as command output and session errors even when their sequence is at or below the watermark.
 
 ## Related references
 
