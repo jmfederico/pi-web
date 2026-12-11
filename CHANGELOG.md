@@ -1,5 +1,16 @@
 # @jmfederico/pi-web
 
+## 1.202612.3
+
+### Patch Changes
+
+- 8dbf825: Register built-in Pi extensions in Pi's order (`codemode`, `tool-search`, `mcp`) so connected MCP servers are not listed twice in the system prompt when running with Pi 1.9+.
+- b7488bb: Show question context as a separate Markdown block above the questions and keep it visible after you answer. Align the Questions and Answers cards, and keep the original options available to reopen.
+- 5a50b62: On macOS, the session daemon can recognize a reused PID after reboot when both the recorded and current process start times are available and differ. If either start time is unavailable, it still checks whether the PID is alive.
+- e9bfa8a: Update compatible releases of locked runtime libraries for WebSockets, content negotiation, JSON responses, directory matching, and source-map generation.
+- 1523e45: Reload the browser to pick up plugin UI rebuilds without restarting the session daemon. Locally installed plugin UIs can use the running backend while a backend update is pending. Distributed packages keep the last matching UI if it is still cached.
+- 8b82f8c: Sort workspace sessions by recorded activity instead of file modification time when possible, so copying files or appending usage records no longer bumps sessions to the top.
+
 ## 1.202612.2
 
 ### Patch Changes
