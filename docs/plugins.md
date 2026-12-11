@@ -581,8 +581,8 @@ After a record exists, PI WEB never automatically recreates an absent package fo
 
 | Change | What to do next |
 | --- | --- |
-| Install or edit a browser-only plugin or declarative theme-only package | Reload the browser page |
-| Install, update, configure, enable, or disable a server-backed plugin | Restart the target session daemon, then reload the browser |
+| Install a browser-only plugin or theme-only package, or rebuild assets that PI WEB can identify as browser-only | Reload the browser page. For a server-backed plugin with `browserRoot: "."`, only its declared browser module is recognized as browser-only. |
+| Install a server-backed plugin, or change its backend, settings, or enablement | Restart the target session daemon to apply the server change, then reload the browser |
 | Change ordinary Pi resources such as extensions, skills, or prompts | Run `/reload` in each idle session |
 | Change an extension that registers model providers | Follow the separate [provider restart guidance](https://pi-web.dev/config#pi-extension-provider-baseline) |
 
@@ -592,7 +592,7 @@ After a record exists, PI WEB never automatically recreates an absent package fo
 systemctl --user restart pi-web-sessiond
 ```
 
-A browser reload, web/API restart, or Pi's `/reload` does not activate server-plugin changes. Until the daemon restarts, Settings can show different desired and active states. By default, a paired browser entry is withheld when it no longer matches the active server entry, rather than running incompatible code. The supported development launcher has an explicit [local-development exception](#local-development).
+A browser reload, web/API restart, or Pi's `/reload` does not activate server-plugin changes. Until the daemon restarts, Settings can show different desired and active states. If a distributed package's backend changed, PI WEB serves its last matching UI when it is still cached; otherwise it withholds the UI until the restart. [Local directory installs](#local-development) can use newly built UI with the running backend.
 
 Most plugins are enabled by default. Packages can opt out, and Settings can override the default. Plugin settings live in the normal [PI WEB configuration](https://pi-web.dev/config), not inside the package's installed files. Enablement stays global; server plugins supporting project settings, including Git, can use `plugins.<id>.settings` overrides in the registered project's `.pi-web/config.json`. See [Project plugin settings](https://pi-web.dev/config#project-plugin-settings) for override and restart rules.
 
@@ -606,15 +606,11 @@ Generic plugin settings are visible through the authenticated configuration API;
 
 ### Local development
 
-The supported `npm run dev:web` launcher defaults `PI_WEB_DEV_PLUGIN_PAIRING` to `1` in its child processes. This relaxes browser/server plugin pairing so refreshed plugin UI can use the still-running old backend after a rebuild. It does not reload server plugins or apply backend changes, and requires no plugin changes. Production and other startup paths remain strict by default. The flag accepts `1`/`true` and `0`/`false` (case-insensitive); invalid values fail web/API startup.
+Rebuild and reload the tab to try browser changes. Use a dedicated `browserRoot` for browser output, including chunks and stylesheets, and keep backend code outside it. With a package-wide browser root (`.`), PI WEB can recognize the declared browser module as browser-only, but treats other package files as potential backend inputs.
 
-To exercise strict pairing during development:
+For packages installed from a local directory, including linked checkouts and local-path Pi packages, a browser reload picks up the new UI even if the backend build on disk changed. The previous backend keeps running. If the UI needs a new request or response format, it may fail until you restart the target session daemon. **Settings → PI WEB plugins** shows when a backend update needs a restart. Restart from outside the daemon’s hosted sessions: this interrupts active sessions and terminals.
 
-```sh
-PI_WEB_DEV_PLUGIN_PAIRING=0 npm run dev:web
-```
-
-Package/settings mismatches remain visible through the existing restart-required diagnostics in **Settings → PI WEB plugins**, even when the refreshed UI is allowed to load. Development pairing does not prove that changed request/response formats are compatible; mismatches can cause runtime errors. If the new UI needs backend changes, restart the target session daemon, then reload the browser. **Restarting the backend interrupts active sessions and terminals**; finish important work first and restart from outside its hosted sessions. A browser refresh or web/API autoreload leaves the old backend running.
+The `npm run dev:web` launcher also allows mixed builds for distributed packages by default. Set `PI_WEB_DEV_PLUGIN_PAIRING=0` when launching it to test the normal distributed-package behavior. This does not disable automatic pairing for local directories.
 
 An agent can develop a package anywhere and symlink it into the local plugin directory:
 

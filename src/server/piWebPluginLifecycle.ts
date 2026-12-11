@@ -23,11 +23,15 @@ export type ProviderRuntimeLoadResult =
 
 export interface ReconciledBrowserPlugin {
   plugin: PiWebPluginCatalogEntry;
+  assetMode: BrowserAssetMode;
   backendRevision?: string;
   pairedRequestVersion?: 1;
   pairedChannelVersion?: 1;
   pairedResourceVersion?: 1;
 }
+
+// A distributed backend update can only use assets already paired with the running backend.
+type BrowserAssetMode = "current" | "mixed" | "cached";
 
 export interface PiWebPluginLifecycleReconciliation {
   response: PiWebPluginsResponse;
@@ -65,12 +69,15 @@ export function reconcilePiWebPluginLifecycle(
         ? serverInfo(pluginId, plugin, record, healthById.get(pluginId), runtime.status, activeSafeStart, effectiveDesiredSafeStart)
         : undefined;
 
-      if (activeSnapshot !== undefined
+      const browserSelection = activeSnapshot !== undefined
         && plugin?.browserModule !== undefined
         && (terminalMode === "required" || plugin.id !== REQUIRED_TERMINAL_PLUGIN_ID)
-        && shouldPublishBrowserPlugin(plugin, server, record, effectiveDesiredSafeStart, relaxBrowserPairing)) {
+        ? selectBrowserArtifact(plugin, server, record, effectiveDesiredSafeStart, relaxBrowserPairing)
+        : undefined;
+      if (plugin !== undefined && browserSelection !== undefined) {
         browserPlugins.push({
           plugin,
+          assetMode: browserSelection,
           ...(server?.activeRevision === undefined ? {} : { backendRevision: server.activeRevision }),
           ...(record?.pairedRequestVersion === undefined ? {} : { pairedRequestVersion: record.pairedRequestVersion }),
           ...(record?.pairedChannelVersion === undefined ? {} : { pairedChannelVersion: record.pairedChannelVersion }),
@@ -193,27 +200,31 @@ function serverEnabledForSafeStart(plugin: PiWebPluginCatalogEntry, safeStart: P
     && (safeStart !== "bundled-only" || plugin.scope === "bundled");
 }
 
-function shouldPublishBrowserPlugin(
+function selectBrowserArtifact(
   plugin: PiWebPluginCatalogEntry,
   server: PiWebPluginServerInfo | undefined,
   active: ServerPluginRuntimeRecord | undefined,
   desiredSafeStart: PiWebPluginSafeStart | "off",
   relaxBrowserPairing: boolean,
-): boolean {
-  if (plugin.browserModule === undefined) return false;
-  if (server === undefined) return plugin.enabled;
-  if (plugin.serverModule === undefined) return false;
-  if (relaxBrowserPairing && !serverEnabledForSafeStart(plugin, desiredSafeStart)) return false;
-  // Development may mix new browser assets with the running backend, but must
-  // not bypass configuration, package identity, health, or safe-start policy.
-  const developmentPair = relaxBrowserPairing
-    && plugin.settingsRevision === active?.settingsRevision
-    && plugin.source === active.source
-    && plugin.scope === active.scope
-    && plugin.machineSpecific === active.machineSpecific;
-  return server.state === "active"
-    && (!server.staleRevision || developmentPair)
-    && server.health?.status !== "unhealthy";
+): BrowserAssetMode | undefined {
+  if (server === undefined) return plugin.enabled ? "current" : undefined;
+  if (plugin.serverModule === undefined || active === undefined || server.state !== "active"
+    || server.health?.status === "unhealthy" || !matchesActivePlugin(plugin, active)) return undefined;
+
+  if (!serverEnabledForSafeStart(plugin, desiredSafeStart)) {
+    // The exact startup pair can remain active until restart; never adopt a newer UI here.
+    return !relaxBrowserPairing && !server.staleRevision && plugin.browserModule?.revision === active.browserRevision
+      ? "current" : undefined;
+  }
+  if (!server.staleRevision) return "current";
+  return plugin.localDirectory === true || relaxBrowserPairing ? "mixed" : "cached";
+}
+
+function matchesActivePlugin(desired: PiWebPluginCatalogEntry, active: ServerPluginRuntimeRecord): boolean {
+  return desired.settingsRevision === active.settingsRevision
+    && desired.source === active.source
+    && desired.scope === active.scope
+    && desired.machineSpecific === active.machineSpecific;
 }
 
 function revisionsAreStale(
@@ -222,13 +233,7 @@ function revisionsAreStale(
 ): boolean {
   if (desired === undefined) return false;
   if (active === undefined) return false;
-  const browserRevision = desired.browserModule?.revision;
-  return desired.serverModule?.revision !== active.moduleRevision
-    || (browserRevision !== undefined && browserRevision !== active.browserRevision)
-    || desired.settingsRevision !== active.settingsRevision
-    || desired.source !== active.source
-    || desired.scope !== active.scope
-    || desired.machineSpecific !== active.machineSpecific;
+  return desired.serverModule?.revision !== active.moduleRevision || !matchesActivePlugin(desired, active);
 }
 
 function requiredTerminalIdFirst(left: string, right: string): number {
