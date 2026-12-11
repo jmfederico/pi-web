@@ -295,6 +295,7 @@ const catalogs: Record<string, Record<string, string>> = {
     "keepEditing": "Seguir editando",
     "sendAnyway": "Enviar de todos modos",
     "closed": "Cerrado · {total, plural, one {# pregunta} other {# preguntas}}",
+    "originalQuestions": "Preguntas originales",
     "multiple": "Se permiten varias opciones",
     "skipped": "Preguntas omitidas",
     "sent": "Respuestas enviadas",

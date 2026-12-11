@@ -190,10 +190,11 @@ export class ChatView extends LitElement {
     isLoadingMore: () => this.loadingMore || this.loadMoreRequested,
     canRequestEarlier: () => this.onLoadMore !== undefined,
     requestEarlier: () => { this.requestLoadMore(); },
-    getOpenForm: (kind) => this.renderRoot.querySelector<HTMLElement>(kind === "dialog"
-      ? ".chat > extension-dialog-card.open-dialog-card"
-      : kind === "ask" ? ".chat ask-user-card.open-question-card"
-      : ".chat ask-user-card.open-question-card, .chat > extension-dialog-card.open-dialog-card") ?? undefined,
+    getOpenForm: (kind) => {
+      const ask = ".chat .ask-user-request:has(> ask-user-card.open-question-card)";
+      const dialog = ".chat > extension-dialog-card.open-dialog-card";
+      return this.renderRoot.querySelector<HTMLElement>(kind === "dialog" ? dialog : kind === "ask" ? ask : `${ask}, ${dialog}`) ?? undefined;
+    },
   });
   private lastOpenQuestionId: string | undefined;
   private questionOutcomes = transcriptQuestionOutcomes([]);
