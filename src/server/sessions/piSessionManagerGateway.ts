@@ -1,7 +1,8 @@
 import type { Dirent, Stats } from "node:fs";
-import { open, readFile, readdir, stat } from "node:fs/promises";
+import { open, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { SessionManager, SettingsManager } from "../../piSdk.js";
 import { AGENT_SESSION_DIR_ENV_KEYS } from "../../config.js";
 import { canonicalizeStoredCwd, cwdPathsEqual } from "../workingDirectory.js";
@@ -185,7 +186,8 @@ class SettingsAwarePiSessionManagerGateway implements PiSessionManagerGateway {
         return { signature, identity, size: file.size, entries, branch: deriveTranscriptBranch(entries) };
       }
     }
-    const entries = parseTranscriptEntries(await readFile(path, "utf8"));
+    // Do not read past the cached append offset if the file grows during the scan.
+    const entries = await readTranscriptEntries(path, file.size);
     return { signature, identity, size: file.size, entries, branch: deriveTranscriptBranch(entries) };
   }
 
@@ -268,12 +270,45 @@ async function readAppendedEntries(path: string, offset: number, size: number, i
   }
 }
 
-/** Parse every entry line in transcript `content`, skipping unreadable lines and session headers. */
-function parseTranscriptEntries(content: string): Record<string, unknown>[] {
+/** Chunk size for reading a whole transcript. */
+const TRANSCRIPT_READ_CHUNK_BYTES = 1024 * 1024;
+
+/**
+ * Parse every entry line of the transcript at `path`, skipping unreadable
+ * lines and session headers. Reads in chunks because a transcript can be
+ * longer than the longest string V8 can build (about 512 MiB).
+ */
+async function readTranscriptEntries(path: string, size: number): Promise<Record<string, unknown>[]> {
   const entries: Record<string, unknown>[] = [];
-  for (const line of content.split("\n")) {
+  const addLine = (line: string): void => {
     const entry = tryParseEntry(line);
     if (entry !== undefined && entry["type"] !== "session") entries.push(entry);
+  };
+  const handle = await open(path, "r");
+  try {
+    const decoder = new StringDecoder("utf8");
+    const buffer = Buffer.allocUnsafe(TRANSCRIPT_READ_CHUNK_BYTES);
+    let pending = "";
+    let remaining = size;
+    while (remaining > 0) {
+      const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, remaining), null);
+      if (bytesRead === 0) break;
+      remaining -= bytesRead;
+      const text = decoder.write(buffer.subarray(0, bytesRead));
+      // Scan only the new text, so a line spanning many chunks is not rescanned per chunk.
+      let lineStart = 0;
+      let newlineAt = text.indexOf("\n");
+      while (newlineAt !== -1) {
+        addLine(pending + text.slice(lineStart, newlineAt));
+        pending = "";
+        lineStart = newlineAt + 1;
+        newlineAt = text.indexOf("\n", lineStart);
+      }
+      pending += text.slice(lineStart);
+    }
+    addLine(pending + decoder.end());
+  } finally {
+    await handle.close();
   }
   return entries;
 }

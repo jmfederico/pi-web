@@ -1,8 +1,9 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, open, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readSessionHeaderSummary } from "./sessionFileHeader.js";
+import { clearParentSession, readSessionHeaderSummary } from "./sessionFileHeader.js";
+import { OVERSIZED_LINE_BYTES, writeOversizedSessionFile } from "./oversizedSessionFile.testSupport.js";
 
 // Mirrors the private HEADER_READ_CAP_BYTES in sessionFileHeader.ts: how far
 // the reader looks for the first parseable line.
@@ -144,6 +145,32 @@ describe("readSessionHeaderSummary", () => {
 
     expect(await readSessionHeaderSummary(sessionFile)).toEqual({ id, cwd });
   });
+});
+
+describe("clearParentSession", () => {
+  it("rewrites the header of a file longer than the longest string V8 can build, keeping every entry", async () => {
+    const sessionFile = join(tempDir, "oversized.jsonl");
+    const detached = { type: "session", version: 3, id: "oversized-child", cwd: "/workspace" };
+    const header = { ...detached, parentSession: "/sessions/parent.jsonl" };
+    const ids = await writeOversizedSessionFile(sessionFile, header);
+    const { size, ino } = await stat(sessionFile);
+
+    await clearParentSession(sessionFile);
+
+    expect(await readSessionHeaderSummary(sessionFile)).toEqual({ id: "oversized-child", cwd: "/workspace" });
+    const rewritten = await stat(sessionFile);
+    expect(rewritten.ino).toBe(ino);
+    expect(rewritten.size).toBe(size - JSON.stringify(header).length + JSON.stringify(detached).length);
+    // The entries follow the new header unchanged, through the last one.
+    const handle = await open(sessionFile, "r");
+    try {
+      const lastLine = Buffer.alloc(OVERSIZED_LINE_BYTES);
+      await handle.read(lastLine, 0, OVERSIZED_LINE_BYTES, rewritten.size - OVERSIZED_LINE_BYTES);
+      expect(JSON.parse(lastLine.toString("utf8"))).toMatchObject({ id: ids.at(-1) });
+    } finally {
+      await handle.close();
+    }
+  }, 60_000);
 });
 
 async function sessionFileWithLines(lines: readonly Record<string, unknown>[]): Promise<string> {
