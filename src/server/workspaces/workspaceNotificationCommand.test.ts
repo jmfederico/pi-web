@@ -2,10 +2,11 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
+import { sessiondSocketPath } from "../../sessiond/config.js";
 import { createWorkspaceNotificationCommandFactory } from "./workspaceNotificationCommand.js";
 
 const distributionRoot = join(tmpdir(), "pi web", "dist");
@@ -51,7 +52,7 @@ describe("attributed workspace notification commands", () => {
     expect(argv).toEqual([
       process.execPath, "--import", loader,
       fileURLToPath(new URL("../../workspaceNotificationCli.ts", moduleUrl)),
-      "notify", `--daemon-socket=${join(homedir(), ".pi-web", "sessiond.sock")}`,
+      "notify", `--daemon-socket=${sessiondSocketPath({})}`,
       "--project=p", "--plugin=provider",
     ]);
     expect(argv).not.toContain("tsx"); // A bare import would be resolved in the hook's cwd.
@@ -66,9 +67,11 @@ describe("attributed workspace notification commands", () => {
     env["PI_WEB_SESSIOND_PORT"] = "9999";
     env["PI_WEB_SESSIOND_URL"] = "http://another.invalid";
 
-    expect(forPlugin("provider").command("p")).toContain(`--daemon-socket=${join(cwd, "state", "sessiond.sock")}`);
+    const endpoint = sessiondSocketPath({ PI_WEB_DATA_DIR: join(cwd, "state") });
+    expect(endpoint).not.toBe(sessiondSocketPath({}));
+    expect(forPlugin("provider").command("p")).toContain(`--daemon-socket=${endpoint}`);
     const defaults = createWorkspaceNotificationCommandFactory({ moduleUrl: productionModule, env: {} })("provider");
-    expect(defaults.command("p")).toContain(`--daemon-socket=${join(homedir(), ".pi-web", "sessiond.sock")}`);
+    expect(defaults.command("p")).toContain(`--daemon-socket=${sessiondSocketPath({})}`);
   });
 
   it.each([

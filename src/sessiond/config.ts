@@ -1,8 +1,16 @@
-import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { join, resolve } from "node:path";
 import { piWebDataDir } from "../config.js";
 
 export function sessiondSocketPath(env: NodeJS.ProcessEnv = process.env): string {
-  return env["PI_WEB_SESSIOND_SOCKET"] ?? join(piWebDataDir(env), "sessiond.sock");
+  const explicit = env["PI_WEB_SESSIOND_SOCKET"];
+  if (explicit !== undefined) return explicit;
+  const directory = piWebDataDir(env);
+  if (process.platform !== "win32") return join(directory, "sessiond.sock");
+  // Windows pipe names are machine-wide, flat and length-limited. Keep
+  // separate data directories independent, including side-by-side installs.
+  const instance = createHash("sha256").update(resolve(directory).toLowerCase()).digest("hex");
+  return `\\\\.\\pipe\\pi-web-sessiond-${instance}`;
 }
 
 /**

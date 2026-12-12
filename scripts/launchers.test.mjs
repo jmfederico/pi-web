@@ -151,7 +151,7 @@ async function createInstallation(shell, options = {}) {
   const candidates = join(root, "candidates");
   await Promise.all([dist, bin, path, candidates, join(dist, "server")].map((directory) => mkdir(directory, { recursive: true })));
   // No host runtime can leak into PATH, including /usr/bin/node.
-  for (const command of ["dirname", "readlink"]) {
+  for (const command of ["sh", "dirname", "readlink"]) {
     await symlink(`/usr/bin/${command}`, join(path, command));
   }
   for (const name of ["node", "bun"]) {

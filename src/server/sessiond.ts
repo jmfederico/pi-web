@@ -580,6 +580,9 @@ async function listenSessionDaemon({ shutdown, projects, workspaceProviders }: S
 
   if (port !== undefined) {
     await app.listen({ port, host });
+  } else if (process.platform === "win32") {
+    // Named pipes are kernel objects, not files to create or unlink.
+    await app.listen({ path: sessiondSocketPath(daemonEnvironment) });
   } else {
     const path = sessiondSocketPath(daemonEnvironment);
     await mkdir(dirname(path), { recursive: true });

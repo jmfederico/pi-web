@@ -88,6 +88,23 @@ jobs:
         if: runner.os == 'Windows'
         run: npm run test:windows
 
+      - name: Smoke test native Windows npm install (main/manual)
+        if: runner.os == 'Windows' && github.event_name != 'pull_request'
+        timeout-minutes: 12
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          npm run build
+          $archive = npm pack --ignore-scripts --silent
+          $prefix = Join-Path $env:RUNNER_TEMP 'PI WEB smoke'
+          npm install --global --prefix $prefix --allow-scripts=node-pty --no-audit --no-fund "./$archive" @earendil-works/pi-coding-agent@1.9.0
+          $env:Path = "$prefix;$env:ProgramFiles\Git\bin;$env:Path"
+          Remove-Item Env:SHELL -ErrorAction SilentlyContinue
+          pi-web --version
+          cmd /d /c pi-web-sessiond --check-runtime
+          node scripts/smoke-windows-install.mjs "$prefix"
+
   delivery:
     name: Package and runtime contracts (Linux)
     runs-on: ubuntu-latest
