@@ -1017,6 +1017,7 @@ start_detached_helper() {
     done
   fi
 
+  # Match the services: the shared host bind mounts are not relabeled.
   set -- "$@" \
     --name "$helper_name" \
     --label pi-web.docker-helper=true \
@@ -1027,6 +1028,7 @@ start_detached_helper() {
     --group-add "$helper_group_add" \
     --user "$helper_user" \
     --volumes-from "$container_ref" \
+    --security-opt label=disable \
     --workdir "$root" \
     --env PI_WEB_DOCKER_RUNTIME=1 \
     --env "PI_WEB_DOCKER_MODE=$selected_mode" \

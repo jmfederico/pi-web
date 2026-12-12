@@ -343,6 +343,9 @@ if [ -f "$local_compose_file" ]; then
   set -- -f "$local_compose_file" "$@"
 fi
 
+# An in-container caller inherits an image default. Compose gives the process
+# environment precedence over --env-file, so pass the resolved value explicitly.
+export HOSTEXEC_IMAGE="$hostexec_image"
 pi_web_docker_compose \
   --project-name "$compose_project_name" \
   --env-file "$env_file" \

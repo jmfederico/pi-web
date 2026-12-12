@@ -75,6 +75,41 @@ describe.skipIf(!composeAvailable)("Docker Compose service configuration (requir
     }
   }, 15_000);
 
+  it("uses the configured hostexec image over the detached helper image default", async () => {
+    const envDir = join(checkoutDir, ".pi-web");
+    const wrapper = join(dockerDir, "internal", "dev", "compose");
+    await mkdir(dirname(wrapper), { recursive: true });
+    await Promise.all([
+      copyFile(join(repoRoot, "docker", "internal", "dev", "compose"), wrapper),
+      copyFile(hostProfileScript, join(dockerDir, "internal", "host-profile.sh")),
+      writeFile(join(envDir, "docker-compose-dev.generated.env"), [
+        "PI_WEB_DOCKER_HOST_PROFILE=linux-native-docker",
+        "PI_WEB_DOCKER_SOCKET_SOURCE=/var/run/docker.sock",
+        "HOSTEXEC_MODE=nsenter",
+        `PI_WEB_DOCKER_DATA_DIR=${dataDir}`,
+        "HOSTEXEC_IMAGE=previous:tag",
+        "",
+      ].join("\n")),
+      writeFile(join(envDir, "docker-compose-dev.local.env"), "HOSTEXEC_IMAGE=custom:tag\n"),
+    ]);
+    const { stdout } = await execUtf8("sh", [wrapper, "config", "--format", "json"], {
+      env: {
+        ...cliEnv,
+        PI_WEB_DOCKER_RUNTIME: "1",
+        PI_WEB_DOCKER_ALLOW_ROOT: "1",
+        PI_WEB_DOCKER_RUNTIME_ENV_FILE: "/dev/null",
+        HOSTEXEC_IMAGE: "alpine:3.22",
+        DOCKER_HOST: `unix://${join(tempDir, "absent-docker.sock")}`,
+      },
+      encoding: "utf8",
+      timeout: 5_000,
+    });
+    const config: unknown = JSON.parse(stdout);
+    for (const service of ["web", "sessiond"]) {
+      expect(config).toHaveProperty(`services.${service}.environment.HOSTEXEC_IMAGE`, "custom:tag");
+    }
+  });
+
   it.each(devScenarios)("preserves dev mounts after host override ($profile, $checkout)", async ({ profile, checkout }) => {
     const hostCheckout = checkout === "absolute host path with spaces" ? checkoutDir : checkout;
     const config = await effectiveComposeConfig("compose.dev.yml", profile, hostCheckout);

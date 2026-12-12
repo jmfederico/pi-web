@@ -622,6 +622,7 @@ describe("Docker command assets", { timeout: 20_000 }, () => {
     const callerLog = await readFile(fakeDocker.logPath, "utf8");
     const helperCall = callerLog.split("\n").find((line) => line.startsWith("run -d "));
     expect(helperCall).toContain("--volumes-from");
+    expect(helperCall).toContain("--security-opt label=disable");
     expect(helperCall).toContain(`pi-web:test ${[entrypoint, ...flags, "__run-detached", "start"].join(" ")}`);
     expect(callerLog).not.toContain("compose ");
     if (isDev) {
