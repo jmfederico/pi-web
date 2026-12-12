@@ -120,6 +120,41 @@ describe("settings-shortcuts-panel shortcut row actions", () => {
   });
 });
 
+describe("leader key", () => {
+  it("previews a conflicting prefix before saving, preserves drafts and restores a single mapped default", async () => {
+    const onSave = vi.fn<SaveHandler>();
+    const panel = await panelWithShortcuts({}, onSave, shortcutAction({ shortcut: "w k" }));
+    panel.actions = [...panel.actions, shortcutAction({ id: "plugin:block", title: "Block", shortcut: "g" })];
+    await settle(panel);
+    await editShortcut(panel, "plugin:block", "h");
+    await editShortcut(panel, "$leader", "g p");
+    const apply = button(panel.renderRoot, "Apply leader key");
+    expect(apply.disabled).toBe(true);
+    await editShortcut(panel, "$leader", "g");
+    const preview = panel.renderRoot.querySelector("#leader-preview");
+    expect(preview?.textContent).toContain("Block");
+    expect(preview?.textContent).toContain("Open palette");
+    expect(onSave).not.toHaveBeenCalled();
+    expect(input(panel, "core:open-palette").value).toBe("w k");
+    apply.click();
+    const saved = { shortcuts: { $leader: "g", "core:open-palette": "g k" } };
+    expect(onSave).toHaveBeenCalledExactlyOnceWith(saved);
+    panel.configResponse = configResponse(saved);
+    await settle(panel);
+    expect(input(panel, "plugin:block").value).toBe("h");
+    expect(apply.disabled).toBe(true);
+    await clickRow(panel, "core:open-palette", "Restore default");
+    expect(onSave).toHaveBeenLastCalledWith({ shortcuts: { $leader: "g" } });
+    panel.configResponse = configResponse({ shortcuts: { $leader: "g" } });
+    await settle(panel);
+    expect(input(panel, "core:open-palette").value).toBe("g k");
+    button(panel.renderRoot, "Preview default (W)").click();
+    await settle(panel);
+    apply.click();
+    expect(onSave).toHaveBeenLastCalledWith({ shortcuts: { "core:open-palette": "w k" } });
+  });
+});
+
 describe("settings-shortcuts-panel draft preservation", () => {
   it("preserves multiple drafts through recording, one-row save acknowledgement, and refresh", async () => {
     const onSave = vi.fn<SaveHandler>();

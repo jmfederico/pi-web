@@ -60,6 +60,10 @@ type PromptSendArgs = [text: string, streamingBehavior?: "steer" | "followUp", a
 // promise confirms the new chip-bearing submission path.
 type PromptSendHandler = ((...args: PromptSendArgs) => void | Promise<void>) | ((...args: PromptSendArgs) => Promise<boolean>);
 
+function isPlainEscape(event: KeyboardEvent): boolean {
+  return event.key === "Escape" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
+}
+
 @customElement("prompt-editor")
 export class PromptEditor extends LitElement {
   constructor() {
@@ -91,6 +95,7 @@ export class PromptEditor extends LitElement {
   @property({ attribute: false }) promptChips: readonly StagedPromptChip[] = [];
   @property({ attribute: false }) onRemoveChip?: (chip: StagedPromptChip) => void;
   @property({ attribute: false }) onSend?: PromptSendHandler;
+  @property({ attribute: false }) onFocusSessions?: () => void;
   @property({ attribute: false }) onStop?: () => void;
   @property({ attribute: false }) onSelectModel?: () => void;
   @property({ attribute: false }) onSelectThinking?: () => void;
@@ -241,6 +246,7 @@ export class PromptEditor extends LitElement {
       <footer data-ui-context="composer" data-mode=${shellMode ? "shell" : "text"} data-busy=${this.submitting} data-disabled=${this.disabled} data-compacting=${this.isCompacting} data-default-action=${defaultAction} class=${shellMode ? "shell-mode" : ""} @paste=${(event: ClipboardEvent) => { void this.handlePaste(event); }} @dragover=${(event: DragEvent) => { this.handleDragOver(event); }} @drop=${(event: DragEvent) => { void this.handleDrop(event); }}>
         <div class="editor-wrap">
           <div class="editor-input">
+            ${this.disabled ? null : html`<shortcut-hint action="core:prompt.focus" style="inset-inline-end: 48px"></shortcut-hint>`}
             <div class=${`markdown-editor${this.disabled ? " markdown-editor-disabled" : ""}`} aria-label=${messages.t("message")} aria-disabled=${this.disabled ? "true" : "false"}></div>
             ${this.chatNavigation === undefined ? null : html`<div class="editor-chat-navigation">${this.chatNavigation}</div>`}
             <input class="attachment-input" type="file" multiple hidden @change=${(event: Event) => { void this.handleFileInput(event); }} />
@@ -264,7 +270,7 @@ export class PromptEditor extends LitElement {
           <div class="ui-toolbar-group ui-composer-actions">
             <button class="ui-button ui-button--icon icon-button send-button ${defaultAction === submitAction ? "default-send-action" : ""}" data-composer-action=${submitAction} data-default=${defaultAction === submitAction} ?disabled=${busy} title=${messages.t(queuesInput ? "queueTitle" : "send")} aria-label=${messages.t(queuesInput ? "queue" : "send")} @click=${() => { this.send("followUp"); }}>${queuesInput ? renderQueueIcon() : renderSendIcon()}</button>
             ${this.canSteer && !this.isCompacting ? html`<button class="ui-button ui-button--icon icon-button steer-button ${defaultAction === "steer" ? "default-send-action" : ""}" data-composer-action="steer" data-default=${defaultAction === "steer"} ?disabled=${busy} title=${messages.t("steerTitle")} aria-label=${messages.t("steer")} @click=${() => { this.send("steer"); }}>${renderSteerIcon()}</button>` : null}
-            <button class="ui-button ui-button--icon icon-button stop-button" data-composer-action="stop" ?disabled=${this.disabled || !this.canStop} title=${messages.t(this.canStop ? "stopTitle" : "idle")} aria-label=${messages.t("stop")} @click=${() => this.onStop?.()}>${renderStopIcon()}</button>
+            <button class="ui-button ui-button--icon icon-button stop-button" data-composer-action="stop" ?disabled=${this.disabled || !this.canStop} title=${messages.t(this.canStop ? "stopTitle" : "idle")} aria-label=${messages.t("stop")} @click=${() => this.onStop?.()}>${renderStopIcon()}<shortcut-hint action="core:session.stop"></shortcut-hint></button>
           </div>
         </div>
       </footer>
@@ -479,7 +485,6 @@ export class PromptEditor extends LitElement {
             { any: (view, event) => this.handleEditorKeyDown(event, view) },
             { key: "ArrowDown", run: () => this.moveCompletion(1) },
             { key: "ArrowUp", run: () => this.moveCompletion(-1) },
-            { key: "Escape", run: () => this.closeCompletions() },
             { key: "Tab", run: (view) => this.handleEditorTab(view) },
             { key: "Shift-Tab", run: (view) => indentWithTab.shift?.(view) ?? false },
             { key: "Backspace", run: (view) => deleteMarkupBackward(view) },
@@ -677,6 +682,7 @@ export class PromptEditor extends LitElement {
     if (this.editor === undefined || !event.composedPath().includes(this.editor.contentDOM)) return false;
     // Keep Enter/newline handling and IME composition inside the editor, too.
     return event.isComposing || this.editor.composing
+      || isPlainEscape(event)
       || (event.key === "Enter" && !event.ctrlKey && !event.metaKey && !event.altKey)
       || this.matchesSendShortcut(event);
   }
@@ -694,6 +700,12 @@ export class PromptEditor extends LitElement {
       return false;
     }
     if (event.defaultPrevented || event.isComposing || view.composing) return false;
+    if (isPlainEscape(event)) {
+      if (this.closeCompletions() || event.repeat) return true;
+      if (this.onFocusSessions === undefined) return false;
+      this.onFocusSessions();
+      return true;
+    }
     const send = this.matchesSendShortcut(event);
     const plainEnter = event.key === "Enter" && !event.ctrlKey && !event.metaKey && !event.altKey
       && !shouldUsePromptEnterShiftShortcut(event.shiftKey, this.explicitShiftKeyActive, this.mobilePromptEnterMedia);

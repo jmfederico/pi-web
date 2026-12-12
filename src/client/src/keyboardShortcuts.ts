@@ -15,6 +15,7 @@ export interface ShortcutKeyEvent {
   altKey: boolean;
   shiftKey: boolean;
   isComposing: boolean;
+  repeat?: boolean;
   target: EventTarget | null;
   composedPath?(): EventTarget[];
 }
@@ -49,7 +50,14 @@ interface ShortcutBinding extends ShortcutBindingSummary {
   order: number;
 }
 
+export interface ShortcutHints {
+  prefix: string;
+  choices: readonly { title: string; shortcut: string }[];
+}
+
 export class KeyboardShortcutDispatcher {
+  constructor(private readonly onHints?: (hints: ShortcutHints | undefined, labels?: ReadonlyMap<string, string>) => void) {}
+
   private pendingTokens: string[] = [];
   private lastTarget: EventTarget | null = null;
   private pendingTimer: ReturnType<typeof setTimeout> | undefined;
@@ -61,6 +69,7 @@ export class KeyboardShortcutDispatcher {
 
     const token = shortcutTokenFromEvent(event);
     if (token === undefined) return false;
+    if (event.repeat === true && this.pendingTokens.at(-1) === token) return true;
     if (token === "escape" && this.pendingTokens.length > 0) {
       this.clearPending();
       return true;
@@ -94,9 +103,15 @@ export class KeyboardShortcutDispatcher {
       return true;
     }
 
-    const hasPrefix = shortcuts.some((entry) => startsWithTokens(entry.tokens, sequence));
-    if (hasPrefix) {
+    const matches = shortcuts.filter((entry) => startsWithTokens(entry.tokens, sequence));
+    if (matches.length > 0) {
       this.setPending(sequence);
+      this.onHints?.({
+        prefix: sequence.join(" "),
+        choices: matches.map(({ action, tokens }) => ({ title: action.title, shortcut: tokens.slice(sequence.length).join(" ") })),
+      }, new Map(shortcuts.map(({ action, tokens }) => [
+        action.id, (startsWithTokens(tokens, sequence) ? tokens.slice(sequence.length) : tokens).join(" "),
+      ])));
       return true;
     }
 
@@ -106,13 +121,13 @@ export class KeyboardShortcutDispatcher {
   private setPending(tokens: string[]): void {
     this.clearPending();
     this.pendingTokens = tokens;
-    this.pendingTimer = globalThis.setTimeout(() => {
-      this.pendingTokens = [];
-      this.pendingTimer = undefined;
-    }, shortcutSequenceTimeoutMs);
+    // Give people time to read visible choices without slowing shortcut recording.
+    const timeout = this.onHints === undefined || isShortcutSequenceStarter(tokens[0] ?? "") ? shortcutSequenceTimeoutMs : 5000;
+    this.pendingTimer = globalThis.setTimeout(() => { this.clearPending(); }, timeout);
   }
 
   private clearPending(): void {
+    if (this.pendingTokens.length > 0) this.onHints?.(undefined);
     this.pendingTokens = [];
     if (this.pendingTimer !== undefined) {
       globalThis.clearTimeout(this.pendingTimer);
@@ -188,7 +203,7 @@ export function shortcutTokenFromEvent(event: ShortcutKeyEvent): string | undefi
   const modifiers: string[] = [];
   if (event.metaKey || event.ctrlKey) modifiers.push("mod");
   if (event.altKey) modifiers.push("alt");
-  if (event.shiftKey) modifiers.push("shift");
+  if (event.shiftKey && key !== "?") modifiers.push("shift");
   modifiers.push(key);
   return modifiers.join("+");
 }
@@ -306,6 +321,8 @@ function parseShortcutChord(chord: string, present?: ShortcutParsePresenter): Sh
 
   if (key === undefined) return { ok: false, message: present?.({ kind: "missingKey" }) ?? "Shortcut chords must include a key." };
 
+  // The printed question mark already includes Shift on many layouts.
+  if (key === "?") modifiers.delete("shift");
   const orderedModifiers = modifierOrder.filter((modifier) => modifiers.has(modifier));
   return { ok: true, token: [...orderedModifiers, key].join("+") };
 }

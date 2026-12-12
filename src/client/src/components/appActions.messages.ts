@@ -21,4 +21,6 @@ export default {
   focusWorkspacesDescription: message("Move keyboard focus to the workspaces list", "Description of the workspaces focus command."),
   focusSessionsTitle: message("Focus Sessions", "Command to move keyboard focus to the sessions list."),
   focusSessionsDescription: message("Move keyboard focus to the sessions list", "Description of the sessions focus command."),
+  focusTabsTitle: message("Focus Tabs", "Command to move keyboard focus to the tab bar."),
+  focusTabsDescription: message("Use Left and Right to move between tabs and Enter to open one", "Description of the tab focus command."),
 };

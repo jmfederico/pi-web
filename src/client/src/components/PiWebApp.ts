@@ -37,7 +37,7 @@ import { routeFeedbackMessages as routeFeedback } from "../routeFeedbackMessages
 import { emptyMachineNavigationSnapshot, machineNavigationSnapshotFromState, routeFromMachineNavigationSnapshot, SessionStorageMachineNavigationMemory, type MachineNavigationSnapshot, type WorkspaceRouteSurface } from "../controllers/machineNavigationMemory";
 import { SessionStorageSessionSelectionMemory } from "../controllers/sessionSelection";
 import { SessionStorageWorkspaceSelectionMemory, shouldShowWorkspaceSelection } from "../controllers/workspaceSelection";
-import { KeyboardShortcutDispatcher } from "../keyboardShortcuts";
+import { KeyboardShortcutDispatcher, type ShortcutHints } from "../keyboardShortcuts";
 import { selectedMachineId, type NavigationDestinationOptions, type NavigationFreshness, type NavigationScope, type NavigationSelection } from "../controllers/types";
 import { machineSessionKey } from "../machineKeys";
 import { ComposerFocusRequest, type ComposerFocusSurface } from "./composerFocusRequest";
@@ -85,6 +85,8 @@ import { PanelResizeController, type PanelResizeConstraints, type ResizablePanel
 import { isCreatingSessionId, parseMainView, readRoute, resolveAppRoute, routeMatchesWorkspaceIdentity, writeRoute, type AppRoute, type ParsedAppRoute, type WorkspaceRouteIdentity } from "../route";
 import { resolvePluginNavigation } from "../pluginNavigation";
 import { readSettingsSection, writeSettingsSection, type SettingsSection } from "../settingsRoute";
+import { hintPreferences, shortcutLeader, withShortcutLeader } from "../shortcutLeader";
+import { ShortcutHintProvider } from "./ui/ShortcutHint";
 import { applyActiveShortcutPreferences } from "../shortcutPreferences";
 import { loadNavigationPreferences, saveNavigationPreferences, pinnedNavigationTabs, orderedNavigationTabs, type NavigationPreferences } from "../navigationPreferences";
 import "./appShell/NavigationDialog";
@@ -119,12 +121,13 @@ import type { MachineDialogSubmit } from "./MachineDialog";
 import { deepActiveElement, focusElement, hasRenderedModal } from "./modalLayerRegistry";
 import { hasOpenTransientPopup } from "./popupScope";
 import "./SettingsDialog";
-import type { SettingsDialog } from "./SettingsDialog";
+import { settingsDialogMessages, type SettingsDialog } from "./SettingsDialog";
+import "./ui/ShortcutHints";
 import "./WorkspacePanel";
-import type { WorkspacePanelEmptyState, WorkspaceToolPanel } from "./WorkspacePanel";
+import type { WorkspacePanel, WorkspacePanelEmptyState, WorkspaceToolPanel } from "./WorkspacePanel";
 import "./appShell/AppContextBar";
 import "./appShell/AppMobileMainTabs";
-import type { AppMobileMainTab } from "./appShell/AppMobileMainTabs";
+import type { AppMobileMainTab, AppMobileMainTabs } from "./appShell/AppMobileMainTabs";
 import { shouldShowMachinesSection, type AppNavigationPanel, type NavigationFocusTarget } from "./appShell/AppNavigationPanel";
 import "./appShell/AppPanelEdgeControl";
 import { appShellMessages as appShellText } from "../appShellMessages";
@@ -354,7 +357,13 @@ export class PiWebApp extends LitElement {
     (patch) => { this.setState(patch); },
     { onRefreshError: (machineId, error) => { console.warn(`Failed to refresh PI WEB status for ${machineId}`, error); } },
   );
-  private readonly keyboard = new KeyboardShortcutDispatcher();
+  @state() private shortcutHints: ShortcutHints | undefined;
+  private readonly contextualHints = new ShortcutHintProvider(this);
+  private readonly keyboard = new KeyboardShortcutDispatcher((hints, labels) => {
+    this.shortcutHints = this.shortcutConfig[hintPreferences.shortcutPanel] === null ? undefined : hints;
+    const showBadges = hints?.prefix === shortcutLeader(this.shortcutConfig) && this.shortcutConfig[hintPreferences.contextualHints] !== null;
+    this.contextualHints.show(showBadges ? labels : undefined);
+  });
   private readonly realtime = new RealtimeSocket();
   private readonly serverNotices = new ServerNoticesController({
     onChange: (machineId) => {
@@ -509,7 +518,18 @@ export class PiWebApp extends LitElement {
 
   private readonly resetKeyboardSequence = () => { this.keyboard.reset(); };
 
+  private lastShortcutKey: string | undefined;
+
   private readonly onKeyDown = (event: KeyboardEvent) => {
+    // Focus can move into an editor or dialog before the shortcut key is
+    // released. Its repeats still belong to the shortcut, not the new target.
+    const key = event.code || event.key;
+    if (!event.repeat) this.lastShortcutKey = undefined;
+    else if (key === this.lastShortcutKey && !event.isComposing) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (this.isRenderedModalOpen() || (event.key === "Escape" && hasOpenTransientPopup(this.ownerDocument))) {
       this.keyboard.reset();
       return;
@@ -518,7 +538,8 @@ export class PiWebApp extends LitElement {
       this.keyboard.reset();
       return;
     }
-    if (this.keyboard.handle(event, this.getDefaultActions(), { shortcuts: this.shortcutConfig })) {
+    if (this.keyboard.handle(event, withShortcutLeader(this.getDefaultActions(), this.shortcutConfig), { shortcuts: this.shortcutConfig })) {
+      this.lastShortcutKey = key;
       event.preventDefault();
       event.stopPropagation();
     }
@@ -747,6 +768,7 @@ export class PiWebApp extends LitElement {
     this.browserResume.connect();
     window.addEventListener("keydown", this.onKeyDown, GLOBAL_SHORTCUT_LISTENER_OPTIONS);
     window.addEventListener("focusin", this.resetKeyboardSequence);
+    window.addEventListener("pointerdown", this.resetKeyboardSequence, true);
     window.addEventListener("blur", this.resetKeyboardSequence);
     this.systemLightThemeMedia?.addEventListener("change", this.onSystemLightThemeChange);
     this.applyPreferredTheme(false);
@@ -781,6 +803,7 @@ export class PiWebApp extends LitElement {
     this.browserResume.disconnect();
     window.removeEventListener("keydown", this.onKeyDown, GLOBAL_SHORTCUT_LISTENER_OPTIONS);
     window.removeEventListener("focusin", this.resetKeyboardSequence);
+    window.removeEventListener("pointerdown", this.resetKeyboardSequence, true);
     window.removeEventListener("blur", this.resetKeyboardSequence);
     this.systemLightThemeMedia?.removeEventListener("change", this.onSystemLightThemeChange);
     this.keyboard.reset();
@@ -1102,6 +1125,7 @@ export class PiWebApp extends LitElement {
     this.themePolicyFromApplication = true;
     this.configuredThemePreference = config.defaultTheme;
     this.applyPreferredTheme(false);
+    this.keyboard.reset();
     this.shortcutConfig = config.shortcuts ?? {};
     this.defaultStreamingBehavior = config.defaultStreamingBehavior ?? "steer";
     this.quietMode = config.quietMode === true;
@@ -2678,6 +2702,8 @@ export class PiWebApp extends LitElement {
     await this.focusNavigationSection(target, isCurrent);
   }
 
+  private readonly focusSessions = () => this.focusNavigationSection("sessions");
+
   private async focusNavigationSection(section: NavigationSection, shouldComplete: () => boolean = () => true): Promise<void> {
     const navigationSeq = this.navigationSelectionSeq;
     const isCurrent = () => navigationSeq === this.navigationSelectionSeq && shouldComplete();
@@ -3191,7 +3217,6 @@ export class PiWebApp extends LitElement {
     return [{
       id: "core:workspace.refresh-current",
       get title() { return appActionMessages.t("refreshTitle"); },
-      shortcut: "mod+shift+r",
       get group() { return appActionMessages.t("groupWorkspace"); },
       enabled: this.state.selectedWorkspace !== undefined,
       run: () => this.refreshCurrentWorkspaceSurface(),
@@ -3239,6 +3264,13 @@ export class PiWebApp extends LitElement {
   private navigationFocusActions(): AppAction[] {
     return [
       {
+        id: "app.shortcuts.open",
+        get title() { return settingsDialogMessages.t("shortcuts"); },
+        shortcut: "w ?",
+        get group() { return appActionMessages.t("groupNavigation"); },
+        run: () => { this.openSettings("shortcuts"); },
+      },
+      {
         id: "app.navigation.open",
         get title() { return appActionMessages.t("openNavigationTitle"); },
         get description() { return appActionMessages.t("openNavigationDescription"); },
@@ -3249,7 +3281,7 @@ export class PiWebApp extends LitElement {
         id: "app.navigation.focus-machines",
         get title() { return appActionMessages.t("focusMachinesTitle"); },
         get description() { return appActionMessages.t("focusMachinesDescription"); },
-        shortcut: "mod+g m",
+        shortcut: "w m",
         get group() { return appActionMessages.t("groupNavigation"); },
         run: () => this.focusNavigationSection("machines"),
       },
@@ -3257,7 +3289,7 @@ export class PiWebApp extends LitElement {
         id: "app.navigation.focus-projects",
         get title() { return appActionMessages.t("focusProjectsTitle"); },
         get description() { return appActionMessages.t("focusProjectsDescription"); },
-        shortcut: "mod+g p",
+        shortcut: "w p",
         get group() { return appActionMessages.t("groupNavigation"); },
         run: () => this.focusNavigationSection("projects"),
       },
@@ -3265,7 +3297,7 @@ export class PiWebApp extends LitElement {
         id: "app.navigation.focus-workspaces",
         get title() { return appActionMessages.t("focusWorkspacesTitle"); },
         get description() { return appActionMessages.t("focusWorkspacesDescription"); },
-        shortcut: "mod+g w",
+        shortcut: "w w",
         get group() { return appActionMessages.t("groupNavigation"); },
         run: () => this.focusNavigationSection("workspaces"),
       },
@@ -3273,9 +3305,22 @@ export class PiWebApp extends LitElement {
         id: "app.navigation.focus-sessions",
         get title() { return appActionMessages.t("focusSessionsTitle"); },
         get description() { return appActionMessages.t("focusSessionsDescription"); },
-        shortcut: "mod+g s",
+        shortcut: "w s",
         get group() { return appActionMessages.t("groupNavigation"); },
-        run: () => this.focusNavigationSection("sessions"),
+        run: this.focusSessions,
+      },
+      {
+        id: "app.navigation.focus-tabs",
+        get title() { return appActionMessages.t("focusTabsTitle"); },
+        get description() { return appActionMessages.t("focusTabsDescription"); },
+        shortcut: "w t",
+        get group() { return appActionMessages.t("groupNavigation"); },
+        run: () => {
+          const selector = this.isDesktopSideBySideLayout() ? "workspace-panel" : "app-mobile-main-tabs";
+          const strip = this.renderRoot.querySelector<WorkspacePanel | AppMobileMainTabs>(selector);
+          if (strip) strip.focusTab();
+          else this.renderRoot.querySelector("app-context-bar")?.shadowRoot?.querySelector<HTMLButtonElement>("[data-navigation-trigger]")?.focus();
+        },
       },
     ];
   }
@@ -4785,7 +4830,7 @@ export class PiWebApp extends LitElement {
             <conversation-layout .questionActions=${questionActions} .onChatMode=${this.handleChatMode} .status=${state.status} .activity=${state.activity} .sending=${state.sendingPrompts[state.selectedSession.id] === true} .visualEffects=${this.chatBehaviors.visualEffects}>
             ${this.renderChatView(state, state.selectedSession)}
             <div class="composer-area" slot="composer">
-              <prompt-editor .chatNavigation=${this.chatNavigation} ?inert=${activityNoticeVisible || this.isRevertingMessage(state)} .promptChips=${this.selectedPromptChips()} .onRemoveChip=${this.handleRemovePromptChip} .shortcuts=${this.shortcutConfig} .defaultStreamingBehavior=${this.defaultStreamingBehavior} .sessionId=${state.selectedSession.id} .cwd=${state.selectedWorkspace?.path} .machineId=${selectedMachineId(state)} .projectId=${state.selectedWorkspace?.projectId} .workspaceId=${state.selectedWorkspace?.id} .attachmentsFolder=${workspaceEffectiveAttachmentsFolder(state.selectedWorkspace?.effectiveConfig, this.workspaceAttachmentsDefaultFolder)} .disabled=${state.selectedSession.archived === true || activityNoticeVisible || this.isRevertingMessage(state)} .canSteer=${state.status?.isStreaming === true} .isCompacting=${state.status?.isCompacting === true} .canStop=${state.status?.isStreaming === true || state.status?.isBashRunning === true || state.status?.isCompacting === true || (state.status?.pendingMessageCount ?? 0) > 0} .status=${state.status} .availableThinkingLevels=${state.availableThinkingLevels} .sending=${state.sendingPrompts[state.selectedSession.id] === true} .onSend=${this.handleSendPrompt} .onStop=${this.handleStopActiveWork} .onSelectModel=${this.handleSelectModel} .onSelectThinking=${this.handleSelectThinking}></prompt-editor>
+              <prompt-editor .chatNavigation=${this.chatNavigation} ?inert=${activityNoticeVisible || this.isRevertingMessage(state)} .promptChips=${this.selectedPromptChips()} .onRemoveChip=${this.handleRemovePromptChip} .shortcuts=${this.shortcutConfig} .defaultStreamingBehavior=${this.defaultStreamingBehavior} .sessionId=${state.selectedSession.id} .cwd=${state.selectedWorkspace?.path} .machineId=${selectedMachineId(state)} .projectId=${state.selectedWorkspace?.projectId} .workspaceId=${state.selectedWorkspace?.id} .attachmentsFolder=${workspaceEffectiveAttachmentsFolder(state.selectedWorkspace?.effectiveConfig, this.workspaceAttachmentsDefaultFolder)} .disabled=${state.selectedSession.archived === true || activityNoticeVisible || this.isRevertingMessage(state)} .canSteer=${state.status?.isStreaming === true} .isCompacting=${state.status?.isCompacting === true} .canStop=${state.status?.isStreaming === true || state.status?.isBashRunning === true || state.status?.isCompacting === true || (state.status?.pendingMessageCount ?? 0) > 0} .status=${state.status} .availableThinkingLevels=${state.availableThinkingLevels} .sending=${state.sendingPrompts[state.selectedSession.id] === true} .onFocusSessions=${this.focusSessions} .onSend=${this.handleSendPrompt} .onStop=${this.handleStopActiveWork} .onSelectModel=${this.handleSelectModel} .onSelectThinking=${this.handleSelectThinking}></prompt-editor>
               ${this.renderSessionActivityNotice()}
             </div>
             ${this.renderStatusBar(state)}
@@ -4826,6 +4871,7 @@ export class PiWebApp extends LitElement {
           this.closeSettings();
         }} .section=${this.settingsSection} .target=${this.settingsTarget} .mcpContext=${state.selectedSession !== undefined && state.selectedSession.archived !== true ? { session: { id: state.selectedSession.id, cwd: state.selectedSession.cwd }, machineId: selectedMachineId(state) } : undefined} .onMcpAuth=${(mode: "login" | "logout", serverName: string, context: { session: { id: string; cwd: string }; machineId: string }) => { this.closeSettings(); void this.auth.openMcpAuth(mode, serverName, context); }} .machine=${state.selectedMachine} .machineRuntime=${this.selectedMachineRuntime()} .machines=${state.machines} .machineStatuses=${state.machineStatuses} .machineRuntimes=${state.machineRuntimes} .actions=${this.getDefaultActions()} .themes=${this.plugins.getThemes()} .onThemeCatalogLoaded=${(catalog: BrowserThemeCatalog) => { this.registerThemeCatalog(catalog); }} .fileIconThemes=${this.plugins.getFileIconThemes()} .fileIconPreference=${this.fileIconPreference} .onSelectFileIconTheme=${(id: string) => { this.selectFileIconTheme(id); }} .onResetFileIconTheme=${() => { this.selectFileIconTheme(undefined); }} .themePreference=${this.themePreference} .activeThemeId=${this.activeThemeId} .hasLocalThemeOverride=${this.localThemePreference !== undefined} .onUseLocalTheme=${(preference: ThemePreference) => { this.pickTheme(preference); }} .onUseDefaultTheme=${() => { this.useDefaultTheme(); }} .onNavigate=${(section: SettingsSection) => { this.navigateSettings(section); }} .onClose=${() => { this.closeSettings(); }} .onMachineConfigSaved=${(machineId: string) => { void this.machines.refreshMachineIdentity(machineId); }} .onGatewayConfigLoaded=${(response: PiWebConfigResponse) => { this.acceptSettingsGatewayConfig(response); }} .onGatewayConfigInvalidated=${() => { this.refreshGatewayConfig(); }} .onConfigSaved=${(config: PiWebConfigValues) => { this.applyClientConfig(config); }} .onRefreshMachineRuntime=${async (machineId: string) => { await this.machines.refreshMachineRuntime(machineId); }}></settings-dialog>` : null}
       </div>
+      <shortcut-hints .hints=${this.shortcutHints}></shortcut-hints>
       ${this.shellViewport.reserve === undefined ? null : html`<shortcuts-bar-reserve class="shortcuts-bar-reserve" .onRemove=${this.removeShortcutsBarReserve}></shortcuts-bar-reserve>`}
     `;
   }

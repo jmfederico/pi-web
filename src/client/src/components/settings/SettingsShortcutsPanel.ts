@@ -8,6 +8,7 @@ import { live } from "lit/directives/live.js";
 import type { AppAction } from "../../actions";
 import type { PiWebConfigResponse, PiWebConfigValues, PiWebShortcutConfig } from "../../api";
 import { formatShortcut, parseShortcutInput, resolveShortcutBindings, shortcutPreferenceForAction, shortcutSequenceTimeoutMs, shortcutTokenFromEvent, type ShortcutBindingResolution, type ShortcutParseIssue } from "../../keyboardShortcuts";
+import { defaultLeader, hintPreferences, leaderPreference, parseLeader, previewLeaderChange, shortcutLeader, withShortcutLeader } from "../../shortcutLeader";
 import { composerShortcutActions, isComposerShortcut } from "../../composerShortcuts";
 import { uiButtonStyles } from "../ui/controlStyles";
 import { uiFormStyles } from "../ui/formStyles";
@@ -44,7 +45,7 @@ export class SettingsShortcutsPanel extends LitElement {
   @state() private drafts: Record<string, string> = {};
   @state() private localError: { kind: "parse"; input: string } | { kind: "invalidKey" | "singleChord" } | { kind: "save"; diagnostic: string } | undefined;
   @state() private recording: RecordingState | undefined;
-  private pendingSaves = new Map<string, { action: AppAction; preference: string | null | undefined; draft: string | undefined }>();
+  private pendingSaves = new Map<string, { action: Pick<AppAction, "id" | "shortcutAliases">; preference: string | null | undefined; draft: string | undefined }>();
   private localizationPending = false;
   private focusAfterLocalization: HTMLElement | undefined;
   private recordingTimer: number | undefined;
@@ -70,7 +71,7 @@ export class SettingsShortcutsPanel extends LitElement {
     this.localError = undefined;
     this.drafts = { ...this.drafts, [recording.actionId]: tokens.join(" ") };
     this.recording = { actionId: recording.actionId, tokens };
-    if (isComposerShortcut(recording.actionId)) this.stopRecording();
+    if (isComposerShortcut(recording.actionId) || recording.actionId === leaderPreference) this.stopRecording();
     else this.armRecordingTimer();
   };
 
@@ -111,11 +112,12 @@ export class SettingsShortcutsPanel extends LitElement {
   }
 
   override render(): TemplateResult {
+    const defaults = withShortcutLeader(this.actions, this.configResponse?.effectiveConfig.shortcuts);
     const groups = shortcutGroups([...composerShortcutActions(undefined, (mobile) => ({
       title: messages.t("composerTitle", { screen: mobile ? "mobile" : "desktop" }),
       description: messages.t("composerDescription"),
-    })), ...this.actions]);
-    const shortcutResolutions = this.shortcutResolutions();
+    })), ...defaults]);
+    const shortcutResolutions = this.shortcutResolutions(defaults);
     return html`
       <settings-panel-frame
         heading=${messages.t("heading")}
@@ -149,6 +151,20 @@ export class SettingsShortcutsPanel extends LitElement {
             ${settingControls(this.configResponse, "/defaultStreamingBehavior", this.loading || this.saving, this.onReset)}
           </section>
           ${settingControls(this.configResponse, "/shortcuts", this.loading || this.saving, this.onReset)}
+          ${this.renderLeader()}
+          <section class="shortcut-group ui-settings-section">
+            <div class="ui-settings-heading"><h3>${messages.t("hintHeading")}</h3></div>
+            ${(["contextualHints", "shortcutPanel"] as const).map((name) => {
+              const id = hintPreferences[name];
+              const shown = this.configResponse?.effectiveConfig.shortcuts?.[id] !== null;
+              return html`<label class="ui-checkbox-field">
+                <input type="checkbox" .checked=${live(shown)}
+                  ?disabled=${this.loading || this.saving || this.configResponse === undefined || enforcedSetting(this.configResponse, "/shortcuts") !== undefined}
+                  @change=${() => { void this.saveShortcutPreference({ id }, shown ? null : undefined); }}>
+                <span>${messages.t(name)}</span>
+              </label>`;
+            })}
+          </section>
           ${groups.length === 0 ? html`<div class="loading-card ui-settings-path">${messages.t("noActions")}</div>` : repeat(groups, (group) => group.id, (group) => html`
             <section class="shortcut-group ui-settings-section">
               <div class="ui-settings-heading"><h3>${group.name}</h3></div>
@@ -178,6 +194,52 @@ export class SettingsShortcutsPanel extends LitElement {
     if (error !== "") notices.push({ type: "error", content: error });
     if (this.savedMessage !== "") notices.push({ type: "success", content: this.savedMessage });
     return notices;
+  }
+
+  private renderLeader(): TemplateResult {
+    const shortcuts = this.configResponse?.effectiveConfig.shortcuts ?? {};
+    const current = shortcutLeader(shortcuts);
+    const locked = enforcedSetting(this.configResponse, "/shortcuts") !== undefined;
+    const disabled = locked || this.loading || this.saving || this.configResponse === undefined;
+    const input = locked ? current : this.drafts[leaderPreference] ?? current;
+    const next = parseLeader(input);
+    const preview = next === undefined || next === current ? undefined : previewLeaderChange(this.actions, shortcuts, next);
+    const recording = this.recording?.actionId === leaderPreference;
+    const title = messages.t("leader");
+    return html`
+      <section class="shortcut-group ui-settings-section">
+        <label class="ui-form-field">
+          <span>${title}</span>
+          <input class="shortcut-input ui-input" dir="ltr" data-action-id=${leaderPreference} .value=${input}
+            aria-describedby="leader-help leader-preview" aria-invalid=${next === undefined ? "true" : "false"}
+            autocomplete="off" autocapitalize="off" spellcheck="false" ?disabled=${disabled}
+            @input=${(event: Event) => { this.updateDraft(leaderPreference, inputValue(event)); }}>
+        </label>
+        <p id="leader-help">${messages.t("leaderHelp", { key: formatShortcut(current) })}</p>
+        <div id="leader-preview" role="status">
+          ${recording ? this.recordingHint(leaderPreference) : next === undefined ? messages.t("leaderInvalid") : nothing}
+          ${preview === undefined ? nothing : html`
+            <strong>${messages.t("leaderPreview", { count: preview.changes.length })}</strong>
+            ${preview.changes.map((change) => {
+              const binding = preview.resolutions.find((item) => item.action.id === change.id);
+              const conflict = shortcutConflictLabel(binding);
+              return html`<div class="leader-change">
+                <bdi>${change.title}</bdi>
+                <span dir="ltr"><kbd>${formatShortcut(change.before)}</kbd> → <kbd>${formatShortcut(change.after)}</kbd></span>
+                ${conflict === undefined ? nothing : html`<small class=${shortcutConflictClass(binding)}>${conflict}</small>`}
+              </div>`;
+            })}
+          `}
+        </div>
+        <div class="ui-settings-actions">
+          <button class="ui-button ui-button--action ui-button--primary" ?disabled=${disabled || preview === undefined}
+            @click=${() => { if (preview !== undefined) void this.savePreferences({ id: leaderPreference }, preview.shortcuts); }}>${messages.t("applyLeader")}</button>
+          <button class="ui-button ui-button--action" ?disabled=${disabled} aria-label=${messages.t("recordFor", { title, recording: recording ? "yes" : "no" })}
+            @click=${() => { void this.toggleRecording(leaderPreference); }}>${messages.t(recording ? "cancelRecording" : "record")}</button>
+          <button class="ui-button ui-button--action" ?disabled=${disabled || input === defaultLeader}
+            @click=${() => { this.stopRecording(); this.updateDraft(leaderPreference, defaultLeader); }}>${messages.t("resetLeader", { key: formatShortcut(defaultLeader) })}</button>
+        </div>
+      </section>`;
   }
 
   private renderShortcutRow(action: AppAction, resolution: ShortcutBindingResolution | undefined): TemplateResult {
@@ -216,7 +278,7 @@ export class SettingsShortcutsPanel extends LitElement {
               aria-label=${messages.t("shortcutFor", { title: action.title })}
               aria-describedby=${recordingHint !== "" ? `recording-${action.id}` : nothing}
               .value=${inputText}
-              placeholder=${action.shortcut ?? "mod+k"}
+              placeholder=${action.shortcut ?? "w s"}
               autocomplete="off"
               autocapitalize="off"
               spellcheck="false"
@@ -284,23 +346,24 @@ export class SettingsShortcutsPanel extends LitElement {
     await this.saveShortcutPreference(action, undefined);
   }
 
-  private async saveShortcutPreference(action: AppAction, shortcut: string | null | undefined): Promise<void> {
+  private async saveShortcutPreference(action: Pick<AppAction, "id" | "shortcutAliases">, shortcut: string | null | undefined): Promise<void> {
     if (this.configResponse === undefined || this.onSave === undefined || enforcedSetting(this.configResponse, "/shortcuts") !== undefined) return;
-    const config: PiWebConfigValues = this.configResponse.effectiveConfig.shortcuts === undefined ? {} : { shortcuts: this.configResponse.effectiveConfig.shortcuts };
-    const currentShortcuts = config.shortcuts ?? {};
+    const currentShortcuts = this.configResponse.effectiveConfig.shortcuts ?? {};
     const migratedShortcuts = withoutShortcutPreferences(currentShortcuts, [action.id, ...(action.shortcutAliases ?? [])]);
     const shortcuts = shortcut === undefined ? migratedShortcuts : { ...migratedShortcuts, [action.id]: shortcut };
-    if (Object.keys(shortcuts).length === 0) {
-      config.shortcuts = {};
-    } else {
-      config.shortcuts = shortcuts;
-    }
-    const pending = { action, preference: shortcut, draft: this.drafts[action.id] };
+    await this.savePreferences(action, shortcuts);
+  }
+
+  private async savePreferences(action: Pick<AppAction, "id" | "shortcutAliases">, shortcuts: PiWebShortcutConfig): Promise<void> {
+    if (this.configResponse === undefined || this.onSave === undefined || enforcedSetting(this.configResponse, "/shortcuts") !== undefined) return;
+    this.stopRecording();
+    this.localError = undefined;
+    const pending = { action, preference: shortcuts[action.id], draft: this.drafts[action.id] };
     this.pendingSaves.set(action.id, pending);
     try {
       // A resolved callback is not acknowledgement: the owner may catch save errors.
       // Clear the draft only when the returned config contains this preference.
-      await this.onSave(config);
+      await this.onSave({ shortcuts });
       this.requestUpdate();
     } catch (error) {
       if (this.pendingSaves.get(action.id) === pending) this.pendingSaves.delete(action.id);
@@ -308,11 +371,11 @@ export class SettingsShortcutsPanel extends LitElement {
     }
   }
 
-  private shortcutResolutions(): Map<string, ShortcutBindingResolution> {
+  private shortcutResolutions(defaults: AppAction[]): Map<string, ShortcutBindingResolution> {
     const shortcuts = this.previewShortcutConfig();
     // Desktop/mobile composer bindings are mutually exclusive and do not disable app bindings.
     const resolutions = [
-      ...resolveShortcutBindings(this.actions, shortcuts, { enabledOnly: true }),
+      ...resolveShortcutBindings(defaults, shortcuts, { enabledOnly: true }),
       ...composerShortcutActions().flatMap((action) => resolveShortcutBindings([action], shortcuts)),
     ];
     return new Map(resolutions.map((resolution) => [resolution.action.id, resolution]));
@@ -321,6 +384,7 @@ export class SettingsShortcutsPanel extends LitElement {
   private previewShortcutConfig(): PiWebShortcutConfig | undefined {
     const shortcuts = { ...(this.configResponse?.effectiveConfig.shortcuts ?? {}) };
     for (const [actionId, draft] of Object.entries(enforcedSetting(this.configResponse, "/shortcuts") !== undefined ? {} : this.drafts)) {
+      if (actionId === leaderPreference) continue;
       const trimmedDraft = draft.trim();
       if (trimmedDraft === "") continue;
       const parsed = parseShortcutInput(trimmedDraft);
@@ -406,7 +470,9 @@ export class SettingsShortcutsPanel extends LitElement {
     .shortcut-status small { color: var(--pi-muted); font-size: 11px; }
     .shortcut-status small.custom { color: var(--pi-accent); }
     .shortcut-status small.disabled { color: var(--pi-warning); }
-    .shortcut-status small.conflict.shadowing { color: var(--pi-accent); }
+    .leader-change { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-block: 6px; overflow-wrap: anywhere; }
+    .leader-change kbd { white-space: normal; }
+    .leader-change .conflict, .shortcut-status small.conflict.shadowing { color: var(--pi-accent); }
     .shortcut-status small.conflict.shadowed { color: var(--pi-warning); }
     .shortcut-input { --ui-input-font-family: var(--pi-control-monospace-font-family, var(--pi-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace)); }
     kbd { border: 1px solid var(--pi-border); border-radius: 6px; background: var(--pi-bg); color: var(--pi-text-secondary); padding: 3px 7px; font: 12px var(--pi-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); white-space: nowrap; }

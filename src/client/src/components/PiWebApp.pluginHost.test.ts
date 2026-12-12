@@ -5317,7 +5317,6 @@ function requiredTerminalPlugin(facade: RequiredTerminalBrowserFacadeV1 = testTe
         actions: [{
           id: "view.terminal",
           title: "Go to Terminal",
-          shortcut: "mod+4",
           shortcutAliases: ["core:view.terminal"],
           run: (context) => { context.selectWorkspaceTool(`${runtimePluginId}:workspace.terminal`); },
         }],

@@ -170,7 +170,18 @@ if (noticesMode) {
   saveNavigationPreferences({ pinnedIds: ["chat", "core:notices"], mobileCollapsed: false });
   app = new FixtureNoticesApp();
   const gateway = { id: "local", name: "Gateway", kind: "local" as const, createdAt: "fixture", updatedAt: "fixture" };
-  Reflect.set(app, "state", { ...initialAppState(), machines: [gateway], selectedMachine: gateway });
+  const state = { ...initialAppState(), machines: [gateway], selectedMachine: gateway };
+  if (parameters.has("chat")) {
+    const workspace = { id: "workspace", projectId: "project", path: "/repo", label: "main", isMain: true, effectiveConfig: {} };
+    const session = { id: "session", path: "/repo/session.jsonl", cwd: "/repo", name: "Current chat", created: "now", modified: "now", messageCount: 1, firstMessage: "hello" };
+    state.selectedWorkspace = workspace;
+    state.workspaces = [workspace];
+    state.selectedSession = session;
+    state.sessions = [session];
+    state.mainView = "chat";
+    response.effectiveConfig.shortcuts = { "core:prompt.focus": "w ." };
+  }
+  Reflect.set(app, "state", state);
   Reflect.set(app, "restarts", new RestartController({
     loadCommands: () => Promise.resolve({ restartWeb: "pi-web-docker --dev restart-web" }),
     confirm: (request) => {
@@ -184,6 +195,10 @@ if (noticesMode) {
     },
   }));
   application.append(app);
+  // The fixture skips connectedCallback, including the app's keyboard listener.
+  const onKeyDown: unknown = Reflect.get(app, "onKeyDown");
+  if (typeof onKeyDown !== "function") throw new Error("Missing app keyboard handler");
+  window.addEventListener("keydown", (event) => { Reflect.apply(onKeyDown, app, [event]); }, { capture: true });
   configLoad.resolve();
   const load: unknown = Reflect.get(app, "loadClientConfig");
   if (typeof load !== "function") throw new Error("Missing gateway config loading boundary");

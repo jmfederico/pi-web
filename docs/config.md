@@ -262,7 +262,7 @@ Turn it on in **Settings → General → Chat display → Quiet mode**. It is of
     "info": { "enabled": false }
   },
   "shortcuts": {
-    "core:view.chat": "mod+1",
+    "core:view.chat": "w h",
     "core:session.stop": null
   }
 }
@@ -832,12 +832,19 @@ This is a browser-only preference, with no gateway default, project setting, or 
 
 ### Shortcut config
 
-Shortcut values are keyed by action id. Values are shortcut strings such as `mod+k`, `g p`, or `shift+enter`; `null` disables that action's shortcut.
+Press `Esc` in the chat input to focus the current session without sending your draft. If completions are open, press `Esc` once to dismiss them first. Use `↑` and `↓` to browse rows, `←` and `→` to move between sections, and `Enter` to open a row.
+
+Outside text fields, press `w` to see available shortcuts, then the next key. `Esc` cancels. The defaults are `w s` for sessions, `w w` for workspaces, `w p` for projects, `w m` for machines, `w t` for tabs, and `w c` to resume typing. Use `w ,` for settings or `w ?` for keyboard shortcuts. Press `⌘K` on Mac or `Ctrl+K` elsewhere to open the action palette, even while typing.
+
+In **Settings → Keyboard shortcuts**, change the leader key to update matching sequences together. Review the affected shortcuts and conflicts before applying. Only the first key changes: switching from `w` to `g` turns `w w` into `g w`.
+
+Under **When you press the leader key**, turn **Show shortcuts on controls** and **Show the shortcut panel** on or off independently. Both start on. Badges show the remaining keys for matching sequences and the full shortcut for other actions. Hiding either display leaves the shortcuts active.
+
+The `shortcuts` map stores ordinary sequences such as `g p` or `shift+enter` by action ID. `null` disables an action’s shortcut. The map also stores the non-default leader in `$leader` for resets and newly loaded actions. Set `$contextualHints` or `$shortcutPanel` to `null` to hide that display; omit the entry to show it.
 
 ```json
 {
   "shortcuts": {
-    "core:view.chat": "mod+1",
     "core:session.stop": null,
     "app.navigation.focus-projects": "g p",
     "composer.send.desktop": "mod+enter",
@@ -846,7 +853,7 @@ Shortcut values are keyed by action id. Values are shortcut strings such as `mod
 }
 ```
 
-Prefer Settings → Keyboard for editing, recording, disabling, or resetting shortcuts. `mod` accepts Ctrl or ⌘. Browsers and operating systems may reserve some combinations.
+Prefer Settings → Keyboard shortcuts for editing, recording, disabling, or resetting shortcuts. `mod` accepts Ctrl or ⌘. Browsers and operating systems may reserve some combinations.
 
 App shortcuts support single keys or sequences. Avoid conflicting bindings and browser-reserved combinations. Unmodified and Shift-only shortcuts do not start while editing text.
 
