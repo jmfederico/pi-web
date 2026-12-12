@@ -36,9 +36,9 @@ Commands:
   doctor [--json]         Report safe configuration and tooling diagnostics
   cli <pi-web args...>    Run the pi-web CLI in the web container
 
-Update and restart commands launched inside a PI WEB Docker container start an
-independent helper container first, then stream the helper logs inline. The
-helper continues running if the terminal or web/sessiond exits.
+Start, update, and restart commands launched inside a PI WEB Docker container
+start an independent helper container first, then stream the helper logs inline.
+The helper continues running if the terminal or web/sessiond exits.
 EOF
 }
 
@@ -985,14 +985,40 @@ start_detached_helper() {
   helper_group_add=$helper_docker_gid
   image=$(helper_image "$env_file")
   container_ref=$(current_container_ref) || die "could not detect this Docker container; set PI_WEB_DOCKER_CONTAINER_ID to enable detached helpers"
+  helper_entrypoint=pi-web-docker
+  if [ "$action" = start ]; then
+    # Start may be the command that rebuilds an image with a new CLI. Run the
+    # mounted script so the old image need not already support detached start.
+    case "$selected_mode" in
+      runtime) helper_entrypoint=$root/pi-web-docker ;;
+      dev) helper_entrypoint=$root/docker/pi-web-docker ;;
+    esac
+    [ -x "$helper_entrypoint" ] || die "Docker start helper script is not executable at $helper_entrypoint"
+  fi
   cleanup_old_helpers "$root" "$project_name"
 
   timestamp=$(date -u +%Y%m%d%H%M%S)
   helper_name=pi-web-docker-$action-$timestamp-$$
-  generated_env_keys="PI_WEB_UID PI_WEB_GID DOCKER_GID PI_WEB_DOCKER_HOST_PROFILE HOSTEXEC_MODE PI_WEB_DOCKER_EXTRA_HOST_PATHS PI_WEB_DOCKER_DATA_DIR PI_WEB_DOCKER_INSTALL_DIR PI_WEB_DOCKER_DEV_REPO_ROOT PI_WEB_DOCKER_REF PI_WEB_BIND_ADDR PI_WEB_PORT PI_WEB_DEV_API_BIND_ADDR PI_WEB_DEV_BIND_ADDR PI_WEB_DEV_API_PORT PI_WEB_DEV_PORT PI_WEB_DEV_SESSIOND_SOCKET PI_WEB_VERSION PI_WEB_UBUNTU_IMAGE PI_WEB_NODE_IMAGE PI_WEB_EXTRA_APT_PACKAGES PI_WEB_DOCKER_CLI_VERSION PI_WEB_MISE_VERSION PI_WEB_GIT_VERSION PI_WEB_IMAGE PI_WEB_DEV_IMAGE COMPOSE_PROJECT_NAME HOSTEXEC_IMAGE"
+  set -- run -d
+  if [ "$selected_mode" = dev ] && [ "$action" = start ]; then
+    # Dev start regenerates the Compose env file. Copying existing values into
+    # the process environment would override the fresh file during interpolation.
+    if [ "${PI_WEB_DOCKER_RUNTIME_ENV_FILE+x}" = x ]; then
+      set -- "$@" --env "PI_WEB_DOCKER_RUNTIME_ENV_FILE=$PI_WEB_DOCKER_RUNTIME_ENV_FILE"
+    fi
+  else
+    generated_env_keys="PI_WEB_UID PI_WEB_GID DOCKER_GID PI_WEB_DOCKER_HOST_PROFILE HOSTEXEC_MODE PI_WEB_DOCKER_EXTRA_HOST_PATHS PI_WEB_DOCKER_DATA_DIR PI_WEB_DOCKER_INSTALL_DIR PI_WEB_DOCKER_DEV_REPO_ROOT PI_WEB_DOCKER_REF PI_WEB_BIND_ADDR PI_WEB_PORT PI_WEB_DEV_API_BIND_ADDR PI_WEB_DEV_BIND_ADDR PI_WEB_DEV_API_PORT PI_WEB_DEV_PORT PI_WEB_DEV_SESSIOND_SOCKET PI_WEB_VERSION PI_WEB_UBUNTU_IMAGE PI_WEB_NODE_IMAGE PI_WEB_EXTRA_APT_PACKAGES PI_WEB_DOCKER_CLI_VERSION PI_WEB_MISE_VERSION PI_WEB_GIT_VERSION PI_WEB_IMAGE PI_WEB_DEV_IMAGE COMPOSE_PROJECT_NAME HOSTEXEC_IMAGE"
+    # Pass parsed values as well so Compose dotenv quoting is preserved.
+    set -- "$@" --env-file "$env_file"
+    for key in $generated_env_keys; do
+      if value=$(env_file_value "$env_file" "$key" 2>/dev/null); then
+        set -- "$@" --env "$key=$value"
+      fi
+    done
+  fi
 
-  set -- run -d \
-    --env-file "$env_file" \
+  # Match the services: the shared host bind mounts are not relabeled.
+  set -- "$@" \
     --name "$helper_name" \
     --label pi-web.docker-helper=true \
     --label "pi-web.docker-helper.action=$action" \
@@ -1002,20 +1028,12 @@ start_detached_helper() {
     --group-add "$helper_group_add" \
     --user "$helper_user" \
     --volumes-from "$container_ref" \
+    --security-opt label=disable \
     --workdir "$root" \
     --env PI_WEB_DOCKER_RUNTIME=1 \
     --env "PI_WEB_DOCKER_MODE=$selected_mode" \
     --env "PI_WEB_DOCKER_ALLOW_ROOT=$PI_WEB_DOCKER_ALLOW_ROOT" \
-    --env "PI_WEB_DOCKER_HELPER_IMAGE=$image" \
-    --env "COMPOSE_PROJECT_NAME=$project_name"
-
-  # Keep --env-file for traceability, then pass parsed values explicitly so
-  # helper process env matches Compose dotenv semantics for quoted values.
-  for key in $generated_env_keys; do
-    if value=$(env_file_value "$env_file" "$key" 2>/dev/null); then
-      set -- "$@" --env "$key=$value"
-    fi
-  done
+    --env "PI_WEB_DOCKER_HELPER_IMAGE=$image"
 
   case "$selected_mode" in
     runtime) set -- "$@" --env "PI_WEB_DOCKER_INSTALL_DIR=$root" ;;
@@ -1024,7 +1042,7 @@ start_detached_helper() {
   if [ "${CACHE_BUST+x}" = x ]; then
     set -- "$@" --env "CACHE_BUST=$CACHE_BUST"
   fi
-  set -- "$@" "$image" pi-web-docker
+  set -- "$@" "$image" "$helper_entrypoint"
 
   flag=$(mode_flag || true)
   if [ -n "$flag" ]; then
@@ -1048,17 +1066,24 @@ run_detached_action() {
   require_command docker
   log "PI WEB Docker helper running action: $action"
   shift
+  run_lifecycle_action "$action" "$@"
+  log "PI WEB Docker helper completed action: $action"
+}
+
+run_lifecycle_action() {
+  action=$1
+  shift
   case "$action" in
+    start) run_start "$@" ;;
     update) run_update "$@" ;;
     restart) run_restart_all "$@" ;;
     restart-web) run_restart_web "$@" ;;
     restart-sessiond) run_restart_sessiond "$@" ;;
-    *) die "unsupported detached action: $action" ;;
+    *) die "unsupported Docker lifecycle action: $action" ;;
   esac
-  log "PI WEB Docker helper completed action: $action"
 }
 
-run_restart_or_update() {
+launch_lifecycle_action() {
   action=$1
   shift
   assert_no_args "$action" "$@"
@@ -1072,13 +1097,7 @@ run_restart_or_update() {
     return 0
   fi
 
-  case "$action" in
-    update) run_update "$@" ;;
-    restart) run_restart_all "$@" ;;
-    restart-web) run_restart_web "$@" ;;
-    restart-sessiond) run_restart_sessiond "$@" ;;
-    *) die "unsupported action: $action" ;;
-  esac
+  run_lifecycle_action "$action" "$@"
 }
 
 case "$command_name" in
@@ -1092,7 +1111,6 @@ case "$command_name" in
     enforce_dev_root_safety
     enforce_container_mode_match
     case "$command_name" in
-      start) run_start "$@" ;;
       build) run_build "$@" ;;
       validate) run_validate "$@" ;;
       stop) run_stop "$@" ;;
@@ -1101,7 +1119,7 @@ case "$command_name" in
       shell) run_shell "$@" ;;
       doctor) run_doctor "$@" ;;
       cli) run_cli "$@" ;;
-      update|restart|restart-web|restart-sessiond) run_restart_or_update "$command_name" "$@" ;;
+      start|update|restart|restart-web|restart-sessiond) launch_lifecycle_action "$command_name" "$@" ;;
       __run-detached) run_detached_action "$@" ;;
     esac
     ;;

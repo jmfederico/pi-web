@@ -601,6 +601,49 @@ describe("Docker command assets", { timeout: 20_000 }, () => {
     expect(log).not.toContain("args=restart sessiond");
   });
 
+  dockerCommandIt.each(["dev", "runtime"] as const)("keeps %s startup running independently of its caller", async (mode) => {
+    const fakeDocker = await installFakeDocker();
+    const devComposeLog = join(tempDir, "dev-compose.log");
+    const isDev = mode === "dev";
+    const root = isDev ? await createDevGeneratedEnv({ uid: 1234, gid: 2345, dockerGid: 3456 }) : await createRuntimeInstall();
+    if (isDev) {
+      await installFakeId(fakeDocker.binDir, 1234, 2345);
+      await createDevRepoFixtureWithFakeHelper(devComposeLog, root);
+    }
+    const entrypoint = isDev ? join(root, "docker", "pi-web-docker") : join(root, "pi-web-docker");
+    await copyFile(dockerEntrypoint, entrypoint);
+    await chmod(entrypoint, 0o755);
+    const env = isDev ? devRuntimeEnv(fakeDocker, root) : runtimeEnv(fakeDocker, root);
+    const flags = isDev ? ["--dev"] : [];
+
+    const result = await runDockerCommand([...flags, "start"], env);
+
+    expect(result.stdout).toContain("Reconnect with: docker logs -f pi-web-docker-start-");
+    const callerLog = await readFile(fakeDocker.logPath, "utf8");
+    const helperCall = callerLog.split("\n").find((line) => line.startsWith("run -d "));
+    expect(helperCall).toContain("--volumes-from");
+    expect(helperCall).toContain("--security-opt label=disable");
+    expect(helperCall).toContain(`pi-web:test ${[entrypoint, ...flags, "__run-detached", "start"].join(" ")}`);
+    expect(callerLog).not.toContain("compose ");
+    if (isDev) {
+      // Dev start regenerates Compose settings from disk. Old values in the
+      // helper process environment would override the new Compose env file.
+      expect(helperCall).not.toContain("--env-file");
+      expect(helperCall).not.toContain("--env PI_WEB_DEV_PORT=");
+      await expect(readFile(devComposeLog, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+    }
+
+    await execUtf8("sh", [entrypoint, ...flags, "__run-detached", "start"], env);
+
+    const fullLog = await readFile(fakeDocker.logPath, "utf8");
+    expect(fullLog.match(/^run -d /gm)).toHaveLength(1);
+    if (isDev) {
+      expect(await readFile(devComposeLog, "utf8")).toBe("allow=0 args=up -d --build\n");
+    } else {
+      expect(fullLog).toContain("compose --project-name pi-web-test --env-file .env -f compose.yml -f compose.override.yml up -d");
+    }
+  });
+
   dockerCommandIt("starts development detached helpers as the generated dev user", async () => {
     const devRoot = await createDevGeneratedEnv({ uid: 1234, gid: 2345, dockerGid: 3456 });
     const fakeDocker = await installFakeDocker();
@@ -958,8 +1001,7 @@ async function createDevRepoFixture(): Promise<string> {
   return devRoot;
 }
 
-async function createDevRepoFixtureWithFakeHelper(logPath: string): Promise<string> {
-  const devRoot = join(tempDir, "dev-repo-fake-helper");
+async function createDevRepoFixtureWithFakeHelper(logPath: string, devRoot = join(tempDir, "dev-repo-fake-helper")): Promise<string> {
   const helperPath = join(devRoot, "docker", "internal", "dev", "compose");
   await mkdir(dirname(helperPath), { recursive: true });
   await writeFile(helperPath, `#!/usr/bin/env sh
