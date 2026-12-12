@@ -64,7 +64,8 @@ describe("claimSessiondStateOwnership", () => {
     expect(ownership.markerPath).toBe(markerPath);
     const record = await readMarker();
     expect(record.pid).toBe(process.pid);
-    expect(record.endpoint).toBe(join(dataDir, "sessiond.sock"));
+    if (process.platform === "win32") expect(record.endpoint.startsWith("\\\\.\\pipe\\")).toBe(true);
+    else expect(record.endpoint).toBe(join(dataDir, "sessiond.sock"));
     expect(Date.parse(record.startedAt)).not.toBeNaN();
     if (process.platform === "darwin") expect(record.processStartTime).toMatch(/^darwin:/);
 

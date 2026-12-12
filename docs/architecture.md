@@ -7,7 +7,7 @@ PI WEB gives browsers access to Pi Coding Agent sessions running on a machine yo
 ![A browser connects over HTTP and WebSocket to the web/API process, which forwards session traffic to the session daemon. The daemon keeps Pi sessions and terminals running.](diagrams/runtime.svg)
 
 - **Web/API (`pi-web-server`)** serves the client and browser plugin assets, handles APIs such as file browsing and machine registration, and forwards session requests and realtime connections. Restarting only this process breaks browser connections, not running sessions or terminals.
-- **Session daemon (`pi-web-sessiond`)** hosts live Pi sessions, realtime events, and in-process server plugins, including the Terminal backend. Restarting it interrupts active sessions and terminals. The web/API normally reaches it over a Unix socket; the socket path is configurable, and TCP is supported.
+- **Session daemon (`pi-web-sessiond`)** hosts live Pi sessions, realtime events, and in-process server plugins, including the Terminal backend. Restarting it interrupts active sessions and terminals. The web/API normally reaches it over a Unix socket or a Windows named pipe. The endpoint is configurable, and TCP is supported.
 
 PI WEB is single-tenant. Agent tools, terminals, and server plugins have the permissions of the account running them; PI WEB is not a sandbox. The web/API binds to loopback by default. For remote access, use a trusted network path or an authenticated reverse proxy. The web/API's Host and Origin checks are not authentication. See [remote access](https://pi-web.dev/remote-first) and [host access configuration](config.md#browser-request-security).
 

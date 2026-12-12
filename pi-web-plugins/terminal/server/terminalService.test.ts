@@ -36,8 +36,7 @@ describe("default shell", () => {
 });
 
 // TerminalService spawns a POSIX shell (/bin/bash with -lc and commands like
-// printf/true/exit). The terminal feature is not supported on native Windows,
-// so these tests are skipped there rather than asserting Unix shell behavior.
+// printf/true/exit). The Windows install smoke covers interactive cmd.exe instead.
 describe.skipIf(process.platform === "win32")("TerminalService command runs", () => {
   it("retains the host execution snapshot for new and continued maintenance PTYs", async () => {
     const directory = await mkdtemp(join(tmpdir(), "pi-web-maintenance-env-"));

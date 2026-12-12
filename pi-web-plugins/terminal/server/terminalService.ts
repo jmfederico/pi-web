@@ -438,8 +438,9 @@ export class TerminalService {
       && record.generation === generation && !record.exited;
     const env = this.executionEnvironment(record);
     const handle = this.provider.spawn({
-      // Command runs pass POSIX `-lc` arguments, so they keep the POSIX fallback; only interactive shells use the Windows one.
-      shell: defaultShell(env, record.commandRunId === undefined ? process.platform : "linux"), args, cwd: record.cwd, cols, rows, env,
+      // Scripted runs pass POSIX `-lc` arguments, never cmd.exe switches.
+      shell: record.commandRunId === undefined ? defaultShell(env) : env["SHELL"] ?? "/bin/bash",
+      args, cwd: record.cwd, cols, rows, env,
     }, {
       output: (data) => { deliver(() => {
         if (!current()) return;

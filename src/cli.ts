@@ -148,6 +148,9 @@ function requireServiceBackend(command: string): ServiceBackend {
 }
 
 function manualRunAdvice(): string {
+  if (process.platform === "win32") {
+    return "Run pi-web-sessiond and pi-web-server in separate windows with Git for Windows' bin directory on PATH. See https://pi-web.dev/install#windows";
+  }
   return [
     "Run PI WEB manually from a checkout:",
     "  npm run start:sessiond",

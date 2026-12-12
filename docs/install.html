@@ -6,7 +6,7 @@
     <title>Install PI WEB — web UI for Pi Coding Agent</title>
     <meta
       name="description"
-      content="Install PI WEB, the web UI for Pi Coding Agent, on Linux, macOS, or Windows WSL with persistent user services."
+      content="Install PI WEB, the web UI for Pi Coding Agent, on Linux, macOS, WSL, or native Windows."
     />
     <link rel="canonical" href="https://pi-web.dev/install" />
     <meta property="og:type" content="website" />
@@ -98,6 +98,7 @@
             <a href="#npm-global">Global npm alternative</a>
             <a href="#bun">Best-effort Bun support</a>
             <a href="#pi-package">Install through Pi</a>
+            <a href="#windows">Native Windows</a>
             <a href="#manual-run">WSL / manual run</a>
             <a href="#remote-access">Remote access</a>
             <a href="#reverse-proxy-prefix">Reverse proxy</a>
@@ -229,6 +230,18 @@
                 <p>If you move Pi to a different installation path, run <code>/pi-web install</code> again to update the service definitions.</p>
                 <p>With Pi's managed installer (<code>pi.dev/install.sh</code>), the services follow the version Pi selects after <code>pi update</code>. Services installed from a managed Pi by earlier PI WEB versions point at one Pi release and stop starting once <code>pi update</code> removes it; run <code>/pi-web install</code> once to switch them.</p>
               </details>
+            </section>
+
+            <section id="windows">
+              <h2>Run on Windows without WSL</h2>
+              <p>Use Node.js, npm, a configured Pi installation and Git for Windows. Add Git’s <code>bin</code> directory (usually <code>C:\Program Files\Git\bin</code>) to your user <code>Path</code> so the npm launchers can find <code>sh.exe</code>. Open new PowerShell or Command Prompt windows and check with <code>where.exe sh</code>.</p>
+              <ol>
+                <li>Run <code>npm install -g @jmfederico/pi-web --allow-scripts=node-pty</code>.</li>
+                <li>Start <code>pi-web-sessiond</code> in one window and <code>pi-web-server</code> in another, under the same Windows account.</li>
+                <li>Open <a href="http://127.0.0.1:8504">http://127.0.0.1:8504</a>. Keep both windows open. Stopping the daemon ends active sessions and terminals.</li>
+              </ol>
+              <p>The processes connect through a named pipe by default. Interactive terminals use <code>ComSpec</code> (normally <code>cmd.exe</code>) when <code>SHELL</code> is unset. Scripted terminal commands still require a POSIX shell; set <code>SHELL</code> to the full path of Git’s <code>bash.exe</code> before starting the daemon to use it for both.</p>
+              <p>Native Windows is manual only. Use npm to update, then restart the web server before the daemon. For managed services, use WSL with systemd.</p>
             </section>
 
             <section id="manual-run">

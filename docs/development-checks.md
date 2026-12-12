@@ -88,8 +88,8 @@ These tests prove browser painting, hit targeting, anchoring, and focus/dismissa
 | Local completion | Relevant tests; scoped Oxlint and cached typecheck for TypeScript changes; diff/link checks as applicable | Developer/agent workspace |
 | Commit | `git diff --cached --check` only, through the pre-commit hook | Local workspace after `npm install`/`npm ci` configures `.githooks` |
 | Pull request | Linux: full ordinary suite, static checks, build, artifact checks, and browser contracts. Windows: `npm run test:windows` | GitHub Actions CI |
-| Merge/push to `main` | Same CI checks; installed-package and runtime smoke checks on Linux | GitHub Actions CI |
-| Manual CI run | Same CI checks; installed-package and runtime smoke checks on Linux | GitHub Actions `workflow_dispatch`, selected ref |
+| Merge/push to `main` | Same CI checks; installed-package smoke on Windows and Linux, runtime smoke on Linux | GitHub Actions CI |
+| Manual CI run | Same CI checks; installed-package smoke on Windows and Linux, runtime smoke on Linux | GitHub Actions `workflow_dispatch`, selected ref |
 | Package publication | Full verification, build, artifact checks, installed-package smoke, then publish | GitHub Actions publish workflow, Linux |
 
 Pre-commit checks only the staged diff for whitespace errors and introduced conflict markers. It starts no npm/Node process and runs no typecheck, lint, Knip, tests, or build. Agents choose and run the scoped completion checks explicitly, then commit without repeating them. A successful commit proves hygiene only; CI independently checks the code.
@@ -103,6 +103,8 @@ CI runs these independent jobs in parallel:
 - `Tests (windows-latest)`: `npm run test:windows`, the explicit native-boundary subset in `vitest.windows.config.ts`.
 - `Package and runtime contracts (Linux)`: build, then artifact checks and main/manual installed-package smoke checks.
 - `Browser surface contracts`: the isolated browser suite on Linux.
+
+On main and manual runs the Windows job also packs and installs the npm release with Git for Windows on PATH. It starts the daemon and web server from cmd and PowerShell, creates an offline Pi session and checks interactive terminal output through the WebSocket proxy.
 
 The Windows subset repeats real filesystem/path handling, process startup, module loading, and local transports. Linux also runs these files through the full suite; the second run protects host OS differences. Pure logic, mocked OS/service behavior, DOM tests, and static artifact contracts run only on Linux. Add tests to the Windows subset when their real OS interaction adds coverage, not just because they mention Windows.
 

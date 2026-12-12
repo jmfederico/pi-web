@@ -766,15 +766,15 @@
 <tr>
 <th scope="row"><code>PI_WEB_SESSIOND_SOCKET</code></th>
 <td>Web/API + sessiond</td>
-<td><code>$PI_WEB_DATA_DIR/sessiond.sock</code></td>
-<td>Unix socket path; both processes must use the same endpoint.</td>
+<td><code>$PI_WEB_DATA_DIR/sessiond.sock</code> on Unix; a named pipe per data directory on Windows</td>
+<td>Unix socket path or Windows pipe name. Both processes must use the same endpoint.</td>
 <td>Web/API + sessiond restart</td>
 </tr>
 <tr>
 <th scope="row"><code>PI_WEB_SESSIOND_PORT</code></th>
 <td>Sessiond</td>
-<td>Unset (Unix socket)</td>
-<td>Listen over TCP instead of the Unix socket. Also set the web-to-daemon URL.</td>
+<td>Unset (local socket or pipe)</td>
+<td>Listen over TCP instead of the local socket or pipe. Also set the web-to-daemon URL.</td>
 <td>Sessiond restart; update web/API connection</td>
 </tr>
 <tr>
@@ -787,7 +787,7 @@
 <tr>
 <th scope="row"><code>PI_WEB_SESSIOND_URL</code></th>
 <td>Web/API</td>
-<td>Unset (Unix socket)</td>
+<td>Unset (local socket or pipe)</td>
 <td>Daemon URL when using TCP.</td>
 <td>Web/API restart</td>
 </tr>

@@ -27,6 +27,6 @@
     "pi-packages/**/*.ts",
     "internal-packages/**/*.ts"
   ],
-  "ignoreBinaries": ["mkfifo"],
+  "ignoreBinaries": ["mkfifo", "taskkill.exe"],
   "ignoreExportsUsedInFile": true
 }

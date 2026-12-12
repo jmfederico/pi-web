@@ -40,7 +40,9 @@ try {
   try {
     await new Promise((resolve, reject) => {
       let output = "";
-      const timeout = setTimeout(() => reject(new Error(`No cmd.exe output: ${output}`)), 20_000);
+      let exiting = false;
+      const timeout = setTimeout(() => reject(new Error(`cmd.exe timed out: ${output}`)), 20_000);
+      const input = data => socket.send(JSON.stringify({ version: 1, kind: "data", data: { type: "input", data } }));
       socket.on("error", reject);
       socket.on("close", () => { clearTimeout(timeout); reject(new Error(`Terminal closed: ${output}`)); });
       socket.on("open", () => socket.send(JSON.stringify({ version: 1, kind: "open", revision, input: { terminalId } })));
@@ -49,10 +51,19 @@ try {
         if (frame.kind === "error") reject(new Error(JSON.stringify(frame)));
         if (frame.kind === "ready") {
           // An echoed command alone cannot satisfy the expanded result.
-          socket.send(JSON.stringify({ version: 1, kind: "data", data: { type: "input", data: "echo pi-web-%OS%\r" } }));
+          input("echo pi-web-%OS%\r");
         }
-        if (frame.kind === "data" && frame.data.type === "output") output += frame.data.data;
-        if (output.includes("pi-web-Windows_NT")) { clearTimeout(timeout); resolve(); }
+        if (frame.kind !== "data") return;
+        if (frame.data.type === "output") output += frame.data.data;
+        if (!exiting && output.includes("pi-web-Windows_NT")) {
+          exiting = true;
+          input("exit 0\r");
+        }
+        if (frame.data.type === "exit") {
+          clearTimeout(timeout);
+          if (exiting && frame.data.exitCode === 0) resolve();
+          else reject(new Error(`Unexpected cmd.exe exit: ${frame.data.exitCode}: ${output}`));
+        }
       });
     });
   } finally { socket.terminate(); }

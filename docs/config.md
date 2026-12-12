@@ -384,6 +384,8 @@ PI WEB creates `$PI_WEB_DATA_DIR/maintenance` when a maintenance terminal first 
 
 Each data directory is independent: after pointing PI WEB at a new root, it starts there with empty registries and no archive index. Changing paths does not migrate data. Archive records retain their stored paths; see [Session archive directory](#session-archive-directory).
 
+The web server and session daemon use `$PI_WEB_DATA_DIR/sessiond.sock` on Unix and a named pipe derived from the absolute data directory on native Windows. Set `PI_WEB_SESSIOND_SOCKET` on both processes to override the default (for example, `\\.\pipe\pi-web-dev` on Windows).
+
 Only one live session daemon may use a data directory. For a second instance, set a distinct `PI_WEB_DATA_DIR`, `PI_WEB_SESSIOND_SOCKET` (or `PI_WEB_SESSIOND_PORT` / `PI_WEB_SESSIOND_HOST`), and `PI_WEB_PORT`. Stale ownership markers are normally recovered automatically. If startup still refuses, verify the named owner is no longer running before deleting `sessiond-owner.json` as the error suggests.
 
 This setting does not change the PI WEB config file selected by `PI_WEB_CONFIG` or Pi-owned state such as the active session files selected by `PI_CODING_AGENT_SESSION_DIR`.
