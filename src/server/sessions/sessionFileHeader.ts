@@ -1,5 +1,5 @@
-import { open, type FileHandle } from "node:fs/promises";
-import { tryParseEntry } from "./sessionFileFormat.js";
+import { open, readFile, writeFile, type FileHandle } from "node:fs/promises";
+import { isRecord, tryParseEntry } from "./sessionFileFormat.js";
 
 /** Chunk size for streaming a session file's header region. */
 const HEADER_READ_CHUNK_BYTES = 8192;
@@ -56,6 +56,22 @@ export async function readSessionHeaderSummary(sessionFile: string): Promise<Ses
   } finally {
     await file?.close().catch(() => undefined);
   }
+}
+
+/**
+ * Remove `parentSession` from a session file's header, rewriting the file in
+ * place (truncate + write keeps the inode). The file is handled as bytes, not
+ * a string: a transcript can be longer than the longest string V8 can build.
+ */
+export async function clearParentSession(sessionFile: string): Promise<void> {
+  const content = await readFile(sessionFile);
+  const newlineIndex = content.indexOf(NEWLINE);
+  const headerEnd = newlineIndex === -1 ? content.length : newlineIndex;
+  const header: unknown = JSON.parse(content.toString("utf8", 0, headerEnd));
+  if (!isRecord(header) || header["type"] !== "session") throw new Error("Invalid session file header");
+  if (header["parentSession"] === undefined) return;
+  delete header["parentSession"];
+  await writeFile(sessionFile, [Buffer.from(JSON.stringify(header)), content.subarray(headerEnd)]);
 }
 
 async function streamHeaderSummary(file: FileHandle): Promise<SessionHeaderSummary | undefined> {
