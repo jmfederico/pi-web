@@ -199,6 +199,10 @@ if (noticesMode) {
   const onKeyDown: unknown = Reflect.get(app, "onKeyDown");
   if (typeof onKeyDown !== "function") throw new Error("Missing app keyboard handler");
   window.addEventListener("keydown", (event) => { Reflect.apply(onKeyDown, app, [event]); }, { capture: true });
+  const resetSequence: unknown = Reflect.get(app, "resetKeyboardSequence");
+  if (typeof resetSequence !== "function") throw new Error("Missing keyboard reset handler");
+  window.addEventListener("pointerdown", (event) => { Reflect.apply(resetSequence, app, [event]); }, { capture: true });
+  window.addEventListener("focusin", (event) => { Reflect.apply(resetSequence, app, [event]); });
   configLoad.resolve();
   const load: unknown = Reflect.get(app, "loadClientConfig");
   if (typeof load !== "function") throw new Error("Missing gateway config loading boundary");

@@ -516,7 +516,10 @@ export class PiWebApp extends LitElement {
     this.navigationSelectionSeq += 1;
   }
 
-  private readonly resetKeyboardSequence = () => { this.keyboard.reset(); };
+  private readonly resetKeyboardSequence = (event: Event) => {
+    if (event.composedPath().some((item) => item instanceof HTMLElement && item.localName === "shortcut-hints")) return;
+    this.keyboard.reset();
+  };
 
   private lastShortcutKey: string | undefined;
 
@@ -535,6 +538,7 @@ export class PiWebApp extends LitElement {
       return;
     }
     if (this.promptEditor?.ownsKeyboardEvent(event) === true) {
+      if (event.key === "Escape" && !event.isComposing) this.lastShortcutKey = key;
       this.keyboard.reset();
       return;
     }

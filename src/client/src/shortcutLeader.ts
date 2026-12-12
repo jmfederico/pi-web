@@ -45,16 +45,19 @@ export function previewLeaderChange(actions: AppAction[], current: PiWebShortcut
   else entries.set(leaderPreference, next);
 
   const known = new Set<string>([leaderPreference]);
-  for (const action of withShortcutLeader(actions, current)) {
+  for (const action of actions) {
     known.add(action.id);
     for (const alias of action.shortcutAliases ?? []) known.add(alias);
     const configured = shortcutPreferenceForAction(action, current);
-    const before = configured === undefined ? action.shortcut : configured;
+    // Only defaults defined with the built-in leader follow the preference.
+    const before = configured === undefined ? remap(action.shortcut, defaultLeader, from) : configured;
     if (before == null || isComposerShortcut(action.id)) continue;
     const after = remap(before, from, next);
     if (after === undefined) continue;
-    for (const alias of action.shortcutAliases ?? []) entries.delete(alias);
-    entries.set(action.id, after);
+    if (configured !== undefined) {
+      for (const alias of action.shortcutAliases ?? []) entries.delete(alias);
+      entries.set(action.id, after);
+    }
     changes.push({ id: action.id, title: action.title, before, after });
   }
   // Keep saved bindings in sync even when their plugin isn't loaded.

@@ -52,6 +52,13 @@ test("the key that focuses chat cannot type into the draft before release", asyn
   const input = page.locator("prompt-editor .cm-content");
   await input.click();
   await page.keyboard.type("draft");
+  await page.keyboard.down("Escape");
+  await expect(input).not.toBeFocused();
+  await page.keyboard.down("Escape");
+  await page.keyboard.up("Escape");
+  await expect(input).not.toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(input).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(input).not.toBeFocused();
   await page.keyboard.press("w");
@@ -103,7 +110,12 @@ test("shortcut hints stay in view without moving focus and open keyboard setting
   const leader = page.getByRole("textbox", { name: "Leader key", exact: true });
   await expect(leader).toHaveValue("w");
   await expect(choices).toBeHidden();
-  await leader.fill("g");
+  await page.getByRole("button", { name: "Record shortcut for Leader key" }).click();
+  await expect(leader).toBeFocused();
+  await page.keyboard.down("g");
+  await page.keyboard.down("g");
+  await page.keyboard.up("g");
+  await expect(leader).toHaveValue("g");
   await page.getByRole("button", { name: "Apply leader key" }).click();
   await expect(page.locator("body")).toHaveAttribute("data-save", "pending");
   await page.evaluate(() => window.settingsNavigationFixture.releaseSave());
@@ -120,6 +132,22 @@ test("shortcut hints stay in view without moving focus and open keyboard setting
   await page.keyboard.press("Escape");
   await page.keyboard.press("Control+k");
   await expect(page.locator("action-palette input")).toBeFocused();
+});
+
+test("overflowing shortcut hints scroll without cancelling navigation", async ({ page }) => {
+  await isolateRequests(page);
+  await page.setViewportSize({ width: 360, height: 260 });
+  await page.goto("/settings-navigation.html?notices");
+  await expect(page.locator("body")).toHaveAttribute("data-ready", "true");
+  await page.keyboard.press("w");
+  const panel = page.locator("shortcut-hints section");
+  await panel.hover();
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.mouse.wheel(0, 150);
+  await expect.poll(() => panel.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press(",");
+  await expect(page.locator("settings-dialog")).toBeVisible();
 });
 
 test("keyboard hints and the overview can be turned off independently without disabling shortcuts", async ({ page }) => {

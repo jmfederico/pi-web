@@ -137,12 +137,14 @@ describe("leader key", () => {
     expect(onSave).not.toHaveBeenCalled();
     expect(input(panel, "core:open-palette").value).toBe("w k");
     apply.click();
-    const saved = { shortcuts: { $leader: "g", "core:open-palette": "g k" } };
+    const saved = { shortcuts: { $leader: "g" } };
     expect(onSave).toHaveBeenCalledExactlyOnceWith(saved);
     panel.configResponse = configResponse(saved);
     await settle(panel);
     expect(input(panel, "plugin:block").value).toBe("h");
     expect(apply.disabled).toBe(true);
+    panel.configResponse = configResponse({ shortcuts: { $leader: "g", "core:open-palette": "alt+k" } });
+    await settle(panel);
     await clickRow(panel, "core:open-palette", "Restore default");
     expect(onSave).toHaveBeenLastCalledWith({ shortcuts: { $leader: "g" } });
     panel.configResponse = configResponse({ shortcuts: { $leader: "g" } });
@@ -151,7 +153,7 @@ describe("leader key", () => {
     button(panel.renderRoot, "Preview default (W)").click();
     await settle(panel);
     apply.click();
-    expect(onSave).toHaveBeenLastCalledWith({ shortcuts: { "core:open-palette": "w k" } });
+    expect(onSave).toHaveBeenLastCalledWith({ shortcuts: {} });
   });
 });
 

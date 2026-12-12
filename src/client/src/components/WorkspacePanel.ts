@@ -61,6 +61,7 @@ export class WorkspacePanel extends LitElement {
 
   focusTab(): void {
     if (this.workspaceHeaderStrip) focusCurrentTab(this.workspaceHeaderStrip);
+    else this.renderRoot.querySelector<HTMLButtonElement>("[data-navigation-trigger]")?.focus();
   }
 
   override firstUpdated(): void {

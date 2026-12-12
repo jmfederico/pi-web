@@ -56,6 +56,7 @@ export class SettingsShortcutsPanel extends LitElement {
     if (recording === undefined) return;
     event.preventDefault();
     event.stopPropagation();
+    if (event.repeat) return;
 
     if (event.key === "Escape") {
       this.stopRecording();
@@ -213,6 +214,7 @@ export class SettingsShortcutsPanel extends LitElement {
           <input class="shortcut-input ui-input" dir="ltr" data-action-id=${leaderPreference} .value=${input}
             aria-describedby="leader-help leader-preview" aria-invalid=${next === undefined ? "true" : "false"}
             autocomplete="off" autocapitalize="off" spellcheck="false" ?disabled=${disabled}
+            @keydown=${(event: KeyboardEvent) => { if (event.repeat && event.key.length === 1 && !event.isComposing) event.preventDefault(); }}
             @input=${(event: Event) => { this.updateDraft(leaderPreference, inputValue(event)); }}>
         </label>
         <p id="leader-help">${messages.t("leaderHelp", { key: formatShortcut(current) })}</p>
