@@ -455,10 +455,16 @@ async function withTimeout<T>(operation: Promise<T>, timeoutMs: number, label: s
 }
 
 function boundedChannelErrorMessage(value: string): string {
-  if (utf8ByteLength(value) <= PLUGIN_BACKEND_CHANNEL_ERROR_MESSAGE_MAX_BYTES) return value || "Plugin backend channel failed";
+  const maxBytes = PLUGIN_BACKEND_CHANNEL_ERROR_MESSAGE_MAX_BYTES;
+  if (utf8ByteLength(value) <= maxBytes) return value || "Plugin backend channel failed";
+  // Sum per-code-point UTF-8 sizes instead of re-measuring the growing prefix
+  // each step (O(n) instead of O(maxBytes²)); byte-identical, see the close-reason bound.
+  let bytes = 0;
   let output = "";
   for (const character of value) {
-    if (utf8ByteLength(`${output}${character}`) > PLUGIN_BACKEND_CHANNEL_ERROR_MESSAGE_MAX_BYTES) break;
+    const characterBytes = utf8ByteLength(character);
+    if (bytes + characterBytes > maxBytes) break;
+    bytes += characterBytes;
     output += character;
   }
   return output || "Plugin backend channel failed";
