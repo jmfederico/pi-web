@@ -396,7 +396,7 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
     const selectedTitle = this.selected?.path ?? selectedSummary;
     return html`
       <h2 class="ui-toolbar">
-        <button class="ui-button ui-toolbar-title section-toggle ui-nav-section-toggle" aria-expanded=${String(!this.collapsed)} @click=${() => { this.onToggleCollapsed?.(); }}><span class="section-title"><span class="section-name">${this.collapsed ? "▸" : "▾"} ${sessionNavigationMessages.t("sessions")}</span>${this.collapsed ? html`<small class="section-selected" dir="auto" title=${selectedTitle}>${selectedSummary}</small>` : null}</span></button>
+        <button class="ui-button ui-toolbar-title section-toggle ui-nav-section-toggle" aria-expanded=${String(!this.collapsed)} @click=${() => { this.onToggleCollapsed?.(); }}><shortcut-hint action="app.navigation.focus-sessions"></shortcut-hint><span class="section-title"><span class="section-name">${this.collapsed ? "▸" : "▾"} ${sessionNavigationMessages.t("sessions")}</span>${this.collapsed ? html`<small class="section-selected" dir="auto" title=${selectedTitle}>${selectedSummary}</small>` : null}</span></button>
         <span class="ui-toolbar-group">
           ${this.renderUnreadCount(unreadCount)}
           ${this.renderCurrentSelectionButton(currentSessions)}
@@ -421,12 +421,12 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
   }
 
   private renderCleanupButton() {
-    return html`<button class="ui-button cleanup-entry" title=${sessionNavigationMessages.t("cleanupPreview")} @click=${(event: MouseEvent) => { event.stopPropagation(); this.onCleanup?.(); }}>${sessionNavigationMessages.t("cleanup")}</button>`;
+    return html`<button class="ui-button cleanup-entry" title=${sessionNavigationMessages.t("cleanupPreview")} @click=${(event: MouseEvent) => { event.stopPropagation(); this.onCleanup?.(); }}>${sessionNavigationMessages.t("cleanup")}<shortcut-hint action="app.sessions.cleanup"></shortcut-hint></button>`;
   }
 
   private renderStartButton() {
     const title = this.startingCount > 0 ? sessionNavigationMessages.t("startAnother") : sessionNavigationMessages.t("start");
-    return html`<button class="ui-button ui-button--icon start-session-button" title=${title} aria-label=${title} ?disabled=${!this.canStart} @click=${(event: MouseEvent) => { event.stopPropagation(); this.onStart?.(); }}>+</button>`;
+    return html`<button class="ui-button ui-button--icon start-session-button" title=${title} aria-label=${title} ?disabled=${!this.canStart} @click=${(event: MouseEvent) => { event.stopPropagation(); this.onStart?.(); }}>+<shortcut-hint action="core:session.start"></shortcut-hint></button>`;
   }
 
   private renderStartingSession() {

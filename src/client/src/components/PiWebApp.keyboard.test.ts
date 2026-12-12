@@ -34,7 +34,7 @@ describe("PiWebApp global shortcut modality boundary", () => {
     const targetKeyDown = vi.fn();
     target.addEventListener("keydown", targetKeyDown);
 
-    const event = dispatchShortcutThroughApp(app, target);
+    const event = dispatchShortcutThroughApp(app, target, { key: "k", metaKey: true });
 
     expect(actionPaletteIsOpen(app)).toBe(true);
     expect(event.defaultPrevented).toBe(true);

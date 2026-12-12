@@ -1,4 +1,5 @@
 import { LocalizationController, localization } from "../../localization/browser";
+import { focusCurrentTab, moveTabFocus } from "./tabKeyboard";
 import { horizontalScrollEdges } from "./scrollEdges";
 import { appShellMessages as m } from "../../appShellMessages";
 import { stylesheetIntegrationCapability } from "../../plugins/styles";
@@ -46,6 +47,10 @@ export class AppMobileMainTabs extends LitElement {
   private observedMobileTabs: HTMLElement | undefined;
   private mobileTabsResizeObserver: ResizeObserver | undefined;
 
+  focusTab(): void {
+    if (!this.controlsOnly && this.mobileTabs) focusCurrentTab(this.mobileTabs);
+  }
+
   override disconnectedCallback(): void {
     this.mobileTabsResizeObserver?.disconnect();
     this.mobileTabsResizeObserver = undefined;
@@ -68,7 +73,7 @@ export class AppMobileMainTabs extends LitElement {
     return html`
       <div class=${this.frameClass()}>
         ${this.leadingControl}
-        <div class="mobile-tabs ui-tabs ui-tabs--primary" @scroll=${this.onMobileTabsScroll}>
+        <div class="mobile-tabs ui-tabs ui-tabs--primary" @scroll=${this.onMobileTabsScroll} @keydown=${moveTabFocus}>
           ${repeat(this.tabs, (tab) => tab.id, (tab) => {
             const selected = this.selectedTab === tab.id;
             return html`
@@ -76,6 +81,7 @@ export class AppMobileMainTabs extends LitElement {
                 ${this.renderTabMark(tab, fallbackLabels)}
                 <span class="tab-label">${tab.label}</span>
                 ${this.renderBadge(tab.badge, tab.badgeTone)}
+                ${selected ? html`<shortcut-hint action="app.navigation.focus-tabs"></shortcut-hint>` : null}
               </button>
             `;
           })}

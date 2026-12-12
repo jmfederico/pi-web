@@ -92,7 +92,6 @@ export function activateTerminalPlugin(
       actions: [{
         id: "view.terminal",
         get title() { return content.messages.t("goTerminal"); },
-        shortcut: "mod+4",
         shortcutAliases: ["core:view.terminal"],
         get group() { return content.messages.t("navigation"); },
         run: (runtimeContext: PluginRuntimeContext) => { runtimeContext.openTerminal(); },

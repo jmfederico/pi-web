@@ -96,6 +96,25 @@ for (const width of [1280, 360]) {
   });
 }
 
+test("tab arrows move focus without selecting until Enter", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/navigation-tabs.html?workspace");
+  await expect(page.locator("body")).toHaveAttribute("data-ready", "true");
+  const tools = page.locator("workspace-panel button[aria-pressed]");
+  await tools.first().press("ArrowLeft");
+  await expect(tools.last()).toBeFocused();
+  await expect(tools.first()).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("ArrowRight");
+  await expect(tools.first()).toBeFocused();
+
+  const tabs = page.locator("app-mobile-main-tabs");
+  await tabs.getByRole("button", { name: "Chat", exact: true }).press("ArrowRight");
+  await expect(tabs.getByRole("button", { name: "Tasks", exact: true })).toBeFocused();
+  await expect(page.locator("#selected")).toBeEmpty();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#selected")).toHaveText("fixture:tasks");
+});
+
 test("the workspace menu scrolls with overflowing tool tabs while the panel toggle stays put", async ({ page }) => {
   // The workspace header is only shown in the wide side-by-side layout.
   await page.setViewportSize({ width: 1280, height: 800 });

@@ -156,6 +156,33 @@ describe("composer keyboard handling", () => {
     expect(editor.onSend).toHaveBeenCalledOnce();
   });
 
+  it("dismisses autocomplete before leaving the draft for Sessions", async () => {
+    vi.spyOn(api, "commands").mockResolvedValue([{ name: "tree", source: "builtin" }]);
+    const editor = await mount("enter");
+    editor.sessionId = "test-session";
+    editor.cwd = "/repo";
+    editor.onFocusSessions = vi.fn();
+    editor.onStop = vi.fn();
+    editor.canStop = true;
+    await editor.updateComplete;
+    editor.view?.dispatch({ changes: { from: 0, to: editor.view.state.doc.length, insert: "/tr" }, selection: { anchor: 3 } });
+    const popup = () => editor.shadowRoot?.querySelector("autocomplete-menu")?.shadowRoot?.querySelector("[popover]");
+    await vi.waitFor(() => { expect(popup()).toBeTruthy(); });
+    press(editor, "Escape");
+    await editor.updateComplete;
+    expect(popup()).toBeFalsy();
+    press(editor, "Escape", { repeat: true });
+    press(editor, "Escape", { isComposing: true });
+    press(editor, "Escape", { shiftKey: true });
+    expect(editor.onFocusSessions).not.toHaveBeenCalled();
+    expect(press(editor, "Escape").defaultPrevented).toBe(true);
+    expect(editor.onFocusSessions).toHaveBeenCalledOnce();
+    expect(editor.view?.state.doc.toString()).toBe("/tr");
+    expect(editor.view?.state.selection.main.head).toBe(3);
+    expect(editor.onSend).not.toHaveBeenCalled();
+    expect(editor.onStop).not.toHaveBeenCalled();
+  });
+
   it("does not open the completion popup after Escape dismisses an in-flight lookup", async () => {
     let finish!: (value: SlashCommand[]) => void;
     const pending = new Promise<SlashCommand[]>((resolve) => { finish = resolve; });
@@ -166,7 +193,9 @@ describe("composer keyboard handling", () => {
     await editor.updateComplete;
     editor.view?.dispatch({ changes: { from: 0, to: editor.view.state.doc.length, insert: "/" }, selection: { anchor: 1 } });
     expect(load).toHaveBeenCalledOnce();
+    editor.onFocusSessions = vi.fn();
     press(editor, "Escape");
+    expect(editor.onFocusSessions).not.toHaveBeenCalled();
     finish([{ name: "tree", source: "builtin" }]);
     await pending;
     await Promise.resolve();

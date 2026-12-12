@@ -60,7 +60,9 @@ const catalogs: Record<string, Record<string, string>> = {
     "focusWorkspacesTitle": "Fokusera arbetsytor",
     "focusWorkspacesDescription": "Flytta tangentbordsfokus till listan över arbetsytor",
     "focusSessionsTitle": "Fokusera sessioner",
-    "focusSessionsDescription": "Flytta tangentbordsfokus till sessionslistan"
+    "focusSessionsDescription": "Flytta tangentbordsfokus till sessionslistan",
+    "focusTabsTitle": "Fokusera flikar",
+    "focusTabsDescription": "Flytta mellan flikar med vänster- och högerpil och öppna en flik med Enter"
   },
   // src/client/src/components/appShell/appShell.messages.ts
   "core.appShell": {
@@ -1183,7 +1185,16 @@ const catalogs: Record<string, Record<string, string>> = {
   // src/client/src/components/settings/settingsShortcuts.messages.ts
   "core.settingsShortcuts": {
     "heading": "Tangentbordsgenvägar",
-    "description": "Skriv eller spela in en genväg och spara sedan varje åtgärd. <code>mod</code> betyder ⌘ på Mac eller Ctrl på andra system. Prova <code>mod+k</code> eller en sekvens som <code>g p</code>.",
+    "description": "Skriv eller spela in en genväg och spara sedan varje åtgärd. <code>mod</code> betyder ⌘ på Mac eller Ctrl på andra system. Prova en sekvens som <code>w s</code>.",
+    "hintHeading": "När du trycker på starttangenten",
+    "contextualHints": "Visa genvägar på kontroller",
+    "shortcutPanel": "Visa genvägspanelen",
+    "leader": "Starttangent",
+    "leaderHelp": "Välj en tangent eller tangentkombination som ersätter {key} i början av sparade sekvenser. Genvägar med en enda tangent och osparade ändringar påverkas inte.",
+    "leaderInvalid": "Ange en tangent eller tangentkombination, till exempel w eller g.",
+    "leaderPreview": "{count, plural, =0 {Inga genvägar ändras.} one {# genväg ändras} other {# genvägar ändras}}",
+    "applyLeader": "Använd starttangenten",
+    "resetLeader": "Förhandsvisa standardvärdet ({key})",
     "refresh": "Uppdatera genvägar",
     "loading": "Läser in genvägar…",
     "unavailable": "Genvägsinställningarna är inte tillgängliga. Uppdatera genvägarna och försök igen.",

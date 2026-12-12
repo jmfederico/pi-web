@@ -1,4 +1,5 @@
 import { LocalizationController, localization } from "../localization/browser";
+import { focusCurrentTab, moveTabFocus } from "./appShell/tabKeyboard";
 import { horizontalScrollEdges } from "./appShell/scrollEdges";
 import { appShellMessages as m } from "../appShellMessages";
 import { stylesheetIntegrationCapability } from "../plugins/styles";
@@ -58,6 +59,11 @@ export class WorkspacePanel extends LitElement {
     this.updateWorkspaceHeaderScrollState();
   };
 
+  focusTab(): void {
+    if (this.workspaceHeaderStrip) focusCurrentTab(this.workspaceHeaderStrip);
+    else this.renderRoot.querySelector<HTMLButtonElement>("[data-navigation-trigger]")?.focus();
+  }
+
   override firstUpdated(): void {
     this.observeWorkspaceHeaderStrip();
     this.updateWorkspaceHeaderScrollState();
@@ -90,7 +96,7 @@ export class WorkspacePanel extends LitElement {
       ${this.hideToolTabs ? null : html`
         <header>
           <div class=${this.workspaceHeaderFrameClass()}>
-            <div class="workspace-header-strip" @scroll=${this.onWorkspaceHeaderScroll}>
+            <div class="workspace-header-strip" @scroll=${this.onWorkspaceHeaderScroll} @keydown=${moveTabFocus}>
               <div class="tabs ui-tabs ui-tabs--primary">
                 ${repeat(pinnedPanels, (panel) => panel.id, (panel) => {
                   const selected = selectedPanel?.id === panel.id;
@@ -99,6 +105,7 @@ export class WorkspacePanel extends LitElement {
                   return html`
                     <button class=${this.panelTabClass(panel, selected)} title=${ariaLabel} aria-label=${ariaLabel} aria-pressed=${String(selected)} @click=${() => { this.onSelectTool(panel.id); }}>
                       ${this.renderPanelTabContent(panel, badge)}
+                      ${selected ? html`<shortcut-hint action="app.navigation.focus-tabs"></shortcut-hint>` : null}
                     </button>
                   `;
                 })}
