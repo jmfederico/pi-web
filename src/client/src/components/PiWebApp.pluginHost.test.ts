@@ -156,6 +156,15 @@ describe("PiWebApp plugin host", () => {
     }
   });
 
+  it("focuses the navigation trigger when there are no workspace panels", async () => {
+    const panel = new WorkspacePanel();
+    panel.onShowNavigation = vi.fn();
+    document.body.append(panel);
+    await panel.updateComplete;
+    panel.focusTab();
+    expect(panel.shadowRoot?.activeElement?.matches("[data-navigation-trigger]")).toBe(true);
+  });
+
   it.each(["", "Requested plugin failed to load"])("keeps tool tabs usable without substituting content when a selected tool fails: %s", async (error) => {
     const app = createApp();
     setAppState(app, { ...initialAppState(), selectedProject: project, selectedWorkspace: workspace });
@@ -5317,7 +5326,6 @@ function requiredTerminalPlugin(facade: RequiredTerminalBrowserFacadeV1 = testTe
         actions: [{
           id: "view.terminal",
           title: "Go to Terminal",
-          shortcut: "mod+4",
           shortcutAliases: ["core:view.terminal"],
           run: (context) => { context.selectWorkspaceTool(`${runtimePluginId}:workspace.terminal`); },
         }],

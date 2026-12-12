@@ -33,9 +33,9 @@ describe("Terminal browser plugin activation", () => {
       title: "Terminal",
       order: 30,
     });
+    expect(action?.shortcut).toBeUndefined();
     expect(action).toMatchObject({
       id: "view.terminal",
-      shortcut: "mod+4",
       shortcutAliases: ["core:view.terminal"],
     });
     expect(customElements.get(TERMINAL_PANEL_ELEMENT)).toBeDefined();

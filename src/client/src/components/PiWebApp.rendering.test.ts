@@ -597,6 +597,24 @@ describe("application rendering boundaries", () => {
     expect(Reflect.get(reloaded, "navigationPreferences")).toEqual(loadNavigationPreferences());
   });
 
+  it("leaves the mobile composer for Sessions and focuses the active tab with w t", async () => {
+    const { app } = await mountMobileNavigationApp({ selectedWorkspace: workspace, selectedSession: session, sessions: [session], mainView: "chat" });
+    const editor = promptEditor(app);
+    const frame = manualAnimationFrames();
+    editor.replaceText("unfinished");
+    editor.view?.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, composed: true, cancelable: true }));
+    await settle(app);
+    frame();
+    await settle(app);
+    const list = app.shadowRoot?.querySelector("app-navigation-panel")?.shadowRoot?.querySelector("session-list");
+    expect(list?.shadowRoot?.activeElement).toBeTruthy();
+    expect(editor.view?.state.doc.toString()).toBe("unfinished");
+    const dispatch: unknown = Reflect.get(app, "onKeyDown");
+    if (typeof dispatch !== "function") throw new Error("Expected keyboard dispatcher");
+    for (const key of ["w", "t"]) Reflect.apply(dispatch, app, [new KeyboardEvent("keydown", { key, cancelable: true })]);
+    expect(deepActiveElement(document)).toBe(namedButton(app.shadowRoot?.querySelector("app-mobile-main-tabs")?.shadowRoot, "Sessions"));
+  });
+
   it.each([false, true])("restores the same destination after reordering while Navigation is open (desktop=%s)", async (desktop) => {
     saveNavigationPreferences({ pinnedIds: [], orderedIds: ["render-test:panel", "other:panel"], mobileCollapsed: false });
     const app = await mountApp({ selectedWorkspace: workspace, mainView: "workspace", workspaceTool: "other:panel" }, () => html`<p>Test content</p>`);

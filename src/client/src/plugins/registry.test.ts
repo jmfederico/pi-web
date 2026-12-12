@@ -1568,6 +1568,8 @@ describe("PluginRegistry", () => {
 
     expect(shortcuts).toEqual(expect.arrayContaining([
       ["core:actions.show", "mod+k"],
+      ["core:prompt.focus", "w c"],
+      ["core:settings.open", "w ,"],
       ["core:session.stop", "mod+."],
     ]));
     expect(new Set(shortcuts.map(([, shortcut]) => shortcut)).size).toBe(shortcuts.length);

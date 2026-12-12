@@ -238,6 +238,7 @@ export class AppNavigationPanel extends LitElement {
               <path d="M13 2 4 14h7l-1 8 10-13h-7V2Z"></path>
             </svg>
             <span class="actions-label">${m.t("actions")}</span>
+            <shortcut-hint action="core:actions.show"></shortcut-hint>
           </button>
         </div>
       </header>

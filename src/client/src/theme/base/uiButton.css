@@ -17,6 +17,8 @@
     cursor: pointer;
   }
   /* Standalone actions need a silhouette distinct from flat navigation/selection rows. */
+  .ui-button:has(> shortcut-hint) { position: relative; }
+  .ui-button:disabled > shortcut-hint { display: none; }
   .ui-button--action { border: 1px solid var(--pi-border); border-radius: 6px; background: var(--pi-surface); color: var(--pi-text); }
   .ui-button--action.ui-button--primary { border-color: var(--pi-accent-border); }
   .ui-button--compact { --ui-control-size: 32px; --ui-control-padding: 6px 10px; }

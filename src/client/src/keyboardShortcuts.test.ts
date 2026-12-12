@@ -38,6 +38,28 @@ function actionWithId(id: string, shortcut: string, enabled = true) {
 }
 
 describe("KeyboardShortcutDispatcher", () => {
+  it("suggests only dispatchable continuations and clears them on completion or dismissal", () => {
+    vi.useFakeTimers();
+    const hints = vi.fn();
+    const dispatcher = new KeyboardShortcutDispatcher(hints);
+    const help = actionWithId("help", "w ?");
+    const actions = [help.value, action("w w").value, action("w s", false).value, action("w p").value];
+    const press = (key: string, modifiers?: Partial<ShortcutKeyEvent>) => dispatcher.handle(keyEvent(key, modifiers), actions, { shortcuts: { "w p": "g p", "w w": "w ?" } });
+    press("w");
+    expect(hints).toHaveBeenLastCalledWith({ prefix: "w", choices: [{ title: "w w", shortcut: "?" }] }, new Map([["w w", "?"], ["w p", "g p"]]));
+    press("Escape");
+    expect(hints).toHaveBeenLastCalledWith(undefined);
+    press("g");
+    expect(hints).toHaveBeenLastCalledWith({ prefix: "g", choices: [{ title: "w p", shortcut: "p" }] }, new Map([["w w", "w ?"], ["w p", "p"]]));
+    vi.runAllTimers();
+    expect(hints).toHaveBeenLastCalledWith(undefined);
+    dispatcher.handle(keyEvent("w"), actions);
+    dispatcher.handle(keyEvent("w", { repeat: true }), actions);
+    dispatcher.handle(keyEvent("?", { shiftKey: true }), actions);
+    expect(help.run).toHaveBeenCalledOnce();
+    expect(hints).toHaveBeenLastCalledWith(undefined);
+  });
+
   it("runs Gmail-style sequences and falls back to plain standalone shortcuts", () => {
     const dispatcher = new KeyboardShortcutDispatcher();
     const sequence = action("g p");

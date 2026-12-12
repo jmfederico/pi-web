@@ -133,7 +133,6 @@ export function activateFilesPlugin(context: PluginActivationContextV5, filesRun
         {
           id: "view.files",
           get title() { return content.messages.t("goFiles"); },
-          shortcut: "mod+2",
           shortcutAliases: ["core:view.files"],
           get group() { return content.messages.t("navigation"); },
           enabled: (runtimeContext) => runtimeContext.state.selectedWorkspace !== undefined,
@@ -142,7 +141,6 @@ export function activateFilesPlugin(context: PluginActivationContextV5, filesRun
         {
           id: "workspace.refresh-files",
           get title() { return content.messages.t("refreshFiles"); },
-          shortcut: "mod+shift+f",
           shortcutAliases: ["core:workspace.refresh-files"],
           get group() { return content.messages.t("workspace"); },
           enabled: (runtimeContext) => runtimeContext.state.selectedWorkspace !== undefined,
