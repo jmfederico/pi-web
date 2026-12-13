@@ -66,9 +66,11 @@ export class ProjectTreeState {
     this.projects = this.list((signal) => catalog.projects.list({ signal }));
   }
 
+  get signal(): AbortSignal { return this.lifetime.signal; }
+
   dispose(): void { this.lifetime.abort(); }
 
-  private isDisposed(): boolean { return this.lifetime.signal.aborted; }
+  private isDisposed(): boolean { return this.signal.aborted; }
 
   private list<Row>(read: (signal: AbortSignal) => Promise<readonly Row[]>): TreeList<Row> {
     const { signal } = this.lifetime;
@@ -121,6 +123,17 @@ export class ProjectTreeState {
     for (const { id } of branch.workspaces.rows ?? []) {
       const workspace = branch.children.get(id);
       if (workspace?.expanded === true) void workspace.sessions.load();
+    }
+  }
+
+  *visibleWorkspacesWithSessions(): Iterable<PluginCatalogWorkspace> {
+    for (const project of this.projects.rows ?? []) {
+      const branch = this.project(project.id);
+      if (!branch.expanded) continue;
+      for (const workspace of branch.workspaces.rows ?? []) {
+        const child = branch.children.get(workspace.id);
+        if (child?.expanded === true && child.sessions.rows?.some((row) => row.archived === child.archived) === true) yield workspace;
+      }
     }
   }
 

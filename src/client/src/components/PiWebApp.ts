@@ -69,7 +69,7 @@ import { pluginStyles, PluginStyleRuntime, stylesheetIntegrationCapability } fro
 import { addThemeStylesheets } from "../plugins/styleSources";
 import { loadExternalPlugins, type ExternalPluginLoadResult } from "../plugins/external";
 import { publicPluginSelection, publicPluginSession } from "../plugins/publicContext";
-import type { DisplayedMessageActionAvailabilityContext, MachineLifecycle, RestartRequest, RestartResult, RestartServices, MessageActionAvailabilityContext, MessageActionContext, MessageActionResult, PluginSessionSnapshot, PluginWorkspaceSelection } from "../../../plugin-api";
+import type { DisplayedMessageActionAvailabilityContext, MachineLifecycle, RestartRequest, RestartResult, RestartServices, MessageActionAvailabilityContext, MessageActionContext, MessageActionResult, PluginSessionSnapshot, PluginWorkspaceSelection, SidebarPanelContext } from "../../../plugin-api";
 import { messageActionMessage } from "../plugins/messageActions";
 import { createPluginProjects } from "../plugins/projects";
 import { REQUIRED_TERMINAL_PLUGIN_ID, type TerminalPluginMode } from "../../../shared/requiredTerminalPlugin";
@@ -96,6 +96,7 @@ import "./MachineList";
 import "./ProjectList";
 import "./WorkspaceList";
 import { renderSessionActivity, resolveSessionRowActivity, sessionNavigationCandidates, unreadSessionCount } from "./SessionList";
+import { renderSessionLabelItems } from "./sessionLabel";
 import "./SessionCleanupDialog";
 import "./SessionRenameDialog";
 import "./RestartDialog";
@@ -2583,6 +2584,21 @@ export class PiWebApp extends LitElement {
     return { unread, ...(indicator === undefined ? {} : { indicator }) };
   }
 
+  private sidebarSessionLabels(machine: PluginMachine, isCurrent: () => boolean): NonNullable<SidebarPanelContext["resolveSessionLabels"]> {
+    return async ({ projectId, workspaceId }, options) => {
+      if (!isCurrent()) return () => [];
+      const currentWorkspace = () => this.state.workspaces.find((workspace) => workspace.projectId === projectId && workspace.id === workspaceId);
+      const resolved = currentWorkspace() ?? (await workspacesApi.workspaceResolution(projectId, machine.id, options))
+        .workspaces.find(({ id }) => id === workspaceId);
+      if (resolved === undefined) throw new Error("Workspace for session labels is unavailable");
+      return (session) => {
+        if (!isCurrent() || options?.signal?.aborted === true) return [];
+        const workspace = currentWorkspace() ?? resolved;
+        return workspace.path !== session.cwd ? [] : renderSessionLabelItems(this.sessionLabelItems(session, workspace, machine));
+      };
+    };
+  }
+
   private renderSidebar() {
     const machineId = selectedMachineId(this.state);
     const panels = this.plugins.getSidebarPanels(machineId);
@@ -2591,8 +2607,9 @@ export class PiWebApp extends LitElement {
     const selection = publicPluginSelection(this.state);
     const isCurrent = () => this.isConnected && selectedMachineId(this.state) === machineId
       && this.sidebarPanelFor(this.plugins.getSidebarPanels(machineId)) === active;
+    const machine = selection.selectedMachine ?? { id: machineId, name: "Local", kind: "local" as const };
     const context: Parameters<NonNullable<typeof active>["render"]>[0] = {
-      machine: selection.selectedMachine ?? { id: machineId, name: "Local", kind: "local" },
+      machine,
       selection,
       navigate: (destination, options) => isCurrent() ? this.navigate(destination, options, machineId) : Promise.resolve(),
       startSession: (target) => this.startSessionFromSidebar(machineId, target, isCurrent),
@@ -2604,6 +2621,7 @@ export class PiWebApp extends LitElement {
         return () => { this.sidebarSessionChangeListeners.delete(notify); };
       },
       sessionAttention: (session) => isCurrent() ? this.sidebarSessionAttention(machineId, session) : { unread: false },
+      ...(this.plugins.hasSessionLabels(machineId) ? { resolveSessionLabels: this.sidebarSessionLabels(machine, isCurrent) } : {}),
       requestRender: () => { if (isCurrent()) this.requestUpdate(); },
     };
     let rendered = active;
@@ -3109,10 +3127,12 @@ export class PiWebApp extends LitElement {
     return createContext(coreWorkspacePluginBinding());
   }
 
-  private sessionLabelItems(session: SessionInfo): SessionLabelItem[] {
-    const workspace = this.state.selectedWorkspace;
+  private sessionLabelItems(
+    session: Parameters<typeof publicPluginSession>[0],
+    workspace = this.state.selectedWorkspace,
+    machine = pluginMachineFromState(this.state),
+  ): SessionLabelItem[] {
     if (workspace === undefined) return [];
-    const machine = pluginMachineFromState(this.state);
     const createContext = (binding: WorkspacePluginBinding): SessionLabelContext => {
       const peer = createPluginPeer(binding, workspace, machine.id);
       return installSessionLabelScope({

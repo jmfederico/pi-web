@@ -456,6 +456,7 @@ export interface QualifiedSessionLabelContribution extends SessionLabelContribut
   pluginId: PluginId;
   localId: LocalContributionId;
   machineId?: string;
+  sourcePluginId?: string;
 }
 
 export type { FileIconAsset, FileIconThemeContribution } from "../../../plugin-api";

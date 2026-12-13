@@ -5,14 +5,16 @@ import type { ApplicationPanelContribution, PiWebPlugin, PluginAction, Workspace
 import { snapshotDisplayMetadata } from "./displayMetadata";
 
 /** The public row/selection projection never exposes private session paths or message text. */
-export function publicPluginSession(session: SessionInfo): PluginSelectedSession {
+export function publicPluginSession(
+  session: Pick<SessionInfo, "id" | "cwd" | "name" | "metadata" | "archived"> & { clientPendingStart?: boolean },
+): PluginSelectedSession {
   return {
     id: session.id,
     cwd: session.cwd,
     ...(session.name === undefined ? {} : { name: session.name }),
     ...(session.metadata === undefined ? {} : { metadata: structuredClone(session.metadata) }),
     archived: session.archived === true,
-    pending: "clientPendingStart" in session && session.clientPendingStart === true,
+    pending: session.clientPendingStart === true,
   };
 }
 

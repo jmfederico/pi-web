@@ -37,14 +37,17 @@ const apiResponses: Record<string, unknown> = {
 
 // Run the actual application startup, manifest loader, and browser routing.
 // Only the gateway/daemon responses are fake; nothing reaches a live daemon.
-async function serveFixture(page: Page, pluginEnabled: () => boolean, options?: { module: string; api: (route: Route, path: string) => Promise<boolean>; realtime?: (socket: WebSocketRoute) => void }) {
+async function serveFixture(page: Page, pluginEnabled: () => boolean, options?: { module: string; withFixturePlugin?: boolean; api: (route: Route, path: string) => Promise<boolean>; realtime?: (socket: WebSocketRoute) => void }) {
   await page.routeWebSocket("**/api/machines/local/events", (socket) => {
     socket.send(JSON.stringify({ type: "machine.status", status: apiResponses["/api/machines/local/status"] }));
     options?.realtime?.(socket);
   });
   await page.route("**/pi-web-plugins/manifest.json", (route) => route.fulfill({ json: {
     lifecycleVersion: PI_WEB_PLUGIN_LIFECYCLE_VERSION, terminalMode: "recovery-disabled",
-    plugins: pluginEnabled() ? [{ id: "fixture-sidebar", module: options?.module ?? "primary-sidebar-plugin.js" }] : [],
+    plugins: pluginEnabled() ? [
+      { id: "fixture-sidebar", module: options?.module ?? "primary-sidebar-plugin.js" },
+      ...(options?.withFixturePlugin === true ? [{ id: "fixture-labels", module: "primary-sidebar-plugin.js" }] : []),
+    ] : [],
   } }));
   await page.route("**/api/**", async (route) => {
     const request = route.request();
@@ -205,7 +208,7 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
     archived: false, archivedAt: null, runtime: "idle", path: `/fixture/beta/${id}.jsonl`, messageCount: 0, firstMessage: "",
   });
   const first = created("first", "First session");
-  const second = created("second", "Second session");
+  const second = { ...created("second", "Second session"), metadata: { fixture: { workflow: "Open workflow workspace" } } };
   let rows = [first, second];
   let socket: WebSocketRoute | undefined;
   const send = (event: unknown) => {
@@ -214,6 +217,7 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
   };
   await serveFixture(page, () => true, {
     module: "project-tree-plugin.js",
+    withFixturePlugin: true,
     realtime: (connection) => { socket = connection; },
     async api(route, path) {
       const catalog = "/api/machines/local/plugin-catalog";
@@ -223,6 +227,10 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
         json = workspaces.filter(({ projectId }) => path === `${catalog}/projects/${projectId}/workspaces`);
       } else if (path === `${catalog}/projects/beta/workspaces/main-beta/sessions`) json = rows;
       else if (path === `${catalog}/projects/alpha/workspaces/main-alpha/sessions`) json = [];
+      else if (path === "/api/machines/local/projects/beta/workspaces") json = {
+        projectId: "beta", status: "folder", diagnostics: [], workspaces: workspaces.filter(({ projectId }) => projectId === "beta")
+          .map((workspace) => ({ ...workspace, effectiveConfig: { uploads: { defaultFolder: "beta-uploads" } } })),
+      };
       else return false;
       await route.fulfill({ json });
       return true;
@@ -273,6 +281,15 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
   await expect(renamed).toBeFocused();
   await expect(tree.getByRole("button", { name: "Hide sessions for beta workspace" })).toHaveAttribute("aria-expanded", "true");
   await expect(page).toHaveURL(/workspace=main-alpha/);
+
+  // A contributed control from the background row gets that row's resolved
+  // workspace and metadata, not Alpha's selection. It owns its own hit target.
+  const workflow = tree.getByRole("button", { name: "Open workflow workspace" });
+  await expect(workflow).toBeVisible();
+  await expect(renamed.getByRole("button")).toHaveCount(0);
+  if (hasTouch) await workflow.tap();
+  else await workflow.press("Enter");
+  await expect(page).toHaveURL((url) => url.searchParams.get("workspace") === "main-beta" && !url.searchParams.has("session"));
 });
 
 test("Project Tree reveals the linked session and manages only checked rows in one workspace", async ({ page, hasTouch }) => {

@@ -14,6 +14,16 @@ export default {
             Open Beta workspace
           </button>`;
       },
+    }], sessionLabels: [{
+      id: "fixture-workflow",
+      items({ session, workspace, state, machine, files, navigate }) {
+        const workflow = session.metadata?.["fixture"]?.["workflow"];
+        if (typeof workflow !== "string" || files.capabilityVersion !== 1 || files.defaultUploadFolder !== "beta-uploads"
+          || state?.selectedWorkspace?.id === workspace.id) return [];
+        return [{ type: "render", render: () => html`<button type="button" @click=${() => navigate({
+          machineId: machine.id, projectId: workspace.projectId, workspaceId: workspace.id, view: "navigation",
+        })}>${workflow}</button>` }];
+      },
     }] } };
   },
 } satisfies PiWebPluginV5;

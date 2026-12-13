@@ -1128,6 +1128,10 @@ export class PluginRegistry {
       });
   }
 
+  hasSessionLabels(machineId: string): boolean {
+    return this.sessionLabels.some((label) => this.isContributionActive(label.pluginId, label.machineId, machineId, label.sourcePluginId));
+  }
+
   getSessionLabelItems(context: SessionLabelContext): SessionLabelItem[] {
     return [...this.sessionLabels]
       .sort((left, right) => (left.order ?? 1000) - (right.order ?? 1000) || left.id.localeCompare(right.id))
@@ -1297,6 +1301,7 @@ export class PluginRegistry {
       pluginId,
       localId: contribution.id,
       ...(machineId === undefined ? {} : { machineId }),
+      ...(sourcePluginId === undefined ? {} : { sourcePluginId }),
       visible: (context) => this.isContributionActive(pluginId, machineId, context.machine.id, sourcePluginId)
         && (visible?.(scopedContext(context)) ?? true),
       items: (context) => this.isContributionActive(pluginId, machineId, context.machine.id, sourcePluginId)

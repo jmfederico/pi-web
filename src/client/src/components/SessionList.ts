@@ -7,6 +7,7 @@ import { isCachedNewSessionInfo } from "../cachedNewSessions";
 import { shortSessionId } from "../sessionLabels";
 import type { SessionLabelItem } from "../plugins/types";
 import { renderSessionLabelItems } from "./sessionLabel";
+import { sessionLabelStyles } from "../theme/base/sessionLabelStyles";
 import { isArchivableSessionInfo, isTransientNewSessionInfo } from "../sessionPersistence";
 import { normalizeSessionPath } from "../sessionPaths";
 import { isSessionActive } from "../../../shared/activity";
@@ -830,7 +831,7 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
     return "other";
   }
 
-  static override styles = [listStyles, sidebarListStyles, css`
+  static override styles = [listStyles, sidebarListStyles, sessionLabelStyles, css`
     @layer pi-web-base {
     /* Keep positioned/animated session content in the scroller's paint hierarchy. */
     .list-body { isolation: isolate; }
@@ -850,8 +851,6 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
     .session-meta, .session-label-separator { flex: 0 0 auto; }
     .session-labels { min-width: 0; display: inline-flex; align-items: baseline; gap: 5px; max-width: 100%; overflow: hidden; white-space: nowrap; }
     .session-label-item, .session-label-render { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-    a.session-label-item { color: var(--pi-accent); text-decoration: none; }
-    a.session-label-item:hover, a.session-label-item:focus { text-decoration: underline; }
     .session-label-render > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .action-name-line { min-width: 0; display: flex; align-items: flex-start; gap: 6px; }
     .action-name-line .action-name { flex: 1 1 auto; min-width: 0; }

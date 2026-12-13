@@ -18,7 +18,7 @@ export interface PluginLocalization extends LocalizationReader {
 import type { DeleteWorkspaceDirectoryOptions, DeleteWorkspaceFileResponse, FileContentResponse, FileTreeResponse, MachineKind, PluginBackend, PluginPeer, MoveWorkspaceDirectoryResponse, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, PiWebStatusResponse, PluginCapability, PluginCapabilityProvision, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, WorkspaceTerminalCommandRunHandle, WorkspaceProviderMetadata, WorkspaceRemovalPresentation, WorkspaceTreeMetadataMode, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse } from "./shared/pluginApiTypes.js";
 export type { FileContentMediaType, FileContentResponse, FileTreeEntry, FileTreeResponse, JsonObject, JsonPrimitive, JsonValue, PluginBackend, PluginBackendScope, PluginPeer, PluginPeerRequestOptions, PluginPeerChannelOptions, PluginPeerChannelClose, PluginPeerChannel, MachineKind, PiWebComponentStatus, PiWebRuntimeIdentity, PiWebDockerMode, PiWebInstallationInfo, PiWebInstallationKind, PiWebReleaseStatus, PiWebServiceComponent, PiWebStatusMessage, PiWebStatusResponse, PiWebStatusSeverity, PiWebVersionResponse, PluginCapability, PluginCapabilityProvision, SessionUiMetadata, AnyTerminalCommandRun, MaintenanceTerminalCommandRun, TerminalCommandRun, TerminalCommandRunHandle, WorkspaceTerminalCommandRunHandle, TerminalCommandRunStatus, WorkspaceProviderCapabilities, WorkspaceProviderMetadata, WorkspaceRemovalPresentation, WorkspaceTreeMetadataMode, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse, DeleteWorkspaceDirectoryOptions, DeleteWorkspaceFileResponse, MoveWorkspaceDirectoryResponse, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, } from "./shared/pluginApiTypes.js";
 export type { PluginCatalogV1, PluginCatalogProject, PluginCatalogWorkspace, PluginSessionSnapshot, PluginWorkspaceSelection, PluginSessionSelection, PluginCatalogReadOptions } from "./shared/pluginCatalogTypes.js";
-import type { PluginCatalogV1, PluginSessionSnapshot, PluginWorkspaceSelection } from "./shared/pluginCatalogTypes.js";
+import type { PluginCatalogReadOptions, PluginCatalogV1, PluginSessionSnapshot, PluginWorkspaceSelection } from "./shared/pluginCatalogTypes.js";
 export type { PluginSessionLifecycleV1, PluginSessionLifecycleV2, PluginSessionLifecycleState, PluginSessionLifecycleOptions } from "./shared/pluginSessionLifecycleTypes.js";
 import type { PluginSessionLifecycleV1, PluginSessionLifecycleV2 } from "./shared/pluginSessionLifecycleTypes.js";
 export type PiWebPlugin = LegacyPiWebPlugin | PiWebPluginV5;
@@ -924,6 +924,11 @@ export interface SidebarPanelContext extends PluginDiscoveryContext {
         readonly unread: boolean;
         readonly indicator?: TemplateResult;
     };
+    /** Resolve the workspace for contributed session labels without selecting it. Omitted on older hosts
+     * or when no session labels are registered for this machine. Call from an event handler or lifecycle,
+     * then call the returned renderer during render with a catalog row from that workspace.
+     */
+    readonly resolveSessionLabels?: (target: PluginWorkspaceSelection, options?: PluginCatalogReadOptions) => Promise<(session: PluginSessionSnapshot) => readonly TemplateResult[]>;
     /** Request another render if this panel is still selected. */
     readonly requestRender: () => void;
 }

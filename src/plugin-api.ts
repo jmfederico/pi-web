@@ -68,7 +68,7 @@ export type {
 } from "./shared/pluginApiTypes.js";
 
 export type { PluginCatalogV1, PluginCatalogProject, PluginCatalogWorkspace, PluginSessionSnapshot, PluginWorkspaceSelection, PluginSessionSelection, PluginCatalogReadOptions } from "./shared/pluginCatalogTypes.js";
-import type { PluginCatalogV1, PluginSessionSnapshot, PluginWorkspaceSelection } from "./shared/pluginCatalogTypes.js";
+import type { PluginCatalogReadOptions, PluginCatalogV1, PluginSessionSnapshot, PluginWorkspaceSelection } from "./shared/pluginCatalogTypes.js";
 export type { PluginSessionLifecycleV1, PluginSessionLifecycleV2, PluginSessionLifecycleState, PluginSessionLifecycleOptions } from "./shared/pluginSessionLifecycleTypes.js";
 import type { PluginSessionLifecycleV1, PluginSessionLifecycleV2 } from "./shared/pluginSessionLifecycleTypes.js";
 
@@ -1038,6 +1038,12 @@ export interface SidebarPanelContext extends PluginDiscoveryContext {
     readonly unread: boolean;
     readonly indicator?: TemplateResult;
   };
+  /** Resolve the workspace for contributed session labels without selecting it. Omitted on older hosts
+   * or when no session labels are registered for this machine. Call from an event handler or lifecycle,
+   * then call the returned renderer during render with a catalog row from that workspace.
+   */
+  readonly resolveSessionLabels?: (target: PluginWorkspaceSelection, options?: PluginCatalogReadOptions) =>
+    Promise<(session: PluginSessionSnapshot) => readonly TemplateResult[]>;
   /** Request another render if this panel is still selected. */
   readonly requestRender: () => void;
 }

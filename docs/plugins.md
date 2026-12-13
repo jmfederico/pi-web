@@ -85,7 +85,7 @@ Older hosts may omit application tabs or maintenance commands; update PI WEB to 
 
 ### Primary sidebar panels
 
-Choose the **Project Tree** icon at the bottom of the sidebar to browse projects, workspaces, and sessions together. Select a workspace by its name, use the chevron to show or hide its sessions, or use the plus button to start a session there. Expanded branches update as sessions are created or renamed, and show when sessions are active, need input, or have unread activity. Expand a workspace to reveal **Archived sessions** and **Select sessions** on its row. Use **Clean Up Sessions** in the Actions palette for rule-based cleanup. Switch back to **Standard** to see third-party session indicators.
+Choose the **Project Tree** icon at the bottom of the sidebar to browse projects, workspaces, and sessions together. Select a workspace by its name, use the chevron to show or hide its sessions, or use the plus button to start a session there. Expanded branches update as sessions are created or renamed. Session rows show activity, unread state, and [indicators from plugins](#add-indicators-to-session-list-rows). Expand a workspace to reveal **Archived sessions** and **Select sessions** on its row. Use **Clean Up Sessions** in the Actions palette for rule-based cleanup.
 
 Use `activate().contributions.sidebarPanels` in a browser v5 plugin to add a selectable body to the primary sidebar, shown in the **Navigation** view on mobile. The host shows one body at a time and owns the icon switcher at the bottom. When the preferred panel is unavailable, the host shows **Standard** without forgetting the preference.
 
@@ -120,6 +120,8 @@ Use `context.startSession?.({ projectId, workspaceId })` from an event handler t
 A panel that caches catalog reads can use `context.subscribeSessionCatalogChanges?.(listener)` to know when to reread. The listener receives the affected session ID when known, or `undefined` when any session on the panel’s machine could have changed, such as after a connection gap. Subscribe from your component’s lifecycle and call the returned unsubscribe function when it unmounts or changes machine. The notification is an invalidation, not a row snapshot.
 
 Use `context.sessionAttention?.(session)` during render to display the host’s activity mark and read the row’s unread state, including for sessions outside the selected workspace. The host rerenders the panel as these change; no catalog read is needed for an unread update. If rendering into a shadow root, use the [shared UI styles capability](#host-provided-ui-styles) for the returned indicator template.
+
+To display [contributed session labels](#add-indicators-to-session-list-rows), call `context.resolveSessionLabels?.({ projectId, workspaceId }, { signal })` from an event handler or component lifecycle. This resolves the workspace without selecting it. Keep the returned renderer for that workspace and call it during render with a catalog session row. Pass an abort signal tied to the panel’s lifetime, and refresh the renderer when refreshing workspace data. Render its templates outside the row’s navigation button: a label can itself be a link or button. The method is also absent when there are no active session label contributions on the panel’s machine.
 
 Older hosts ignore this placement or omit the optional methods. Feature-detect them; browser API v5 alone does not establish support.
 
@@ -175,7 +177,7 @@ Older hosts may lack this capability. After upgrading, restart the session daemo
 
 Plugins can add text, links, or custom indicators to conversations, including unselected and archived rows. Indicators can use public session metadata to open saved workflow context on the row's machine and workspace without a live Pi connection.
 
-They appear only in the session list, not the top Session pill or transcript bubbles. Older hosts ignore session labels; update PI WEB to use them.
+They appear on session rows in Standard and Project Tree, not in the top Session pill or transcript bubbles. Older hosts may ignore session labels or show them only in Standard.
 
 ### Discover projects on the context's machine
 
@@ -793,7 +795,7 @@ The current browser and server contracts are both **API v5**. Browser v4 and ser
 
 **Styling is mostly experimental.** The [initial theme styling contract](theme-styling-contract.md) supports specific conversation, choice, navigation-row, composer-control, and popup/menu hooks. Other shared classes, theme properties, visual design, and layout may change between releases; test custom styling when upgrading PI WEB.
 
-Plugins can reuse the host's button, select, toolbar, tab, and file/tree-row styles without receiving CSS text or creating stylesheet elements. The shared bundle also styles the activity indicator returned by `SidebarPanelContext.sessionAttention`. Request `{ pluginId: "pi-web", id: "stylesheet-integration", version: 1 }`, resolve it in `start`, and opt each participating shadow root into the single shared UI bundle. See [integrating plugin components](#integrating-plugin-components) for the complete capability setup.
+Plugins can reuse the host's button, select, toolbar, tab, and file/tree-row styles without receiving CSS text or creating stylesheet elements. The shared bundle also styles the activity indicators and session label links returned by the sidebar context. Request `{ pluginId: "pi-web", id: "stylesheet-integration", version: 1 }`, resolve it in `start`, and opt each participating shadow root into the single shared UI bundle. See [integrating plugin components](#integrating-plugin-components) for the complete capability setup.
 
 For Lit, call once in the component constructor:
 
