@@ -2608,6 +2608,9 @@ export class PiWebApp extends LitElement {
     const isCurrent = () => this.isConnected && selectedMachineId(this.state) === machineId
       && this.sidebarPanelFor(this.plugins.getSidebarPanels(machineId)) === active;
     const machine = selection.selectedMachine ?? { id: machineId, name: "Local", kind: "local" as const };
+    const pinScope = ({ projectId, workspaceId }: PluginWorkspaceSelection): NavigationOrderScope => ({
+      kind: "sessionPins", machineId, projectId, workspaceId,
+    });
     const context: Parameters<NonNullable<typeof active>["render"]>[0] = {
       machine,
       selection,
@@ -2622,6 +2625,10 @@ export class PiWebApp extends LitElement {
       },
       sessionAttention: (session) => isCurrent() ? this.sidebarSessionAttention(machineId, session) : { unread: false },
       ...(this.plugins.hasSessionLabels(machineId) ? { resolveSessionLabels: this.sidebarSessionLabels(machine, isCurrent) } : {}),
+      sessionPins: {
+        load: (target) => isCurrent() ? this.navigationOrder.load(pinScope(target)) : Promise.resolve(),
+        ids: (target) => isCurrent() ? this.navigationOrder.loadedIds(pinScope(target)) : undefined,
+      },
       requestRender: () => { if (isCurrent()) this.requestUpdate(); },
     };
     let rendered = active;

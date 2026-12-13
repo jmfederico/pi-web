@@ -27,11 +27,12 @@ export class ProjectTree extends LitElement {
   private releaseSessionChanges: (() => void) | undefined;
   // Catalog refresh replaces workspace snapshots, allowing failed or stale bindings to be read again.
   private readonly sessionLabelRenderers = new WeakMap<PluginCatalogWorkspace, SessionLabelRenderer | undefined>();
+  private readonly requestedPins = new WeakSet<PluginCatalogWorkspace>();
   private focusedControl: HTMLElement | undefined;
   private tree: ProjectTreeState | undefined;
   private machineId: string | undefined;
   private openingWorkspace: PluginWorkspaceSelection | undefined;
-  private actionError: { key: "openFailed" | "openWorkspaceFailed" | "startFailed"; error: string } | undefined;
+  private actionError: { key: "openFailed" | "openWorkspaceFailed" | "startFailed" | "pinFailed" | "unpinFailed"; error: string } | undefined;
 
   override connectedCallback(): void {
     super.connectedCallback();
@@ -79,13 +80,20 @@ export class ProjectTree extends LitElement {
     if (this.renderRoot instanceof ShadowRoot) this.releaseStyles ??= this.uiStyles?.registerRoot(this.renderRoot, { sharedUi: true });
     this.releaseLocalization ??= this.localization?.subscribe(() => { this.requestUpdate(); });
     const tree = this.tree;
+    if (tree === undefined) return;
     const resolve = this.context?.resolveSessionLabels;
-    if (tree === undefined || resolve === undefined) return;
+    const pins = this.context?.sessionPins;
     const { signal } = tree;
     for (const workspace of tree.visibleWorkspacesWithSessions()) {
-      if (this.sessionLabelRenderers.has(workspace)) continue;
+      const target = { projectId: workspace.projectId, workspaceId: workspace.id };
+      if (pins !== undefined && !this.requestedPins.has(workspace)) {
+        this.requestedPins.add(workspace);
+        // The host surfaces read failures. Refresh tree retries with a new workspace snapshot.
+        void pins.load(target).catch(() => undefined);
+      }
+      if (resolve === undefined || this.sessionLabelRenderers.has(workspace)) continue;
       this.sessionLabelRenderers.set(workspace, undefined);
-      void resolve({ projectId: workspace.projectId, workspaceId: workspace.id }, { signal }).then((render) => {
+      void resolve(target, { signal }).then((render) => {
         if (signal.aborted) return;
         this.sessionLabelRenderers.set(workspace, render);
         this.requestUpdate();
@@ -124,6 +132,24 @@ export class ProjectTree extends LitElement {
       await this.updateComplete;
     } finally {
       if (this.openingWorkspace === opening) this.openingWorkspace = undefined;
+    }
+  }
+
+  private async setPin(branch: WorkspaceBranch, sessionId: string, pinned: boolean): Promise<void> {
+    const signal = this.tree?.signal;
+    const { sessions, sessionPins } = this.context ?? {};
+    if (signal === undefined || signal.aborted || sessions === undefined || sessionPins === undefined || branch.savingPins.has(sessionId)) return;
+    branch.savingPins.add(sessionId);
+    try {
+      await this.runAction(pinned ? "pinFailed" : "unpinFailed", async () => {
+        const target = { ...branch.target, sessionId };
+        await (pinned ? sessions.pin(target, { signal }) : sessions.unpin(target, { signal }));
+        // Don't wait for a broadcast to see the acknowledgement in this browser.
+        if (!signal.aborted) await sessionPins.load(branch.target).catch(() => undefined);
+      });
+    } finally {
+      branch.savingPins.delete(sessionId);
+      if (this.tree?.signal === signal) this.requestUpdate();
     }
   }
 
@@ -251,11 +277,13 @@ export class ProjectTree extends LitElement {
     const list = branch.sessions;
     const rows = list.rows?.filter((row) => row.archived === branch.archived);
     const renderLabels = this.sessionLabelRenderers.get(workspace);
+    const pins = this.context?.sessionPins?.ids(branch.target);
     return this.list({ rows, pending: list.pending, error: list.error, load: () => list.load(true) },
-      text.t(branch.archived ? "noArchivedSessions" : "noSessions"), (session) => this.renderSession(branch, session, batch, text, renderLabels), text);
+      text.t(branch.archived ? "noArchivedSessions" : "noSessions"), (session) =>
+        this.renderSession(branch, session, batch, text, renderLabels, pins), text);
   }
 
-  private renderSession(branch: WorkspaceBranch, session: PluginSessionSnapshot, batch: ProjectTreeState["selection"], text: ProjectTreeMessages, renderLabels?: SessionLabelRenderer) {
+  private renderSession(branch: WorkspaceBranch, session: PluginSessionSnapshot, batch: ProjectTreeState["selection"], text: ProjectTreeMessages, renderLabels: SessionLabelRenderer | undefined, pins: readonly string[] | undefined) {
     const selection = this.context?.selection;
     const current = selection?.selectedProject?.id === branch.target.projectId && selection.selectedWorkspace?.id === branch.target.workspaceId
       && selection.selectedSession?.id === session.id;
@@ -264,6 +292,9 @@ export class ProjectTree extends LitElement {
     const labels = renderLabels?.(session);
     const attention = this.context?.sessionAttention?.(session);
     const legacyBusy = attention === undefined && !session.archived && session.runtime === "busy";
+    const pinned = this.context?.sessionPins === undefined ? session.pinned : pins?.includes(session.id) === true;
+    const canPin = pins !== undefined && this.context?.sessions !== undefined && !session.archived && batch === undefined;
+    const pinLabel = text.t("pinSession", { session: name });
     return html`<li class="row-line" ?data-current=${current} ?data-unread=${attention?.unread === true}>
       ${batch === undefined ? nothing : html`<label class="check-target">
         <input type="checkbox" aria-label=${text.t("selectSession", { session: name })} .checked=${batch.checked.has(session.id)}
@@ -275,12 +306,18 @@ export class ProjectTree extends LitElement {
           }}>
       </label>`}
       <div class="session-content">
-        <button type="button" class="ui-button tree-row session" title=${name} aria-current=${current ? "page" : nothing}
-          @click=${() => { void this.open({ ...branch.target, sessionId: session.id, view: "chat" }); }}>
-          ${batch === undefined ? treeIcon("session") : nothing}<span class="row-name">${name}</span>
-          ${attention?.indicator ?? (legacyBusy ? html`<span class="row-status running" role="img" title=${text.t("running")} aria-label=${text.t("running")}>${treeIcon("running")}</span>` : nothing)}
-          ${session.pinned ? html`<span class="row-status" role="img" title=${text.t("pinned")} aria-label=${text.t("pinned")}>${treeIcon("pin")}</span>` : nothing}
-        </button>
+        <div class="row-line">
+          <button type="button" class="ui-button tree-row session" title=${name} aria-current=${current ? "page" : nothing}
+            @click=${() => { void this.open({ ...branch.target, sessionId: session.id, view: "chat" }); }}>
+            ${batch === undefined ? treeIcon("session") : nothing}<span class="row-name">${name}</span>
+            ${attention?.indicator ?? (legacyBusy ? html`<span class="row-status running" role="img" title=${text.t("running")} aria-label=${text.t("running")}>${treeIcon("running")}</span>` : nothing)}
+            ${!canPin && pinned ? html`<span class="row-status" role="img" title=${text.t("pinned")} aria-label=${text.t("pinned")}>${treeIcon("pin")}</span>` : nothing}
+          </button>
+          ${canPin ? html`<button type="button" class="ui-button ui-button--icon tool" aria-label=${pinLabel}
+            title=${pinned ? text.t("unpinSession", { session: name }) : pinLabel} aria-pressed=${String(pinned)}
+            aria-disabled=${branch.savingPins.has(session.id) ? "true" : nothing}
+            @click=${() => { void this.setPin(branch, session.id, !pinned); }}>${treeIcon("pin")}</button>` : nothing}
+        </div>
         ${labels === undefined || labels.length === 0 ? nothing : html`<div class="session-labels">${labels}</div>`}
       </div>
     </li>`;
@@ -308,6 +345,7 @@ export class ProjectTree extends LitElement {
     .row-line[data-current] .session, .row-line[data-unread] .session { font-weight: 650; }
     .row-line[data-unread] .session { color: var(--pi-text-bright); }
     .row-line[data-current] .session > svg { color: var(--pi-accent); }
+    .tool.ui-button[aria-disabled="true"] { opacity: 0.6; cursor: wait; }
     .session-content { flex: 1; min-inline-size: 0; }
     .session-labels { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; padding-inline: 36px 12px; padding-block-end: 8px; color: var(--pi-muted); font-size: .875em; overflow-wrap: anywhere; }
     .check-target + .session-content .session { padding-inline-start: 0; }

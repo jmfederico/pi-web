@@ -208,8 +208,11 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
     archived: false, archivedAt: null, runtime: "idle", path: `/fixture/beta/${id}.jsonl`, messageCount: 0, firstMessage: "",
   });
   const first = created("first", "First session");
-  const second = { ...created("second", "Second session"), metadata: { fixture: { workflow: "Open workflow workspace" } } };
+  // Its global cleanup protection belongs to a different workspace pin scope.
+  const second = { ...created("second", "Second session"), pinned: true, metadata: { fixture: { workflow: "Open workflow workspace" } } };
   let rows = [first, second];
+  let pins = { ids: ["retained"], revision: 1 };
+  const pinWrites: string[] = [];
   let socket: WebSocketRoute | undefined;
   const send = (event: unknown) => {
     if (socket === undefined) throw new Error("Missing realtime connection");
@@ -227,7 +230,19 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
         json = workspaces.filter(({ projectId }) => path === `${catalog}/projects/${projectId}/workspaces`);
       } else if (path === `${catalog}/projects/beta/workspaces/main-beta/sessions`) json = rows;
       else if (path === `${catalog}/projects/alpha/workspaces/main-alpha/sessions`) json = [];
-      else if (path === "/api/machines/local/projects/beta/workspaces") json = {
+      else if (path === "/api/machines/local/navigation/projects/beta/workspaces/main-beta/session-pins") json = pins;
+      else if (/^\/api\/machines\/local\/plugin-sessions\/projects\/beta\/workspaces\/main-beta\/sessions\/second\/(?:pin|unpin)$/.test(path)) {
+        expect(route.request().method()).toBe("POST");
+        const pinning = path.endsWith("/pin");
+        pinWrites.push(pinning ? "pin" : "unpin");
+        if (pinWrites.length === 1) {
+          await route.fulfill({ status: 500, json: { error: "Pin store unavailable" } });
+          return true;
+        }
+        pins = { ids: pinning ? ["retained", second.id] : ["retained"], revision: pins.revision + 1 };
+        await route.fulfill({ json: { ok: true } });
+        return true;
+      } else if (path === "/api/machines/local/projects/beta/workspaces") json = {
         projectId: "beta", status: "folder", diagnostics: [], workspaces: workspaces.filter(({ projectId }) => projectId === "beta")
           .map((workspace) => ({ ...workspace, effectiveConfig: { uploads: { defaultFolder: "beta-uploads" } } })),
       };
@@ -242,19 +257,20 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
   const tree = page.getByRole("navigation", { name: "Project Tree" });
   await tree.getByRole("button", { name: "Beta", exact: true }).press("Enter");
   await tree.getByRole("button", { name: "Show sessions for beta workspace" }).press("Enter");
-  await tree.getByRole("button", { name: "Second session" }).focus();
-  await expect(tree.getByRole("button", { name: "Second session" })).toBeFocused();
+  const secondSession = tree.getByRole("button", { name: "Second session", exact: true });
+  await secondSession.focus();
+  await expect(secondSession).toBeFocused();
 
   rows = [{ ...second, name: "Renamed session" }, first];
   send({ type: "session.name", sessionId: second.id, name: "Renamed session" });
-  const renamed = tree.getByRole("button", { name: /Renamed session/ });
+  const renamed = tree.getByRole("button", { name: /^Renamed session/ });
   await expect(renamed).toBeFocused();
   expect(await renamed.evaluate((button) => button.closest("li")?.previousElementSibling === null)).toBe(true);
 
   const third = created("third", "New session");
   rows = [third, ...rows];
   send({ type: "session.created", session: { ...third, archivedAt: undefined } });
-  await expect(tree.getByRole("button", { name: "New session" })).toBeVisible();
+  await expect(tree.getByRole("button", { name: "New session", exact: true })).toBeVisible();
   await expect(renamed).toBeFocused();
 
   rows = rows.map((row) => row.id === second.id ? { ...row, runtime: "busy" } : row);
@@ -281,6 +297,31 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
   await expect(renamed).toBeFocused();
   await expect(tree.getByRole("button", { name: "Hide sessions for beta workspace" })).toHaveAttribute("aria-expanded", "true");
   await expect(page).toHaveURL(/workspace=main-alpha/);
+
+  // Read and write the row’s pin scope without navigating or relying on global protection.
+  const pin = tree.getByRole("button", { name: "Pin Renamed session", exact: true });
+  const togglePin = async () => {
+    await expect(pin).toBeEnabled();
+    if (hasTouch) await pin.tap();
+    else await pin.press("Enter");
+  };
+  await expect(pin).toHaveAttribute("aria-pressed", "false");
+  await expect(pin).toBeInViewport({ ratio: 1 });
+  await togglePin();
+  await expect(tree.getByRole("alert")).toContainText("Pin store unavailable");
+  await expect(pin).toHaveAttribute("aria-pressed", "false");
+  if (!hasTouch) await expect(pin).toBeFocused();
+  await togglePin();
+  await expect(pin).toHaveAttribute("aria-pressed", "true");
+  await togglePin();
+  await expect(pin).toHaveAttribute("aria-pressed", "false");
+  expect(pinWrites).toEqual(["pin", "pin", "unpin"]);
+  pins = { ids: ["retained", second.id], revision: pins.revision + 1 };
+  send({ type: "session-pins.changed", projectId: "beta", workspaceId: "main-beta", revision: pins.revision });
+  await expect(pin).toHaveAttribute("aria-pressed", "true");
+  if (!hasTouch) await expect(pin).toBeFocused();
+  await expect(tree.getByRole("button", { name: "Hide sessions for beta workspace" })).toHaveAttribute("aria-expanded", "true");
+  await expect(page).toHaveURL((url) => url.searchParams.get("workspace") === "main-alpha" && !url.searchParams.has("session"));
 
   // A contributed control from the background row gets that row's resolved
   // workspace and metadata, not Alpha's selection. It owns its own hit target.
@@ -353,7 +394,7 @@ test("Project Tree reveals the linked session and manages only checked rows in o
   await expect(tree.getByText("1 selected")).toBeVisible();
   await expect(page).toHaveURL(/session=linked/);
   await tree.getByRole("button", { name: "Archive", exact: true }).click();
-  await expect(tree.getByRole("button", { name: "Review changes" })).toHaveCount(0);
+  await expect(tree.getByRole("button", { name: "Review changes", exact: true })).toHaveCount(0);
   await expect(tree.getByText("Archived: 1")).toBeVisible();
 
   await tree.getByRole("button", { name: "Done" }).click();
@@ -364,7 +405,7 @@ test("Project Tree reveals the linked session and manages only checked rows in o
   await tree.getByRole("checkbox", { name: "Select Review changes" }).check();
   await tree.getByRole("button", { name: "Restore", exact: true }).click();
   await expect(tree.getByText("Restored: 1")).toBeVisible();
-  await expect(tree.getByRole("button", { name: "Review changes" })).toHaveCount(0);
+  await expect(tree.getByRole("button", { name: "Review changes", exact: true })).toHaveCount(0);
   expect(writes).toEqual([`${prefix}/plugin-sessions${target}/review/archive`, `${prefix}/plugin-sessions${target}/review/restore`]);
 
   await tree.getByRole("button", { name: "Done" }).click();

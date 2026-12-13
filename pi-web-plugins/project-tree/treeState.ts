@@ -37,6 +37,7 @@ export interface ProjectBranch {
 export interface WorkspaceBranch {
   readonly target: PluginWorkspaceSelection;
   readonly sessions: TreeList<PluginSessionSnapshot>;
+  readonly savingPins: Set<string>;
   expanded: boolean;
   archived: boolean;
 }
@@ -90,7 +91,7 @@ export class ProjectTreeState {
     const { children } = this.project(target.projectId);
     let branch = children.get(target.workspaceId);
     if (branch === undefined) {
-      branch = { target, expanded: false, archived: false, sessions: this.list((signal) => this.catalog.sessions.list(target, { signal })) };
+      branch = { target, expanded: false, archived: false, savingPins: new Set(), sessions: this.list((signal) => this.catalog.sessions.list(target, { signal })) };
       children.set(target.workspaceId, branch);
     }
     return branch;

@@ -43,7 +43,12 @@ export class NavigationOrderController {
   constructor(private readonly port: NavigationOrderPort, private readonly options: NavigationOrderControllerOptions = {}) {}
 
   ids(scope: NavigationOrderScope): readonly string[] {
-    return [...(this.state(scope).snapshot?.ids ?? [])];
+    return this.loadedIds(scope) ?? [];
+  }
+
+  loadedIds(scope: NavigationOrderScope): readonly string[] | undefined {
+    const snapshot = this.states.get(scopeKey(scope))?.snapshot;
+    return snapshot === undefined ? undefined : [...snapshot.ids];
   }
 
   pending(scope: NavigationOrderScope): boolean {

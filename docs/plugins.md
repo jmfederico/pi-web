@@ -123,6 +123,8 @@ Use `context.sessionAttention?.(session)` during render to display the host’s 
 
 To display [contributed session labels](#add-indicators-to-session-list-rows), call `context.resolveSessionLabels?.({ projectId, workspaceId }, { signal })` from an event handler or component lifecycle. This resolves the workspace without selecting it. Keep the returned renderer for that workspace and call it during render with a catalog session row. Pass an abort signal tied to the panel’s lifetime, and refresh the renderer when refreshing workspace data. Render its templates outside the row’s navigation button: a label can itself be a link or button. The method is also absent when there are no active session label contributions on the panel’s machine.
 
+To display workspace-scoped pins, call `context.sessionPins?.load({ projectId, workspaceId })` from an event handler or component lifecycle. Read `context.sessionPins?.ids(target)` during render: `undefined` means no snapshot is available, not an empty set of pins. The host refreshes saved pins on changes and reconnects. Call `context.sessions?.pin()` or `unpin()` with the same workspace and the row’s session ID. A catalog row’s `pinned` flag is for cleanup protection across all pin scopes; do not use it to decide which action to offer in one workspace.
+
 Older hosts ignore this placement or omit the optional methods. Feature-detect them; browser API v5 alone does not establish support.
 
 ### Dismiss a completed workspace command

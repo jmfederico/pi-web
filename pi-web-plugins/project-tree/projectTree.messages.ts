@@ -35,6 +35,10 @@ export function projectTreeMessages(localization: PluginLocalization) {
     untitled: message("Untitled session", "Fallback for a saved session without a name"),
     running: message("Running", "Busy session indicator"),
     pinned: message("Pinned", "Pinned session indicator"),
+    pinSession: message<{ session: string }>("Pin {session}", "Session pin toggle label; session is the session name"),
+    unpinSession: message<{ session: string }>("Unpin {session}", "Tooltip for a pressed session pin toggle"),
+    pinFailed: message<{ error: string }>("Couldn’t pin the session. {error}", "Session pin error"),
+    unpinFailed: message<{ error: string }>("Couldn’t unpin the session. {error}", "Session unpin error"),
   });
 }
 

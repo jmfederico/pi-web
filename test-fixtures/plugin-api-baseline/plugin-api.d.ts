@@ -929,6 +929,15 @@ export interface SidebarPanelContext extends PluginDiscoveryContext {
      * then call the returned renderer during render with a catalog row from that workspace.
      */
     readonly resolveSessionLabels?: (target: PluginWorkspaceSelection, options?: PluginCatalogReadOptions) => Promise<(session: PluginSessionSnapshot) => readonly TemplateResult[]>;
+    /** Workspace-scoped pins on this panel’s machine. Omitted by older hosts.
+     * Load from an event handler or component lifecycle. Read during render; undefined means
+     * no snapshot is available. The host rerenders the panel as saved pins change.
+     * Use the session lifecycle capability to pin or unpin an individual session.
+     */
+    readonly sessionPins?: {
+        readonly load: (target: PluginWorkspaceSelection) => Promise<void>;
+        readonly ids: (target: PluginWorkspaceSelection) => readonly string[] | undefined;
+    };
     /** Request another render if this panel is still selected. */
     readonly requestRender: () => void;
 }
