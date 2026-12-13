@@ -99,9 +99,15 @@ for (const kind of ["project", "workspace", "session", "machine"]) {
         return Promise.resolve();
       };
     });
-    await menu.getByRole("button", { name: `Copy ${kind} ID`, exact: true }).click();
+    await copyId.getByRole("button", { name: `Copy ${kind} ID`, exact: true }).click();
     await expect(page.locator("body")).toHaveAttribute("data-copied-text", id);
-    await expect(menu.getByRole("button", { name: "Copied", exact: true })).toBeVisible();
+    await expect(copyId.getByRole("button", { name: "Copied", exact: true })).toBeVisible();
+    if (kind === "session") {
+      await menu.getByRole("button", { name: "Copy session link", exact: true }).click();
+      await expect(page.locator("body")).toHaveAttribute("data-copied-text", new URL(`./?machine=local&session=${id}&view=chat`, page.url()).href);
+      await expect(copyId.getByRole("button", { name: "Copy session ID", exact: true })).toBeVisible();
+      await expect(menu.getByRole("button", { name: "Copied", exact: true })).toHaveCount(1);
+    }
     await expect(menu).toBeVisible();
     await expect(page.locator("#selected")).toBeEmpty();
   });

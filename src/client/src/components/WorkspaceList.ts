@@ -8,6 +8,7 @@ import { trustApi } from "../api";
 import type { Workspace } from "../api";
 import { CORE_STATUS_FLAGS, type MachineStatusSnapshot } from "../../../shared/machineStatus";
 import { renderCopyIdAction } from "./copyIdAction";
+import { workspacePathCopyTarget } from "../navigationCopy";
 import { DetailCopyController } from "./detailCopy";
 import type { WorkspaceLabelItem } from "../plugins/types";
 import { canDeleteWorkspace, workspaceRemovalActionLabel, type WorkspaceRemovalStatuses } from "../workspaceDeletion";
@@ -299,11 +300,11 @@ export class WorkspaceList extends LitElement implements KeyboardNavigableSectio
       <dl class="workspace-menu-details ui-menu-details">
         <div class="workspace-detail-row ui-menu-detail">
           <dt>${messages.t("workspace")}</dt>
-          <dd>${label}${this.detailCopy.render(`${workspace.id}:label`, workspace.label, messages.t("copyLabel"))}</dd>
+          <dd>${label}${this.detailCopy.render({ key: `${workspace.id}:label`, text: () => workspace.label }, messages.t("copyLabel"))}</dd>
         </div>
         <div class="workspace-detail-row ui-menu-detail">
           <dt>${messages.t("path")}</dt>
-          <dd title=${workspace.path}><bdi dir="ltr">${workspace.path}</bdi>${this.detailCopy.render(`${workspace.id}:path`, workspace.path, messages.t("copyPath"))}</dd>
+          <dd title=${workspace.path}><bdi dir="ltr">${workspace.path}</bdi>${this.detailCopy.render(workspacePathCopyTarget(workspace), messages.t("copyPath"))}</dd>
         </div>
         ${items.length === 0 ? null : html`
           <div class="workspace-detail-row ui-menu-detail">

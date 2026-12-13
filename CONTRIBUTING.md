@@ -2,6 +2,12 @@
 
 Bug reports, questions, feature requests, and pull requests are welcome.
 
+## Assignable actions
+
+When adding or changing a command in a menu or toolbar, register it in the Actions palette so users can assign a keyboard shortcut. Give it a stable ID. Register the command once; use the same operation, eligibility checks, confirmations, and feedback from menus, the palette, and shortcuts. A row menu targets its own row; a global action targets the current selection unless the action explicitly defines another scope. If there is no unambiguous target, keep the command unavailable in that scope.
+
+Leave new actions unbound unless there is a specific reason to assign a default shortcut. Local gestures and controls such as expanding a row or editing a field do not need palette actions. Plugins use the [action contribution API](docs/plugins.md#workspace-creation-action) for their own commands.
+
 ## Issue and pull request descriptions
 
 Use plain, concise language. State what happened or what should change, and why it matters.

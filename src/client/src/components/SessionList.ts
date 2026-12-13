@@ -13,6 +13,8 @@ import { normalizeSessionPath } from "../sessionPaths";
 import { isSessionActive } from "../../../shared/activity";
 import { CORE_STATUS_FLAGS, type StatusFlags } from "../../../shared/machineStatus";
 import { renderCopyIdAction } from "./copyIdAction";
+import { copyDetailLabels, sessionLinkCopyTarget } from "../navigationCopy";
+import { isCreatingSessionId } from "../route";
 import { DetailCopyController } from "./detailCopy";
 import { createActionMenuController } from "./actionMenu";
 import { interventionRequiredLabel, renderActionActivityIndicator, type ActivityIndicatorKind } from "./activityBadge";
@@ -585,6 +587,7 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
     const isWorking = sessionRowIsWorking(session, status, this.activities[session.id], this.sessionFlags);
     const canDeleteTransient = isTransientNewSessionInfo(session, status);
     const descendantCount = descendantCounts?.get(session.id) ?? 0;
+    const linkCopy = sessionLinkCopyTarget(session, this.machineId, status);
     // Keep the panel beside the row scroller; the shared popup uses the top layer.
     return html`
       <div popover="auto" class="action-menu-panel ui-menu ui-menu--grouped ui-nav-row-menu ui-popup-panel" data-ui-context="session-actions" id=${sessionMenuId(session.id)}
@@ -611,9 +614,12 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
                 ${canArchive ? html`<button class="ui-button ui-menu-item" title=${isWorking ? sessionNavigationMessages.t("stopBeforeReload") : sessionNavigationMessages.t("reloadTitle")} ?disabled=${isWorking} @click=${() => { this.openMenuSessionId = undefined; this.onReload?.(session); }}>${sessionNavigationMessages.t("reload")}</button>` : null}
               `}
         </div>
-        <div class="ui-menu-group" data-menu-group="details">
-          ${renderCopyIdAction("session", session.id, this.detailCopy)}
-        </div>
+        ${isCreatingSessionId(session.id) ? null : html`
+          <div class="ui-menu-group" data-menu-group="details">
+            ${linkCopy === undefined ? null : this.detailCopy.render(linkCopy, copyDetailLabels.t("sessionLink"), "menu-item")}
+            ${renderCopyIdAction("session", session.id, this.detailCopy)}
+          </div>
+        `}
       </div>
     `;
   }
