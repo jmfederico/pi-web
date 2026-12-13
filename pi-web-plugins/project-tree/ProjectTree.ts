@@ -1,6 +1,6 @@
 import { LitElement, css, html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
-import type { PluginCatalogProject, PluginCatalogWorkspace, PluginLocalization, PluginNavigationDestination, PluginSessionSnapshot, SidebarPanelContext, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
+import type { PluginCatalogProject, PluginCatalogWorkspace, PluginLocalization, PluginNavigationDestination, PluginSessionSnapshot, PluginWorkspaceSelection, SidebarPanelContext, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
 import type { ProjectTreeMessages } from "./projectTree.messages.js";
 import { ProjectTreeState, canUpdate, errorText, type TreeList, type WorkspaceBranch } from "./treeState.js";
 import { treeIcon } from "./treeIcons.js";
@@ -25,7 +25,8 @@ export class ProjectTree extends LitElement {
   private releaseLocalization: (() => void) | undefined;
   private tree: ProjectTreeState | undefined;
   private machineId: string | undefined;
-  private openError: string | undefined;
+  private openingWorkspace: PluginWorkspaceSelection | undefined;
+  private actionError: { key: "openFailed" | "openWorkspaceFailed" | "startFailed"; error: string } | undefined;
 
   override connectedCallback(): void {
     super.connectedCallback();
@@ -48,11 +49,12 @@ export class ProjectTree extends LitElement {
     if (this.tree === undefined || this.machineId !== context.machine.id) {
       this.tree?.dispose();
       this.machineId = context.machine.id;
-      this.openError = undefined;
+      this.openingWorkspace = undefined;
+      this.actionError = undefined;
       this.tree = new ProjectTreeState(context.catalog, () => { this.requestUpdate(); });
       void this.tree.projects.load();
     }
-    this.tree.reveal(context.selection);
+    this.tree.reveal(context.selection, this.openingWorkspace);
   }
 
   protected override updated(): void {
@@ -60,18 +62,35 @@ export class ProjectTree extends LitElement {
     this.releaseLocalization ??= this.localization?.subscribe(() => { this.requestUpdate(); });
   }
 
-  private async open(destination: PluginNavigationDestination): Promise<void> {
+  private async runAction(key: NonNullable<ProjectTree["actionError"]>["key"], run: () => Promise<void>): Promise<void> {
     const tree = this.tree;
-    const context = this.context;
-    if (context === undefined) return;
-    this.openError = undefined;
+    this.actionError = undefined;
     this.requestUpdate();
     try {
-      await context.navigate({ machineId: context.machine.id, ...destination });
+      await run();
     } catch (error) {
       if (this.tree !== tree) return;
-      this.openError = errorText(error);
+      this.actionError = { key, error: errorText(error) };
       this.requestUpdate();
+    }
+  }
+
+  private open(destination: PluginNavigationDestination): Promise<void> {
+    const context = this.context;
+    if (context === undefined) return Promise.resolve();
+    return this.runAction(destination.sessionId === undefined ? "openWorkspaceFailed" : "openFailed",
+      () => context.navigate({ machineId: context.machine.id, ...destination }));
+  }
+
+  private async openWorkspace(target: PluginWorkspaceSelection): Promise<void> {
+    // Selecting a workspace from its row must not also operate its disclosure.
+    const opening = { ...target };
+    this.openingWorkspace = opening;
+    try {
+      await this.open({ ...target, view: "navigation" });
+      await this.updateComplete;
+    } finally {
+      if (this.openingWorkspace === opening) this.openingWorkspace = undefined;
     }
   }
 
@@ -89,7 +108,7 @@ export class ProjectTree extends LitElement {
             ${treeIcon("refresh")}
           </button>
         </header>
-        ${this.openError === undefined ? nothing : html`<p class="notice error" role="alert">${text.t("openFailed", { error: this.openError })}</p>`}
+        ${this.actionError === undefined ? nothing : html`<p class="notice error" role="alert">${text.t(this.actionError.key, { error: this.actionError.error })}</p>`}
         ${result === undefined ? nothing : html`<div class="notice" role="status">
           ${result.updated === 0 ? nothing : text.t(result.archived ? "restored" : "archived", { count: result.updated })}
           ${result.firstError === undefined ? nothing : html`<div class="error">${text.t("failed", { count: result.failed, error: result.firstError })}</div>`}
@@ -130,18 +149,28 @@ export class ProjectTree extends LitElement {
     const saving = batch?.saving === true;
     const active = this.context?.selection.selectedWorkspace?.id === workspace.id && this.context.selection.selectedProject?.id === workspace.projectId;
     const sessions = this.context?.sessions;
+    const startSession = this.context?.startSession;
+    const disclosureLabel = text.t(branch.expanded ? "hideWorkspaceSessions" : "showWorkspaceSessions", { workspace: workspace.label });
+    const startLabel = text.t("startSession", { workspace: workspace.label });
     const archiveLabel = text.t("archivedSessions");
     const selectLabel = text.t("selectSessions");
     const canSelect = branch.sessions.rows?.some((session) => canUpdate(session, branch.archived)) === true;
     return html`<li>
       <div class="row-line" ?data-active-workspace=${active}>
-        <button type="button" class="ui-button tree-row workspace" title=${workspace.path} aria-expanded=${String(branch.expanded)}
-          ?disabled=${saving} @click=${() => {
+        <button type="button" class="ui-button ui-button--icon tool" title=${disclosureLabel} aria-label=${disclosureLabel}
+          aria-expanded=${String(branch.expanded)} ?disabled=${saving} @click=${() => {
             branch.expanded = !branch.expanded;
             if (branch.expanded) void branch.sessions.load();
             else if (batch !== undefined) tree.selection = undefined;
             this.requestUpdate();
-          }}><span class="chevron" aria-hidden="true"></span>${treeIcon("workspace")}<span class="row-name">${workspace.label}</span></button>
+          }}><span class="chevron" aria-hidden="true"></span></button>
+        <button type="button" class="ui-button tree-row workspace" title=${workspace.path} aria-current=${active ? "true" : nothing}
+          @click=${() => { void this.openWorkspace(branch.target); }}>
+          ${treeIcon("workspace")}<span class="row-name">${workspace.label}</span>
+        </button>
+        ${startSession === undefined ? nothing : html`
+          <button type="button" class="ui-button ui-button--icon tool" title=${startLabel} aria-label=${startLabel}
+            @click=${() => { void this.runAction("startFailed", () => startSession(branch.target)); }}>${treeIcon("plus")}</button>`}
         ${branch.expanded ? html`<div class="workspace-actions" role="group" aria-label=${text.t("workspaceActions", { workspace: workspace.label })}>
           <button type="button" class="ui-button ui-button--icon tool archive-toggle" title=${archiveLabel} aria-label=${archiveLabel}
             aria-pressed=${String(branch.archived)} ?disabled=${batch !== undefined} @click=${() => {
@@ -233,7 +262,7 @@ export class ProjectTree extends LitElement {
     .tree-row.ui-button:hover, .tool.ui-button:hover { background: var(--pi-surface-hover); }
     .tree-row > svg { color: var(--pi-muted); }
     .project { font-weight: 650; }
-    .workspace { font-weight: 550; }
+    .tree-row.workspace { font-weight: 550; padding-inline-start: 0; }
     .row-name { flex: 1; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     .row-line[data-active-workspace] .workspace > svg { color: var(--pi-accent); }
     .row-line[data-current] { background: var(--pi-selection-bg); border-inline-start: 2px solid var(--pi-accent); }
@@ -242,7 +271,7 @@ export class ProjectTree extends LitElement {
     .row-status { color: var(--pi-muted); flex: none; }
     .running { color: var(--pi-accent); }
     .workspace-actions { display: flex; flex: none; align-items: stretch; }
-    .tool.ui-button { min-inline-size: 40px; min-block-size: 40px; border: 0; border-radius: 0; background: transparent; color: var(--pi-muted); }
+    .tool.ui-button { flex: none; min-inline-size: 40px; min-block-size: 40px; border: 0; border-radius: 0; background: transparent; color: var(--pi-muted); }
     .tool.ui-button[aria-pressed="true"] { background: var(--pi-selection-bg); color: var(--pi-accent); }
     .workspace-tools.ui-toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 8px; background: var(--pi-surface); }
     .selection-count { margin-inline-end: auto; font-size: .875em; font-variant-numeric: tabular-nums; align-self: center; }

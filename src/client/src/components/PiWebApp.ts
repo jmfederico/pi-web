@@ -69,7 +69,7 @@ import { pluginStyles, PluginStyleRuntime, stylesheetIntegrationCapability } fro
 import { addThemeStylesheets } from "../plugins/styleSources";
 import { loadExternalPlugins, type ExternalPluginLoadResult } from "../plugins/external";
 import { publicPluginSelection, publicPluginSession } from "../plugins/publicContext";
-import type { DisplayedMessageActionAvailabilityContext, MachineLifecycle, RestartRequest, RestartResult, RestartServices, MessageActionAvailabilityContext, MessageActionContext, MessageActionResult } from "../../../plugin-api";
+import type { DisplayedMessageActionAvailabilityContext, MachineLifecycle, RestartRequest, RestartResult, RestartServices, MessageActionAvailabilityContext, MessageActionContext, MessageActionResult, PluginWorkspaceSelection } from "../../../plugin-api";
 import { messageActionMessage } from "../plugins/messageActions";
 import { createPluginProjects } from "../plugins/projects";
 import { REQUIRED_TERMINAL_PLUGIN_ID, type TerminalPluginMode } from "../../../shared/requiredTerminalPlugin";
@@ -2568,6 +2568,7 @@ export class PiWebApp extends LitElement {
       machine: selection.selectedMachine ?? { id: machineId, name: "Local", kind: "local" },
       selection,
       navigate: (destination, options) => isCurrent() ? this.navigate(destination, options, machineId) : Promise.resolve(),
+      startSession: (target) => this.startSessionFromSidebar(machineId, target, isCurrent),
       requestRender: () => { if (isCurrent()) this.requestUpdate(); },
     };
     let rendered = active;
@@ -2729,6 +2730,24 @@ export class PiWebApp extends LitElement {
 
     this.navigationSections.advanceAfterSelection("sessions");
     this.startSessionAndOpenChat(isCurrentSelection);
+  }
+
+  private async startSessionFromSidebar(machineId: string, target: PluginWorkspaceSelection, panelIsCurrent: () => boolean): Promise<void> {
+    if (!panelIsCurrent()) return;
+    const seq = ++this.navigationSelectionSeq;
+    const isCurrent = () => seq === this.navigationSelectionSeq && panelIsCurrent();
+    const identity = { machineId, projectId: target.projectId, workspaceId: target.workspaceId };
+    const workspaceIsSelected = () => this.state.selectedWorkspace?.projectId === identity.projectId
+      && this.state.selectedWorkspace.id === identity.workspaceId;
+    const route = readRoute();
+    if (!workspaceIsSelected() || !routeMatchesWorkspaceIdentity(route, identity) || this.routeRestoreInProgress) {
+      const restored = await this.commitAndRestoreNavigation({
+        ...identity, sessionId: undefined, tool: undefined, view: "navigation", surface: {},
+      });
+      if (!restored) return;
+    }
+    if (!isCurrent() || !workspaceIsSelected() || !routeMatchesWorkspaceIdentity(readRoute(), identity)) return;
+    this.startSessionAndOpenChat(isCurrent);
   }
 
   private startSessionAndOpenChat(shouldComplete: () => boolean = () => true): void {

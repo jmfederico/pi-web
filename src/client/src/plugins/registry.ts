@@ -714,9 +714,10 @@ export class PluginRegistry {
         ...(panel.icon === undefined ? {} : { icon: panel.icon }),
         ...(machineId === undefined ? {} : { machineId }),
         ...(sourcePluginId === undefined ? {} : { sourcePluginId }),
-        render: ({ machine, selection, navigate, requestRender }) => {
-          if (lifetimeSignal.aborted || !this.isContributionActive(runtimePluginId, machineId, machine.id, sourcePluginId)) return undefined;
-          return render.call(panel, { machine, selection, navigate, requestRender, ...createDiscoveryContext(registration, binding, machine.id, lifetimeSignal) });
+        render: (context) => {
+          const { id: selectedMachineId } = context.machine;
+          if (lifetimeSignal.aborted || !this.isContributionActive(runtimePluginId, machineId, selectedMachineId, sourcePluginId)) return undefined;
+          return render.call(panel, { ...context, ...createDiscoveryContext(registration, binding, selectedMachineId, lifetimeSignal) });
         },
       }));
     });

@@ -134,6 +134,67 @@ for (const layout of ["desktop", "mobile"]) {
   });
 }
 
+test("Project Tree separates workspace selection and disclosure and starts work in a collapsed empty workspace", async ({ page, hasTouch }) => {
+  await page.setViewportSize(hasTouch ? { width: 360, height: 660 } : { width: 1280, height: 820 });
+  const prefix = "/api/machines/local";
+  const cwd = "/fixture/alpha";
+  const created = {
+    id: "started", name: "Started from the tree", cwd, path: `${cwd}/started.jsonl`,
+    created: timestamp, modified: timestamp, messageCount: 0, firstMessage: "", pinned: false,
+  };
+  let started = false;
+  await serveFixture(page, () => true, {
+    module: "project-tree-plugin.js",
+    async api(route, path) {
+      const catalog = `${prefix}/plugin-catalog`;
+      let json: unknown;
+      if (path === `${catalog}/projects`) json = projects;
+      else if (path.startsWith(`${catalog}/projects/`) && path.endsWith("/workspaces")) {
+        json = workspaces.filter(({ projectId }) => path === `${catalog}/projects/${projectId}/workspaces`);
+      } else if (path.startsWith(`${catalog}/projects/`) && path.endsWith("/sessions")) json = [];
+      else if (path === `${prefix}/sessions` && route.request().method() === "POST") {
+        expect(route.request().postDataJSON()).toMatchObject({ cwd, startupToken: expect.stringMatching(/^creating:/) });
+        started = true;
+        json = created;
+      } else if (path === `${prefix}/sessions` && started && new URL(route.request().url()).searchParams.get("cwd") === cwd) json = [created];
+      else if (path === `${prefix}/sessions/started/messages`) json = { messages: [], start: 0, total: 0 };
+      else if (path === `${prefix}/sessions/started/notifications`) json = {
+        daemonInstanceId: "fixture", catalogRevision: 0,
+        summary: { sessionId: created.id, cwd, inboxRevision: 0, retainedCount: 0, discardedCount: 0 },
+        notifications: [], dismissThrough: { order: 0, overflowWatermark: 0 },
+      };
+      else return false;
+      await route.fulfill({ json });
+      return true;
+    },
+  });
+  await page.routeWebSocket("**/api/machines/local/sessions/started/events", () => undefined);
+
+  await page.goto("/primary-sidebar.html?project=alpha&workspace=main-alpha&view=navigation");
+  await page.getByRole("button", { name: "Project Tree" }).click();
+  const tree = page.getByRole("navigation", { name: "Project Tree" });
+  await tree.getByRole("button", { name: "Hide sessions for alpha workspace" }).click();
+  await tree.getByRole("button", { name: "Beta", exact: true }).click();
+  const beta = tree.getByRole("button", { name: "beta workspace", exact: true });
+  if (hasTouch) await beta.tap();
+  else await beta.press("Enter");
+  await expect(beta).toHaveAttribute("aria-current", "true");
+  await expect(page).toHaveURL(/workspace=main-beta/);
+  const show = tree.getByRole("button", { name: "Show sessions for beta workspace" });
+  await expect(show).toHaveAttribute("aria-expanded", "false");
+  const workspaceUrl = page.url();
+  await show.press("Enter");
+  await expect(tree.getByText("No current sessions.")).toBeVisible();
+  await expect(page).toHaveURL(workspaceUrl);
+  await expect(tree.getByRole("button", { name: "Hide sessions for beta workspace" })).toBeFocused();
+  const start = tree.getByRole("button", { name: "Start a session in alpha workspace" });
+  if (hasTouch) await start.tap();
+  else await start.press("Enter");
+  await expect(page).toHaveURL((url) => url.searchParams.get("workspace") === "main-alpha"
+    && url.searchParams.get("session") === created.id && url.searchParams.get("view") === "chat");
+  expect(started).toBe(true);
+});
+
 test("Project Tree reveals the linked session and manages only checked rows in one workspace", async ({ page, hasTouch }) => {
   await page.setViewportSize(hasTouch ? { width: 390, height: 660 } : { width: 1280, height: 820 });
   const prefix = "/api/machines/local";

@@ -85,7 +85,7 @@ Older hosts may omit application tabs or maintenance commands; update PI WEB to 
 
 ### Primary sidebar panels
 
-Choose the **Project Tree** icon at the bottom of the sidebar to browse projects, workspaces, and sessions together. Expand a workspace to reveal **Archived sessions** and **Select sessions** on its row. Use **Clean Up Sessions** in the Actions palette for rule-based cleanup. To choose a workspace without opening a session, or to see third-party session indicators, switch back to **Standard**.
+Choose the **Project Tree** icon at the bottom of the sidebar to browse projects, workspaces, and sessions together. Select a workspace by its name, use the chevron to show or hide its sessions, or use the plus button to start a session there. Expand a workspace to reveal **Archived sessions** and **Select sessions** on its row. Use **Clean Up Sessions** in the Actions palette for rule-based cleanup. Switch back to **Standard** to see third-party session indicators.
 
 Use `activate().contributions.sidebarPanels` in a browser v5 plugin to add a selectable body to the primary sidebar, shown in the **Navigation** view on mobile. The host shows one body at a time and owns the icon switcher at the bottom. When the preferred panel is unavailable, the host shows **Standard** without forgetting the preference.
 
@@ -115,7 +115,9 @@ Each panel has a stable local `id`, a `title` used for the tooltip and accessibl
 
 Switching panels changes a browser preference, not the current selection, URL, or history. To open a workspace, session, or other destination from a panel, call `context.navigate()` from an event handler using the [normal host destination fields](#panel-and-tab-navigation). Do not use a sidebar panel ID as `view` or `tool`. A shared link to a standard destination opens independently of the sender's sidebar plugin.
 
-Older hosts ignore this placement. Update PI WEB before relying on it; browser API v5 alone does not establish support.
+Use `context.startSession?.({ projectId, workspaceId })` from an event handler to start a new session on the panel’s machine and open Chat. This uses the same pending session and startup feedback as Standard. The promise resolves after dispatch, not after session creation. The host skips dispatch if the request has been superseded while resolving the workspace.
+
+Older hosts ignore this placement or omit `startSession`. Feature-detect the method before offering a start control; browser API v5 alone does not establish support.
 
 ### Dismiss a completed workspace command
 

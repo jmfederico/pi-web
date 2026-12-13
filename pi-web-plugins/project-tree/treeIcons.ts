@@ -5,6 +5,7 @@ const paths = {
   project: svg`<rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 6V4h8v2M4 10h16"/>`,
   workspace: svg`<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>`,
   session: svg`<path d="M20 14a2 2 0 0 1-2 2h-7l-4 3v-3H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/>`,
+  plus: svg`<path d="M12 5v14M5 12h14"/>`,
   archive: svg`<rect x="3" y="4.5" width="18" height="4" rx="1"/><path d="M5 8.5v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-10m-9 4h4"/>`,
   select: svg`<rect x="4.5" y="4.5" width="15" height="15" rx="2"/><path d="m8 12 2.5 2.5L16 9"/>`,
   refresh: svg`<path d="M19.5 11a7.5 7.5 0 1 0-2.2 6.3M19.5 6v5h-5"/>`,
