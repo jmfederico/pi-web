@@ -392,7 +392,6 @@ function createGitActions(panelId: string, controller: GitUiController): PluginA
     {
       id: "view.git",
       get title() { return controller.messages.t("goToGit"); },
-      shortcut: "mod+3",
       shortcutAliases: ["core:view.git"],
       get group() { return controller.messages.t("navigation"); },
       enabled: hasGitWorkspace,
@@ -401,7 +400,6 @@ function createGitActions(panelId: string, controller: GitUiController): PluginA
     {
       id: "workspace.refresh-git",
       get title() { return controller.messages.t("refreshGit"); },
-      shortcut: "mod+shift+g",
       shortcutAliases: ["core:workspace.refresh-git"],
       get group() { return controller.messages.t("workspace"); },
       enabled: hasGitWorkspace,

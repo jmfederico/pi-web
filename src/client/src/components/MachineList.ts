@@ -131,7 +131,7 @@ export class MachineList extends LitElement implements KeyboardNavigableSection 
     if (!this.collapsible) return html`<span>${messages.t("machines")}</span>`;
     const selectedSummary = this.selected?.name ?? messages.t("noSelection");
     const selectedTitle = this.selected?.baseUrl ?? selectedSummary;
-    return html`<button class="ui-button ui-toolbar-title section-toggle" aria-expanded=${String(!this.collapsed)} @click=${() => { this.onToggleCollapsed?.(); }}><span class="section-title"><span class="section-name">${this.collapsed ? "▸" : "▾"} ${messages.t("machines")}</span>${this.collapsed ? html`<small class="section-selected" title=${selectedTitle}>${selectedSummary}</small>` : null}</span><small class="section-count">${localization.number(this.machines.length)}</small></button>`;
+    return html`<button class="ui-button ui-toolbar-title section-toggle" aria-expanded=${String(!this.collapsed)} @click=${() => { this.onToggleCollapsed?.(); }}><shortcut-hint action="app.navigation.focus-machines"></shortcut-hint><span class="section-title"><span class="section-name">${this.collapsed ? "▸" : "▾"} ${messages.t("machines")}</span>${this.collapsed ? html`<small class="section-selected" title=${selectedTitle}>${selectedSummary}</small>` : null}</span><small class="section-count">${localization.number(this.machines.length)}</small></button>`;
   }
 
   private toggleMenu(machineId: string): void {

@@ -327,7 +327,7 @@ pi_web_docker_write_container_env_template() {
 #
 # The values PI WEB sets for a container stay authoritative, so HOME,
 # XDG_CONFIG_HOME, PI_WEB_DATA_DIR, PI_WEB_SESSIOND_SOCKET, PI_CODING_AGENT_DIR,
-# PI_WEB_MAX_UPLOAD_BYTES, HOSTEXEC_MODE, HOSTEXEC_IMAGE, the PI_WEB_DOCKER_*
+# HOSTEXEC_MODE, HOSTEXEC_IMAGE, the PI_WEB_DOCKER_*
 # keys, and the web server's PI_WEB_HOST and PI_WEB_PORT keep their generated
 # values. Change those through installer flags, .env, or
 # .pi-web/docker-compose-dev.local.env instead.

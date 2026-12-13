@@ -4,7 +4,8 @@ import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
 import type { SessionActivity, SessionInfo, SessionStatus } from "../api";
 import { isCachedNewSessionInfo } from "../cachedNewSessions";
-import { shortSessionId } from "../sessionLabels";
+import { sessionLabel } from "../sessionLabels";
+import { unarchivedDescendantCounts } from "../sessionDescendants";
 import type { SessionLabelItem } from "../plugins/types";
 import { renderSessionLabelItems } from "./sessionLabel";
 import { sessionLabelStyles } from "../theme/base/sessionLabelStyles";
@@ -13,6 +14,8 @@ import { normalizeSessionPath } from "../sessionPaths";
 import { isSessionActive } from "../../../shared/activity";
 import { CORE_STATUS_FLAGS, type StatusFlags } from "../../../shared/machineStatus";
 import { renderCopyIdAction } from "./copyIdAction";
+import { copyDetailLabels, sessionLinkCopyTarget } from "../navigationCopy";
+import { isCreatingSessionId } from "../route";
 import { DetailCopyController } from "./detailCopy";
 import { createActionMenuController } from "./actionMenu";
 import { interventionRequiredLabel, renderActionActivityIndicator, type ActivityIndicatorKind } from "./activityBadge";
@@ -29,11 +32,6 @@ export const sessionNavigationMessages = localization.registerMessages("core.ses
 
 function sessionMenuId(sessionId: string): string {
   return `session-menu-${encodeURIComponent(sessionId)}`;
-}
-
-function sessionLabel(session: SessionInfo): string {
-  if (session.name !== undefined && session.name !== "") return session.name;
-  return session.firstMessage !== "" ? session.firstMessage : shortSessionId(session.id);
 }
 
 export interface SessionRow {
@@ -158,7 +156,6 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
     archivedSessions: SessionInfo[];
     currentAgentGroups: AgentSessionGroups;
     archivedAgentGroups: AgentSessionGroups;
-    descendantCounts?: Map<string, number>;
   };
 
   private sessionTree() {
@@ -344,8 +341,7 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
     const tree = this.sessionTree();
     const { currentRows, archivedRows, currentAgentOffsets, archivedAgentOffsets, pinnedRowCount, pinnedGroupIds } = this.visibleSessionTree();
     // The collapsed heading still needs tree counts, but never descendant actions.
-    if (!this.collapsed) tree.descendantCounts ??= unarchivedDescendantCounts(this.sessions);
-    const descendantCounts = tree.descendantCounts;
+    const descendantCounts = this.collapsed ? undefined : unarchivedDescendantCounts(this.sessions);
     const unreadCount = unreadSessionCount(tree.currentSelectableSessions, this.unreadSessionIds);
     const needsAgentAttention = !this.collapsed && currentRows.some(({ session }) =>
       tree.currentAgentGroups.countByParentId.has(session.id) && !this.expandedAgentParents.has(session.id));
@@ -397,7 +393,7 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
     const selectedTitle = this.selected?.path ?? selectedSummary;
     return html`
       <h2 class="ui-toolbar">
-        <button class="ui-button ui-toolbar-title section-toggle ui-nav-section-toggle" aria-expanded=${String(!this.collapsed)} @click=${() => { this.onToggleCollapsed?.(); }}><span class="section-title"><span class="section-name">${this.collapsed ? "▸" : "▾"} ${sessionNavigationMessages.t("sessions")}</span>${this.collapsed ? html`<small class="section-selected" dir="auto" title=${selectedTitle}>${selectedSummary}</small>` : null}</span></button>
+        <button class="ui-button ui-toolbar-title section-toggle ui-nav-section-toggle" aria-expanded=${String(!this.collapsed)} @click=${() => { this.onToggleCollapsed?.(); }}><shortcut-hint action="app.navigation.focus-sessions"></shortcut-hint><span class="section-title"><span class="section-name">${this.collapsed ? "▸" : "▾"} ${sessionNavigationMessages.t("sessions")}</span>${this.collapsed ? html`<small class="section-selected" dir="auto" title=${selectedTitle}>${selectedSummary}</small>` : null}</span></button>
         <span class="ui-toolbar-group">
           ${this.renderUnreadCount(unreadCount)}
           ${this.renderCurrentSelectionButton(currentSessions)}
@@ -422,12 +418,12 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
   }
 
   private renderCleanupButton() {
-    return html`<button class="ui-button cleanup-entry" title=${sessionNavigationMessages.t("cleanupPreview")} @click=${(event: MouseEvent) => { event.stopPropagation(); this.onCleanup?.(); }}>${sessionNavigationMessages.t("cleanup")}</button>`;
+    return html`<button class="ui-button cleanup-entry" title=${sessionNavigationMessages.t("cleanupPreview")} @click=${(event: MouseEvent) => { event.stopPropagation(); this.onCleanup?.(); }}>${sessionNavigationMessages.t("cleanup")}<shortcut-hint action="app.sessions.cleanup"></shortcut-hint></button>`;
   }
 
   private renderStartButton() {
     const title = this.startingCount > 0 ? sessionNavigationMessages.t("startAnother") : sessionNavigationMessages.t("start");
-    return html`<button class="ui-button ui-button--icon start-session-button" title=${title} aria-label=${title} ?disabled=${!this.canStart} @click=${(event: MouseEvent) => { event.stopPropagation(); this.onStart?.(); }}>+</button>`;
+    return html`<button class="ui-button ui-button--icon start-session-button" title=${title} aria-label=${title} ?disabled=${!this.canStart} @click=${(event: MouseEvent) => { event.stopPropagation(); this.onStart?.(); }}>+<shortcut-hint action="core:session.start"></shortcut-hint></button>`;
   }
 
   private renderStartingSession() {
@@ -592,6 +588,7 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
     const isWorking = sessionRowIsWorking(session, status, this.activities[session.id], this.sessionFlags);
     const canDeleteTransient = isTransientNewSessionInfo(session, status);
     const descendantCount = descendantCounts?.get(session.id) ?? 0;
+    const linkCopy = sessionLinkCopyTarget(session, this.machineId, status);
     // Keep the panel beside the row scroller; the shared popup uses the top layer.
     return html`
       <div popover="auto" class="action-menu-panel ui-menu ui-menu--grouped ui-nav-row-menu ui-popup-panel" data-ui-context="session-actions" id=${sessionMenuId(session.id)}
@@ -612,15 +609,18 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
                 ${this.unreadSessionIds.has(session.id) ? html`<button class="ui-button ui-menu-item" title=${sessionNavigationMessages.t("markReadTitle")} @click=${() => { this.openMenuSessionId = undefined; this.onMarkRead?.(session); }}>${sessionNavigationMessages.t("markAsRead")}</button>` : session.agentSubsession !== true ? html`<button class="ui-button ui-menu-item" title=${sessionNavigationMessages.t("markUnreadTitle")} @click=${() => { this.openMenuSessionId = undefined; this.onMarkUnread?.(session); }}>${sessionNavigationMessages.t("markAsUnread")}</button>` : null}
                 ${canArchive ? html`
                   <button class="ui-button ui-menu-item" title=${sessionNavigationMessages.t("archiveTitle")} @click=${() => { this.openMenuSessionId = undefined; this.onArchive?.(session); }}>${sessionNavigationMessages.t("archive")}</button>
-                  ${descendantCount > 0 ? html`<button class="ui-button ui-menu-item" title=${sessionNavigationMessages.t("archiveDescendantsTitle")} @click=${() => { this.openMenuSessionId = undefined; this.confirmArchiveWithDescendants(session, descendantCount); }}>${sessionNavigationMessages.t("archiveDescendants", { count: descendantCount })}</button>` : null}
+                  ${descendantCount > 0 ? html`<button class="ui-button ui-menu-item" title=${sessionNavigationMessages.t("archiveDescendantsTitle")} @click=${() => { this.openMenuSessionId = undefined; this.onArchiveWithDescendants?.(session); }}>${sessionNavigationMessages.t("archiveDescendants", { count: descendantCount })}</button>` : null}
                 ` : null}
                 ${session.parentSessionPath !== undefined ? html`<button class="ui-button ui-menu-item" title=${sessionNavigationMessages.t("detach")} @click=${() => { this.openMenuSessionId = undefined; this.onDetachParent?.(session); }}>${sessionNavigationMessages.t("detach")}</button>` : null}
                 ${canArchive ? html`<button class="ui-button ui-menu-item" title=${isWorking ? sessionNavigationMessages.t("stopBeforeReload") : sessionNavigationMessages.t("reloadTitle")} ?disabled=${isWorking} @click=${() => { this.openMenuSessionId = undefined; this.onReload?.(session); }}>${sessionNavigationMessages.t("reload")}</button>` : null}
               `}
         </div>
-        <div class="ui-menu-group" data-menu-group="details">
-          ${renderCopyIdAction("session", session.id, this.detailCopy)}
-        </div>
+        ${isCreatingSessionId(session.id) ? null : html`
+          <div class="ui-menu-group" data-menu-group="details">
+            ${linkCopy === undefined ? null : this.detailCopy.render(linkCopy, copyDetailLabels.t("sessionLink"), "menu-item")}
+            ${renderCopyIdAction("session", session.id, this.detailCopy)}
+          </div>
+        `}
       </div>
     `;
   }
@@ -686,10 +686,6 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
       return;
     }
     this.onSelect?.(session);
-  }
-
-  private confirmArchiveWithDescendants(session: SessionInfo, descendantCount: number): void {
-    if (confirm(sessionNavigationMessages.t("confirmArchive", { label: sessionLabel(session), count: descendantCount }))) this.onArchiveWithDescendants?.(session);
   }
 
   private confirmDeleteArchived(session: SessionInfo): void {
@@ -994,33 +990,6 @@ function sessionSelectionScope(session: SessionInfo): SessionSelectionScope {
 function removeSessionIds(sessionIds: ReadonlySet<string>, removedIds: readonly string[]): ReadonlySet<string> {
   const removed = new Set(removedIds);
   return new Set([...sessionIds].filter((sessionId) => !removed.has(sessionId)));
-}
-
-function unarchivedDescendantCounts(sessions: SessionInfo[]): Map<string, number> {
-  const childrenByParentPath = new Map<string, SessionInfo[]>();
-  for (const session of sessions) {
-    if (session.parentSessionPath === undefined) continue;
-    const parentKey = normalizeSessionPath(session.parentSessionPath);
-    const children = childrenByParentPath.get(parentKey) ?? [];
-    children.push(session);
-    childrenByParentPath.set(parentKey, children);
-  }
-
-  const countFor = (session: SessionInfo, seenPaths: Set<string>): number => {
-    const sessionKey = normalizeSessionPath(session.path);
-    if (seenPaths.has(sessionKey)) return 0;
-    const nextSeenPaths = new Set(seenPaths);
-    nextSeenPaths.add(sessionKey);
-    let count = 0;
-    for (const child of childrenByParentPath.get(sessionKey) ?? []) {
-      if (nextSeenPaths.has(normalizeSessionPath(child.path))) continue;
-      if (child.archived !== true) count += 1;
-      count += countFor(child, nextSeenPaths);
-    }
-    return count;
-  };
-
-  return new Map(sessions.map((session) => [session.id, countFor(session, new Set())]));
 }
 
 /**

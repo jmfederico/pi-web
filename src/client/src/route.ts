@@ -1,3 +1,4 @@
+import { resolveAppUrl } from "./appUrl";
 import type { QualifiedContributionId } from "./plugins/types";
 import { normalizeContributionQueryRecord, replaceContributionQueryParams, type ContributionQuerySnapshot } from "./namespacedQueryArgs";
 
@@ -37,6 +38,11 @@ export type WorkspacePanelRouteResolver = (value: string) => QualifiedContributi
 /** Browser-owned creation identity, never a backend session ID or a create command. */
 export function isCreatingSessionId(sessionId: string | undefined): sessionId is `creating:${string}` {
   return sessionId?.startsWith("creating:") === true;
+}
+
+/** Let the originating machine resolve the session's workspace when opened. */
+export function sessionLinkUrl(machineId: string, sessionId: string): string {
+  return resolveAppUrl(`?${new URLSearchParams({ machine: machineId, session: sessionId, view: "chat" })}`);
 }
 
 export function readRoute(): ParsedAppRoute {

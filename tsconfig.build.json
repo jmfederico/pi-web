@@ -7,6 +7,11 @@
     "declaration": false,
     "sourceMap": true
   },
-  "include": ["src/cli.ts", "src/runtimePreflight.ts", "src/server/**/*.ts"],
-  "exclude": ["src/**/*.test.ts", "src/**/*.testSupport.ts"]
+  // Include the whole runtime tree, not only CLI and server entrypoints.
+  // The dev image builds this package from a directory under node_modules.
+  // TypeScript then treats imported files as package internals and emits
+  // only root files, so an entrypoint-only include omits modules such as
+  // config.js and the built CLI cannot start.
+  "include": ["src/**/*.ts"],
+  "exclude": ["src/client/**", "src/**/*.test.ts", "src/**/*.testSupport.ts"]
 }

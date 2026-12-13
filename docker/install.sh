@@ -442,7 +442,6 @@ pi_web_git_version=$(value_from_env_or_existing_or_default PI_WEB_GIT_VERSION ""
 pi_web_image=$(value_from_env_or_existing_or_default PI_WEB_IMAGE pi-web:local)
 compose_project_name=$(value_from_env_or_existing_or_default COMPOSE_PROJECT_NAME pi-web)
 hostexec_image=$(value_from_env_or_existing_or_default HOSTEXEC_IMAGE alpine:3.22)
-pi_web_max_upload_bytes=$(value_from_env_or_existing_or_default PI_WEB_MAX_UPLOAD_BYTES 67108864)
 pi_web_extra_host_paths=$(value_from_env_or_existing_or_default PI_WEB_DOCKER_EXTRA_HOST_PATHS "")
 
 require_non_empty PI_WEB_UID "$pi_web_uid"
@@ -464,7 +463,6 @@ require_non_empty PI_WEB_MISE_VERSION "$pi_web_mise_version"
 require_non_empty PI_WEB_IMAGE "$pi_web_image"
 require_non_empty COMPOSE_PROJECT_NAME "$compose_project_name"
 require_non_empty HOSTEXEC_IMAGE "$hostexec_image"
-require_non_empty PI_WEB_MAX_UPLOAD_BYTES "$pi_web_max_upload_bytes"
 
 pi_web_extra_apt_packages_env=$(dotenv_quote "$pi_web_extra_apt_packages")
 pi_web_extra_host_paths_env=$(dotenv_quote "$pi_web_extra_host_paths")
@@ -514,11 +512,10 @@ PI_WEB_DOCKER_CLI_VERSION=$pi_web_docker_cli_version
 PI_WEB_MISE_VERSION=$pi_web_mise_version
 PI_WEB_GIT_VERSION=$pi_web_git_version
 
-# Runtime image names, Compose project, and limits.
+# Runtime image names and Compose project.
 PI_WEB_IMAGE=$pi_web_image
 COMPOSE_PROJECT_NAME=$compose_project_name
 HOSTEXEC_IMAGE=$hostexec_image
-PI_WEB_MAX_UPLOAD_BYTES=$pi_web_max_upload_bytes
 EOF
 mv "$temp_env" "$env_file"
 

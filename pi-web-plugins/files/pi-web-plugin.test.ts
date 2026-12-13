@@ -95,8 +95,8 @@ describe("Files plugin activation", () => {
       invalidationResources: ["workspace.files"],
     });
     expect(actions.map((action) => ({ id: action.id, shortcut: action.shortcut, aliases: action.shortcutAliases }))).toEqual([
-      { id: "view.files", shortcut: "mod+2", aliases: ["core:view.files"] },
-      { id: "workspace.refresh-files", shortcut: "mod+shift+f", aliases: ["core:workspace.refresh-files"] },
+      { id: "view.files", shortcut: undefined, aliases: ["core:view.files"] },
+      { id: "workspace.refresh-files", shortcut: undefined, aliases: ["core:workspace.refresh-files"] },
     ]);
     expect(customElements.get(FILES_PANEL_ELEMENT)).toBeDefined();
     expect(customElements.get(FILES_VIEWER_ELEMENT)).toBeDefined();

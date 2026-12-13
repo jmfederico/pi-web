@@ -25,7 +25,6 @@ x-pi-web-dev-environment: &pi-web-dev-environment
   PI_WEB_UID: ${PI_WEB_UID:-1000}
   PI_WEB_GID: ${PI_WEB_GID:-1000}
   DOCKER_GID: ${DOCKER_GID:-0}
-  PI_WEB_MAX_UPLOAD_BYTES: ${PI_WEB_MAX_UPLOAD_BYTES:-67108864}
   PI_WEB_DOCKER_RUNTIME: "1"
   PI_WEB_DOCKER_MODE: dev
   PI_WEB_DOCKER_DEV_REPO_ROOT: ${PI_WEB_DOCKER_DEV_REPO_ROOT:?set by docker/pi-web-docker --dev}

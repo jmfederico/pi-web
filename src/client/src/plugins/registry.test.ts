@@ -132,6 +132,8 @@ function createContext(statePatch: Partial<AppState> = {}) {
     deleteWorkspace: vi.fn(() => { calls.push("deleteWorkspace"); }),
     startSession: vi.fn(() => { calls.push("startSession"); }),
     archiveSession: vi.fn(() => { calls.push("archiveSession"); }),
+    archiveSessionWithDescendants: vi.fn(),
+    restoreSession: vi.fn(),
     reloadSession: vi.fn(() => { calls.push("reloadSession"); }),
     deleteCachedNewSession: vi.fn(() => { calls.push("deleteCachedNewSession"); }),
     stopActiveWork: vi.fn(() => { calls.push("stopActiveWork"); }),
@@ -1568,6 +1570,8 @@ describe("PluginRegistry", () => {
 
     expect(shortcuts).toEqual(expect.arrayContaining([
       ["core:actions.show", "mod+k"],
+      ["core:prompt.focus", "w c"],
+      ["core:settings.open", "w ,"],
       ["core:session.stop", "mod+."],
     ]));
     expect(new Set(shortcuts.map(([, shortcut]) => shortcut)).size).toBe(shortcuts.length);

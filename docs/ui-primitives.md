@@ -71,6 +71,12 @@ A popup may open only within the active modal's composed subtree, or in the ordi
 
 Local sticky headers, shadows, and decorations can still use small stacking values inside their owner. They must not determine popup or modal precedence. Native plugin dialogs participate in the same modality boundary without importing private host modules.
 
+## Shortcut hints
+
+Place `<shortcut-hint action="core:actions.show"></shortcut-hint>` inside the control that owns the action. Supply its registered action ID, not a key or translated label. The app shell provides resolved badges across shadow roots while the leader is pending. Disabled, unbound and shadowed actions get no badge. The element is decorative and does not replace the control’s accessible name. Shared `.ui-button` styles anchor it automatically; other controls need a positioned parent, such as `position: relative`.
+
+`<shortcut-hints .hints=${hints}>` displays a pending sequence without taking focus. Pass a `ShortcutHints` object with a `prefix` and `choices` containing each localized `title` and remaining `shortcut`, or `undefined` to clear it. Supply resolved, enabled choices from `KeyboardShortcutDispatcher` for app shortcuts. The component only formats and presents these inputs; callers own key handling and dismissal.
+
 ## Sidebar list surfaces
 
 `listStyles` provides `.list-status` for muted, padded loading feedback inside a list body. Use `role="status"` for announcements and `aria-busy` on the loading body.

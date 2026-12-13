@@ -303,10 +303,17 @@ export function requirePluginBackendChannelCloseReason(value: unknown): string {
 
 export function boundedPluginBackendChannelCloseReason(value: unknown): string {
   const input = typeof value === "string" ? value : String(value);
-  if (utf8ByteLength(input) <= PLUGIN_BACKEND_CHANNEL_CLOSE_REASON_MAX_BYTES) return input;
+  const maxBytes = PLUGIN_BACKEND_CHANNEL_CLOSE_REASON_MAX_BYTES;
+  if (utf8ByteLength(input) <= maxBytes) return input;
+  // Sum per-code-point UTF-8 sizes instead of re-measuring the growing prefix
+  // each step (O(n) instead of O(maxBytes²)). `for…of` yields whole code points,
+  // so surrogate pairs stay intact and the truncation stays byte-identical.
+  let bytes = 0;
   let output = "";
   for (const character of input) {
-    if (utf8ByteLength(`${output}${character}`) > PLUGIN_BACKEND_CHANNEL_CLOSE_REASON_MAX_BYTES) break;
+    const characterBytes = utf8ByteLength(character);
+    if (bytes + characterBytes > maxBytes) break;
+    bytes += characterBytes;
     output += character;
   }
   return output;

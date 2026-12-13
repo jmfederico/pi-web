@@ -44,6 +44,145 @@ async function expectRevealed(content: Locator, group: Locator, control: Locator
   expect(selector.x + selector.width).toBeLessThanOrEqual(viewport.x + viewport.width + 1);
 }
 
+test("the key that focuses chat cannot type into the draft before release", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await isolateRequests(page);
+  await page.goto("/settings-navigation.html?notices&chat");
+  await expect(page.locator("body")).toHaveAttribute("data-ready", "true");
+  const input = page.locator("prompt-editor .cm-content");
+  await input.click();
+  await page.keyboard.type("draft");
+  await page.keyboard.down("Escape");
+  await expect(input).not.toBeFocused();
+  await page.keyboard.down("Escape");
+  await page.keyboard.up("Escape");
+  await expect(input).not.toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(input).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(input).not.toBeFocused();
+  await page.keyboard.press("w");
+  await page.keyboard.down(".");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveText("draft");
+  await page.keyboard.down("."); // OS auto-repeat after the focus change
+  await page.keyboard.up(".");
+  await page.keyboard.press("."); // a fresh press is ordinary text
+  await expect(input).toHaveText("draft.");
+});
+
+test("palette and settings shortcuts move focus without consuming search text", async ({ page }) => {
+  await isolateRequests(page);
+  await page.goto("/settings-navigation.html?notices");
+  await expect(page.locator("body")).toHaveAttribute("data-ready", "true");
+  await page.keyboard.press("Meta+k");
+  const search = page.locator("action-palette input");
+  await expect(search).toBeFocused();
+  await page.keyboard.type("w,");
+  await expect(search).toHaveValue("w,");
+  await page.keyboard.press("Escape");
+  await expect(search).toBeHidden();
+  await page.keyboard.press("w");
+  await page.keyboard.press(",");
+  await expect(page.getByRole("dialog", { name: "PI WEB settings", exact: true })).toBeVisible();
+});
+
+test("shortcut hints stay in view without moving focus and open keyboard settings", async ({ page }) => {
+  await isolateRequests(page);
+  await page.goto("/settings-navigation.html?notices");
+  await expect(page.locator("body")).toHaveAttribute("data-ready", "true");
+  const trigger = page.locator("fixture-notices-app button:visible").first();
+  await trigger.focus();
+  await page.keyboard.press("w");
+  const choices = page.locator("shortcut-hints ul");
+  await expect(choices).toBeInViewport({ ratio: 1 });
+  await expect(choices).toContainText("Keyboard shortcuts");
+  const badge = page.locator('shortcut-hint[action="core:actions.show"] kbd:visible').first();
+  await expect(badge).toHaveText(/^(Ctrl|⌘)\+K$/);
+  await expect(badge).toBeInViewport({ ratio: 1 });
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(choices).toBeHidden();
+  await expect(badge).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press("w");
+  await page.keyboard.press("Shift+Slash");
+  const leader = page.getByRole("textbox", { name: "Leader key", exact: true });
+  await expect(leader).toHaveValue("w");
+  await expect(choices).toBeHidden();
+  await page.getByRole("button", { name: "Record shortcut for Leader key" }).click();
+  await expect(leader).toBeFocused();
+  await page.keyboard.down("g");
+  await page.keyboard.down("g");
+  await page.keyboard.up("g");
+  await expect(leader).toHaveValue("g");
+  await page.getByRole("button", { name: "Apply leader key" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-save", "pending");
+  await page.evaluate(() => window.settingsNavigationFixture.releaseSave());
+  await expect(page.locator("body")).toHaveAttribute("data-save", "complete");
+  await page.keyboard.press("Escape");
+  await expect(leader).toBeHidden();
+  await page.keyboard.press("w");
+  await expect(choices).toBeHidden();
+  await page.keyboard.press("g");
+  await expect(choices).toBeVisible();
+  await expect(badge).toHaveText(/^(Ctrl|⌘)\+K$/);
+  await page.keyboard.press(",");
+  await expect(page.locator("settings-dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+k");
+  await expect(page.locator("action-palette input")).toBeFocused();
+});
+
+test("overflowing shortcut hints scroll without cancelling navigation", async ({ page }) => {
+  await isolateRequests(page);
+  await page.setViewportSize({ width: 360, height: 260 });
+  await page.goto("/settings-navigation.html?notices");
+  await expect(page.locator("body")).toHaveAttribute("data-ready", "true");
+  await page.keyboard.press("w");
+  const panel = page.locator("shortcut-hints section");
+  await panel.hover();
+  await page.mouse.down();
+  await page.mouse.up();
+  await page.mouse.wheel(0, 150);
+  await expect.poll(() => panel.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press(",");
+  await expect(page.locator("settings-dialog")).toBeVisible();
+});
+
+test("keyboard hints and the overview can be turned off independently without disabling shortcuts", async ({ page }) => {
+  await isolateRequests(page);
+  await page.goto("/settings-navigation.html?notices");
+  await expect(page.locator("body")).toHaveAttribute("data-ready", "true");
+  await page.evaluate(() => window.settingsNavigationFixture.releaseSave());
+  const panel = page.locator("shortcut-hints ul");
+  const badges = page.locator("shortcut-hint kbd:visible");
+  const toggle = async (name: string, checked: boolean) => {
+    await page.keyboard.press("w");
+    await page.keyboard.press("Shift+Slash");
+    const checkbox = page.getByRole("checkbox", { name });
+    await checkbox.setChecked(checked);
+    await expect(checkbox).toBeEnabled();
+    await expect(checkbox).toBeChecked({ checked });
+    await page.keyboard.press("Escape");
+    await expect(checkbox).toBeHidden();
+    await page.keyboard.press("w");
+  };
+  await toggle("Show the shortcut panel", false);
+  await expect(badges.first()).toBeVisible();
+  await expect(panel).toBeHidden();
+  await page.keyboard.press("Escape");
+  await toggle("Show shortcuts on controls", false);
+  await expect(badges).toHaveCount(0);
+  await expect(panel).toBeHidden();
+  await page.keyboard.press(",");
+  await expect(page.locator("settings-dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await toggle("Show the shortcut panel", true);
+  await expect(panel).toBeVisible();
+  await expect(badges).toHaveCount(0);
+});
+
 test("collapsed sidebars have no resize target and reopen with their chevrons", async ({ page, hasTouch }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await isolateRequests(page);

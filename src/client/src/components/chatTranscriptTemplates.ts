@@ -1,5 +1,5 @@
 import { html, nothing, type TemplateResult } from "lit";
-import { resolveAppUrl } from "../appUrl";
+import { sessionLinkUrl } from "../route";
 import { stripTerminalFormatting } from "../formatting/terminalText";
 import { sessionMessagePresentation } from "../chatSessionMessages";
 import { localizedArgumentSummary, localizedChatText } from "../localizedChatPresentation";
@@ -197,8 +197,7 @@ function renderMessageHeading(context: TranscriptRenderContext, message: ChatLin
   const presentation = part?.type === "customMessage" ? sessionMessagePresentation(part.customType, part.content, part.details) : undefined;
   if (presentation !== undefined) {
     const sender = presentation.sendingSessionId;
-    // Session-only links resolve the sender's workspace on the original machine.
-    const href = resolveAppUrl(`?${new URLSearchParams({ machine: context.machineId, session: sender, view: "chat" })}`);
+    const href = sessionLinkUrl(context.machineId, sender);
     return html`${messages.rich("sessionMessage", {
       sender, link: (chunks) => html`<a class="system-message-sender" href=${href}><bdi>${chunks}</bdi></a>`,
     })}`;

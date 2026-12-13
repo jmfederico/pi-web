@@ -3,6 +3,7 @@ import { coreActionMessages as m } from "./messages";
 import { isSessionActive } from "../../../../shared/activity";
 import type { AppState } from "../../appState";
 import { isArchivableSessionInfo, isTransientNewSessionInfo } from "../../sessionPersistence";
+import { unarchivedDescendantCounts } from "../../sessionDescendants";
 import { canDeleteWorkspace, isWorkspaceDeletionPending } from "../../workspaceDeletion";
 import type { PluginAction } from "../types";
 
@@ -20,7 +21,7 @@ export function createCoreActions(): PluginAction[] {
       id: "prompt.focus",
       get title() { return m.t("prompt_focus_title"); },
       get description() { return m.t("prompt_focus_description"); },
-      shortcut: "mod+g c",
+      shortcut: "w c",
       get group() { return m.t("groupGeneral"); },
       run: (context) => { context.focusPrompt(); },
     },
@@ -103,7 +104,7 @@ export function createCoreActions(): PluginAction[] {
       id: "settings.open",
       get title() { return m.t("settings_open_title"); },
       get description() { return m.t("settings_open_description"); },
-      shortcut: "mod+,",
+      shortcut: "w ,",
       get group() { return m.t("groupPreferences"); },
       run: (context) => { context.piWebUnstable?.openSettings?.(); },
     },
@@ -125,7 +126,6 @@ export function createCoreActions(): PluginAction[] {
     {
       id: "view.chat",
       get title() { return m.t("view_chat_title"); },
-      shortcut: "mod+1",
       get group() { return m.t("groupNavigation"); },
       run: (context) => { context.focusPrompt(); },
     },
@@ -168,6 +168,26 @@ export function createCoreActions(): PluginAction[] {
       get group() { return m.t("groupSession"); },
       enabled: hasArchivableSession,
       run: (context) => context.archiveSession(),
+    },
+    {
+      id: "session.archive-with-descendants",
+      get title() { return m.t("session_archiveWithDescendants_title"); },
+      get description() { return m.t("session_archiveWithDescendants_description"); },
+      get group() { return m.t("groupSession"); },
+      enabled: ({ state }) => {
+        const session = state.selectedSession;
+        return session !== undefined && isArchivableSessionInfo(session, state.status)
+          && (unarchivedDescendantCounts(state.sessions).get(session.id) ?? 0) > 0;
+      },
+      run: (context) => context.archiveSessionWithDescendants(),
+    },
+    {
+      id: "session.restore",
+      get title() { return m.t("session_restore_title"); },
+      get description() { return m.t("session_restore_description"); },
+      get group() { return m.t("groupSession"); },
+      enabled: ({ state }) => state.selectedSession?.archived === true,
+      run: (context) => context.restoreSession(),
     },
     {
       id: "session.reload",

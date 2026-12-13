@@ -27,6 +27,5 @@
     "pi-packages/**/*.ts",
     "internal-packages/**/*.ts"
   ],
-  "ignoreBinaries": ["mkfifo"],
   "ignoreExportsUsedInFile": true
 }

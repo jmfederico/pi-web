@@ -21,7 +21,9 @@ const catalogs: Record<string, Record<string, string>> = {
     "focusWorkspacesTitle": "Enfocar espacios de trabajo",
     "focusWorkspacesDescription": "Mover el foco del teclado a la lista de espacios de trabajo",
     "focusSessionsTitle": "Enfocar sesiones",
-    "focusSessionsDescription": "Mover el foco del teclado a la lista de sesiones"
+    "focusSessionsDescription": "Mover el foco del teclado a la lista de sesiones",
+    "focusTabsTitle": "Enfocar pestañas",
+    "focusTabsDescription": "Usa las flechas izquierda y derecha para moverte entre pestañas e Intro para abrir una"
   },
   // src/client/src/appFeedback.messages.ts
   "core.appFeedback": {
@@ -752,7 +754,16 @@ const catalogs: Record<string, Record<string, string>> = {
   // src/client/src/components/settings/settingsShortcuts.messages.ts
   "core.settingsShortcuts": {
     "heading": "Atajos de teclado",
-    "description": "Escribe o graba un atajo y guarda cada acción. <code>mod</code> significa ⌘ en Mac o Ctrl en otros sistemas. Prueba <code>mod+k</code> o una secuencia como <code>g p</code>.",
+    "description": "Escribe o graba un atajo y guarda cada acción. <code>mod</code> significa ⌘ en Mac o Ctrl en otros sistemas. Prueba una secuencia como <code>w s</code>.",
+    "hintHeading": "Al pulsar la tecla inicial",
+    "contextualHints": "Mostrar atajos en los controles",
+    "shortcutPanel": "Mostrar el panel de atajos",
+    "leader": "Tecla inicial",
+    "leaderHelp": "Elige una tecla o combinación para sustituir {key} al inicio de las secuencias guardadas. Los atajos de una sola tecla y los cambios sin guardar no se modifican.",
+    "leaderInvalid": "Introduce una tecla o combinación, como w o g.",
+    "leaderPreview": "{count, plural, =0 {No cambiará ningún atajo.} one {Cambiará # atajo} other {Cambiarán # atajos}}",
+    "applyLeader": "Aplicar tecla inicial",
+    "resetLeader": "Vista previa del valor predeterminado ({key})",
     "refresh": "Actualizar atajos",
     "loading": "Cargando atajos…",
     "unavailable": "Los ajustes de atajos no están disponibles. Actualiza los atajos para reintentar.",
@@ -1160,6 +1171,10 @@ const catalogs: Record<string, Record<string, string>> = {
     "thinking_select_description": "Elegir el nivel de razonamiento de la sesión seleccionada",
     "session_archive_title": "Archivar sesión",
     "session_archive_description": "Archivar la sesión seleccionada",
+    "session_archiveWithDescendants_title": "Archivar con descendientes",
+    "session_archiveWithDescendants_description": "Archivar la sesión seleccionada y sus descendientes, incluidas las subsesiones",
+    "session_restore_title": "Restaurar sesión archivada",
+    "session_restore_description": "Devolver la sesión archivada seleccionada a la lista de sesiones actuales",
     "session_reload_title": "Recargar sesión desde el disco",
     "session_reload_description": "Cerrar y reabrir la sesión seleccionada desde su archivo. Usa {command} en el editor para recargar los recursos del entorno de ejecución de Pi.",
     "session_delete_title": "Eliminar sesión nueva",
@@ -1196,6 +1211,14 @@ const catalogs: Record<string, Record<string, string>> = {
     "neutralPairDescription": "Sigue la preferencia clara u oscura del sistema con temas de grises neutros."
   },
   // src/client/src/components/projectWorkspace.messages.ts
+  "core.copyId": {
+    "session": "Copiar ID de sesión",
+    "workspace": "Copiar ID del espacio de trabajo",
+    "project": "Copiar ID del proyecto",
+    "machine": "Copiar ID de la máquina",
+    "workspacePath": "Copiar ruta del espacio de trabajo",
+    "sessionLink": "Copiar enlace de la sesión"
+  },
   "core.projectWorkspace": {
     "addProject": "Añadir proyecto",
     "closeAdd": "Cerrar formulario para añadir proyecto",
@@ -1269,6 +1292,7 @@ const catalogs: Record<string, Record<string, string>> = {
     "details": "Detalles",
     "copyLabel": "Copiar etiqueta del espacio de trabajo",
     "copyPath": "Copiar ruta",
+    "copyDetailFailed": "No se pudo copiar al portapapeles. Inténtalo de nuevo.",
     "copied": "Copiado"
   },
   // src/client/src/components/promptEditor.messages.ts
