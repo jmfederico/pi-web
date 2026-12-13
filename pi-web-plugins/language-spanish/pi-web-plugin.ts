@@ -13,6 +13,7 @@ const namespaces = [
   "core.askUser",
   "core.content-renderer",
   "core.conversationLayout",
+  "core.copyId",
   "core.runtimeActivity",
   "core.sessionNavigation",
   "core.sessionRename",

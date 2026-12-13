@@ -13,6 +13,7 @@ const namespaces = [
   "core.chatTranscript",
   "core.content-renderer",
   "core.conversationLayout",
+  "core.copyId",
   "core.deprecatedAgentInputs",
   "core.banners",
   "core.extensionDialogs",

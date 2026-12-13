@@ -102,6 +102,11 @@ for (const kind of ["project", "workspace", "session", "machine"]) {
     await menu.getByRole("button", { name: `Copy ${kind} ID`, exact: true }).click();
     await expect(page.locator("body")).toHaveAttribute("data-copied-text", id);
     await expect(menu.getByRole("button", { name: "Copied", exact: true })).toBeVisible();
+    if (kind === "session") {
+      await menu.getByRole("button", { name: "Copy session link", exact: true }).click();
+      await expect(page.locator("body")).toHaveAttribute("data-copied-text", new URL(`./?machine=local&session=${id}&view=chat`, page.url()).href);
+      await expect(menu.getByRole("button", { name: "Copied", exact: true })).toBeVisible();
+    }
     await expect(menu).toBeVisible();
     await expect(page.locator("#selected")).toBeEmpty();
   });

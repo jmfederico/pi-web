@@ -76,6 +76,6 @@ export default {
   details: message("Details", "Workspace provider details label"),
   copyLabel: message("Copy workspace label", "Copy workspace label action"),
   copyPath: message("Copy path", "Copy project or workspace path action"),
-  copyDetailFailed: message("Could not copy. Select the text and copy it manually.", "Clipboard failure in entity menu details"),
+  copyDetailFailed: message("Could not copy to the clipboard. Try again.", "Clipboard failure for a navigation copy action"),
   copied: message("Copied", "Clipboard action success"),
 };

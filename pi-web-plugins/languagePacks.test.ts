@@ -57,6 +57,7 @@ const sourcePaths: Record<string, string> = {
   "core.sessionNavigation": "../src/client/src/components/sessionNavigation.messages.ts",
   "core.sessionRename": "../src/client/src/components/sessionRename.messages.ts",
   "core.conversationLayout": "../src/client/src/components/conversationLayout.messages.ts",
+  "core.copyId": "../src/client/src/navigationCopy.messages.ts",
   "core.runtimeActivity": "../src/client/src/components/runtimeActivity.messages.ts",
   "core.sessionTree": "../src/client/src/components/sessionTree.messages.ts",
   "core.serverNotices": "../src/client/src/serverNotices.messages.ts",

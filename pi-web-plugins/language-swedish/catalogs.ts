@@ -498,6 +498,14 @@ const catalogs: Record<string, Record<string, string>> = {
     "reasoningXhigh": "Maximalt resonemang (~{tokens}k token)"
   },
   // src/client/src/components/projectWorkspace.messages.ts
+  "core.copyId": {
+    "session": "Kopiera sessions-ID",
+    "workspace": "Kopiera arbetsytans ID",
+    "project": "Kopiera projektets ID",
+    "machine": "Kopiera maskinens ID",
+    "workspacePath": "Kopiera arbetsytans sökväg",
+    "sessionLink": "Kopiera sessionslänk"
+  },
   "core.projectWorkspace": {
     "addProject": "Lägg till projekt",
     "closeAdd": "Stäng tillägg av projekt",
@@ -571,6 +579,7 @@ const catalogs: Record<string, Record<string, string>> = {
     "details": "Information",
     "copyLabel": "Kopiera arbetsytans etikett",
     "copyPath": "Kopiera sökväg",
+    "copyDetailFailed": "Det gick inte att kopiera till urklipp. Försök igen.",
     "copied": "Kopierat"
   },
   // src/client/src/components/promptEditor.messages.ts

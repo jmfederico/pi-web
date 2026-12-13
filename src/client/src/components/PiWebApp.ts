@@ -11,6 +11,8 @@ import { markdownWorkspaceContext, type MarkdownWorkspaceContext, type Workspace
 import { DEFAULT_CHAT_BEHAVIORS, type ChatBehaviors } from "../chatBehaviors";
 import { configApi, piWebApi, projectsApi, effectiveWorkspaceAttachmentsFolder, effectiveWorkspaceUploadFolder, sessionsApi, workspacesApi, workspaceEffectiveAttachmentsFolder, workspaceEffectiveUploadFolder, type AskUserSubmission, type CommandOption, type ExtensionDialogAnswer, type Machine, type MachineHealth, type PiWebConfigResponse, type PiWebConfigValues, type PiWebShortcutConfig, type Project, type SessionCleanupExecuteResponse, type SessionCleanupPreviewResponse, type SessionCleanupRequest, type SessionInfo, type SessionLocation, type SessionModel, type SessionModelCatalogResponse, type SessionModelScopeMode, type SessionTreeForkResult, type SessionTreeNavigateResult, type SessionTreeSummaryChoice, type TerminalCommandRun, type Workspace } from "../api";
 import type { AppAction } from "../actions";
+import { navigationCopyActions } from "../navigationCopy";
+import { DetailCopyController } from "./detailCopy";
 import { initialAppState, type AppState, type ModelDialogOrigin } from "../appState";
 import { browserErrorContext, browserErrorScopeKey, BrowserErrorReporter, clearBrowserError, machineBrowserErrorScope, visibleBrowserErrors, workspaceBrowserErrorScope, type BrowserError, type BrowserErrorScope } from "../browserErrors";
 import { isSessionActive } from "../../../shared/activity";
@@ -258,6 +260,7 @@ export class PiWebApp extends LitElement {
     },
   });
 
+  private readonly navigationCopy = new DetailCopyController(this, 3000);
   private readonly notifications = new SessionNotificationController(
     () => this.state,
     (patch) => { this.setState(patch); },
@@ -3207,7 +3210,8 @@ export class PiWebApp extends LitElement {
 
   private getDefaultActions(): AppAction[] {
     const pluginActions = this.plugins.getActions(this.createPluginRuntimeContext());
-    return [...pluginActions, ...this.workspaceSurfaceActions(), ...this.sessionActions(), ...this.navigationFocusActions(), ...this.panelLayoutActions()];
+    return [...pluginActions, ...navigationCopyActions(this.state, (target) => this.navigationCopy.copy(target)),
+      ...this.workspaceSurfaceActions(), ...this.sessionActions(), ...this.navigationFocusActions(), ...this.panelLayoutActions()];
   }
 
   private workspaceCreationAction(): Pick<AppAction, "title" | "run"> | undefined {
@@ -4766,6 +4770,15 @@ export class PiWebApp extends LitElement {
   private renderNotificationArea(state: AppState) {
     const session = this.sessionNotificationGroup(state);
     const groups = [this.browserNotificationGroup(state), this.serverNotificationGroup(state), ...(session === undefined ? [] : [session])];
+    const copy = this.navigationCopy.feedback;
+    if (copy !== undefined) {
+      const dismiss = () => { this.navigationCopy.dismiss(copy); };
+      groups.unshift({
+        id: "navigation-copy",
+        items: [{ id: `navigation-copy:${String(copy.occurrence)}`, source: "browser", severity: copy.copied ? "info" : "error", message: copy.message, dismiss }],
+        clear: dismiss,
+      });
+    }
     return html`<notification-area
       .contextKey=${JSON.stringify(browserErrorContextForRoute(state, readRoute()))}
       .groups=${groups}

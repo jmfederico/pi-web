@@ -1207,6 +1207,14 @@ const catalogs: Record<string, Record<string, string>> = {
     "neutralPairDescription": "Sigue la preferencia clara u oscura del sistema con temas de grises neutros."
   },
   // src/client/src/components/projectWorkspace.messages.ts
+  "core.copyId": {
+    "session": "Copiar ID de sesión",
+    "workspace": "Copiar ID del espacio de trabajo",
+    "project": "Copiar ID del proyecto",
+    "machine": "Copiar ID de la máquina",
+    "workspacePath": "Copiar ruta del espacio de trabajo",
+    "sessionLink": "Copiar enlace de la sesión"
+  },
   "core.projectWorkspace": {
     "addProject": "Añadir proyecto",
     "closeAdd": "Cerrar formulario para añadir proyecto",
@@ -1280,6 +1288,7 @@ const catalogs: Record<string, Record<string, string>> = {
     "details": "Detalles",
     "copyLabel": "Copiar etiqueta del espacio de trabajo",
     "copyPath": "Copiar ruta",
+    "copyDetailFailed": "No se pudo copiar al portapapeles. Inténtalo de nuevo.",
     "copied": "Copiado"
   },
   // src/client/src/components/promptEditor.messages.ts

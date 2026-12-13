@@ -836,6 +836,8 @@ Press `Esc` in the chat input to focus the current session without sending your 
 
 Outside text fields, press `w` to see available shortcuts, then the next key. `Esc` cancels. The defaults are `w s` for sessions, `w w` for workspaces, `w p` for projects, `w m` for machines, `w t` for tabs, and `w c` to resume typing. Use `w ,` for settings or `w ?` for keyboard shortcuts. Press `⌘K` on Mac or `Ctrl+K` elsewhere to open the action palette, even while typing.
 
+Assign **Copy session ID**, **Copy session link**, **Copy workspace ID**, or **Copy workspace path** in **Settings → Keyboard shortcuts**. These commands start unbound. The palette and shortcuts use the current selection; the row menu copies from that row. Session links are available for saved and archived sessions and open on the originating machine through the same PI WEB gateway. The link does not grant access.
+
 In **Settings → Keyboard shortcuts**, change the leader key to update matching sequences together. Review the affected shortcuts and conflicts before applying. Only the first key changes: switching from `w` to `g` turns `w w` into `g w`.
 
 Under **When you press the leader key**, turn **Show shortcuts on controls** and **Show the shortcut panel** on or off independently. Both start on. Badges show the remaining keys for matching sequences and the full shortcut for other actions. Hiding either display leaves the shortcuts active.
