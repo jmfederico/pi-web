@@ -24,7 +24,7 @@ The public-repository offer currently includes reviews and approvals without a p
 
 ## Automatic merge policy
 
-The `CodeRabbit merge` workflow checks open PRs after CI completes, approximately every ten minutes, or on manual dispatch. Scheduled runs can be delayed by GitHub. It merges directly after checking eligibility; it does not leave GitHub's native auto-merge switch armed while waiting for a future approval.
+The `CodeRabbit merge` workflow checks open PRs when CI or the `CodeRabbit approval` review workflow completes. This lets it check eligibility whether CI or approval arrives last. The schedule (approximately every ten minutes, subject to GitHub delays) and manual dispatch are fallbacks. The controller merges directly after checking eligibility; it does not arm GitHub's native auto-merge while waiting for approval.
 
 It only merges a PR when:
 
@@ -60,7 +60,7 @@ Use a GitHub App, rather than Actions' built-in `GITHUB_TOKEN`: merges made with
 4. Save its App ID as repository variable `CODERABBIT_MERGE_APP_ID`. Save the PEM key as Actions secret `CODERABBIT_MERGE_PRIVATE_KEY`. Never commit or paste the key into chat.
 5. Confirm the `main` rules above, then set repository variable `CODERABBIT_MERGE_ENABLED` to `true` and manually run `CodeRabbit merge`. Enabling it applies to existing eligible PRs as well as future ones; label any PR that should wait with `do-not-merge` first.
 
-The workflow uses pinned actions and trusted default-branch code. It never checks out or executes a PR branch, installs PR dependencies, or downloads PR artifacts.
+The review workflow has no token permissions, uses no secrets, and checks out no code. Its completion only wakes the merge controller; it does not prove approval. The merge controller uses pinned actions and trusted default-branch code. It never checks out or executes a PR branch, installs PR dependencies, or downloads PR artifacts.
 
 ### Pause and recovery
 

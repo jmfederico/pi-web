@@ -4,7 +4,7 @@ on:
   schedule:
     - cron: "*/10 * * * *"
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, CodeRabbit approval]
     types: [completed]
   workflow_dispatch:
 

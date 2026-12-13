@@ -1,0 +1,23 @@
+name: CodeRabbit approval
+
+on:
+  pull_request_review:
+    types: [submitted]
+
+permissions: {}
+
+jobs:
+  signal:
+    name: Signal CodeRabbit approval
+    if: >-
+      github.event.review.user.id == 136622811 &&
+      github.event.review.user.login == 'coderabbitai[bot]' &&
+      github.event.review.state == 'approved' &&
+      github.event.pull_request.base.ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      # This PR-context workflow only wakes the default-branch merge controller.
+      # Do not add checkout, secrets, or data for that controller to consume.
+      - run: echo 'CodeRabbit submitted an approval.'
