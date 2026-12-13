@@ -279,7 +279,15 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
 
   rows = rows.map((row) => row.id === second.id ? { ...row, runtime: "busy" } : row);
   send({ type: "activity.update", activity: { sessionId: second.id, phase: "active", label: "Working", at: timestamp } });
-  await expect(renamed.getByRole("img", { name: "Session active" })).toBeVisible();
+  const activeIcon = renamed.getByRole("img", { name: "Session active" });
+  await expect(activeIcon).toBeVisible();
+  const animationEndTimes = (icon: Element) => icon.getAnimations({ subtree: true })
+    .map((animation) => animation.effect?.getComputedTiming().endTime);
+  expect(await activeIcon.evaluate(animationEndTimes)).toEqual([Infinity]);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(activeIcon).toBeVisible();
+  expect(await activeIcon.evaluate(animationEndTimes)).toEqual([]);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   rows = rows.map((row) => row.id === second.id ? { ...row, runtime: "idle" } : row);
   send({ type: "activity.update", activity: { sessionId: second.id, phase: "idle", label: "Idle", at: timestamp } });
   await expect(renamed.getByRole("img", { name: "Session active" })).toHaveCount(0);
@@ -287,15 +295,24 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
   // Host snapshots, not the catalog's idle/busy value, own current attention.
   const baseStatus = { epochId: "fixture", generatedAt: timestamp, machine: {}, projects: {}, workspaces: {}, unattributed: {} };
   send({ type: "machine.status", status: { ...baseStatus, revision: 1, sessions: { [second.id]: { "core:intervention-required": true } } } });
-  await expect(renamed.getByRole("img", { name: "Needs input" })).toBeVisible();
+  const needsInput = renamed.getByRole("img", { name: "Needs input", exact: true });
+  await expect(needsInput).toBeVisible();
+  const strokeWidth = (icon: Element) => Number.parseFloat(getComputedStyle(icon).strokeWidth);
+  const readStrokeWidth = await needsInput.locator("svg").evaluate(strokeWidth);
   const unreadEvent = { type: "sessions.unread", catalogId: "fixture", sessionId: second.id, cwd: second.cwd };
   send({ ...unreadEvent, catalogRevision: 1, unread: { sessionId: second.id, cwd: second.cwd, completionOrder: 1, completedAt: new Date(timestamp).toISOString() } });
   const combined = renamed.getByRole("img", { name: /Unread session activity.*Needs input/ });
   await expect(combined).toBeVisible();
+  expect(await combined.evaluate(animationEndTimes)).toEqual([]);
+  await expect(combined).toHaveCSS("outline-style", "none");
+  expect(await combined.locator("svg").evaluate(strokeWidth)).toBeGreaterThan(readStrokeWidth);
   await expect(combined).toBeInViewport({ ratio: 1 });
   await expect(tree.getByRole("img", { name: /Unread session activity/ })).toHaveCount(1);
   send({ type: "machine.status", status: { ...baseStatus, revision: 2, sessions: {} } });
-  await expect(renamed.getByRole("img", { name: "Unread session activity", exact: true })).toBeVisible();
+  const unreadIcon = renamed.getByRole("img", { name: "Unread session activity", exact: true });
+  await expect(unreadIcon).toBeVisible();
+  await expect(unreadIcon.locator("svg")).not.toHaveCSS("fill", "none");
+  expect(await unreadIcon.evaluate(animationEndTimes)).toEqual([]);
   send({ ...unreadEvent, catalogRevision: 2, unread: null });
   await expect(renamed.getByRole("img")).toHaveCount(0);
   await expect(renamed).toBeFocused();

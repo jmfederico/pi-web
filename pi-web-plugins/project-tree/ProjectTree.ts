@@ -378,6 +378,16 @@ export class ProjectTree extends LitElement {
     .session-icon[data-activity="sending"] { color: var(--pi-accent); }
     .session-icon[data-activity="needs-input"] { color: var(--pi-warning); }
     .session-icon[data-unread] svg { stroke-width: 2.5; }
+    .session-icon[data-unread][data-activity="idle"] > svg { fill: color-mix(in srgb, currentColor 28%, transparent); }
+    @media (prefers-reduced-motion: no-preference) {
+      .session-icon:is([data-activity="working"], [data-activity="sending"]) > svg {
+        animation: tree-session-work-pulse 1.15s ease-in-out infinite;
+      }
+    }
+    @keyframes tree-session-work-pulse {
+      0%, 100% { transform: scale(.9); opacity: .7; }
+      50% { transform: scale(1.12); opacity: 1; }
+    }
     .tool.ui-button[aria-disabled="true"] { opacity: 0.6; cursor: wait; }
     .session-content { flex: 1; min-inline-size: 0; }
     .session-labels { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; padding-inline: 36px 12px; padding-block-end: 8px; color: var(--pi-muted); font-size: .875em; overflow-wrap: anywhere; }
