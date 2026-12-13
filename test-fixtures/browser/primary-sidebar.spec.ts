@@ -210,6 +210,7 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
   const first = created("first", "First session");
   // Its global cleanup protection belongs to a different workspace pin scope.
   const second = { ...created("second", "Second session"), pinned: true, metadata: { fixture: { workflow: "Open workflow workspace" } } };
+  const third = { ...created("third", "New session"), created: "2026-03-01T10:00:00.000Z" };
   let rows = [first, second];
   let pins = { ids: ["retained"], revision: 1 };
   const pinWrites: string[] = [];
@@ -228,7 +229,9 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
       if (path === `${catalog}/projects`) json = projects;
       else if (path.startsWith(`${catalog}/projects/`) && path.endsWith("/workspaces")) {
         json = workspaces.filter(({ projectId }) => path === `${catalog}/projects/${projectId}/workspaces`);
-      } else if (path === `${catalog}/projects/beta/workspaces/main-beta/sessions`) json = rows;
+      } else if (path === `${catalog}/projects/beta/workspaces/main-beta/sessions`) {
+        json = rows.map((row) => row.id === third.id ? { ...row, modified: null } : row);
+      }
       else if (path === `${catalog}/projects/alpha/workspaces/main-alpha/sessions`) json = [];
       else if (path === "/api/machines/local/navigation/projects/beta/workspaces/main-beta/session-pins") json = pins;
       else if (/^\/api\/machines\/local\/plugin-sessions\/projects\/beta\/workspaces\/main-beta\/sessions\/second\/(?:pin|unpin)$/.test(path)) {
@@ -267,10 +270,11 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
   await expect(renamed).toBeFocused();
   expect(await renamed.evaluate((button) => button.closest("li")?.previousElementSibling === null)).toBe(true);
 
-  const third = created("third", "New session");
-  rows = [third, ...rows];
-  send({ type: "session.created", session: { ...third, archivedAt: undefined } });
-  await expect(tree.getByRole("button", { name: "New session", exact: true })).toBeVisible();
+  // A hosted-only session has no file mtime, so the catalog can return it last.
+  rows = [...rows, third];
+  send({ type: "session.created", session: { ...third, modified: third.created, archivedAt: undefined } });
+  const rowOrder = tree.getByRole("button", { name: /^(First session|Renamed session|New session)(\s|$)/ });
+  await expect(rowOrder).toHaveText(["New session", "Renamed session", "First session"]);
   await expect(renamed).toBeFocused();
 
   rows = rows.map((row) => row.id === second.id ? { ...row, runtime: "busy" } : row);
@@ -307,18 +311,33 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
   };
   await expect(pin).toHaveAttribute("aria-pressed", "false");
   await expect(pin).toBeInViewport({ ratio: 1 });
+  if (!hasTouch) {
+    const row = tree.locator(".session-line").filter({ has: page.getByRole("button", { name: "Pin Renamed session", exact: true }) });
+    const idleBackground = await row.evaluate((element) => getComputedStyle(element).backgroundColor);
+    await renamed.hover();
+    const hoverBackground = await row.evaluate((element) => getComputedStyle(element).backgroundColor);
+    expect(hoverBackground).not.toBe(idleBackground);
+    await expect(renamed).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await pin.hover();
+    await expect(row).toHaveCSS("background-color", hoverBackground);
+    await expect(pin).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  }
   await togglePin();
   await expect(tree.getByRole("alert")).toContainText("Pin store unavailable");
   await expect(pin).toHaveAttribute("aria-pressed", "false");
   if (!hasTouch) await expect(pin).toBeFocused();
   await togglePin();
   await expect(pin).toHaveAttribute("aria-pressed", "true");
+  await expect(rowOrder).toHaveText(["Renamed session", "New session", "First session"]);
+  if (!hasTouch) await expect(pin).toBeFocused();
   await togglePin();
   await expect(pin).toHaveAttribute("aria-pressed", "false");
+  await expect(rowOrder).toHaveText(["New session", "Renamed session", "First session"]);
   expect(pinWrites).toEqual(["pin", "pin", "unpin"]);
-  pins = { ids: ["retained", second.id], revision: pins.revision + 1 };
+  pins = { ids: ["retained", first.id, second.id], revision: pins.revision + 1 };
   send({ type: "session-pins.changed", projectId: "beta", workspaceId: "main-beta", revision: pins.revision });
   await expect(pin).toHaveAttribute("aria-pressed", "true");
+  await expect(rowOrder).toHaveText(["First session", "Renamed session", "New session"]);
   if (!hasTouch) await expect(pin).toBeFocused();
   await expect(tree.getByRole("button", { name: "Hide sessions for beta workspace" })).toHaveAttribute("aria-expanded", "true");
   await expect(page).toHaveURL((url) => url.searchParams.get("workspace") === "main-alpha" && !url.searchParams.has("session"));
@@ -381,11 +400,20 @@ test("Project Tree reveals the linked session and manages only checked rows in o
   const controls = tree.getByRole("group", { name: "Session controls for alpha workspace" });
   const archived = controls.getByRole("button", { name: "Archived sessions" });
   const select = controls.getByRole("button", { name: "Select sessions" });
-  await expect(tree.getByRole("button", { name: "Linked conversation" })).toHaveAttribute("aria-current", "page");
+  const linked = tree.getByRole("button", { name: "Linked conversation" });
+  await expect(linked).toHaveAttribute("aria-current", "page");
   await expect(tree.getByRole("button", { name: "Beta", exact: true })).toHaveAttribute("aria-expanded", "false");
 
+  const leftOffset = (button: Element) => {
+    const list = button.closest("ul");
+    if (list === null) throw new Error("Missing session list");
+    return button.getBoundingClientRect().left - list.getBoundingClientRect().left;
+  };
+  const selectedOffset = await linked.evaluate(leftOffset);
   await expect(archived).toHaveAttribute("aria-pressed", "true");
   await archived.click();
+  const review = tree.getByRole("button", { name: "Review changes", exact: true });
+  expect(await review.evaluate(leftOffset)).toBeCloseTo(selectedOffset);
   await select.click();
   await expect(select).toHaveAttribute("aria-pressed", "true");
   await expect(archived).toBeDisabled();
@@ -410,6 +438,14 @@ test("Project Tree reveals the linked session and manages only checked rows in o
 
   await tree.getByRole("button", { name: "Done" }).click();
   await expect(select).toBeFocused();
-  await tree.getByRole("button", { name: "Linked conversation" }).click();
+  // The accent strip is outside the native button but still part of the row.
+  const linkedRow = tree.locator(".session-line").filter({ has: page.getByRole("button", { name: "Linked conversation", exact: true }) });
+  await linkedRow.scrollIntoViewIfNeeded();
+  const bounds = await linkedRow.boundingBox();
+  if (bounds === null) throw new Error("Missing session row bounds");
+  const x = bounds.x + selectedOffset / 2;
+  const y = bounds.y + bounds.height / 2;
+  if (hasTouch) await page.touchscreen.tap(x, y);
+  else await page.mouse.click(x, y);
   await expect(page).toHaveURL(/(?:\?|&)view=chat(?:&|$)/);
 });

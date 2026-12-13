@@ -2575,13 +2575,14 @@ export class PiWebApp extends LitElement {
     if (active !== undefined && active.id !== STANDARD_SIDEBAR_PANEL_ID) this.chooseSidebarPanel(STANDARD_SIDEBAR_PANEL_ID);
   }
 
-  private sidebarSessionAttention(machineId: string, session: PluginSessionSnapshot) {
+  private sidebarSessionAttention(machineId: string, session: PluginSessionSnapshot): ReturnType<NonNullable<SidebarPanelContext["sessionAttention"]>> {
     const { state } = this;
     const unread = !session.archived && this.sessionUnread.isUnread(machineId, session);
     const kind = resolveSessionRowActivity(session, state.sessionStatuses[session.id], state.sessionActivities[session.id],
       state.sendingPrompts[session.id] === true, state.machineStatusSnapshots[machineId]?.sessions, session.runtime === "busy");
     const indicator = renderSessionActivity(kind, unread);
-    return { unread, ...(indicator === undefined ? {} : { indicator }) };
+    const activity = kind === "intervention-required" ? "needs-input" : kind === "sending" ? "sending" : kind === undefined ? "idle" : "working";
+    return { unread, activity, ...(indicator === undefined ? {} : { indicator }) };
   }
 
   private sidebarSessionLabels(machine: PluginMachine, isCurrent: () => boolean): NonNullable<SidebarPanelContext["resolveSessionLabels"]> {

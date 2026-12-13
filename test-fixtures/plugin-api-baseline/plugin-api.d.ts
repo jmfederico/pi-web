@@ -917,11 +917,14 @@ export interface SidebarPanelContext extends PluginDiscoveryContext {
      * Subscribe from a component's lifecycle, and call the returned unsubscribe on teardown.
      */
     readonly subscribeSessionCatalogChanges?: (listener: (sessionId?: string) => void) => () => void;
-    /** Current host activity and unread presentation for a catalog row on this machine. Omitted by older hosts.
-     * Read during render and use shared UI styles to display the indicator. The host rerenders the panel as attention changes.
+    /** Current host activity and unread state for a catalog row on this machine. Omitted by older hosts.
+     * Read during render. The host rerenders the panel as attention changes.
      */
     readonly sessionAttention?: (session: PluginSessionSnapshot) => {
         readonly unread: boolean;
+        /** Primary activity state for custom presentation. Omitted by hosts that only supply the indicator. */
+        readonly activity?: "idle" | "working" | "sending" | "needs-input";
+        /** Host-rendered mark for panels using shared UI styles. */
         readonly indicator?: TemplateResult;
     };
     /** Resolve the workspace for contributed session labels without selecting it. Omitted on older hosts

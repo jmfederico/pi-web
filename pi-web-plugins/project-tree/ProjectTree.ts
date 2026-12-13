@@ -2,7 +2,7 @@ import { LitElement, css, html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type { PluginCatalogProject, PluginCatalogWorkspace, PluginLocalization, PluginNavigationDestination, PluginSessionSnapshot, PluginWorkspaceSelection, SidebarPanelContext, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
 import type { ProjectTreeMessages } from "./projectTree.messages.js";
-import { ProjectTreeState, canUpdate, errorText, type TreeList, type WorkspaceBranch } from "./treeState.js";
+import { ProjectTreeState, canUpdate, errorText, workspaceSessionRows, type TreeList, type WorkspaceBranch } from "./treeState.js";
 import { treeIcon } from "./treeIcons.js";
 
 const tag = "pi-web-project-tree";
@@ -215,7 +215,9 @@ export class ProjectTree extends LitElement {
     const selectLabel = text.t("selectSessions");
     const canSelect = branch.sessions.rows?.some((session) => canUpdate(session, branch.archived)) === true;
     return html`<li>
-      <div class="row-line" ?data-active-workspace=${active}>
+      <div class="row-line workspace-line" ?data-active-workspace=${active} @click=${(event: MouseEvent) => {
+        if (event.target === event.currentTarget) void this.openWorkspace(branch.target);
+      }}>
         <button type="button" class="ui-button ui-button--icon tool" title=${disclosureLabel} aria-label=${disclosureLabel}
           aria-expanded=${String(branch.expanded)} ?disabled=${saving} @click=${() => {
             branch.expanded = !branch.expanded;
@@ -275,9 +277,9 @@ export class ProjectTree extends LitElement {
 
   private renderSessions(workspace: PluginCatalogWorkspace, branch: WorkspaceBranch, batch: ProjectTreeState["selection"], text: ProjectTreeMessages) {
     const list = branch.sessions;
-    const rows = list.rows?.filter((row) => row.archived === branch.archived);
     const renderLabels = this.sessionLabelRenderers.get(workspace);
     const pins = this.context?.sessionPins?.ids(branch.target);
+    const rows = list.rows === undefined ? undefined : workspaceSessionRows(list.rows, branch.archived, pins);
     return this.list({ rows, pending: list.pending, error: list.error, load: () => list.load(true) },
       text.t(branch.archived ? "noArchivedSessions" : "noSessions"), (session) =>
         this.renderSession(branch, session, batch, text, renderLabels, pins), text);
@@ -291,11 +293,17 @@ export class ProjectTree extends LitElement {
     const name = savedName === undefined || savedName === "" ? text.t("untitled") : savedName;
     const labels = renderLabels?.(session);
     const attention = this.context?.sessionAttention?.(session);
-    const legacyBusy = attention === undefined && !session.archived && session.runtime === "busy";
     const pinned = this.context?.sessionPins === undefined ? session.pinned : pins?.includes(session.id) === true;
     const canPin = pins !== undefined && this.context?.sessions !== undefined && !session.archived && batch === undefined;
     const pinLabel = text.t("pinSession", { session: name });
-    return html`<li class="row-line" ?data-current=${current} ?data-unread=${attention?.unread === true}>
+    const icon = this.renderSessionIcon(session, attention, !canPin && pinned, batch !== undefined, text);
+    const open = () => { void this.open({ ...branch.target, sessionId: session.id, view: "chat" }); };
+    return html`<li class="row-line session-line" ?data-current=${current} ?data-unread=${attention?.unread === true}
+      @click=${(event: MouseEvent) => {
+        // Only extend the hit target to row-owned surfaces. Buttons, checkboxes,
+        // and contributed label content keep their own click behavior.
+        if (event.target instanceof Element && event.target.matches(".session-line, .session-content, .session-content > .row-line, .session-labels")) open();
+      }}>
       ${batch === undefined ? nothing : html`<label class="check-target">
         <input type="checkbox" aria-label=${text.t("selectSession", { session: name })} .checked=${batch.checked.has(session.id)}
           ?disabled=${batch.saving || !canUpdate(session, branch.archived)} @change=${(event: Event) => {
@@ -307,11 +315,8 @@ export class ProjectTree extends LitElement {
       </label>`}
       <div class="session-content">
         <div class="row-line">
-          <button type="button" class="ui-button tree-row session" title=${name} aria-current=${current ? "page" : nothing}
-            @click=${() => { void this.open({ ...branch.target, sessionId: session.id, view: "chat" }); }}>
-            ${batch === undefined ? treeIcon("session") : nothing}<span class="row-name">${name}</span>
-            ${attention?.indicator ?? (legacyBusy ? html`<span class="row-status running" role="img" title=${text.t("running")} aria-label=${text.t("running")}>${treeIcon("running")}</span>` : nothing)}
-            ${!canPin && pinned ? html`<span class="row-status" role="img" title=${text.t("pinned")} aria-label=${text.t("pinned")}>${treeIcon("pin")}</span>` : nothing}
+          <button type="button" class="ui-button tree-row session" title=${name} aria-current=${current ? "page" : nothing} @click=${open}>
+            <span class="row-name">${name}</span>${icon}
           </button>
           ${canPin ? html`<button type="button" class="ui-button ui-button--icon tool" aria-label=${pinLabel}
             title=${pinned ? text.t("unpinSession", { session: name }) : pinLabel} aria-pressed=${String(pinned)}
@@ -321,6 +326,26 @@ export class ProjectTree extends LitElement {
         ${labels === undefined || labels.length === 0 ? nothing : html`<div class="session-labels">${labels}</div>`}
       </div>
     </li>`;
+  }
+
+  private renderSessionIcon(session: PluginSessionSnapshot, attention: ReturnType<NonNullable<SidebarPanelContext["sessionAttention"]>> | undefined, pinned: boolean, selecting: boolean, text: ProjectTreeMessages) {
+    // Older hosts supply markup but don't expose the activity state behind it.
+    if (attention?.activity === undefined && attention?.indicator !== undefined) {
+      return html`<span class="session-icon">${attention.indicator}</span>`;
+    }
+    const activity = attention?.activity ?? (!session.archived && session.runtime === "busy" ? "working" : "idle");
+    const unread = attention?.unread === true;
+    const icon = activity === "needs-input" ? "attention" : activity === "sending" ? "sending" : activity === "working" ? "running" : pinned ? "pin" : "session";
+    const labels = [];
+    if (unread) labels.push(text.t("unread"));
+    if (activity === "needs-input") labels.push(text.t("needsInput"));
+    if (activity === "sending") labels.push(text.t("sending"));
+    if (activity === "working") labels.push(text.t("running"));
+    if (pinned) labels.push(text.t("pinned"));
+    if (labels.length === 0 && selecting) return nothing;
+    const label = labels.join(" · ");
+    return html`<span class="session-icon" data-activity=${activity} ?data-unread=${unread}
+      role=${label ? "img" : nothing} aria-label=${label || nothing} title=${label || nothing}>${treeIcon(icon)}</span>`;
   }
 
   static override styles = css`
@@ -335,23 +360,29 @@ export class ProjectTree extends LitElement {
     .row-line { display: flex; align-items: stretch; min-inline-size: 0; }
     .tree-row.ui-button { display: flex; justify-content: start; gap: 8px; width: 100%; min-inline-size: 0; min-block-size: 40px; padding-inline: 12px; border: 0; border-radius: 0; background: transparent; text-align: start; }
     .tree-row.ui-button:focus-visible, .tool.ui-button:focus-visible { outline-offset: -3px; }
-    .tree-row.ui-button:hover, .tool.ui-button:hover { background: var(--pi-surface-hover); }
+    .tree-row.project:hover, .workspace-line:hover, .session-line:hover { background: var(--pi-surface-hover); }
+    .workspace-line, .session-line { cursor: pointer; }
+    .session-labels > * { cursor: auto; }
     .tree-row > svg { color: var(--pi-muted); }
     .project { font-weight: 650; }
     .tree-row.workspace { font-weight: 550; padding-inline-start: 0; }
     .row-name { flex: 1; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     .row-line[data-active-workspace] .workspace > svg { color: var(--pi-accent); }
-    .row-line[data-current] { background: var(--pi-selection-bg); border-inline-start: 2px solid var(--pi-accent); }
+    .session-line { border-inline-start: 2px solid transparent; }
+    .session-line[data-current] { background: var(--pi-selection-bg); border-inline-start-color: var(--pi-accent); }
     .row-line[data-current] .session, .row-line[data-unread] .session { font-weight: 650; }
     .row-line[data-unread] .session { color: var(--pi-text-bright); }
-    .row-line[data-current] .session > svg { color: var(--pi-accent); }
+    .session-icon { color: var(--pi-muted); flex: none; order: -1; }
+    .row-line[data-current] .session-icon, .session-icon[data-unread] { color: var(--pi-accent); }
+    .session-icon[data-activity="working"] { color: var(--pi-success); }
+    .session-icon[data-activity="sending"] { color: var(--pi-accent); }
+    .session-icon[data-activity="needs-input"] { color: var(--pi-warning); }
+    .session-icon[data-unread] svg { stroke-width: 2.5; }
     .tool.ui-button[aria-disabled="true"] { opacity: 0.6; cursor: wait; }
     .session-content { flex: 1; min-inline-size: 0; }
     .session-labels { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; padding-inline: 36px 12px; padding-block-end: 8px; color: var(--pi-muted); font-size: .875em; overflow-wrap: anywhere; }
     .check-target + .session-content .session { padding-inline-start: 0; }
     .check-target + .session-content .session-labels { padding-inline-start: 0; }
-    .row-status { color: var(--pi-muted); flex: none; }
-    .running { color: var(--pi-accent); }
     .workspace-actions { display: flex; flex: none; align-items: stretch; }
     .tool.ui-button { flex: none; min-inline-size: 40px; min-block-size: 40px; border: 0; border-radius: 0; background: transparent; color: var(--pi-muted); }
     .tool.ui-button[aria-pressed="true"] { background: var(--pi-selection-bg); color: var(--pi-accent); }

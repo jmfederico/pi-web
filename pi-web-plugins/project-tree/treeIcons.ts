@@ -11,6 +11,8 @@ const paths = {
   refresh: svg`<path d="M19.5 11a7.5 7.5 0 1 0-2.2 6.3M19.5 6v5h-5"/>`,
   pin: svg`<path d="M15 4H9l1 5-3 3v2h10v-2l-3-3zm-3 10v6"/>`,
   running: svg`<path d="M4 13h4l2-5 4 9 2-4h4"/>`,
+  sending: svg`<path d="M12 19V5m-6 6 6-6 6 6"/>`,
+  attention: svg`<path d="M20 14a2 2 0 0 1-2 2h-7l-4 3v-3H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2zM12 8v2m0 3h.01"/>`,
 };
 
 export function treeIcon(name: keyof typeof paths) {

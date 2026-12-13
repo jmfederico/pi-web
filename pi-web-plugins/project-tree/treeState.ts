@@ -220,6 +220,16 @@ export class ProjectTreeState {
   }
 }
 
+export function workspaceSessionRows(sessions: readonly PluginSessionSnapshot[], archived: boolean, pins: readonly string[] | undefined): PluginSessionSnapshot[] {
+  const rows = sessions.filter((row) => row.archived === archived);
+  if (archived) return rows;
+  const pinOrder = new Map(pins?.map((id, index) => [id, index]));
+  const rank = (id: string) => pinOrder.get(id) ?? Number.MAX_SAFE_INTEGER;
+  // New sessions can be hosted before a transcript exists, so they have no file mtime yet.
+  const recent = (row: PluginSessionSnapshot) => Date.parse(row.modified ?? row.created ?? "") || 0;
+  return rows.sort((a, b) => rank(a.id) - rank(b.id) || recent(b) - recent(a));
+}
+
 export function canUpdate(session: PluginSessionSnapshot, archived: boolean): boolean {
   return session.archived === archived && session.runtime !== "busy";
 }
