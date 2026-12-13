@@ -23,6 +23,8 @@ export class ProjectTree extends LitElement {
   declare uiStyles?: StylesheetIntegrationCapabilityV1;
   private releaseStyles: (() => void) | undefined;
   private releaseLocalization: (() => void) | undefined;
+  private releaseSessionChanges: (() => void) | undefined;
+  private focusedControl: HTMLElement | undefined;
   private tree: ProjectTreeState | undefined;
   private machineId: string | undefined;
   private openingWorkspace: PluginWorkspaceSelection | undefined;
@@ -37,6 +39,8 @@ export class ProjectTree extends LitElement {
     super.disconnectedCallback();
     this.tree?.dispose();
     this.tree = undefined;
+    this.releaseSessionChanges?.();
+    this.releaseSessionChanges = undefined;
     this.releaseStyles?.();
     this.releaseStyles = undefined;
     this.releaseLocalization?.();
@@ -44,20 +48,31 @@ export class ProjectTree extends LitElement {
   }
 
   protected override willUpdate(): void {
+    const focus = this.shadowRoot?.activeElement;
+    this.focusedControl = focus instanceof HTMLElement ? focus : undefined;
     const context = this.context;
     if (!this.isConnected || context === undefined) return;
     if (this.tree === undefined || this.machineId !== context.machine.id) {
       this.tree?.dispose();
+      this.releaseSessionChanges?.();
       this.machineId = context.machine.id;
       this.openingWorkspace = undefined;
       this.actionError = undefined;
-      this.tree = new ProjectTreeState(context.catalog, () => { this.requestUpdate(); });
-      void this.tree.projects.load();
+      const tree = new ProjectTreeState(context.catalog, () => { this.requestUpdate(); });
+      this.tree = tree;
+      this.releaseSessionChanges = context.subscribeSessionCatalogChanges?.((id) => { tree.invalidateSessions(id); });
+      void tree.projects.load();
     }
     this.tree.reveal(context.selection, this.openingWorkspace);
   }
 
   protected override updated(): void {
+    const focus = this.focusedControl;
+    this.focusedControl = undefined;
+    // Keyed rows survive reordering, but moving one can blur its controls.
+    if (focus?.isConnected === true && this.shadowRoot?.activeElement === null && this.ownerDocument.activeElement === this.ownerDocument.body) {
+      focus.focus({ preventScroll: true });
+    }
     if (this.renderRoot instanceof ShadowRoot) this.releaseStyles ??= this.uiStyles?.registerRoot(this.renderRoot, { sharedUi: true });
     this.releaseLocalization ??= this.localization?.subscribe(() => { this.requestUpdate(); });
   }
@@ -135,7 +150,7 @@ export class ProjectTree extends LitElement {
       <button type="button" class="ui-button tree-row project" title=${project.path} aria-expanded=${String(branch.expanded)}
         ?disabled=${ownsSelection && tree.selection?.saving === true} @click=${() => {
           branch.expanded = !branch.expanded;
-          if (branch.expanded) void branch.workspaces.load();
+          if (branch.expanded) void tree.loadProject(branch);
           else if (ownsSelection) tree.selection = undefined;
           this.requestUpdate();
         }}><span class="chevron" aria-hidden="true"></span>${treeIcon("project")}<span class="row-name">${project.name}</span></button>

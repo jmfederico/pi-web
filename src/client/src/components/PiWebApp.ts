@@ -223,6 +223,7 @@ export class PiWebApp extends LitElement {
   @state() private queuedMessageActionTarget: QueuedMessageActionTarget | undefined;
   @query("app-navigation-panel") private navigationPanel?: AppNavigationPanel;
   @state() private preferredSidebarPanel = readSidebarPanelPreference();
+  private readonly sidebarSessionChangeListeners = new Set<(machineId: string, sessionId?: string) => void>();
   @query("#navigation-panel") private navigationPanelFrame?: HTMLElement;
   @query("#workspace-panel") private workspacePanelFrame?: HTMLElement;
 
@@ -2101,6 +2102,7 @@ export class PiWebApp extends LitElement {
       (event) => { this.handleRealtimeEvent(machineId, event); },
       () => {
         // Live broadcasts are not replayed after a connection gap.
+        this.invalidateSidebarSessionCatalog(machineId);
         void this.sessions.refreshCurrentWorkspaceSessions(machineId, { recoverNetwork: true });
         if (selectedMachineId(this.state) === machineId) void this.workspaces.refreshSelectedProjectTopology();
         void this.sessionUnread.refresh(machineId);
@@ -2165,10 +2167,24 @@ export class PiWebApp extends LitElement {
       }
     } else {
       if (event.type === "status.update" || event.type === "activity.update") {
+        const sessionId = event.type === "status.update" ? event.status.sessionId : event.activity.sessionId;
+        const previous = this.sessionWorkTransitions.isActive(machineId, sessionId);
         const idleSessionId = this.sessionWorkTransitions.observe(machineId, event);
         if (idleSessionId !== undefined) this.invalidateFilesForSessionActivity(machineId, idleSessionId);
-      }
+        if (previous !== this.sessionWorkTransitions.isActive(machineId, sessionId)) this.invalidateSidebarSessionCatalog(machineId, sessionId);
+      } else if (event.type === "session.created") this.invalidateSidebarSessionCatalog(machineId);
+      else if (event.type === "session.name") this.invalidateSidebarSessionCatalog(machineId, event.sessionId);
       this.sessions.applyGlobalEvent(event);
+    }
+  }
+
+  private invalidateSidebarSessionCatalog(machineId: string, sessionId?: string): void {
+    for (const listener of this.sidebarSessionChangeListeners) {
+      try {
+        listener(machineId, sessionId);
+      } catch (error) {
+        console.warn("PI WEB sidebar session catalog listener failed", error);
+      }
     }
   }
 
@@ -2569,6 +2585,13 @@ export class PiWebApp extends LitElement {
       selection,
       navigate: (destination, options) => isCurrent() ? this.navigate(destination, options, machineId) : Promise.resolve(),
       startSession: (target) => this.startSessionFromSidebar(machineId, target, isCurrent),
+      subscribeSessionCatalogChanges: (listener) => {
+        const notify = (changedMachineId: string, sessionId?: string) => {
+          if (changedMachineId === machineId && isCurrent()) listener(sessionId);
+        };
+        this.sidebarSessionChangeListeners.add(notify);
+        return () => { this.sidebarSessionChangeListeners.delete(notify); };
+      },
       requestRender: () => { if (isCurrent()) this.requestUpdate(); },
     };
     let rendered = active;

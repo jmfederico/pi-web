@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import type { PluginCatalog, PluginSessionLifecycle, PluginSessionSnapshot } from "@jmfederico/pi-web/plugin-api";
-import { ProjectTreeState } from "./treeState.js";
+import { ProjectTreeState, TreeList } from "./treeState.js";
 
 const target = { projectId: "project", workspaceId: "workspace" };
 const idle = { id: "idle", cwd: "/workspace", archived: false, pinned: false, runtime: "idle", created: null, modified: null, archivedAt: null } satisfies PluginSessionSnapshot;
@@ -23,6 +23,23 @@ function setup(get: PluginCatalog["sessions"]["get"], rows: readonly PluginSessi
   state.startSelection(workspace);
   return { state, archive, service };
 }
+
+it("keeps existing rows and rereads when invalidated during an in-flight read", async () => {
+  let resolve: ((rows: readonly PluginSessionSnapshot[]) => void) | undefined;
+  const staleRead = new Promise<readonly PluginSessionSnapshot[]>((fulfill) => { resolve = fulfill; });
+  const read = vi.fn<() => Promise<readonly PluginSessionSnapshot[]>>()
+    .mockResolvedValueOnce([idle]).mockReturnValueOnce(staleRead).mockResolvedValueOnce([{ ...idle, name: "Renamed" }]);
+  const list = new TreeList(read, new AbortController().signal, () => undefined);
+  await list.load();
+  const pending = list.load(true);
+  list.invalidate();
+  expect(list.load()).toBe(pending);
+  expect(list.rows).toEqual([idle]);
+  resolve?.([idle]);
+  await pending;
+  expect(list.rows).toEqual([{ ...idle, name: "Renamed" }]);
+  expect(read).toHaveBeenCalledTimes(3);
+});
 
 it("reports a partial batch and refuses to archive a checked session that became busy", async () => {
   const busy = { ...idle, id: "became-busy", runtime: "busy" } satisfies PluginSessionSnapshot;

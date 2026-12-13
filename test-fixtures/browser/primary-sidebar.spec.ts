@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import { expect, test, type Page, type Route, type WebSocketRoute } from "@playwright/test";
 import { PI_WEB_PLUGIN_LIFECYCLE_VERSION } from "../../src/shared/apiTypes";
 
 const timestamp = "2026-01-01T00:00:00Z";
@@ -37,9 +37,10 @@ const apiResponses: Record<string, unknown> = {
 
 // Run the actual application startup, manifest loader, and browser routing.
 // Only the gateway/daemon responses are fake; nothing reaches a live daemon.
-async function serveFixture(page: Page, pluginEnabled: () => boolean, options?: { module: string; api: (route: Route, path: string) => Promise<boolean> }) {
+async function serveFixture(page: Page, pluginEnabled: () => boolean, options?: { module: string; api: (route: Route, path: string) => Promise<boolean>; realtime?: (socket: WebSocketRoute) => void }) {
   await page.routeWebSocket("**/api/machines/local/events", (socket) => {
     socket.send(JSON.stringify({ type: "machine.status", status: apiResponses["/api/machines/local/status"] }));
+    options?.realtime?.(socket);
   });
   await page.route("**/pi-web-plugins/manifest.json", (route) => route.fulfill({ json: {
     lifecycleVersion: PI_WEB_PLUGIN_LIFECYCLE_VERSION, terminalMode: "recovery-disabled",
@@ -151,6 +152,8 @@ test("Project Tree separates workspace selection and disclosure and starts work 
       if (path === `${catalog}/projects`) json = projects;
       else if (path.startsWith(`${catalog}/projects/`) && path.endsWith("/workspaces")) {
         json = workspaces.filter(({ projectId }) => path === `${catalog}/projects/${projectId}/workspaces`);
+      } else if (path === `${catalog}/projects/alpha/workspaces/main-alpha/sessions` && started) {
+        json = [{ ...created, archived: false, runtime: "idle", archivedAt: null }];
       } else if (path.startsWith(`${catalog}/projects/`) && path.endsWith("/sessions")) json = [];
       else if (path === `${prefix}/sessions` && route.request().method() === "POST") {
         expect(route.request().postDataJSON()).toMatchObject({ cwd, startupToken: expect.stringMatching(/^creating:/) });
@@ -193,6 +196,68 @@ test("Project Tree separates workspace selection and disclosure and starts work 
   await expect(page).toHaveURL((url) => url.searchParams.get("workspace") === "main-alpha"
     && url.searchParams.get("session") === created.id && url.searchParams.get("view") === "chat");
   expect(started).toBe(true);
+});
+
+test("Project Tree updates a background workspace and preserves keyboard focus when a row moves", async ({ page, hasTouch }) => {
+  await page.setViewportSize(hasTouch ? { width: 390, height: 660 } : { width: 1280, height: 820 });
+  const created = (id: string, name: string) => ({
+    id, name, cwd: "/fixture/beta", created: timestamp, modified: timestamp, pinned: false,
+    archived: false, archivedAt: null, runtime: "idle", path: `/fixture/beta/${id}.jsonl`, messageCount: 0, firstMessage: "",
+  });
+  const first = created("first", "First session");
+  const second = created("second", "Second session");
+  let rows = [first, second];
+  let socket: WebSocketRoute | undefined;
+  const send = (event: unknown) => {
+    if (socket === undefined) throw new Error("Missing realtime connection");
+    socket.send(JSON.stringify(event));
+  };
+  await serveFixture(page, () => true, {
+    module: "project-tree-plugin.js",
+    realtime: (connection) => { socket = connection; },
+    async api(route, path) {
+      const catalog = "/api/machines/local/plugin-catalog";
+      let json: unknown;
+      if (path === `${catalog}/projects`) json = projects;
+      else if (path.startsWith(`${catalog}/projects/`) && path.endsWith("/workspaces")) {
+        json = workspaces.filter(({ projectId }) => path === `${catalog}/projects/${projectId}/workspaces`);
+      } else if (path === `${catalog}/projects/beta/workspaces/main-beta/sessions`) json = rows;
+      else if (path === `${catalog}/projects/alpha/workspaces/main-alpha/sessions`) json = [];
+      else return false;
+      await route.fulfill({ json });
+      return true;
+    },
+  });
+
+  await page.goto("/primary-sidebar.html?project=alpha&workspace=main-alpha&view=navigation");
+  await page.getByRole("button", { name: "Project Tree" }).click();
+  const tree = page.getByRole("navigation", { name: "Project Tree" });
+  await tree.getByRole("button", { name: "Beta", exact: true }).press("Enter");
+  await tree.getByRole("button", { name: "Show sessions for beta workspace" }).press("Enter");
+  await tree.getByRole("button", { name: "Second session" }).focus();
+  await expect(tree.getByRole("button", { name: "Second session" })).toBeFocused();
+
+  rows = [{ ...second, name: "Renamed session" }, first];
+  send({ type: "session.name", sessionId: second.id, name: "Renamed session" });
+  const renamed = tree.getByRole("button", { name: /Renamed session/ });
+  await expect(renamed).toBeFocused();
+  expect(await renamed.evaluate((button) => button.closest("li")?.previousElementSibling === null)).toBe(true);
+
+  const third = created("third", "New session");
+  rows = [third, ...rows];
+  send({ type: "session.created", session: { ...third, archivedAt: undefined } });
+  await expect(tree.getByRole("button", { name: "New session" })).toBeVisible();
+  await expect(renamed).toBeFocused();
+
+  rows = rows.map((row) => row.id === second.id ? { ...row, runtime: "busy" } : row);
+  send({ type: "activity.update", activity: { sessionId: second.id, phase: "active", label: "Working", at: timestamp } });
+  await expect(renamed.getByRole("img", { name: "Running" })).toBeVisible();
+  rows = rows.map((row) => row.id === second.id ? { ...row, runtime: "idle" } : row);
+  send({ type: "activity.update", activity: { sessionId: second.id, phase: "idle", label: "Idle", at: timestamp } });
+  await expect(renamed.getByRole("img", { name: "Running" })).toHaveCount(0);
+  await expect(renamed).toBeFocused();
+  await expect(tree.getByRole("button", { name: "Hide sessions for beta workspace" })).toHaveAttribute("aria-expanded", "true");
+  await expect(page).toHaveURL(/workspace=main-alpha/);
 });
 
 test("Project Tree reveals the linked session and manages only checked rows in one workspace", async ({ page, hasTouch }) => {

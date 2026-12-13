@@ -912,6 +912,11 @@ export interface SidebarPanelContext extends PluginDiscoveryContext {
      * Ignored if this panel's machine or selection of the panel is no longer current.
      */
     readonly startSession?: (target: PluginWorkspaceSelection) => Promise<void>;
+    /** Observe session catalog invalidation on this panel's machine. Omitted by older hosts.
+     * The listener receives the affected ID when known, or undefined for a machine-wide refresh.
+     * Subscribe from a component's lifecycle, and call the returned unsubscribe on teardown.
+     */
+    readonly subscribeSessionCatalogChanges?: (listener: (sessionId?: string) => void) => () => void;
     /** Request another render if this panel is still selected. */
     readonly requestRender: () => void;
 }

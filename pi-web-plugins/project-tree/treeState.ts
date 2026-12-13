@@ -4,16 +4,24 @@ export class TreeList<Row> {
   rows: readonly Row[] | undefined;
   error: string | undefined;
   pending: Promise<void> | undefined;
+  private stale = true;
 
   constructor(private readonly read: () => Promise<readonly Row[]>, private readonly signal: AbortSignal, private readonly changed: () => void) {}
 
+  invalidate(): void { this.stale = true; }
+
   load(refresh = false): Promise<void> {
+    if (refresh) this.invalidate();
     if (this.pending !== undefined) return this.pending;
-    if (this.signal.aborted || (!refresh && this.rows !== undefined)) return Promise.resolve();
+    if (this.signal.aborted || (!this.stale && this.rows !== undefined)) return Promise.resolve();
+    this.stale = false;
     this.error = undefined;
-    this.pending = this.read().then((rows) => { this.rows = rows; }, (error: unknown) => { this.error = errorText(error); }).finally(() => {
+    this.pending = this.read().then((rows) => { this.rows = rows; }, (error: unknown) => { this.error = errorText(error); }).then(async () => {
       this.pending = undefined;
-      if (!this.signal.aborted) this.changed();
+      if (this.signal.aborted) return;
+      // An event received during the read may not be reflected in its response.
+      if (this.stale) await this.load();
+      else this.changed();
     });
     this.changed();
     return this.pending;
@@ -98,13 +106,33 @@ export class ProjectTreeState {
 
     const project = this.project(projectId);
     project.expanded = true;
-    void project.workspaces.load();
+    void this.loadProject(project);
     if (workspaceId === undefined || (openingWorkspace?.projectId === projectId && openingWorkspace.workspaceId === workspaceId)) return;
     const workspace = this.workspace({ projectId, workspaceId });
     workspace.expanded = true;
     // Preserve the filter while operating on checked rows; a successful archive can update host selection.
     if (session !== undefined && this.selection?.workspace !== workspace) workspace.archived = session.archived;
     void workspace.sessions.load(session !== undefined && workspace.sessions.rows?.some((row) => row.id === session.id && row.archived === session.archived) === false);
+  }
+
+  async loadProject(branch: ProjectBranch): Promise<void> {
+    await branch.workspaces.load();
+    if (!branch.expanded || this.isDisposed()) return;
+    for (const { id } of branch.workspaces.rows ?? []) {
+      const workspace = branch.children.get(id);
+      if (workspace?.expanded === true) void workspace.sessions.load();
+    }
+  }
+
+  invalidateSessions(sessionId?: string): void {
+    for (const project of this.branches.values()) {
+      for (const workspace of project.children.values()) {
+        const list = workspace.sessions;
+        if (sessionId !== undefined && list.pending === undefined && list.rows?.some(({ id }) => id === sessionId) === false) continue;
+        list.invalidate();
+        if (project.expanded && workspace.expanded) void list.load();
+      }
+    }
   }
 
   async refresh(): Promise<void> {
@@ -169,8 +197,6 @@ export class ProjectTreeState {
       }
     }
     if (this.isDisposed()) return;
-    // A read already in flight could describe pre-mutation state. Wait for it, then fetch again.
-    await workspace.sessions.pending;
     await workspace.sessions.load(true);
     if (this.isDisposed()) return;
     this.prune(batch);
