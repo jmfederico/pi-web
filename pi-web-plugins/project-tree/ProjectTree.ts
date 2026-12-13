@@ -242,8 +242,9 @@ export class ProjectTree extends LitElement {
       && selection.selectedSession?.id === session.id;
     const savedName = session.name?.trim();
     const name = savedName === undefined || savedName === "" ? text.t("untitled") : savedName;
-    const busy = session.runtime === "busy";
-    return html`<li class="row-line" ?data-current=${current}>
+    const attention = this.context?.sessionAttention?.(session);
+    const legacyBusy = attention === undefined && !session.archived && session.runtime === "busy";
+    return html`<li class="row-line" ?data-current=${current} ?data-unread=${attention?.unread === true}>
       ${batch === undefined ? nothing : html`<label class="check-target">
         <input type="checkbox" aria-label=${text.t("selectSession", { session: name })} .checked=${batch.checked.has(session.id)}
           ?disabled=${batch.saving || !canUpdate(session, branch.archived)} @change=${(event: Event) => {
@@ -256,7 +257,7 @@ export class ProjectTree extends LitElement {
       <button type="button" class="ui-button tree-row session" title=${name} aria-current=${current ? "page" : nothing}
         @click=${() => { void this.open({ ...branch.target, sessionId: session.id, view: "chat" }); }}>
         ${batch === undefined ? treeIcon("session") : nothing}<span class="row-name">${name}</span>
-        ${busy ? html`<span class="row-status running" role="img" title=${text.t("running")} aria-label=${text.t("running")}>${treeIcon("running")}</span>` : nothing}
+        ${attention?.indicator ?? (legacyBusy ? html`<span class="row-status running" role="img" title=${text.t("running")} aria-label=${text.t("running")}>${treeIcon("running")}</span>` : nothing)}
         ${session.pinned ? html`<span class="row-status" role="img" title=${text.t("pinned")} aria-label=${text.t("pinned")}>${treeIcon("pin")}</span>` : nothing}
       </button>
     </li>`;
@@ -281,7 +282,8 @@ export class ProjectTree extends LitElement {
     .row-name { flex: 1; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     .row-line[data-active-workspace] .workspace > svg { color: var(--pi-accent); }
     .row-line[data-current] { background: var(--pi-selection-bg); border-inline-start: 2px solid var(--pi-accent); }
-    .row-line[data-current] .session { font-weight: 650; }
+    .row-line[data-current] .session, .row-line[data-unread] .session { font-weight: 650; }
+    .row-line[data-unread] .session { color: var(--pi-text-bright); }
     .row-line[data-current] .session > svg { color: var(--pi-accent); }
     .row-status { color: var(--pi-muted); flex: none; }
     .running { color: var(--pi-accent); }

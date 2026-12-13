@@ -251,10 +251,25 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
 
   rows = rows.map((row) => row.id === second.id ? { ...row, runtime: "busy" } : row);
   send({ type: "activity.update", activity: { sessionId: second.id, phase: "active", label: "Working", at: timestamp } });
-  await expect(renamed.getByRole("img", { name: "Running" })).toBeVisible();
+  await expect(renamed.getByRole("img", { name: "Session active" })).toBeVisible();
   rows = rows.map((row) => row.id === second.id ? { ...row, runtime: "idle" } : row);
   send({ type: "activity.update", activity: { sessionId: second.id, phase: "idle", label: "Idle", at: timestamp } });
-  await expect(renamed.getByRole("img", { name: "Running" })).toHaveCount(0);
+  await expect(renamed.getByRole("img", { name: "Session active" })).toHaveCount(0);
+
+  // Host snapshots, not the catalog's idle/busy value, own current attention.
+  const baseStatus = { epochId: "fixture", generatedAt: timestamp, machine: {}, projects: {}, workspaces: {}, unattributed: {} };
+  send({ type: "machine.status", status: { ...baseStatus, revision: 1, sessions: { [second.id]: { "core:intervention-required": true } } } });
+  await expect(renamed.getByRole("img", { name: "Needs input" })).toBeVisible();
+  const unreadEvent = { type: "sessions.unread", catalogId: "fixture", sessionId: second.id, cwd: second.cwd };
+  send({ ...unreadEvent, catalogRevision: 1, unread: { sessionId: second.id, cwd: second.cwd, completionOrder: 1, completedAt: new Date(timestamp).toISOString() } });
+  const combined = renamed.getByRole("img", { name: /Unread session activity.*Needs input/ });
+  await expect(combined).toBeVisible();
+  await expect(combined).toBeInViewport({ ratio: 1 });
+  await expect(tree.getByRole("img", { name: /Unread session activity/ })).toHaveCount(1);
+  send({ type: "machine.status", status: { ...baseStatus, revision: 2, sessions: {} } });
+  await expect(renamed.getByRole("img", { name: "Unread session activity", exact: true })).toBeVisible();
+  send({ ...unreadEvent, catalogRevision: 2, unread: null });
+  await expect(renamed.getByRole("img")).toHaveCount(0);
   await expect(renamed).toBeFocused();
   await expect(tree.getByRole("button", { name: "Hide sessions for beta workspace" })).toHaveAttribute("aria-expanded", "true");
   await expect(page).toHaveURL(/workspace=main-alpha/);

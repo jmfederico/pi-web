@@ -554,7 +554,7 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
           ${showsCheckbox ? html`<input class="session-checkbox" type="checkbox" aria-label=${sessionNavigationMessages.t("selectSession", { label: sessionLabel(session) })} .checked=${bulkSelected} @click=${(event: MouseEvent) => { event.stopPropagation(); }} @change=${() => { this.toggleSelected(session.id); }}>` : null}
           <span class="action-name-line"><span class="action-name ui-nav-row-label" dir="auto" title=${sessionLabel(session)}>${this.renderRowMarker(row)}${sessionLabel(session)}</span>${this.renderRowBadges(row)}</span>
           <small class="session-secondary ui-nav-row-meta"><span class="session-meta">${indicatorKind === "intervention-required" ? html`${interventionRequiredLabel()} · ` : null}${sessionNavigationMessages.t("sessionMeta", { state: this.sessionMetaState(session, status, activity), count: session.messageCount })}</span>${labelItems.length === 0 ? null : html`<span class="session-label-separator" aria-hidden="true">·</span><span class="session-labels">${renderSessionLabelItems(labelItems)}</span>`}</small>
-          ${this.renderActivity(indicatorKind, unread)}
+          ${renderSessionActivity(indicatorKind, unread)}
         </div>
         <div class="action-menu ui-nav-row-actions">
           <button class="ui-button ui-button--icon action-menu-toggle ui-nav-row-action ui-popup-trigger" aria-expanded=${String(this.openMenuSessionId === session.id)} aria-controls=${sessionMenuId(session.id)} title=${sessionNavigationMessages.t("actions")} @click=${(event: MouseEvent) => { event.stopPropagation(); this.toggleMenu(session.id); }}>⋯</button>
@@ -830,11 +830,6 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
     return "other";
   }
 
-  private renderActivity(kind: ActivityIndicatorKind | undefined, unread: boolean) {
-    const label = kind === "sending" ? sessionNavigationMessages.t("sending") : sessionNavigationMessages.t("active");
-    return renderActionActivityIndicator(kind, label, unread ? sessionNavigationMessages.t("unreadActivity") : undefined);
-  }
-
   static override styles = [listStyles, sidebarListStyles, css`
     @layer pi-web-base {
     /* Keep positioned/animated session content in the scroller's paint hierarchy. */
@@ -1046,7 +1041,19 @@ export function sessionRowActivityKind(
   sending: boolean,
   sessionFlags?: Readonly<Record<string, StatusFlags>>,
 ): ActivityIndicatorKind | undefined {
-  if (isCachedNewSessionInfo(session) || session.archived === true) return undefined;
+  if (isCachedNewSessionInfo(session)) return undefined;
+  return resolveSessionRowActivity(session, status, activity, sending, sessionFlags);
+}
+
+export function resolveSessionRowActivity(
+  session: Pick<SessionInfo, "id" | "archived" | "interventionRequired">,
+  status: SessionStatus | undefined,
+  activity: SessionActivity | undefined,
+  sending: boolean,
+  sessionFlags: Readonly<Record<string, StatusFlags>> | undefined,
+  catalogBusy = false,
+): ActivityIndicatorKind | undefined {
+  if (session.archived === true) return undefined;
   // Complete snapshots own navigation state, including absent/cleared flags.
   // Live status and persisted listings support daemons without that projection.
   const intervention = sessionFlags !== undefined
@@ -1054,11 +1061,16 @@ export function sessionRowActivityKind(
     : (status?.sessionId === session.id ? status.interventionRequired : undefined) ?? session.interventionRequired;
   if (intervention === true) return "intervention-required";
   if (sending) return "sending";
-  return sessionRowIsWorking(session, status, activity, sessionFlags) ? "session" : undefined;
+  return (sessionRowIsWorking(session, status, activity, sessionFlags) || (sessionFlags === undefined && catalogBusy)) ? "session" : undefined;
+}
+
+export function renderSessionActivity(kind: ActivityIndicatorKind | undefined, unread: boolean) {
+  const label = kind === "sending" ? sessionNavigationMessages.t("sending") : sessionNavigationMessages.t("active");
+  return renderActionActivityIndicator(kind, label, unread ? sessionNavigationMessages.t("unreadActivity") : undefined);
 }
 
 function sessionRowIsWorking(
-  session: SessionInfo,
+  session: Pick<SessionInfo, "id">,
   status: SessionStatus | undefined,
   activity: SessionActivity | undefined,
   sessionFlags?: Readonly<Record<string, StatusFlags>>,

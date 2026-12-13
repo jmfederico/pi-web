@@ -69,7 +69,7 @@ import { pluginStyles, PluginStyleRuntime, stylesheetIntegrationCapability } fro
 import { addThemeStylesheets } from "../plugins/styleSources";
 import { loadExternalPlugins, type ExternalPluginLoadResult } from "../plugins/external";
 import { publicPluginSelection, publicPluginSession } from "../plugins/publicContext";
-import type { DisplayedMessageActionAvailabilityContext, MachineLifecycle, RestartRequest, RestartResult, RestartServices, MessageActionAvailabilityContext, MessageActionContext, MessageActionResult, PluginWorkspaceSelection } from "../../../plugin-api";
+import type { DisplayedMessageActionAvailabilityContext, MachineLifecycle, RestartRequest, RestartResult, RestartServices, MessageActionAvailabilityContext, MessageActionContext, MessageActionResult, PluginSessionSnapshot, PluginWorkspaceSelection } from "../../../plugin-api";
 import { messageActionMessage } from "../plugins/messageActions";
 import { createPluginProjects } from "../plugins/projects";
 import { REQUIRED_TERMINAL_PLUGIN_ID, type TerminalPluginMode } from "../../../shared/requiredTerminalPlugin";
@@ -95,7 +95,7 @@ import { canDeleteWorkspace, isWorkspaceDeletionPending, isWorkspaceDeletionRunP
 import "./MachineList";
 import "./ProjectList";
 import "./WorkspaceList";
-import { sessionNavigationCandidates, unreadSessionCount } from "./SessionList";
+import { renderSessionActivity, resolveSessionRowActivity, sessionNavigationCandidates, unreadSessionCount } from "./SessionList";
 import "./SessionCleanupDialog";
 import "./SessionRenameDialog";
 import "./RestartDialog";
@@ -232,6 +232,8 @@ export class PiWebApp extends LitElement {
       if (selectedMachineId(this.state) !== machineId) return;
       this.syncUnreadSessionIds();
       this.syncSelectedSessionReadState();
+      // Sidebar panels can also show sessions outside the selected workspace.
+      this.requestUpdate();
     },
     onBackgroundError: (operation, machineId, error) => {
       console.warn(`Failed to ${operation} session unread state for ${machineId}`, error);
@@ -2572,6 +2574,15 @@ export class PiWebApp extends LitElement {
     if (active !== undefined && active.id !== STANDARD_SIDEBAR_PANEL_ID) this.chooseSidebarPanel(STANDARD_SIDEBAR_PANEL_ID);
   }
 
+  private sidebarSessionAttention(machineId: string, session: PluginSessionSnapshot) {
+    const { state } = this;
+    const unread = !session.archived && this.sessionUnread.isUnread(machineId, session);
+    const kind = resolveSessionRowActivity(session, state.sessionStatuses[session.id], state.sessionActivities[session.id],
+      state.sendingPrompts[session.id] === true, state.machineStatusSnapshots[machineId]?.sessions, session.runtime === "busy");
+    const indicator = renderSessionActivity(kind, unread);
+    return { unread, ...(indicator === undefined ? {} : { indicator }) };
+  }
+
   private renderSidebar() {
     const machineId = selectedMachineId(this.state);
     const panels = this.plugins.getSidebarPanels(machineId);
@@ -2592,6 +2603,7 @@ export class PiWebApp extends LitElement {
         this.sidebarSessionChangeListeners.add(notify);
         return () => { this.sidebarSessionChangeListeners.delete(notify); };
       },
+      sessionAttention: (session) => isCurrent() ? this.sidebarSessionAttention(machineId, session) : { unread: false },
       requestRender: () => { if (isCurrent()) this.requestUpdate(); },
     };
     let rendered = active;
