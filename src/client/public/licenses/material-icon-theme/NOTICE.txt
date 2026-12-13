@@ -1,11 +1,11 @@
 Material Icon Theme file icons
 
-Served locally from the pinned npm dependency material-icon-theme 5.40.0
+Served locally from the pinned npm dependency material-icon-theme 5.41.0
 (Material Extensions), with package-lock.json recording npm integrity:
-https://www.npmjs.com/package/material-icon-theme/v/5.40.0
+https://www.npmjs.com/package/material-icon-theme/v/5.41.0
 https://github.com/material-extensions/vscode-material-icon-theme
-Tarball: https://registry.npmjs.org/material-icon-theme/-/material-icon-theme-5.40.0.tgz
-Integrity: sha512-IrvgusbwtqxhUtVgUy0nToJcfN7CYVRdbBxKMfbo0vab9flVBHA5INZ9UiE5SgRj+PM6opCl5nn5TZdpm2UaxA==
+Tarball: https://registry.npmjs.org/material-icon-theme/-/material-icon-theme-5.41.0.tgz
+Integrity: sha512-IRjOqhhqX0ELmXCVMvNcnLmvE/ARlSTfTF7OtiFQWQSMcD9F0uZSZY/5og+CphDZaIbifITHpNIOldiev7/NYw==
 
 License review:
 The npm package declares MIT and includes the Material Extensions copyright
