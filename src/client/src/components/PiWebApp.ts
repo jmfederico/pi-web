@@ -94,7 +94,9 @@ import { canDeleteWorkspace, isWorkspaceDeletionPending, isWorkspaceDeletionRunP
 import "./MachineList";
 import "./ProjectList";
 import "./WorkspaceList";
-import { sessionNavigationCandidates, unreadSessionCount } from "./SessionList";
+import { sessionLabel } from "../sessionLabels";
+import { unarchivedDescendantCounts } from "../sessionDescendants";
+import { sessionNavigationCandidates, sessionNavigationMessages, unreadSessionCount } from "./SessionList";
 import "./SessionCleanupDialog";
 import "./SessionRenameDialog";
 import "./RestartDialog";
@@ -2470,7 +2472,11 @@ export class PiWebApp extends LitElement {
     markSessionUnread: (session: SessionInfo) => { void this.markSessionUnread(session); },
     markSessionsRead: (sessions: SessionInfo[]) => { this.markSessionsRead(sessions); },
     archiveSession: (session: SessionInfo) => this.sessions.archiveSession(session),
-    archiveSessionWithDescendants: (session: SessionInfo) => this.sessions.archiveSessionWithDescendants(session),
+    archiveSessionWithDescendants: (session: SessionInfo) => {
+      const count = unarchivedDescendantCounts(this.state.sessions).get(session.id) ?? 0;
+      if (count === 0 || !window.confirm(sessionNavigationMessages.t("confirmArchive", { label: sessionLabel(session), count }))) return;
+      return this.sessions.archiveSessionWithDescendants(session);
+    },
     archiveSessions: (sessions: SessionInfo[]) => this.sessions.archiveSessions(sessions),
     restoreSession: (session: SessionInfo) => this.selectNavigationItem("sessions", "chat", async () => {
       const restored = await this.sessions.restoreSession(session);
@@ -3652,6 +3658,16 @@ export class PiWebApp extends LitElement {
       deleteWorkspace: (workspace) => this.deleteWorkspace(workspace),
       startSession: () => this.withChatScrollTransition(() => { this.startSessionAndOpenChat(); }),
       archiveSession: () => this.sessions.archiveSession(),
+      archiveSessionWithDescendants: () => {
+        const session = this.state.selectedSession;
+        if (session === undefined) return;
+        return this.navigationActions.archiveSessionWithDescendants(session);
+      },
+      restoreSession: () => {
+        const session = this.state.selectedSession;
+        if (session?.archived !== true) return;
+        return this.navigationActions.restoreSession(session);
+      },
       reloadSession: () => this.sessions.reloadSession(),
       deleteCachedNewSession: () => this.sessions.deleteCachedNewSession(),
       stopActiveWork: () => this.sessions.stopActiveWork(),
