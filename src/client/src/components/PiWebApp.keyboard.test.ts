@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionInfo } from "../api";
 import { initialAppState, type AppState } from "../appState";
 import { AppShellController } from "../appShell/appShellController";
+import { SessionController } from "../controllers/sessionController";
 import { AuthDialog } from "./AuthDialog";
 import { ChatView } from "./ChatView";
 import { ModalSurface } from "./ModalSurface";
@@ -39,6 +40,56 @@ describe("PiWebApp global shortcut modality boundary", () => {
     expect(actionPaletteIsOpen(app)).toBe(true);
     expect(event.defaultPrevented).toBe(true);
     expect(targetKeyDown).not.toHaveBeenCalled();
+  });
+
+  it("restores the selected archived session with an assigned shortcut, but not a current session", async () => {
+    const app = new PiWebApp();
+    await waitForBuiltInPlugins(app);
+    Reflect.set(app, "shortcutConfig", { "core:session.restore": "mod+shift+r" });
+    const target = appendKeyTarget();
+    const press = () => dispatchShortcutThroughApp(app, target, { key: "R", ctrlKey: true, shiftKey: true });
+    const current: SessionInfo = { ...session("current"), persisted: true };
+    const archived: SessionInfo = { ...session("archived"), archived: true };
+    const sessions = [current, archived];
+    const restore = vi.spyOn(SessionController.prototype, "restoreSession").mockResolvedValue(undefined);
+
+    setAppState(app, { selectedSession: current, sessions });
+    expect(press().defaultPrevented).toBe(false);
+    expect(restore).not.toHaveBeenCalled();
+
+    setAppState(app, { selectedSession: archived, sessions });
+    expect(press().defaultPrevented).toBe(true);
+    await vi.waitFor(() => { expect(restore).toHaveBeenCalledExactlyOnceWith(archived); });
+  });
+
+  it("requires a persisted session with unarchived descendants and confirmation for the assigned archive shortcut", async () => {
+    const app = new PiWebApp();
+    await waitForBuiltInPlugins(app);
+    Reflect.set(app, "shortcutConfig", { "core:session.archive-with-descendants": "mod+shift+a" });
+    const target = appendKeyTarget();
+    const press = () => dispatchShortcutThroughApp(app, target, { key: "A", ctrlKey: true, shiftKey: true });
+    const parent: SessionInfo = { ...session("parent"), persisted: true };
+    const archivedChild: SessionInfo = { ...session("child"), parentSessionPath: parent.path, archived: true };
+    const grandchild: SessionInfo = { ...session("grandchild"), parentSessionPath: archivedChild.path, agentSubsession: true, persisted: true };
+    const sessions = [parent, archivedChild, grandchild];
+    const archive = vi.spyOn(SessionController.prototype, "archiveSessionWithDescendants").mockResolvedValue();
+    const confirmArchive = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirmArchive);
+
+    setAppState(app, { selectedSession: parent, sessions: [parent, archivedChild] });
+    expect(press().defaultPrevented).toBe(false);
+    setAppState(app, { selectedSession: { ...parent, persisted: false }, sessions });
+    expect(press().defaultPrevented).toBe(false);
+    expect(confirmArchive).not.toHaveBeenCalled();
+
+    setAppState(app, { selectedSession: parent, sessions });
+    expect(press().defaultPrevented).toBe(true);
+    expect(confirmArchive).toHaveBeenCalledOnce();
+    expect(archive).not.toHaveBeenCalled();
+
+    confirmArchive.mockReturnValue(true);
+    expect(press().defaultPrevented).toBe(true);
+    expect(archive).toHaveBeenCalledExactlyOnceWith(parent);
   });
 
   it("defers Escape to a popup even when an app action uses that shortcut", async () => {
