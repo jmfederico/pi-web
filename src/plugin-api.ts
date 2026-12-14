@@ -1082,6 +1082,8 @@ export interface SidebarPanelContribution {
   icon?: TemplateResult;
   /** Render the panel body synchronously. The host owns the switcher and sidebar chrome. */
   render: (context: SidebarPanelContext) => TemplateResult;
+  /** Choose a focus target inside the mounted body for Focus Sidebar. Return false to let the host focus the body. */
+  focus?: (body: HTMLElement) => boolean;
 }
 
 export type WorkspacePanelIcon = TemplateResult;

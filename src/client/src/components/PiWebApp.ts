@@ -2740,7 +2740,8 @@ export class PiWebApp extends LitElement {
           .onShowActions=${this.navigationActions.showActions}
           .refreshControl=${this.appShell.shouldShowAppRefreshInHeader() ? this.renderAppRefresh() : undefined}
         ></app-navigation-panel>
-        <div class="sidebar-panel-body">${body}</div>`)}
+        <div class="sidebar-panel-body" data-panel-id=${rendered?.id ?? ""} tabindex="-1"
+          role="region" aria-label=${rendered?.title ?? appShellText.t("sidebarPanel")}>${body}</div>`)}
       ${panels.length > 1 ? html`
         <div class="sidebar-panel-switcher">
           <div class="sidebar-panel-buttons" role="group" aria-label=${appShellText.t("sidebarPanel")}>
@@ -3032,6 +3033,39 @@ export class PiWebApp extends LitElement {
 
   private readonly focusSessions = () => this.focusStandardNavigationSection("sessions");
 
+  private revealSidebar(): void {
+    this.panelCollapse.expandNavigationPanel();
+    if (this.appShell.isMobileNavigationLayout && this.effectiveMainView() !== "navigation") {
+      this.selectMainView("navigation", { invalidateNavigationSelection: false });
+    }
+  }
+
+  private async focusSidebar(): Promise<void> {
+    const navigationSeq = this.navigationSelectionSeq;
+    const machineId = selectedMachineId(this.state);
+    const activePanel = () => this.sidebarPanelFor(this.plugins.getSidebarPanels(machineId));
+    const panel = activePanel();
+    const isCurrent = () => this.isConnected && this.navigationSelectionSeq === navigationSeq
+      && selectedMachineId(this.state) === machineId && activePanel() === panel;
+    const canFocus = () => isCurrent() && !this.isRenderedModalOpen();
+    this.revealSidebar();
+    await this.updateComplete;
+    await nextFrame();
+    if (!canFocus()) return;
+    const body = this.renderRoot.querySelector<HTMLElement>(".sidebar-panel-body");
+    if (body === null) {
+      const section = this.state.selectedSession === undefined ? "projects" : "sessions";
+      return this.focusNavigationSection(section, canFocus);
+    }
+    if (panel === undefined || body.dataset["panelId"] !== panel.id) return;
+    try {
+      if (panel.focus?.(body) === true) return;
+    } catch (error) {
+      console.warn(`Failed to focus PI WEB sidebar panel ${panel.id}`, error);
+    }
+    focusElement(body);
+  }
+
   private async focusNavigationSection(section: NavigationSection, shouldComplete: () => boolean = () => true): Promise<void> {
     const navigationSeq = this.navigationSelectionSeq;
     const isCurrent = () => navigationSeq === this.navigationSelectionSeq && shouldComplete();
@@ -3047,8 +3081,7 @@ export class PiWebApp extends LitElement {
       return;
     }
     if (!isCurrent()) return;
-    this.panelCollapse.expandNavigationPanel();
-    if (this.appShell.isMobileNavigationLayout) this.selectMainView("navigation", { invalidateNavigationSelection: false });
+    this.revealSidebar();
     this.navigationSections.expand(section);
     await this.updateComplete;
     if (!isCurrent()) return;
@@ -3607,6 +3640,14 @@ export class PiWebApp extends LitElement {
         get description() { return appActionMessages.t("openNavigationDescription"); },
         get group() { return appActionMessages.t("groupNavigation"); },
         run: () => { this.showNavigation(); },
+      },
+      {
+        id: "app.navigation.focus-sidebar",
+        get title() { return appActionMessages.t("focusSidebarTitle"); },
+        get description() { return appActionMessages.t("focusSidebarDescription"); },
+        shortcut: "w b",
+        get group() { return appActionMessages.t("groupNavigation"); },
+        run: () => this.focusSidebar(),
       },
       {
         id: "app.navigation.focus-machines",

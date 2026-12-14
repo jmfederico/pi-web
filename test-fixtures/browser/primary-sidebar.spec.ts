@@ -85,6 +85,9 @@ for (const layout of ["desktop", "mobile"]) {
     await expect(alpha).toHaveAttribute("aria-current", "true");
     await expect(standardPanel).toHaveAttribute("aria-pressed", "true");
     await expect(picker).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press("w");
+    await page.keyboard.press("b");
+    await expect(alpha).toBeFocused();
 
     await fixturePanel.focus();
     await fixturePanel.press("Enter");
@@ -92,6 +95,9 @@ for (const layout of ["desktop", "mobile"]) {
     await expect(fixturePanel).toBeFocused();
     await expect(currentProject).toHaveText("Current project: Alpha");
     await expect(alpha).toHaveCount(0);
+    await page.keyboard.press("w");
+    await page.keyboard.press("b");
+    await expect(page.getByRole("region", { name: "Fixture panel" })).toBeFocused();
     await standardPanel.click();
     await expect(alpha).toHaveAttribute("aria-current", "true");
     await fixturePanel.click();
@@ -509,7 +515,35 @@ test("Project Tree reveals the linked session and manages only checked rows in o
   const select = controls.getByRole("button", { name: "Select sessions" });
   const linked = tree.getByRole("button", { name: "Linked conversation", exact: true });
   await expect(linked).toHaveAttribute("aria-current", "page");
-  await expect(tree.getByRole("button", { name: "Beta", exact: true })).toHaveAttribute("aria-expanded", "false");
+  const alpha = tree.getByRole("button", { name: "Alpha", exact: true });
+  const beta = tree.getByRole("button", { name: "Beta", exact: true });
+  const workspace = tree.getByRole("button", { name: "alpha workspace", exact: true });
+  const disclosure = tree.getByRole("button", { name: /sessions for alpha workspace/ });
+  await expect(beta).toHaveAttribute("aria-expanded", "false");
+
+  const initialUrl = page.url();
+  await page.keyboard.press("w");
+  await page.keyboard.press("b");
+  await expect(linked).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(workspace).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(disclosure).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("ArrowLeft");
+  await expect(alpha).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(workspace).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(disclosure).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("ArrowDown");
+  await expect(linked).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(beta).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(beta).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Home");
+  await expect(alpha).toBeFocused();
+  await expect(page).toHaveURL(initialUrl);
 
   const leftOffset = (button: Element) => {
     const list = button.closest("ul");
@@ -521,6 +555,9 @@ test("Project Tree reveals the linked session and manages only checked rows in o
   await archived.click();
   const review = tree.getByRole("button", { name: "Review changes", exact: true });
   expect(await review.evaluate(leftOffset)).toBeCloseTo(selectedOffset);
+  await page.keyboard.press("w");
+  await page.keyboard.press("b");
+  await expect(alpha).toBeFocused();
   await select.click();
   await expect(select).toHaveAttribute("aria-pressed", "true");
   await expect(archived).toBeDisabled();
@@ -555,4 +592,11 @@ test("Project Tree reveals the linked session and manages only checked rows in o
   if (hasTouch) await page.touchscreen.tap(x, y);
   else await page.mouse.click(x, y);
   await expect(page).toHaveURL(/(?:\?|&)view=chat(?:&|$)/);
+
+  await page.keyboard.press("ControlOrMeta+k");
+  const search = page.locator("action-palette input");
+  await search.fill("Focus Sidebar");
+  await search.press("Enter");
+  await expect(linked).toBeFocused();
+  await expect(picker.getByRole("button", { name: "Project Tree" })).toHaveAttribute("aria-pressed", "true");
 });

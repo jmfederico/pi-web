@@ -13,6 +13,8 @@ export default {
   openNavigationTitle: message("Open Navigation", "Command to open the navigation view."),
   openNavigationDescription: message("Find destinations and manage pinned tabs", "Description of the navigation view command."),
   groupNavigation: message("Navigation", "Group for navigation and keyboard focus commands."),
+  focusSidebarTitle: message("Focus Sidebar", "Command to move keyboard focus to the active primary sidebar."),
+  focusSidebarDescription: message("Move keyboard focus to the active sidebar", "Description of the sidebar focus command."),
   focusMachinesTitle: message("Focus Machines", "Command to move keyboard focus to the machine selector."),
   focusMachinesDescription: message("Move keyboard focus to the machine selector", "Description of the machine focus command."),
   focusProjectsTitle: message("Focus Projects", "Command to move keyboard focus to the projects list."),

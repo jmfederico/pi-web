@@ -17,6 +17,11 @@ function orderRows<Row extends { readonly id: string }>(rows: readonly Row[], id
   return [...rows].sort((a, b) => (rank.get(a.id) ?? ids.length) - (rank.get(b.id) ?? ids.length));
 }
 
+export function focusProjectTree(body: HTMLElement): boolean {
+  const tree = body.querySelector(tag);
+  return tree instanceof ProjectTree && tree.focusEntry();
+}
+
 export class ProjectTree extends LitElement {
   static override properties = {
     context: { attribute: false }, messages: { attribute: false },
@@ -170,13 +175,71 @@ export class ProjectTree extends LitElement {
     }
   }
 
+  focusEntry(): boolean {
+    const rows = this.treeRows();
+    const target = rows.find((row) => row.getAttribute("aria-current") === "page")
+      ?? rows[0] ?? this.renderRoot.querySelector<HTMLElement>("nav");
+    if (target === null) return false;
+    this.focusTreeTarget(target);
+    return this.shadowRoot?.activeElement === target;
+  }
+
+  private treeRows(): HTMLButtonElement[] {
+    return Array.from(this.renderRoot.querySelectorAll<HTMLButtonElement>("button.tree-row:not(:disabled)"));
+  }
+
+  private focusTreeTarget(target: HTMLElement): void {
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
+  private readonly onTreeKeydown = (event: KeyboardEvent): void => {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const focused = event.target;
+    if (!(focused instanceof HTMLElement)) return;
+    const rows = this.treeRows();
+    if (rows.length === 0) return;
+    const index = focused instanceof HTMLButtonElement ? rows.indexOf(focused) : -1;
+    if (index < 0 && focused !== event.currentTarget) return;
+
+    let target: HTMLElement | undefined;
+    switch (event.key) {
+      case "ArrowUp": target = rows[Math.max(0, index - 1)]; break;
+      case "ArrowDown": target = rows[Math.min(rows.length - 1, index + 1)]; break;
+      case "Home": target = rows[0]; break;
+      case "End": target = rows.at(-1); break;
+      case "ArrowLeft":
+      case "ArrowRight": {
+        if (index < 0) return;
+        const item = focused.closest("li");
+        const disclosure = item?.querySelector<HTMLButtonElement>(":scope > .row-line > button[aria-expanded]");
+        const forward = event.key === (focused.matches(":dir(rtl)") ? "ArrowLeft" : "ArrowRight");
+        const expanded = disclosure?.getAttribute("aria-expanded") === "true";
+        if (disclosure !== null && disclosure !== undefined && !disclosure.disabled && expanded !== forward) {
+          disclosure.click();
+        } else if (forward && expanded) {
+          target = rows[index + 1];
+          if (target?.closest("li")?.parentElement?.closest("li") !== item) target = undefined;
+        } else if (!forward && !expanded) {
+          const parent = item?.parentElement?.closest("li");
+          target = parent?.querySelector<HTMLButtonElement>(":scope > .row-line > button.tree-row:not(:disabled)") ?? undefined;
+        }
+        break;
+      }
+      default: return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (target !== undefined && target !== focused) this.focusTreeTarget(target);
+  };
+
   protected override render() {
     const tree = this.tree;
     const text = this.messages;
     if (tree === undefined || text === undefined) return nothing;
     const result = tree.result;
     return html`
-      <nav aria-label=${text.t("projectTree")}>
+      <nav aria-label=${text.t("projectTree")} tabindex="-1" @keydown=${this.onTreeKeydown}>
         <header class="ui-toolbar tree-header">
           <span class="ui-toolbar-title">${text.t("projects")}</span>
           <button type="button" class="ui-button ui-button--icon" title=${text.t("refresh")} aria-label=${text.t("refresh")}

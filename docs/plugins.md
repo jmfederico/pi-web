@@ -87,6 +87,8 @@ Older hosts may omit application tabs or maintenance commands; update PI WEB to 
 
 Choose the **Project Tree** icon at the bottom of the sidebar to browse projects, workspaces, and sessions together. Select a workspace by its name, use the chevron to show or hide its sessions, or use the plus button to start a session there. Expanded branches update as sessions are created or renamed. Session rows show activity, unread state, and [indicators from plugins](#add-indicators-to-session-list-rows). Expand a workspace to reveal **Archived sessions** and **Select sessions** on its row. Open **⋯** on a project, workspace, or session to copy its details or manage it without switching to Standard. The dropdown acts on that row, even in a background workspace. Use **Clean Up Sessions** in the Actions palette for rule-based cleanup.
 
+Run **Focus Sidebar** from the Actions palette or press `w` then `b` to focus the active panel. In Project Tree, focus starts on the visible current session or the first project. Use Up and Down to move between rows, Home and End to jump to the first or last row, and Left and Right to collapse or expand branches or move between parent and child rows. Enter or Space activates the focused row. Tab still reaches controls such as **⋯**.
+
 Use `activate().contributions.sidebarPanels` in a browser v5 plugin to add a selectable body to the primary sidebar, shown in the **Navigation** view on mobile. The host shows one body at a time and owns the machine switcher, Actions button, and sidebar icon switcher. When the preferred panel is unavailable, the host shows **Standard** without forgetting the preference.
 
 ```ts
@@ -112,6 +114,8 @@ export default {
 ```
 
 Each panel has a stable local `id`, a `title` used for the tooltip and accessible button name, an optional `icon` template, and a synchronous `render(context)`. Supply a decorative SVG icon that uses `currentColor` and fits within a 20×20 px box. Without an icon, the button shows the title’s first character. Return your own UI and handle its interactions; no navigation tree is required. The context includes the machine, a selection snapshot, and the [machine-bound catalog](#read-only-catalogs-and-scoped-backends-v5), even when nothing is selected on that machine. Keep `render` repeatable. Use event handlers or a component's lifecycle for effects, and call `context.requestRender()` when plugin-owned state changes and the panel needs another render.
+
+Optionally implement `focus(body)` to choose where **Focus Sidebar** lands. The host passes the mounted body after making the sidebar visible. Move focus synchronously to a descendant and return `true` if it received focus; return `false` to let the host focus the body itself. Older hosts ignore this callback.
 
 Switching panels changes a browser preference, not the current selection, URL, or history. To open a workspace, session, or other destination from a panel, call `context.navigate()` from an event handler using the [normal host destination fields](#panel-and-tab-navigation). Do not use a sidebar panel ID as `view` or `tool`. A shared link to a standard destination opens independently of the sender's sidebar plugin.
 

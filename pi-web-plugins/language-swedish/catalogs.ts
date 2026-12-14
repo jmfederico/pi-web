@@ -53,6 +53,8 @@ const catalogs: Record<string, Record<string, string>> = {
     "openNavigationTitle": "Öppna navigering",
     "openNavigationDescription": "Hitta mål och hantera fästa flikar",
     "groupNavigation": "Navigering",
+    "focusSidebarTitle": "Fokusera sidopanelen",
+    "focusSidebarDescription": "Flytta tangentbordsfokus till den aktiva sidopanelen",
     "focusMachinesTitle": "Fokusera maskiner",
     "focusMachinesDescription": "Flytta tangentbordsfokus till maskinväljaren",
     "focusProjectsTitle": "Fokusera projekt",

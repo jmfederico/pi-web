@@ -14,6 +14,8 @@ const catalogs: Record<string, Record<string, string>> = {
     "openNavigationTitle": "Abrir navegación",
     "openNavigationDescription": "Buscar destinos y gestionar pestañas fijadas",
     "groupNavigation": "Navegación",
+    "focusSidebarTitle": "Enfocar barra lateral",
+    "focusSidebarDescription": "Mover el foco del teclado a la barra lateral activa",
     "focusMachinesTitle": "Enfocar máquinas",
     "focusMachinesDescription": "Mover el foco del teclado al selector de máquinas",
     "focusProjectsTitle": "Enfocar proyectos",

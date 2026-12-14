@@ -22,7 +22,7 @@ afterEach(async () => {
 
 const actionIds = [
   "core:workspace.refresh-current",
-  "app.navigation.open", "app.navigation.focus-machines", "app.navigation.focus-projects",
+  "app.navigation.open", "app.navigation.focus-sidebar", "app.navigation.focus-machines", "app.navigation.focus-projects",
   "app.navigation.focus-workspaces", "app.navigation.focus-sessions", "app.navigation.focus-tabs",
   "app.layout.reset-navigation-panel-size", "app.layout.reset-workspace-panel-size", "app.layout.reset-panel-sizes",
 ];
@@ -41,6 +41,7 @@ function isActionProvider(value: unknown): value is (this: PiWebApp) => AppActio
 it("binds sidebar focus sequences and leaves workspace refresh unbound", () => {
   const defaults = Object.fromEntries(appActions(new PiWebApp()).map(({ id, shortcut }) => [id, shortcut]));
   expect(defaults).toMatchObject({
+    "app.navigation.focus-sidebar": "w b",
     "app.navigation.focus-machines": "w m",
     "app.navigation.focus-projects": "w p",
     "app.navigation.focus-workspaces": "w w",

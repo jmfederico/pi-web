@@ -1,5 +1,5 @@
 import type { PiWebPluginV5, PluginCapability, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
-import { defineProjectTree } from "./ProjectTree.js";
+import { defineProjectTree, focusProjectTree } from "./ProjectTree.js";
 import { projectTreeMessages } from "./projectTree.messages.js";
 import { treeIcon } from "./treeIcons.js";
 
@@ -34,6 +34,7 @@ export default {
           id: "tree",
           get title() { return messages.t("projectTree"); },
           icon: treeIcon("tree"),
+          focus: focusProjectTree,
           render(context) {
             return html`<pi-web-project-tree .context=${context} .localization=${localization} .messages=${messages} .uiStyles=${styles}></pi-web-project-tree>`;
           },
