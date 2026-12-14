@@ -22,6 +22,7 @@ export interface SessionServiceDependencyInput {
   unreadStore: NonNullable<PiSessionServiceDependencies["unreadStore"]>;
   /** Invalidates browser session lists after agent-requested archival. */
   onSessionArchived: NonNullable<PiSessionServiceDependencies["onSessionArchived"]>;
+  onSessionRuntimeEvicted: NonNullable<PiSessionServiceDependencies["onSessionRuntimeEvicted"]>;
   /** Notifies the machine status projection that unread state changed. */
   onUnreadChanged: NonNullable<PiSessionServiceDependencies["onUnreadChanged"]>;
   /** Read-only view of the background refresher; see the assembly below. */
@@ -44,6 +45,7 @@ export interface SessionServiceDependencyInput {
   appendSystemPromptSections: readonly string[];
   /** Auto-cancel delay for extension dialogs whose extension set no timeout; `0` waits forever. */
   extensionDialogsTimeoutMs: number;
+  sessionIdleEvictionMs: number;
 }
 
 /**
@@ -75,10 +77,12 @@ export function sessionServiceDependencies(input: SessionServiceDependencyInput)
     askUserEnabled: input.askUserEnabled,
     appendSystemPromptSections: input.appendSystemPromptSections,
     extensionDialogsTimeoutMs: input.extensionDialogsTimeoutMs,
+    sessionIdleEvictionMs: input.sessionIdleEvictionMs,
     notificationStore: input.notificationStore,
     unreadStore: input.unreadStore,
     onUnreadChanged: input.onUnreadChanged,
     onSessionArchived: input.onSessionArchived,
+    onSessionRuntimeEvicted: input.onSessionRuntimeEvicted,
     // Read-only, so session startup can tell a waiting user that provider
     // model lists are refreshing at the same time.
     catalogRefreshStatus: input.catalogRefreshStatus,

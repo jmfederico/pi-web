@@ -31,7 +31,7 @@ export interface LoadedPiWebConfig {
   deprecatedAgentInputs: readonly DeprecatedAgentInput[];
 }
 
-export interface EffectivePiWebConfig extends Omit<PiWebConfig, "uploads" | "attachments" | "spawnSessions" | "sessionMessages" | "crossProjectSessionMessages" | "subsessions" | "askUser" | "dockerEnvironmentFacts" | "agent" | "extensionDialogsTimeoutMs"> {
+export interface EffectivePiWebConfig extends Omit<PiWebConfig, "uploads" | "attachments" | "spawnSessions" | "sessionMessages" | "crossProjectSessionMessages" | "subsessions" | "askUser" | "dockerEnvironmentFacts" | "agent" | "extensionDialogsTimeoutMs" | "sessionIdleEvictionMs"> {
   logLevel: PiWebLogLevel;
   httpAccessLog: boolean;
   uploads: NonNullable<PiWebConfig["uploads"]>;
@@ -43,6 +43,7 @@ export interface EffectivePiWebConfig extends Omit<PiWebConfig, "uploads" | "att
   askUser: boolean;
   environmentFacts: boolean;
   extensionDialogsTimeoutMs: number;
+  sessionIdleEvictionMs: number;
   agent: EffectivePiWebAgentConfig;
 }
 
@@ -265,6 +266,7 @@ export function resolveEffectivePiWebConfig(loaded: LoadedPiWebConfig, options: 
       environmentFacts: environmentFactsEnabled({}, config),
       // Always resolved; the unattended-dialog safety valve, not a gate.
       extensionDialogsTimeoutMs: config.extensionDialogsTimeoutMs ?? DEFAULT_EXTENSION_DIALOGS_TIMEOUT_MS,
+      sessionIdleEvictionMs: config.sessionIdleEvictionMs ?? 0,
       agent,
     },
   };
@@ -431,6 +433,7 @@ export function parsePiWebConfig(value: Record<string, unknown>, path = "request
     ...(value["askUser"] !== undefined ? { askUser: parseAskUser(value["askUser"], path) } : {}),
     ...(value["environmentFacts"] !== undefined ? { environmentFacts: parseBooleanKey(value["environmentFacts"], "environmentFacts", path) } : {}),
     ...(value["extensionDialogsTimeoutMs"] !== undefined ? { extensionDialogsTimeoutMs: parseExtensionDialogsTimeoutMs(value["extensionDialogsTimeoutMs"], path) } : {}),
+    ...(value["sessionIdleEvictionMs"] !== undefined ? { sessionIdleEvictionMs: parseSessionIdleEvictionMs(value["sessionIdleEvictionMs"], path) } : {}),
     ...(value["agent"] !== undefined ? { agent: parseAgentConfig(value["agent"], path, pathHost) } : {}),
   };
   return config;
@@ -501,6 +504,13 @@ export function subsessionsEnabled(env: NodeJS.ProcessEnv = process.env, config:
 
 function parseAskUser(value: unknown, path: string): boolean {
   if (typeof value !== "boolean") throw new Error(`PI WEB config askUser must be a boolean: ${path}`);
+  return value;
+}
+
+function parseSessionIdleEvictionMs(value: unknown, path: string): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
+    throw new Error(`PI WEB config sessionIdleEvictionMs must be a non-negative safe integer: ${path}`);
+  }
   return value;
 }
 

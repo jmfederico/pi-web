@@ -29,6 +29,7 @@ export const SELECTED_MACHINE_CONFIG_KEYS = [
   "askUser",
   "environmentFacts",
   "extensionDialogsTimeoutMs",
+  "sessionIdleEvictionMs",
   "sessionArchive",
   "agent",
 ] as const satisfies readonly (keyof PiWebConfigValues)[];

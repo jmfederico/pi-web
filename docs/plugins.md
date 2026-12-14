@@ -535,6 +535,12 @@ The matching v5 server entry must be enabled and healthy enough to serve request
 
 Outside a supporting PI WEB host, discovery throws rather than falling back to HTTP. Plugin authors decide whether to offer CLI behavior, handle that error, or expose the tool only in PI WEB. Extensions are trusted in-process code; the helper is not a new permission boundary. Update PI WEB and manually restart its session daemon before using the helper in existing deployments.
 
+### Deferring idle session eviction
+
+With [idle runtime eviction](https://pi-web.dev/config#idle-session-runtime-eviction) enabled, a Pi extension can keep its session hosted while it has unfinished background work. Subscribe to `pi-web:session-before-idle-eviction` on `pi.events`. Server plugins already connected to that session's event bus can use the same event.
+
+The event carries `{ idleMs: number, veto: () => void }`. Call `veto()` synchronously if the session needs to stay hosted. The daemon does not await listeners; make the decision from state you already have, before any `await`. A veto skips only the current attempt. The daemon checks again on its next sweep without resetting idle time. Use `session_shutdown` for cleanup; this event is not sent for manual closes, archives, or daemon shutdown.
+
 ### Storage and background work
 
 Server plugins receive a persistent `dataDirectory`, separate from installed package code. The directory is shared across that plugin's projects on the machine. Plugins own that directory's data format, migrations, and cleanup. Use [private session state](#private-session-state) instead for values that should follow a conversation.

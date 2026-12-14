@@ -28,6 +28,7 @@ function daemonCollaborators(patch: Partial<SessionServiceDependencyInput> = {})
     unreadStore: new SessionUnreadStore(),
     onUnreadChanged: () => { /* no-op */ },
     onSessionArchived: () => { /* no-op */ },
+    onSessionRuntimeEvicted: () => { /* no-op */ },
     catalogRefreshStatus: { isRefreshInFlight: () => false },
     config: { read: () => Promise.reject(new Error("config read not expected in this test")) },
     subsessionsEnabled: false,
@@ -37,6 +38,7 @@ function daemonCollaborators(patch: Partial<SessionServiceDependencyInput> = {})
     askUserEnabled: true,
     appendSystemPromptSections: [],
     extensionDialogsTimeoutMs: 300_000,
+    sessionIdleEvictionMs: 0,
     ...patch,
   };
 }

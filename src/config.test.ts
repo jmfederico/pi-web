@@ -511,6 +511,24 @@ describe("maxUploadBytes", () => {
   });
 });
 
+describe("sessionIdleEvictionMs", () => {
+  it("defaults to off and supports a saved timeout overridden by the deployment", () => {
+    expect(effectivePiWebConfig(testOptions()).config.sessionIdleEvictionMs).toBe(0);
+    savePiWebConfig({ sessionIdleEvictionMs: 21_600_000 }, testOptions());
+    expect(effectivePiWebConfig(testOptions()).config.sessionIdleEvictionMs).toBe(21_600_000);
+    const env = { ...testOptions().env, PI_WEB_SESSION_IDLE_EVICTION_MS: "0" };
+    expect(effectivePiWebConfig({ ...testOptions(), env }).config.sessionIdleEvictionMs).toBe(0);
+    expect(piWebConfigEnforcedSettings(env)).toMatchObject({ "/sessionIdleEvictionMs": "PI_WEB_SESSION_IDLE_EVICTION_MS" });
+  });
+
+  it("rejects invalid timeouts from file writes and environment policy", () => {
+    for (const timeout of [-1, 0.1, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => savePiWebConfig({ sessionIdleEvictionMs: timeout }, testOptions())).toThrow("sessionIdleEvictionMs");
+      expect(() => applyPiWebConfigEnv({}, { PI_WEB_SESSION_IDLE_EVICTION_MS: String(timeout) })).toThrow("PI_WEB_SESSION_IDLE_EVICTION_MS");
+    }
+  });
+});
+
 describe("extensionDialogsTimeoutMs", () => {
   it.each([0, 2_147_483_647])("accepts timer-safe boundary %s through files and environment", (timeout) => {
     savePiWebConfig({ extensionDialogsTimeoutMs: timeout }, testOptions());

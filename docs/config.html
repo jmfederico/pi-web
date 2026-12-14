@@ -486,6 +486,13 @@
 <td>Sessiond restart</td>
 </tr>
 <tr>
+<th scope="row"><span id="idle-session-runtime-eviction" class="reference-anchor"></span>Idle session runtime eviction<br><code>sessionIdleEvictionMs</code></th>
+<td>Machine config file or environment</td>
+<td><code>0</code> (off)</td>
+<td>Free memory and stop session-owned MCP processes after an idle period. For example, <code>21600000</code> is six hours. Saved conversations reopen on demand. Sessions being viewed or with work or input pending stay hosted.</td>
+<td>Sessiond restart</td>
+</tr>
+<tr>
 <th scope="row">Environment facts<br><code>environmentFacts</code></th>
 <td>Machine</td>
 <td><code>true</code></td>
@@ -1105,6 +1112,7 @@ PI_WEB_PLUGINS='{"git":{"settings":{"workspaceDiscoveryHooks":false}}}'</code></
 <tr><th scope="row"><code>quietMode</code></th><td><code>PI_WEB_QUIET_MODE</code></td><td><code>0 | 1 | true | false</code></td></tr>
 <tr><th scope="row"><code>defaultStreamingBehavior</code></th><td><code>PI_WEB_DEFAULT_STREAMING_BEHAVIOR</code></td><td><code>steer</code> or <code>followUp</code></td></tr>
 <tr><th scope="row"><code>extensionDialogsTimeoutMs</code></th><td><code>PI_WEB_EXTENSION_DIALOGS_TIMEOUT_MS</code></td><td>Integer milliseconds from <code>0</code> through <code>2147483647</code>; <code>0</code> waits forever</td></tr>
+<tr><th scope="row"><code>sessionIdleEvictionMs</code></th><td><code>PI_WEB_SESSION_IDLE_EVICTION_MS</code></td><td>Non-negative safe integer in milliseconds; <code>0</code> disables eviction</td></tr>
 <tr><th scope="row"><code>basePaths</code></th><td><code>PI_WEB_BASE_PATHS</code></td><td>JSON string array</td></tr>
 <tr><th scope="row"><code>pathAccess</code></th><td><code>PI_WEB_PATH_ACCESS</code></td><td>JSON object, e.g. <code>{"allowedPaths":[]}</code></td></tr>
 <tr><th scope="row"><code>uploads</code></th><td><code>PI_WEB_UPLOADS</code></td><td>JSON object with <code>defaultFolder</code></td></tr>

@@ -90,6 +90,11 @@ export class SessionCommandService<TSession extends CommandSession = CommandSess
     private readonly naming: SessionCommandNaming = {},
   ) {}
 
+  hasPendingSelection(sessionId: string): boolean {
+    for (const selection of this.pendingSelects.values()) if (selection.sessionId === sessionId) return true;
+    return false;
+  }
+
   async run(sessionId: string, text: string): Promise<ClientCommandResult> {
     const active = await this.getActive(sessionId);
     const session = active.runtime.session;

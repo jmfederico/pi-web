@@ -189,7 +189,7 @@ Process restarts depend on the key:
 - `host` / `port`: restart the gateway web/API service or process.
 - `hostAccess`: restart web/API and, if running, the development UI server. The UI compares the effective policy, including the host list, with the running web/API snapshot; it cannot confirm the development server's running policy. Legacy `allowedHosts` changes require only a development UI restart and have no effect while `hostAccess` is supplied. No session-daemon restart is needed.
 - `logLevel` / `httpAccessLog` / `maxUploadBytes`: restart both the web/API process and the session daemon on that machine.
-- `spawnSessions` / `subsessions` / `sessionMessages` / `crossProjectSessionMessages` / `askUser` / `extensionDialogsTimeoutMs` / `environmentFacts`: restart the session daemon on that machine.
+- `spawnSessions` / `subsessions` / `sessionMessages` / `crossProjectSessionMessages` / `askUser` / `extensionDialogsTimeoutMs` / `sessionIdleEvictionMs` / `environmentFacts`: restart the session daemon on that machine.
 - `sessionArchive.directory`: restart the session daemon on that machine; changes only the destination for new archives.
 - Session naming is owned by a removable Pi package. Its config file is read for each new title. Old core file values are migrated and removed when configuration is loaded; they are no longer core settings. See [Session naming](#session-naming).
 - `pathAccess`: applies on the next request; existing file views may need a browser refresh.
@@ -346,6 +346,7 @@ Rows with JSON key `—` are runtime-only environment variables, not config-file
 | Agent can post question forms | `askUser` | `PI_WEB_ASK_USER` | Global/session daemon | Not supported locally | Restart session daemon on that machine |
 | Session archive directory | `sessionArchive.directory` | `PI_WEB_SESSION_ARCHIVE` (JSON object), `PI_WEB_SESSION_ARCHIVE_DIR` alias | Global/session daemon | Not supported locally | Restart session daemon on that machine; new archives only |
 | Extension dialog auto-cancel timeout | `extensionDialogsTimeoutMs` | `PI_WEB_EXTENSION_DIALOGS_TIMEOUT_MS` | Global/session daemon | Not supported locally | Restart session daemon on that machine |
+| [Idle session runtime eviction](#idle-session-runtime-eviction) | `sessionIdleEvictionMs` | `PI_WEB_SESSION_IDLE_EVICTION_MS` | Global/session daemon | Not supported locally | Restart session daemon on that machine |
 | Session environment facts | `environmentFacts` | `PI_WEB_ENVIRONMENT_FACTS` | Global/session daemon | Not supported locally | Restart session daemon on that machine |
 | PI WEB plugin desired enablement | `plugins.<id>.enabled` | `PI_WEB_PLUGINS` (JSON object) | Global | Not supported locally | Browser-only: reload tab. Server-backed: manually restart sessiond, then reload tab |
 | PI WEB plugin settings | `plugins.<id>.settings` | `PI_WEB_PLUGINS` (JSON object) | Global + project for server plugins supporting project settings | **Merges top-level setting keys** over global settings; no project enablement | Browser-only global settings: reload tab. Server-backed global/project settings: manually restart sessiond, then reload tab |
@@ -709,6 +710,14 @@ Pi extensions can show confirmation, selection, and text-input dialogs inline in
 `extensionDialogsTimeoutMs` cancels unanswered extension dialogs after the configured interval. It defaults to `300000` (5 minutes); set it to `0` to wait forever. Values must be integers from `0` through `2147483647` milliseconds; larger values are rejected rather than overflowing the runtime timer. If the extension sets its own timeout, the sooner deadline applies.
 
 The key is edited directly in the global config file. Restart the session daemon after changing it — for the systemd user service, run `systemctl --user restart pi-web-sessiond`.
+
+### Idle session runtime eviction
+
+To free memory and stop session-owned MCP processes on always-on machines, set `sessionIdleEvictionMs` in the machine config file. For example, `21600000` is six hours. The value is a non-negative integer in milliseconds; `0` (the default) keeps runtime eviction off. `PI_WEB_SESSION_IDLE_EVICTION_MS` overrides the file value.
+
+PI WEB closes eligible idle runtimes without archiving or deleting conversations. The next time you open the session or send it a message, the daemon loads it again. Sessions stay hosted while they are being viewed, have running or queued work, cannot be reopened from disk, or have pending runtime-only state such as an extension dialog or undismissed notifications. The daemon checks again periodically when a session stays idle.
+
+Restart the target session daemon to apply the setting. Do this outside its hosted sessions: restarting interrupts active sessions and terminals.
 
 ### PI WEB plugin config and recovery
 
