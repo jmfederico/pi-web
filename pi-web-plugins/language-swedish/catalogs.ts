@@ -66,6 +66,11 @@ const catalogs: Record<string, Record<string, string>> = {
     "focusTabsTitle": "Fokusera flikar",
     "focusTabsDescription": "Flytta mellan flikar med vänster- och högerpil och öppna en flik med Enter"
   },
+  "plugin:pi-web.standard-sidebar:sidebar": {
+    "standardSidebar": "Standard",
+    "projects": "Projekt",
+    "workspaces": "Arbetsytor",
+  },
   // src/client/src/components/appShell/appShell.messages.ts
   "core.appShell": {
     "navigation": "Navigering",
@@ -84,8 +89,6 @@ const catalogs: Record<string, Record<string, string>> = {
     "resizeWorkspace": "Ändra arbetspanelens storlek",
     "resizeHint": "{label}. Dubbelklicka eller dubbeltryck för att återställa.",
     "resizeSection": "Ändra storlek på {section}",
-    "projects": "Projekt",
-    "workspaces": "Arbetsytor",
     "search": "Sök i navigeringen",
     "searchPlaceholder": "Sök i navigeringen...",
     "close": "Stäng",

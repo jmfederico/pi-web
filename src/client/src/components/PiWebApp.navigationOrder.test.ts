@@ -7,7 +7,7 @@ import type { Project, SessionInfo, Workspace } from "../api";
 import { NavigationOrderController, type NavigationOrderPort, type NavigationOrderScope } from "../controllers/navigationOrderController";
 import { PiWebApp } from "./PiWebApp";
 import { RealtimeSocket } from "../sessionSocket";
-import { AppNavigationPanel } from "./appShell/AppNavigationPanel";
+import { ProjectList } from "./ProjectList";
 import { WorkspaceList } from "./WorkspaceList";
 import { SessionList } from "./SessionList";
 
@@ -42,31 +42,34 @@ it("renders saved scoped orders and saves menu moves and root pins without order
   await controller.ensure(projectScope);
   document.body.append(app);
   const panel = await mountedNavigationPanel(app);
-  expect(panel.projects.map((item) => item.id)).toEqual(["b", "a"]);
+  const projectList = panel.shadowRoot?.querySelector("project-list");
+  const sessionList = panel.shadowRoot?.querySelector("session-list");
+  if (!(projectList instanceof ProjectList) || !(sessionList instanceof SessionList)) throw new Error("Missing navigation widgets");
+  expect(projectList.projects.map((item) => item.id)).toEqual(["b", "a"]);
   Reflect.set(app, "navigationOrderConnected", true);
   const setState: unknown = Reflect.get(app, "setState");
   if (typeof setState !== "function") throw new Error("Missing state setter");
   const patch: Partial<AppState> = { error: "Unrelated state update" };
   Reflect.apply(setState, app, [patch]);
   expect(load).toHaveBeenCalledOnce();
-  panel.onMoveProject?.(secondProject, 1);
+  projectList.onMove?.(secondProject, 1);
   // Explicit scope load joins the controller's serialized mutation queue.
   await controller.mutate(projectScope, (ids) => ids);
   await app.updateComplete;
   await panel.updateComplete;
-  expect(panel.projects.map((item) => item.id)).toEqual(["a", "b"]);
+  expect(projectList.projects.map((item) => item.id)).toEqual(["a", "b"]);
   expect(save).toHaveBeenCalledWith(projectScope, ["a", "b"], 0);
 
-  panel.onPinSession?.(root);
+  sessionList.onPin?.(root);
   const pinScope: NavigationOrderScope = { kind: "sessionPins", machineId: "local", projectId: "a", workspaceId: "ws" };
   await controller.mutate(pinScope, (ids) => ids);
   await app.updateComplete;
   await panel.updateComplete;
-  expect(panel.pinnedRootIds).toEqual(["root"]);
-  expect(panel.sessions).toBe(sessions);
+  expect(sessionList.pinnedRootIds).toEqual(["root"]);
+  expect(sessionList.sessions).toBe(sessions);
   expect(save).toHaveBeenLastCalledWith(pinScope, ["root"], 0);
 
-  panel.onPinSession?.({ ...session("child"), parentSessionPath: root.path });
+  sessionList.onPin?.({ ...session("child"), parentSessionPath: root.path });
   await controller.mutate(pinScope, (ids) => ids);
   expect(save).toHaveBeenCalledTimes(2);
 });
@@ -111,12 +114,7 @@ it("wires workspace and pinned-root drops to their durable scopes without prunin
   sessions.onReorderPin?.(child, first, "before");
   await controller.mutate(pinScope, (ids) => ids);
   expect(save).toHaveBeenCalledTimes(2);
-  panel.onReorderWorkspace = undefined;
-  panel.onReorderSessionPin = undefined;
-  await panel.updateComplete;
-  await Promise.all([workspaces.updateComplete, sessions.updateComplete]);
-  expect(workspaces.onReorder).toBeUndefined();
-  expect(sessions.onReorderPin).toBeUndefined();
+
 });
 
 it.each(["handleRealtimeEvent", "handleMachineActivityEvent"])("refreshes explicitly scoped pins through %s without using selected workspace", async (handler) => {
@@ -161,13 +159,13 @@ it("reloads cached pins for the captured machine on socket opens without followi
   expect(refreshPins.mock.calls).toEqual([["local"], ["local"]]);
 });
 
-async function mountedNavigationPanel(app: PiWebApp): Promise<AppNavigationPanel> {
+async function mountedNavigationPanel(app: PiWebApp): Promise<LitElement> {
   const ready: unknown = Reflect.get(app, "builtInPluginsReady");
   if (!(ready instanceof Promise)) throw new Error("Missing built-in plugin startup");
   await ready;
   await app.updateComplete;
-  const panel = app.shadowRoot?.querySelector("app-navigation-panel");
-  if (!(panel instanceof AppNavigationPanel)) throw new Error("Missing navigation panel");
+  const panel = app.shadowRoot?.querySelector("pi-web-standard-sidebar");
+  if (!(panel instanceof LitElement)) throw new Error("Missing navigation panel");
   await panel.updateComplete;
   return panel;
 }

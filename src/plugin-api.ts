@@ -1020,6 +1020,37 @@ export type SidebarRowTarget =
   | ({ kind: "workspace" } & PluginWorkspaceSelection)
   | ({ kind: "session"; sessionId: string } & PluginWorkspaceSelection);
 
+export type SidebarNavigationListSection = "projects" | "workspaces" | "sessions";
+
+export interface SidebarNavigationListOrder {
+  readonly ids: readonly string[];
+  readonly move?: (id: string, direction: -1 | 1) => void;
+  readonly reorder?: (id: string, neighborId: string, position: "before" | "after") => void;
+}
+
+/** Optional stock list widgets. A panel decides how to compose them, or can render its own rows. */
+export interface SidebarNavigationLists {
+  readonly compact: boolean;
+  readonly visible: (section: SidebarNavigationListSection) => boolean;
+  readonly collapsed: (section: SidebarNavigationListSection) => boolean;
+  /** Choose host order explicitly to reuse shared persistence. Otherwise use natural order or supply panel order. */
+  readonly render: (section: SidebarNavigationListSection, options?: {
+    readonly id?: string;
+    readonly order?: "host" | SidebarNavigationListOrder;
+    readonly height?: number;
+  }) => TemplateResult;
+  /** Focus a widget rendered directly inside the supplied element or its shadow root. */
+  readonly focus: (section: SidebarNavigationListSection, body: HTMLElement) => Promise<boolean>;
+  readonly renderResizeHandle: (options: {
+    readonly label: string;
+    readonly controls: string;
+    readonly height: number;
+    readonly maxHeight: number;
+    readonly resize: (height: number) => void;
+    readonly reset: () => void;
+  }) => TemplateResult;
+}
+
 /** The context for the active primary sidebar panel, even without a selected workspace. */
 export interface SidebarPanelContext extends PluginDiscoveryContext {
   readonly machine: Readonly<PluginMachine>;
@@ -1052,6 +1083,13 @@ export interface SidebarPanelContext extends PluginDiscoveryContext {
    */
   readonly resolveSessionLabels?: (target: PluginWorkspaceSelection, options?: PluginCatalogReadOptions) =>
     Promise<(session: PluginSessionSnapshot) => readonly TemplateResult[]>;
+  /** Resolve contributed labels for a workspace on this panel's machine without selecting it.
+   * Omitted on older hosts or when no workspace labels are active on this machine. Call from an event
+   * handler or lifecycle; call the returned renderer during render. It returns no templates if the
+   * panel is no longer current or the supplied signal has been aborted.
+   */
+  readonly resolveWorkspaceLabels?: (target: PluginWorkspaceSelection, options?: PluginCatalogReadOptions) =>
+    Promise<() => readonly TemplateResult[]>;
   /** Workspace-scoped pins on this panel’s machine. Omitted by older hosts.
    * Load from an event handler or component lifecycle. Read during render; undefined means
    * no snapshot is available. The host rerenders the panel as saved pins change.
@@ -1062,14 +1100,16 @@ export interface SidebarPanelContext extends PluginDiscoveryContext {
     readonly ids: (target: PluginWorkspaceSelection) => readonly string[] | undefined;
   };
   /** Toggle the host's actions for this row, anchored to the row's action button. The host updates the button's aria-expanded state. Call from an event handler. Omitted by older hosts. */
-  readonly openRowActions?: (target: SidebarRowTarget, anchor: HTMLButtonElement) => void;
-  /** Shared project order, or workspace order when a project ID is supplied. Omitted by older hosts. */
+  readonly openRowActions?: (target: SidebarRowTarget, anchor: HTMLButtonElement, options?: { readonly order?: "host" }) => void;
+  /** Optional host-provided project or workspace order. A panel can reuse it or choose its own order. */
   readonly rowOrder?: {
     readonly load: (projectId?: string) => Promise<void>;
     readonly ids: (projectId?: string) => readonly string[];
   };
   /** Observe project/workspace catalog changes on this panel’s machine. Omitted by older hosts. */
   readonly subscribeTreeChanges?: (listener: () => void) => () => void;
+  /** Optional stock navigation widgets for the current host selection. */
+  readonly navigationLists?: SidebarNavigationLists;
   /** Request another render if this panel is still selected. */
   readonly requestRender: () => void;
 }
@@ -1082,8 +1122,8 @@ export interface SidebarPanelContribution {
   icon?: TemplateResult;
   /** Render the panel body synchronously. The host owns the switcher and sidebar chrome. */
   render: (context: SidebarPanelContext) => TemplateResult;
-  /** Choose a focus target inside the mounted body for Focus Sidebar. Return false to let the host focus the body. */
-  focus?: (body: HTMLElement) => boolean;
+  /** Choose a target inside the mounted body. Section-specific host commands may supply a target. Return false to focus the body itself. */
+  focus?: (body: HTMLElement, target?: SidebarNavigationListSection) => boolean | Promise<boolean>;
 }
 
 export type WorkspacePanelIcon = TemplateResult;

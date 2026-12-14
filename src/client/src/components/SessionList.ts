@@ -87,7 +87,7 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
   @property({ attribute: false }) onArchive?: (session: SessionInfo) => void;
   @property({ attribute: false }) onArchiveWithDescendants?: (session: SessionInfo) => void;
   @property({ attribute: false }) onArchiveMany?: (sessions: SessionInfo[]) => void | Promise<void>;
-  @property({ attribute: false }) onRestore?: (session: SessionInfo) => void;
+  @property({ attribute: false }) onRestore?: (session: SessionInfo) => void | Promise<void>;
   @property({ attribute: false }) onRename?: (session: SessionInfo) => void;
   @property({ attribute: false }) onDelete?: (session: SessionInfo) => void;
   @property({ attribute: false }) onDeleteArchived?: (session: SessionInfo) => void | Promise<void>;
@@ -613,7 +613,7 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
           ${this.renderPinActions(row)}
           ${session.archived === true
             ? html`
-              <button class="ui-button ui-menu-item" title=${sessionNavigationMessages.t("restoreTitle")} @click=${() => { this.openMenuSessionId = undefined; this.onRestore?.(session); }}>${sessionNavigationMessages.t("restore")}</button>
+              <button class="ui-button ui-menu-item" title=${sessionNavigationMessages.t("restoreTitle")} @click=${() => { this.openMenuSessionId = undefined; void this.onRestore?.(session); }}>${sessionNavigationMessages.t("restore")}</button>
               <button class="danger ui-button ui-menu-item" title=${sessionNavigationMessages.t("deleteArchivedTitle")} @click=${() => { this.openMenuSessionId = undefined; this.confirmDeleteArchived(session); }}>${sessionNavigationMessages.t("deleteArchived")}</button>
             `
             : canDeleteTransient
@@ -646,8 +646,9 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
     if (index < 0) return html`<button class="ui-button ui-menu-item" @click=${() => { this.changePin(session, () => this.onPin?.(session)); }}>${sessionNavigationMessages.t("pin")}</button>`;
     return html`
       <button class="ui-button ui-menu-item" @click=${() => { this.changePin(session, () => this.onUnpin?.(session)); }}>${sessionNavigationMessages.t("unpin")}</button>
-      <button class="ui-button ui-menu-item" data-pin-move ?disabled=${index === 0} @click=${() => { this.onMovePin?.(session, -1); }}>${sessionNavigationMessages.t("moveUp")}</button>
-      <button class="ui-button ui-menu-item" data-pin-move ?disabled=${index === pins.length - 1} @click=${() => { this.onMovePin?.(session, 1); }}>${sessionNavigationMessages.t("moveDown")}</button>
+      ${this.onMovePin === undefined ? nothing : html`
+        <button class="ui-button ui-menu-item" data-pin-move ?disabled=${index === 0} @click=${() => { this.onMovePin?.(session, -1); }}>${sessionNavigationMessages.t("moveUp")}</button>
+        <button class="ui-button ui-menu-item" data-pin-move ?disabled=${index === pins.length - 1} @click=${() => { this.onMovePin?.(session, 1); }}>${sessionNavigationMessages.t("moveDown")}</button>`}
     `;
   }
 

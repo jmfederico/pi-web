@@ -275,7 +275,7 @@ export class ProjectTree extends LitElement {
     const label = text.t("rowActions", { name });
     return html`<button type="button" class="ui-button ui-button--icon ui-popup-trigger tool" aria-expanded="false"
       aria-label=${label} title=${label} @click=${(event: MouseEvent) => {
-        if (event.currentTarget instanceof HTMLButtonElement) open(target, event.currentTarget);
+        if (event.currentTarget instanceof HTMLButtonElement) open(target, event.currentTarget, { order: "host" });
       }}>⋯</button>`;
   }
 

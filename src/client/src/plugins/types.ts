@@ -510,4 +510,5 @@ export interface QualifiedWorkspaceLabelContribution extends WorkspaceLabelContr
   pluginId: PluginId;
   localId: LocalContributionId;
   machineId?: string;
+  sourcePluginId?: string;
 }

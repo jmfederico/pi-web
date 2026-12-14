@@ -3,7 +3,6 @@ import { message } from "../../localization/service";
 export default {
   navigation: message("Navigation", "Title and accessible name of the destination chooser"),
   sidebarPanel: message("Sidebar panel", "Label for choosing which panel to show in the primary sidebar"),
-  standardSidebar: message("Standard", "Name of the built-in sidebar panel with projects, workspaces, and sessions"),
   sidebarPanelFailed: message("Couldn’t open this panel. Showing Standard.", "The selected sidebar panel failed to render; the built-in panel is shown instead"),
   actions: message("Actions", "Navigation header action palette button"),
   showActions: message("Show Actions", "Open the action palette"),
@@ -23,8 +22,6 @@ export default {
   resizeWorkspace: message("Resize workspace panel", "Accessible name of workspace panel width separator"),
   resizeHint: message<{ label: string }>("{label}. Double-click or double-tap to reset.", "Resize separator tooltip; label is the complete resize action"),
   resizeSection: message<{ section: string }>("Resize {section}", "Accessible name of a navigation section height separator"),
-  projects: message("Projects", "Navigation section name for resizing"),
-  workspaces: message("Workspaces", "Navigation section name for resizing"),
   search: message("Search navigation", "Accessible name of destination search"),
   searchPlaceholder: message("Search navigation...", "Destination search placeholder"),
   close: message("Close", "Close destination chooser"),

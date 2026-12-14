@@ -1,8 +1,11 @@
 const STORAGE_KEY = "pi-web.sidebar-panel";
+export const STANDARD_SIDEBAR_PLUGIN_ID = "pi-web.standard-sidebar";
+export const STANDARD_SIDEBAR_PANEL_ID = `${STANDARD_SIDEBAR_PLUGIN_ID}:sidebar.standard`;
 
 export function readSidebarPanelPreference(): string | undefined {
   try {
-    return window.localStorage.getItem(STORAGE_KEY) ?? undefined;
+    const panel = window.localStorage.getItem(STORAGE_KEY);
+    return panel === "core:sidebar.standard" ? STANDARD_SIDEBAR_PANEL_ID : panel ?? undefined;
   } catch {
     return undefined;
   }

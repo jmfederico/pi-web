@@ -144,6 +144,31 @@ for (const layout of ["desktop", "mobile"]) {
   });
 }
 
+test("the standalone Standard bundle activates and focuses through the external plugin loader", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await serveFixture(page, () => true, { module: "standard-sidebar-plugin.js", api: () => Promise.resolve(false) });
+  await page.goto("/primary-sidebar.html?project=alpha&workspace=main-alpha&view=navigation");
+
+  const picker = page.getByRole("group", { name: "Sidebar panel" });
+  const standards = picker.getByRole("button", { name: "Standard", exact: true });
+  await expect(standards).toHaveCount(2);
+  await expect(standards.first()).toHaveAttribute("aria-pressed", "true");
+  await standards.last().click();
+  await expect(standards.last()).toHaveAttribute("aria-pressed", "true");
+
+  const alpha = page.locator('project-list [data-project-id="alpha"]');
+  await page.keyboard.press("w");
+  await page.keyboard.press("b");
+  await expect(alpha).toBeFocused();
+  await expect(page.locator("workspace-list")).toHaveCount(0);
+  await alpha.press("ArrowRight");
+  await expect(page.locator("session-list").getByRole("heading", { name: /Sessions/ }).getByRole("button").first()).toBeFocused();
+  const separator = page.getByRole("separator", { name: "Resize Projects" });
+  await expect(separator).toBeVisible();
+  await separator.press("End");
+  await expect.poll(async () => Number(await separator.getAttribute("aria-valuenow"))).toBeGreaterThan(44);
+});
+
 test("Project Tree actions copy from a background row and return focus without navigating", async ({ page, hasTouch }) => {
   await page.setViewportSize({ width: hasTouch ? 360 : 1280, height: 800 });
   await page.addInitScript(() => {

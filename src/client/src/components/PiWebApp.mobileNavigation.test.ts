@@ -189,7 +189,7 @@ function deferred<T>() {
 type Section = "projects" | "workspaces" | "sessions";
 
 function list(app: PiWebApp, section: Section): LitElement {
-  const panel = app.shadowRoot?.querySelector("app-navigation-panel");
+  const panel = app.shadowRoot?.querySelector("pi-web-standard-sidebar");
   const element = panel?.shadowRoot?.querySelector(`${section === "projects" ? "project" : section === "workspaces" ? "workspace" : "session"}-list`);
   if (!(element instanceof LitElement)) throw new Error(`Missing ${section} list`);
   return element;
@@ -203,7 +203,7 @@ function sectionToggle(app: PiWebApp, section: Section): HTMLButtonElement {
 
 function expectExpanded(app: PiWebApp, expected: Section | undefined): void {
   for (const section of ["projects", "workspaces", "sessions"] as const) {
-    const element = app.shadowRoot?.querySelector("app-navigation-panel")?.shadowRoot?.querySelector(`${section === "projects" ? "project" : section === "workspaces" ? "workspace" : "session"}-list`);
+    const element = app.shadowRoot?.querySelector("pi-web-standard-sidebar")?.shadowRoot?.querySelector(`${section === "projects" ? "project" : section === "workspaces" ? "workspace" : "session"}-list`);
     // Providers can hide the workspace chooser; absence is not expansion.
     if (element === null || element === undefined) {
       expect(section).not.toBe(expected);

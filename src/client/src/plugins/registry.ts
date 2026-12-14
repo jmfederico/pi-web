@@ -715,7 +715,7 @@ export class PluginRegistry {
       return Object.freeze(snapshotDisplayMetadata<RegisteredSidebarPanel>(panel, {
         id, title, pluginId: runtimePluginId,
         ...(panel.icon === undefined ? {} : { icon: panel.icon }),
-        ...(focus === undefined ? {} : { focus: (body) => !lifetimeSignal.aborted && focus.call(panel, body) }),
+        ...(focus === undefined ? {} : { focus: (body, target) => !lifetimeSignal.aborted && focus.call(panel, body, target) }),
         ...(machineId === undefined ? {} : { machineId }),
         ...(sourcePluginId === undefined ? {} : { sourcePluginId }),
         render: (context) => {
@@ -1123,6 +1123,10 @@ export class PluginRegistry {
       .sort((left, right) => (left.order ?? 1000) - (right.order ?? 1000) || left.name.localeCompare(right.name));
   }
 
+  hasWorkspaceLabels(machineId: string): boolean {
+    return this.workspaceLabels.some((label) => this.isContributionActive(label.pluginId, label.machineId, machineId, label.sourcePluginId));
+  }
+
   getWorkspaceLabelItems(context: WorkspaceLabelContext): WorkspaceLabelItem[] {
     return [...this.workspaceLabels]
       .sort((left, right) => (left.order ?? 1000) - (right.order ?? 1000) || left.id.localeCompare(right.id))
@@ -1278,6 +1282,7 @@ export class PluginRegistry {
       pluginId,
       localId: contribution.id,
       ...(machineId === undefined ? {} : { machineId }),
+      ...(sourcePluginId === undefined ? {} : { sourcePluginId }),
       visible: (context) => this.isContributionActive(pluginId, machineId, context.machine.id, sourcePluginId) && (visible?.(workspaceLabelContextFor(context, binding)) ?? true),
       items: (context) => this.isContributionActive(pluginId, machineId, context.machine.id, sourcePluginId) ? items(workspaceLabelContextFor(context, binding)) : [],
     };
