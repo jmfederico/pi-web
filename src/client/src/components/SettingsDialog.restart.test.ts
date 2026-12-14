@@ -95,6 +95,11 @@ async function selectMachine(dialog: SettingsDialog, id: string): Promise<void> 
   await settle(dialog);
 }
 
+async function navigate(dialog: SettingsDialog, section: SettingsSection): Promise<void> {
+  dialog.section = section;
+  await settle(dialog);
+}
+
 function general(dialog: SettingsDialog): SettingsGeneralPanel {
   return required(dialog.shadowRoot?.querySelector<SettingsGeneralPanel>("settings-general-panel"));
 }
@@ -179,12 +184,17 @@ describe("Settings direct restart shortcuts", () => {
   });
 
   it("keeps gateway restart explicit and blocks it during saves even when matching hostname policy cannot confirm network activation", async () => {
-    const dialog = await mount("general");
+    const dialog = await mount("files");
     await selectMachine(dialog, secondRemoteMachine.id);
+    await navigate(dialog, "network");
+    expect(dialog.shadowRoot?.querySelector("#settings-machine")).toBeNull();
     expect(restartButton(dialog).disabled).toBe(false);
     expect(configApi.updateConfig).not.toHaveBeenCalled();
+    await navigate(dialog, "chat");
     required(general(dialog).shadowRoot?.querySelector<HTMLInputElement>("#quiet-mode")).click();
     await settle(dialog);
+    expect(configApi.updateConfig).toHaveBeenCalledExactlyOnceWith({ set: { quietMode: true } });
+    await navigate(dialog, "network");
     expect(restartButton(dialog).disabled).toBe(false);
     await editPort(dialog, "9000");
     expect(restartButton(dialog).disabled).toBe(false);
@@ -215,7 +225,7 @@ describe("Settings direct restart shortcuts", () => {
     { field: "port", selector: 'input[inputmode="numeric"]', value: "9000", saved: { port: 9000 } },
     { field: "host", selector: 'input[placeholder="127.0.0.1"]', value: "0.0.0.0", saved: { host: "0.0.0.0" } },
   ])("keeps gateway restart available after saving $field and recreating Settings with matching hostname policy", async ({ selector, value, saved }) => {
-    const dialog = await mount("general");
+    const dialog = await mount("network");
     const input = required(general(dialog).shadowRoot?.querySelector<HTMLInputElement>(selector));
     input.value = value;
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -229,8 +239,9 @@ describe("Settings direct restart shortcuts", () => {
     dialog.onClose = () => { dialog.remove(); };
     required(dialog.shadowRoot?.querySelector<HTMLButtonElement>('button[aria-label="Close settings"]')).click();
     expect(dialog.isConnected).toBe(false);
-    const reopened = await mount("general");
+    const reopened = await mount("files");
     await selectMachine(reopened, secondRemoteMachine.id);
+    await navigate(reopened, "network");
     expect(restartButton(reopened).disabled).toBe(false);
     restartButton(reopened).click();
     await settle(reopened);
@@ -238,12 +249,12 @@ describe("Settings direct restart shortcuts", () => {
     expect(configApi.updateConfig).toHaveBeenCalledTimes(1);
     // Launching a command is not evidence that the saved network values are active.
     reopened.remove();
-    const afterLaunch = await mount("general");
+    const afterLaunch = await mount("network");
     expect(restartButton(afterLaunch).disabled).toBe(false);
   });
 
   it("reports a failed save without changing saved network config or launching a restart", async () => {
-    const dialog = await mount("general");
+    const dialog = await mount("network");
     vi.mocked(configApi.updateConfig).mockRejectedValueOnce(new Error("Read-only config"));
     await editPort(dialog, "9000");
     submitGateway(dialog);
@@ -256,7 +267,7 @@ describe("Settings direct restart shortcuts", () => {
 
   it("offers no gateway restart until configuration is available and disables it while refreshing", async () => {
     vi.mocked(configApi.config).mockRejectedValueOnce(new Error("Gateway unavailable"));
-    const dialog = await mount("general");
+    const dialog = await mount("network");
     expect(general(dialog).error).toContain("Gateway unavailable");
     expect(findAction(required(dialog.shadowRoot))).toBeUndefined();
     const pending = deferred<PiWebConfigResponse>();
@@ -285,8 +296,9 @@ describe("Settings direct restart shortcuts", () => {
   it.each([null, undefined, { mode: "restricted" as const, hosts: ["old.example"] }])("offers a local web shortcut for a saved hostname policy not confirmed active (%j)", async (activeHostAccess) => {
     if (activeHostAccess === undefined) delete gatewayConfig.activeHostAccess;
     else gatewayConfig = { ...gatewayConfig, activeHostAccess };
-    const dialog = await mount("general");
+    const dialog = await mount("files");
     await selectMachine(dialog, secondRemoteMachine.id);
+    await navigate(dialog, "network");
     restartButton(dialog).click();
     await settle(dialog);
     expect(dialog.onRestart).toHaveBeenCalledExactlyOnceWith("local", "web");
@@ -305,8 +317,7 @@ describe("Settings direct restart shortcuts", () => {
     expect(restartButton(dialog).disabled).toBe(true);
     restartButton(dialog).click();
     expect(dialog.onRestart).toHaveBeenCalledExactlyOnceWith("remote-a", "sessiond");
-    dialog.section = "general";
-    await settle(dialog);
+    await navigate(dialog, "network");
     expect(restartButton(dialog).disabled).toBe(true);
     // Another target/service is blocked, not described as already launching.
     expect(action(dialog).pending).toBe(false);
@@ -315,7 +326,7 @@ describe("Settings direct restart shortcuts", () => {
     expect(restartButton(dialog).disabled).toBe(false);
   });
 
-  it.each(["general", "sessiond", "plugins"] as const)("offers no %s restart control without the launch callback", async (section) => {
+  it.each(["network", "sessiond", "plugins"] as const)("offers no %s restart control without the launch callback", async (section) => {
     gatewayConfig.activeHostAccess = null;
     pluginRestartRequired = true;
     const dialog = await mount(section, false);

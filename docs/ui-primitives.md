@@ -14,7 +14,8 @@ Default presentation and layout live in `src/client/src/theme/base/`, in the `pi
 | Small transcript action | Add `ui-button--small`, optionally with `ui-button--icon` | `uiButtonStyles` |
 | Icon button | Add `ui-button--icon` and an accessible name | `uiButtonStyles` |
 | Primary action | Add `ui-button--primary` | `uiButtonStyles` |
-| Native select | `select.ui-select` | `uiButtonStyles` |
+| Native select in a toolbar | `select.ui-select` | `uiButtonStyles` |
+| Native select in a form | `select.ui-input` | `uiFormStyles` |
 | Tabs | `.ui-tabs` with `button.ui-button.ui-tab`; optionally `ui-tabs--primary` | `uiTabStyles`, `uiToolbarStyles`, and `uiButtonStyles` |
 | File/tree rows | `.ui-file-list`, `button.ui-button.ui-file-row`, `.ui-file-leading`, `.ui-file-label`, optional `.ui-file-meta`; integer `--depth` | `uiFileListStyles` and `uiButtonStyles` |
 | Secondary toolbar | `.ui-toolbar`, with optional `.ui-toolbar-title` and `.ui-toolbar-group` | `uiToolbarStyles` plus `uiButtonStyles` |
@@ -109,13 +110,13 @@ The Navigation dialog also uses `ListReorderController`, restricted to dedicated
 
 ## Settings and configuration groups
 
-`uiSettingsStyles` from `ui/settingsStyles.ts` provides flat configuration sections (`ui-settings-section`), headings (`ui-settings-heading`), field stacks (`ui-settings-fields`), action groups (`ui-settings-actions`), config paths (`ui-settings-path`), effective-value summaries (`ui-settings-summary`), and gapless lists/rows (`ui-settings-list`, `ui-settings-row`). Compose these with `uiButtonStyles` and `uiFormStyles`; they do not introduce new controls or state ownership.
+`uiSettingsStyles` from `ui/settingsStyles.ts` provides flat configuration sections (`ui-settings-section`), headings (`ui-settings-heading`), field stacks (`ui-settings-fields`), action groups (`ui-settings-actions`), read-only details (`dl.ui-settings-details`), inset summaries (`ui-settings-summary`), and gapless lists/rows (`ui-settings-list`, `ui-settings-row`). Compose these with `uiButtonStyles` and `uiFormStyles`; they do not introduce new controls or state ownership.
 
 Settings actions use `ui-button--action` to distinguish them from flat navigation and selection rows, including primary actions. Action groups leave an 8px gap between individually bounded controls and stack on narrow screens. This internal modifier is not currently included in the experimental plugin shared-UI bundle.
 
-Sections own their internal padding and a bottom separator. Do not surround them with inset cards or exterior gaps. Paths and effective values can use a neutral background without another outline. Labels stay sentence case. Keep domain-specific layouts, validation, draft state, and save callbacks in the consumer.
+Sections own their internal padding and a bottom separator. Do not surround them with inset cards or exterior gaps. Use `select.ui-input` for settings dropdowns so they match other form fields. Use a description list (`dl.ui-settings-details`) with one `div` per `dt`/`dd` pair for read-only facts. Rows align with the enclosing section and stack at narrow widths. Use `bdi.ui-settings-detail-value--path` for a left-to-right, selectable config path, and `ui-settings-detail-section` for a compact divider before a details group. Show config details after editable controls, and put provenance and reset actions beside the fields they apply to. Use `ui-settings-field-note` for quiet field-level help and provenance, not warnings. Keep domain-specific layouts, validation, draft state, and save callbacks in the consumer.
 
-`SettingsPanelFrame` composes the section heading, refresh action, notices, and slotted content for settings panels. `uiNoticeStyles` from `ui/noticeStyles.ts` provides `ui-notice` with error, success, warning, and info tones. Consumers retain the appropriate live-region role and message content; styling does not announce a message by itself. These internal patterns are not yet part of the public plugin UI styles capability.
+`SettingsPanelFrame` composes the section heading, optional target scope, refresh action, notices, and slotted content for settings panels. `uiNoticeStyles` from `ui/noticeStyles.ts` provides `ui-notice` with error, success, warning, and info tones. Consumers retain the appropriate live-region role and message content; styling does not announce a message by itself. These internal patterns are not yet part of the public plugin UI styles capability.
 
 ### Navigating to a setting
 

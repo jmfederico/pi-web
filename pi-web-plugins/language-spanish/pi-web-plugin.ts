@@ -26,6 +26,7 @@ const namespaces = [
   "core.settingsPackages",
   "core.settingsPlugins",
   "core.settingsSessiond",
+  "core.settingsConfigUpdate",
   "core.settingsFrame",
   "core.settingsTheme",
   "core.settingsShortcuts",

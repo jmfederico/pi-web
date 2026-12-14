@@ -27,7 +27,7 @@ export class SettingsMcpPanel extends LitElement {
     stylesheetIntegrationCapability.createController(this);
   }
 
-  /** The parent supplies only a selected, nonarchived session on the settings machine. */
+  /** The parent supplies the selected, nonarchived session and its machine. */
   @property({ attribute: false, hasChanged: (next: McpAuthContext | undefined, previous: McpAuthContext | undefined) =>
     next?.machineId !== previous?.machineId || next?.session.id !== previous?.session.id || next?.session.cwd !== previous?.session.cwd,
   }) context: McpAuthContext | undefined;
@@ -104,15 +104,15 @@ export class SettingsMcpPanel extends LitElement {
       >
         <section class="ui-settings-section">
           ${context === undefined ? html`
-            <p role="status">${mcpMessages.t("selectSession", { target: this.targetLabel || mcpMessages.t("thisMachine") })}</p>
+            <p role="status">${mcpMessages.t("selectSession")}</p>
           ` : html`
             <div class="ui-settings-heading"><h3>${mcpMessages.t("context")}</h3></div>
-            <div class="ui-settings-summary session-context" aria-label=${mcpMessages.t("contextAria")}>
-              <span><strong>${mcpMessages.t("machine")}</strong> <bdi>${this.targetLabel || mcpMessages.t("thisMachine")}</bdi></span>
-              <span><strong>${mcpMessages.t("session")}</strong> <bdi>${context.session.id}</bdi></span>
-              <span><strong>${mcpMessages.t("workspace")}</strong> <bdi dir="ltr">${context.session.cwd}</bdi></span>
-            </div>
-            <p>${mcpMessages.t("logoutHelp")}</p>
+            <dl class="ui-settings-details session-context" aria-label=${mcpMessages.t("contextAria")}>
+              <div><dt>${mcpMessages.t("session")}</dt><dd><bdi>${context.session.id}</bdi></dd></div>
+              <div><dt>${mcpMessages.t("machine")}</dt><dd><bdi>${this.targetLabel || mcpMessages.t("thisMachine")}</bdi></dd></div>
+              <div><dt>${mcpMessages.t("workspace")}</dt><dd><bdi class="ui-settings-detail-value--path" dir="ltr">${context.session.cwd}</bdi></dd></div>
+            </dl>
+            <p id="mcp-logout-help">${mcpMessages.t("logoutHelp")}</p>
             ${this.loading ? html`<p role="status">${mcpMessages.t("loading")}</p>` : this.error !== undefined ? null : this.servers.length === 0 ? html`
               <p role="status">${mcpMessages.t("empty")}</p>
             ` : html`
@@ -125,7 +125,7 @@ export class SettingsMcpPanel extends LitElement {
                     </div>
                     <div class="ui-settings-actions">
                       <button class="ui-button ui-button--action" aria-label=${mcpMessages.t("loginAria", { name: server.name })} ?disabled=${this.onMcpAuth === undefined} @click=${() => { void this.authenticate("login", server.name, context); }}>${mcpMessages.t("login")}</button>
-                      <button class="ui-button ui-button--action" aria-label=${mcpMessages.t("logoutAria", { name: server.name })} ?disabled=${this.onMcpAuth === undefined} @click=${() => { void this.authenticate("logout", server.name, context); }}>${mcpMessages.t("logout")}</button>
+                      <button class="ui-button ui-button--action" aria-label=${mcpMessages.t("logoutAria", { name: server.name })} aria-describedby="mcp-logout-help" ?disabled=${this.onMcpAuth === undefined} @click=${() => { void this.authenticate("logout", server.name, context); }}>${mcpMessages.t("logout")}</button>
                     </div>
                   </li>
                 `)}
@@ -141,7 +141,6 @@ export class SettingsMcpPanel extends LitElement {
     :host { display: block; overflow-wrap: anywhere; }
     p { line-height: 1.45; }
     .ui-settings-section > p { margin: 0; }
-    .session-context { overflow-wrap: anywhere; }
     .server-list { margin: 0; padding: 0; list-style: none; }
     .server-copy { flex: 1 1 240px; min-width: 0; }
     .server-description { white-space: pre-wrap; overflow-wrap: anywhere; }

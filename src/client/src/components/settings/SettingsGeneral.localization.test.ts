@@ -25,8 +25,9 @@ async function settle(panel: SettingsGeneralPanel): Promise<void> {
   await panel.updateComplete;
   await panel.renderRoot.querySelector("settings-panel-frame")?.updateComplete;
 }
-async function mount(): Promise<SettingsGeneralPanel> {
+async function mount(page: SettingsGeneralPanel["page"]): Promise<SettingsGeneralPanel> {
   const panel = new SettingsGeneralPanel();
+  panel.page = page;
   panel.configResponse = config;
   panel.machineConfigResponse = config;
   panel.targetId = "raw-machine";
@@ -46,8 +47,8 @@ function edit(panel: SettingsGeneralPanel, selector: string, value: string): HTM
   field.dispatchEvent(new Event("input", { bubbles: true }));
   return field;
 }
-function submit(panel: SettingsGeneralPanel, index: number): void {
-  required(panel.renderRoot.querySelectorAll("form")[index]).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+function submit(panel: SettingsGeneralPanel): void {
+  required(panel.renderRoot.querySelector("form")).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 }
 function notice(panel: SettingsGeneralPanel): string {
   return panel.renderRoot.querySelector("settings-panel-frame")?.shadowRoot?.querySelector(".notice-content")?.textContent ?? "";
@@ -57,59 +58,64 @@ async function language(panel: SettingsGeneralPanel, language: string): Promise<
   await settle(panel);
 }
 
-it("updates the entire General panel without resetting draft controls, focus or invoking actions", async () => {
-  releases.push(localization.registerCatalog({ id: "general-test", namespace: "core.settingsGeneral", locale: "de", load: () => Promise.resolve({ heading: "Allgemein", machine: "Maschine", host: "Adresse", refresh: "Aktualisieren" }) }));
-  const panel = await mount();
-  const host = edit(panel, 'form input[placeholder="127.0.0.1"]', "draft.local");
-  const name = edit(panel, 'input[name="installationName"]', "Draft <img>");
-  const roots = edit(panel, 'textarea[placeholder^="~/SDKs"]', "~/Draft");
-  const checkbox = required(panel.renderRoot.querySelector<HTMLInputElement>("#quiet-mode"));
-  host.focus();
+it.each([
+  { page: "network", selector: 'input[placeholder="127.0.0.1"]', draft: "draft.local" },
+  { page: "files", selector: 'input[name="installationName"]', draft: "Draft <img>" },
+  { page: "chat", selector: "#quiet-mode", draft: undefined },
+] as const)("updates $page without resetting controls, focus or invoking actions", async ({ page, selector, draft }) => {
+  releases.push(localization.registerCatalog({ id: "general-test", namespace: "core.settingsGeneral", locale: "de", load: () => Promise.resolve({ network: "Netzwerk", files: "Dateien", chat: "Chat-Anzeige", host: "Adresse", refresh: "Aktualisieren" }) }));
+  const panel = await mount(page);
+  const field = draft === undefined ? required(panel.renderRoot.querySelector<HTMLInputElement>(selector)) : edit(panel, selector, draft);
+  const roots = page === "files" ? edit(panel, 'textarea[placeholder^="~/SDKs"]', "~/Draft") : undefined;
+  field.focus();
   for (const locale of ["de", "en-XA", "ar-XB"]) {
     await language(panel, locale);
-    expect(panel.renderRoot.querySelector('input[placeholder="127.0.0.1"]')).toBe(host);
-    expect(panel.shadowRoot?.activeElement).toBe(host);
-    expect(host.value).toBe("draft.local");
-    expect(name.value).toBe("Draft <img>");
-    expect(roots.value).toBe("~/Draft");
-    expect(panel.hasUnsavedMachineChanges).toBe(true);
-    expect(panel.renderRoot.querySelector("#quiet-mode")).toBe(checkbox);
-    expect(panel.renderRoot.querySelector("settings-panel-frame")?.heading).toBe(messages.t("heading"));
+    expect(panel.renderRoot.querySelector(selector)).toBe(field);
+    expect(panel.shadowRoot?.activeElement).toBe(field);
+    if (draft !== undefined) expect(field.value).toBe(draft);
+    expect(panel.renderRoot.querySelector("settings-panel-frame")?.heading).toBe(messages.t(page));
     expect(panel.renderRoot.querySelector("settings-panel-frame")?.actionLabel).toBe(messages.t("refresh"));
-    expect(panel.renderRoot.querySelector("form")?.closest("section")?.getAttribute("aria-label")).toBe(messages.t("gatewayAria"));
-    expect(panel.renderRoot.textContent).toContain("PI_WEB_ALLOWED_HOSTS");
-    expect(panel.renderRoot.textContent).toContain(localization.number(8504));
-    expect(panel.renderRoot.textContent).toContain(localization.list(["a.local", "b.local", "c.local"]));
-    expect(panel.renderRoot.textContent).toContain(localization.list(["/a", "/b", "/c"]));
-    expect(panel.renderRoot.querySelector("code")?.textContent).toBe(config.path);
-    expect(panel.renderRoot.textContent).toContain(panel.targetLabel);
+    if (page === "network") {
+      expect(panel.renderRoot.querySelector("form")?.closest("section")?.getAttribute("aria-label")).toBe(messages.t("gatewayAria"));
+      expect(panel.renderRoot.textContent).toContain("PI_WEB_ALLOWED_HOSTS");
+      expect(panel.renderRoot.textContent).toContain(localization.number(8504));
+      expect(panel.renderRoot.textContent).toContain(localization.list(["a.local", "b.local", "c.local"]));
+    } else if (page === "files") {
+      expect(roots?.value).toBe("~/Draft");
+      expect(panel.hasUnsavedMachineChanges).toBe(true);
+      expect(panel.renderRoot.textContent).toContain(localization.list(["/a", "/b", "/c"]));
+      expect(panel.renderRoot.textContent).toContain(panel.targetLabel);
+    }
+    if (page !== "chat") expect(panel.renderRoot.querySelector(".ui-settings-detail-value--path")?.textContent).toBe(config.path);
     expect(panel.renderRoot.querySelector("img")).toBeNull();
     for (const callback of [panel.onSave, panel.onSaveMachineConfig, panel.onReload, panel.onReloadMachine, panel.onSetQuietMode]) expect(callback).not.toHaveBeenCalled();
   }
-  // A display label may change with language or a rename; identity owns draft lifetime.
-  panel.targetLabel = "Translated target";
-  await settle(panel);
-  expect(name.value).toBe("Draft <img>");
-  submit(panel, 1);
-  await settle(panel);
-  expect(panel.onSaveMachineConfig).toHaveBeenCalledExactlyOnceWith({ installationName: "Draft <img>", pathAccess: { allowedPaths: ["~/Draft"] } });
+  if (page === "files") {
+    // A display label may change with language or a rename; identity owns draft lifetime.
+    panel.targetLabel = "Translated target";
+    await settle(panel);
+    expect(field.value).toBe(draft);
+    submit(panel);
+    await settle(panel);
+    expect(panel.onSaveMachineConfig).toHaveBeenCalledExactlyOnceWith({ installationName: draft, pathAccess: { allowedPaths: ["~/Draft"] } });
+  }
 });
 
 it.each([
-  [0, 'input[inputmode="numeric"]', "65536", () => messages.t("invalidPort", { min: 1, max: 65535 })],
-  [1, 'textarea[placeholder^="~/SDKs"]', "relative/<img>", () => messages.t("externalPath", { value: "relative/<img>" })],
-  [1, 'input[placeholder=".pi-web/uploads"]', "/absolute", () => messages.t("folderRelative", { field: "upload" })],
-  [1, 'input[placeholder=".pi-web/uploads"]', "../escape", () => messages.t("folderTraversal", { field: "upload" })],
-  [1, 'input[placeholder=".pi-web/attachments"]', "/absolute", () => messages.t("folderRelative", { field: "attachment" })],
-  [1, 'input[placeholder=".pi-web/attachments"]', "../escape", () => messages.t("folderTraversal", { field: "attachment" })],
-] as const)("keeps validation provenance for form %s %s %s live without saving", async (index, selector, value, expected) => {
-  const panel = await mount();
+  ["network", 'input[inputmode="numeric"]', "65536", () => messages.t("invalidPort", { min: 1, max: 65535 })],
+  ["files", 'textarea[placeholder^="~/SDKs"]', "relative/<img>", () => messages.t("externalPath", { value: "relative/<img>" })],
+  ["files", 'input[placeholder=".pi-web/uploads"]', "/absolute", () => messages.t("folderRelative", { field: "upload" })],
+  ["files", 'input[placeholder=".pi-web/uploads"]', "../escape", () => messages.t("folderTraversal", { field: "upload" })],
+  ["files", 'input[placeholder=".pi-web/attachments"]', "/absolute", () => messages.t("folderRelative", { field: "attachment" })],
+  ["files", 'input[placeholder=".pi-web/attachments"]', "../escape", () => messages.t("folderTraversal", { field: "attachment" })],
+] as const)("keeps validation provenance on %s for %s %s live without saving", async (page, selector, value, expected) => {
+  const panel = await mount(page);
   const field = edit(panel, selector, value);
-  submit(panel, index);
+  submit(panel);
   await settle(panel);
   for (const locale of ["en", "en-XA", "ar-XB"]) {
     await language(panel, locale);
-    expect(index === 0 ? notice(panel) : panel.renderRoot.querySelector('[role="alert"]')?.textContent).toBe(expected());
+    expect(page === "network" ? notice(panel) : panel.renderRoot.querySelector('[role="alert"]')?.textContent).toBe(expected());
     expect(field.value).toBe(value);
     expect(panel.renderRoot.querySelector("img")).toBeNull();
   }
@@ -118,7 +124,7 @@ it.each([
 });
 
 it("updates loading, unavailable and default summaries while retaining parent-owned notices verbatim", async () => {
-  const panel = await mount();
+  const panel = await mount("files");
   panel.configResponse = undefined;
   panel.machineConfigResponse = undefined;
   panel.loading = true;
@@ -128,20 +134,31 @@ it("updates loading, unavailable and default summaries while retaining parent-ow
   panel.savedMessage = "Raw saved message";
   panel.targetLabel = "";
   await language(panel, "ar-XB");
-  expect(panel.renderRoot.textContent).toContain(messages.t("loadingGateway"));
   expect(panel.renderRoot.textContent).toContain(messages.t("loadingMachine"));
-  expect(panel.renderRoot.querySelector("settings-panel-frame")?.shadowRoot?.textContent).toContain(panel.error);
-  expect(panel.renderRoot.querySelector("settings-panel-frame")?.shadowRoot?.textContent).toContain(panel.savedMessage);
   expect(panel.renderRoot.textContent).toContain(panel.machineError);
-  expect(panel.renderRoot.textContent).toContain(messages.t("machineHelp", { target: messages.t("selectedMachine") }));
-  panel.loading = false;
+  expect(panel.renderRoot.querySelector("settings-panel-frame")?.shadowRoot?.textContent).toContain(messages.t("machineHelp", { target: messages.t("selectedMachine") }));
   panel.machineLoading = false;
   await settle(panel);
-  for (const key of ["chatUnavailable", "gatewayUnavailable", "machineUnavailable"] as const) expect(panel.renderRoot.textContent).toContain(messages.t(key));
-  panel.configResponse = { ...config, effectiveConfig: { hostAccess: { mode: "any" } } };
+  expect(panel.renderRoot.textContent).toContain(messages.t("machineUnavailable"));
   panel.machineConfigResponse = { ...config, effectiveConfig: {} };
   await settle(panel);
-  for (const key of ["hostAccessAny", "denied"] as const) expect(panel.renderRoot.textContent).toContain(messages.t(key));
+  expect(panel.renderRoot.textContent).toContain(messages.t("denied"));
+
+  panel.page = "chat";
+  await settle(panel);
+  expect(panel.renderRoot.textContent).toContain(messages.t("loadingGateway"));
+  panel.loading = false;
+  await settle(panel);
+  expect(panel.renderRoot.textContent).toContain(messages.t("chatUnavailable"));
+
+  panel.page = "network";
+  await settle(panel);
+  expect(panel.renderRoot.textContent).toContain(messages.t("gatewayUnavailable"));
+  expect(panel.renderRoot.querySelector("settings-panel-frame")?.shadowRoot?.textContent).toContain(panel.error);
+  expect(panel.renderRoot.querySelector("settings-panel-frame")?.shadowRoot?.textContent).toContain(panel.savedMessage);
+  panel.configResponse = { ...config, effectiveConfig: { hostAccess: { mode: "any" } } };
+  await settle(panel);
+  expect(panel.renderRoot.textContent).toContain(messages.t("hostAccessAny"));
   expect(panel.renderRoot.textContent).toContain(messages.t("defaultValue", { value: "127.0.0.1" }));
   for (const hosts of [[], undefined]) {
     panel.configResponse = { ...config, effectiveConfig: { ...(hosts === undefined ? {} : { hostAccess: { mode: "restricted", hosts } }) } };
@@ -151,11 +168,11 @@ it("updates loading, unavailable and default summaries while retaining parent-ow
 });
 
 it("retains pending saves and reconnects without discarding edits or repeating effects", async () => {
-  const panel = await mount();
+  const panel = await mount("files");
   let resolve: () => void = () => { throw new Error("Save not started"); };
   panel.onSaveMachineConfig = vi.fn(() => new Promise<void>((done) => { resolve = done; }));
   const name = edit(panel, 'input[name="installationName"]', "Submitted");
-  submit(panel, 1);
+  submit(panel);
   panel.saving = true;
   await language(panel, "ar-XB");
   expect(panel.renderRoot.textContent).toContain(messages.t("saving"));

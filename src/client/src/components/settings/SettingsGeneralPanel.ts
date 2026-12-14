@@ -4,15 +4,15 @@ import { stylesheetIntegrationCapability } from "../../plugins/styles";
 import { css, html, LitElement, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { live } from "lit/directives/live.js";
-import { DEFAULT_WORKSPACE_ATTACHMENTS_FOLDER, DEFAULT_WORKSPACE_UPLOADS_FOLDER, type PiWebConfigEnvOverrides, type PiWebConfigResponse, type PiWebConfigValues } from "../../api";
+import { DEFAULT_WORKSPACE_ATTACHMENTS_FOLDER, DEFAULT_WORKSPACE_UPLOADS_FOLDER, type PiWebConfigResponse, type PiWebConfigValues } from "../../api";
 import { uiButtonStyles } from "../ui/controlStyles";
 import { uiFormStyles } from "../ui/formStyles";
 import { uiSettingsStyles } from "../ui/settingsStyles";
 import "./SettingsPanelFrame";
-import "./SettingsLocalizationPanel";
 import type { SettingsNotice } from "./SettingsPanelFrame";
 import { overlayPiWebConfig } from "../../../../shared/configResolution";
 import { enforcedSetting, explicitConfigUpdate, resetConfigUpdate, settingControls, type ResetSettings } from "./settingsConfigUpdate";
+import { renderSettingsConfigFile, settingsConfigDetailsMessages } from "./settingsConfigDetails";
 import {
   emptyGatewayServerConfigDraft,
   emptyMachineAccessConfigDraft,
@@ -25,10 +25,6 @@ import {
   type MachineAccessConfigDraft,
 } from "./settingsConfigDraft";
 
-function generalDescription(targetLabel: string): TemplateResult {
-  return html`${messages.t("description", { target: targetLabel })}`;
-}
-
 @customElement("settings-general-panel")
 export class SettingsGeneralPanel extends LitElement {
   constructor() {
@@ -37,6 +33,8 @@ export class SettingsGeneralPanel extends LitElement {
     new LocalizationController(this);
   }
 
+  @property({ attribute: false }) page: "general" | "chat" | "network" | "files" = "general";
+  @property({ attribute: false }) scope: string | TemplateResult = "";
   @property({ attribute: false }) configResponse: PiWebConfigResponse | undefined;
   @property({ attribute: false }) machineConfigResponse: PiWebConfigResponse | undefined;
   @property({ type: Boolean }) loading = false;
@@ -112,22 +110,20 @@ export class SettingsGeneralPanel extends LitElement {
   }
 
   override render(): TemplateResult {
+    const files = this.page === "files";
     return html`
       <settings-panel-frame
-        heading=${messages.t("heading")}
-        .description=${generalDescription(this.displayTarget)}
-        actionLabel=${messages.t("refresh")}
-        .actionDisabled=${this.loading || this.machineLoading || this.saving}
+        .heading=${messages.t(this.page)}
+        .scope=${files ? messages.t("machineHelp", { target: this.displayTarget }) : this.scope}
+        .actionLabel=${messages.t("refresh")}
+        .actionDisabled=${(files ? this.machineLoading : this.loading) || this.saving}
         .notices=${this.panelNotices()}
-        .onAction=${() => { this.reloadAll(); }}
+        .onAction=${files ? this.onReloadMachine : this.onReload}
       >
-        <div class="settings-sections ui-settings-list">
-          <slot name="appearance"></slot>
-          <settings-localization-panel .configResponse=${this.configResponse}></settings-localization-panel>
-          ${this.renderChatDisplaySettings()}
-          ${this.renderGatewayServerSettings()}
-          ${this.renderSelectedMachineAccessSettings()}
-        </div>
+        ${this.page === "general" ? html`<slot name="appearance"></slot>` :
+          this.page === "chat" ? this.renderChatDisplaySettings() :
+          this.page === "network" ? this.renderGatewayServerSettings() :
+          this.renderSelectedMachineAccessSettings()}
       </settings-panel-frame>
     `;
   }
@@ -138,7 +134,7 @@ export class SettingsGeneralPanel extends LitElement {
     return html`
       <section class="settings-card ui-settings-section" aria-label=${messages.t("chatAria")}>
         <div class="card-heading ui-settings-heading">
-          <h3>${messages.t("chat")}</h3>
+          <h3>${messages.t("chatDisplay")}</h3>
           <p>${messages.t("chatHelp")}</p>
         </div>
         ${config === undefined ? html`<div class="loading-card">${this.loading ? messages.t("loadingGateway") : messages.t("chatUnavailable")}</div>` : html`
@@ -171,29 +167,22 @@ export class SettingsGeneralPanel extends LitElement {
           <p>${messages.t("gatewayHelp")}</p>
         </div>
         ${config === undefined ? html`<div class="loading-card">${this.loading ? messages.t("loadingGateway") : messages.t("gatewayUnavailable")}</div>` : html`
-          <div class="config-path-card ui-settings-path">
-            <span>${messages.t("gatewayFile")}</span>
-            <code dir="ltr">${config.path}</code>
-            <small>${config.exists ? messages.t("exists") : messages.t("createFile")}</small>
-          </div>
           <form class="config-form ui-settings-fields" @submit=${(event: Event) => { void this.saveGatewayConfig(event); }}>
-            <label class="field ui-form-field">
+            ${this.renderConfigField(html`<label class="field ui-form-field">
               <span class="field-heading">
                 <span>${messages.t("host")}</span>
               </span>
               <input class="ui-input" ?disabled=${enforcedSetting(config, "/host") !== undefined} .value=${this.gatewayDraft.host} placeholder="127.0.0.1" autocomplete="off" spellcheck="false" @input=${(event: Event) => { this.updateGatewayDraft({ host: inputValue(event) }); }}>
               <small>${messages.t("hostHelp")}</small>
-            </label>
-            ${this.renderOverrideBadge("host")}
+            </label>`, "/host")}
 
-            <label class="field ui-form-field">
+            ${this.renderConfigField(html`<label class="field ui-form-field">
               <span class="field-heading">
                 <span>${messages.t("port")}</span>
               </span>
               <input class="ui-input" ?disabled=${enforcedSetting(config, "/port") !== undefined} .value=${this.gatewayDraft.port} inputmode="numeric" pattern="[0-9]*" placeholder="8504" autocomplete="off" @input=${(event: Event) => { this.updateGatewayDraft({ port: inputValue(event) }); }}>
               <small>${messages.t("portHelp", { min: 1, max: 65535 })}</small>
-            </label>
-            ${this.renderOverrideBadge("port")}
+            </label>`, "/port")}
 
             <div class="field ui-form-field" data-settings-target="host-access" tabindex="-1" role="group" aria-labelledby="host-access-label">
               <label id="host-access-label" for="host-access">${messages.t("hostAccess")}</label>
@@ -215,14 +204,14 @@ export class SettingsGeneralPanel extends LitElement {
               ` : null}
             </div>
 
-            ${this.renderGatewayEffectiveConfig()}
-
             <footer class="form-actions ui-settings-actions">
               ${draftsEqual(this.gatewayDraft, this.gatewayBaseline) ? null : html`<small>${messages.t("unsaved")}</small>`}
               <button class="primary ui-button ui-button--action ui-button--primary" ?disabled=${this.loading || this.saving}>${this.saving ? messages.t("saving") : messages.t("saveGateway")}</button>
             </footer>
           </form>
+          ${this.renderGatewayEffectiveConfig()}
           ${this.restartAction}
+          ${this.renderConfigDetails(config)}
         `}
       </section>
     `;
@@ -234,73 +223,72 @@ export class SettingsGeneralPanel extends LitElement {
       <section class="settings-card ui-settings-section" aria-label=${messages.t("machine")}>
         <div class="card-heading ui-settings-heading">
           <h3>${messages.t("machine")}</h3>
-          <p>${messages.t("machineHelp", { target: this.displayTarget })}</p>
         </div>
         ${this.renderMachineMessages()}
         ${config === undefined ? html`<div class="loading-card">${this.machineLoading ? messages.t("loadingMachine") : messages.t("machineUnavailable")}</div>` : html`
-          <div class="config-path-card ui-settings-path">
-            <span>${messages.t("machineFile")}</span>
-            <code dir="ltr">${config.path}</code>
-            <small>${config.exists ? messages.t("exists") : messages.t("createFile")}</small>
-          </div>
           <form class="config-form ui-settings-fields" @submit=${(event: Event) => { void this.saveMachineAccessConfig(event); }}>
-            <label class="field ui-form-field">
+            ${this.renderConfigField(html`<label class="field ui-form-field">
               <span>${messages.t("name")}</span>
               <input class="ui-input" ?disabled=${enforcedSetting(config, "/installationName") !== undefined} dir="auto" name="installationName" maxlength="120" .value=${this.machineDraft.installationName} placeholder="PI-WEB" autocomplete="off" @input=${(event: Event) => { this.updateMachineDraft({ installationName: inputValue(event) }); }}>
               <small>${messages.t("nameHelp")}</small>
-            </label>
-            ${settingControls(config, "/installationName", this.machineLoading || this.saving, this.onResetMachine)}
-            <label class="field ui-form-field">
+            </label>`, "/installationName")}
+
+            ${this.renderConfigField(html`<label class="field ui-form-field">
               <span class="field-heading">
                 <span>${messages.t("roots")}</span>
               </span>
               <textarea class="ui-input" ?disabled=${enforcedSetting(config, "/pathAccess/allowedPaths") !== undefined} .value=${this.machineDraft.allowedPathsText} rows="4" placeholder="~/SDKs&#10;/opt/reference" spellcheck="false" @input=${(event: Event) => { this.updateMachineDraft({ allowedPathsText: textAreaValue(event) }); }}></textarea>
               <small>${messages.rich("rootsHelp", { target: this.displayTarget, code: codeTag })}</small>
-            </label>
-            ${settingControls(config, "/pathAccess/allowedPaths", this.machineLoading || this.saving, this.onResetMachine)}
+            </label>`, "/pathAccess/allowedPaths")}
 
-            <label class="field ui-form-field">
+            ${this.renderConfigField(html`<label class="field ui-form-field">
               <span class="field-heading">
                 <span>${messages.t("upload")}</span>
               </span>
               <input class="ui-input" ?disabled=${enforcedSetting(config, "/uploads/defaultFolder") !== undefined} .value=${this.machineDraft.uploadDefaultFolder} placeholder=${DEFAULT_WORKSPACE_UPLOADS_FOLDER} autocomplete="off" spellcheck="false" @input=${(event: Event) => { this.updateMachineDraft({ uploadDefaultFolder: inputValue(event) }); }}>
               <small>${messages.rich("uploadHelp", { target: this.displayTarget, folder: DEFAULT_WORKSPACE_UPLOADS_FOLDER, code: codeTag })}</small>
-            </label>
-            ${settingControls(config, "/uploads/defaultFolder", this.machineLoading || this.saving, this.onResetMachine)}
+            </label>`, "/uploads/defaultFolder")}
 
-            <label class="field ui-form-field">
+            ${this.renderConfigField(html`<label class="field ui-form-field">
               <span class="field-heading">
                 <span>${messages.t("attachment")}</span>
               </span>
               <input class="ui-input" ?disabled=${enforcedSetting(config, "/attachments/defaultFolder") !== undefined} .value=${this.machineDraft.attachmentDefaultFolder} placeholder=${DEFAULT_WORKSPACE_ATTACHMENTS_FOLDER} autocomplete="off" spellcheck="false" @input=${(event: Event) => { this.updateMachineDraft({ attachmentDefaultFolder: inputValue(event) }); }}>
               <small>${messages.rich("attachmentHelp", { target: this.displayTarget, folder: DEFAULT_WORKSPACE_ATTACHMENTS_FOLDER, code: codeTag })}</small>
-            </label>
-            ${settingControls(config, "/attachments/defaultFolder", this.machineLoading || this.saving, this.onResetMachine)}
+            </label>`, "/attachments/defaultFolder")}
 
-            <label class="field ui-form-field">
+            ${this.renderConfigField(html`<label class="field ui-form-field">
               <span class="field-heading"><span>${messages.t("worktreeFolder")}</span></span>
               <input class="ui-input" name="defaultWorktreeFolder" ?disabled=${enforcedSetting(config, "/defaultWorktreeFolder") !== undefined} .value=${this.machineDraft.defaultWorktreeFolder} autocomplete="off" spellcheck="false" @input=${(event: Event) => { this.updateMachineDraft({ defaultWorktreeFolder: inputValue(event) }); }}>
               <small>${messages.t("worktreeFolderHelp")}</small>
               ${config.config.defaultWorktreeFolder === undefined && enforcedSetting(config, "/defaultWorktreeFolder") === undefined && config.effectiveConfig.defaultWorktreeFolder !== undefined
                 ? html`<small>${messages.t("worktreeFolderInherited", { path: config.effectiveConfig.defaultWorktreeFolder })}</small>` : null}
-            </label>
-            ${settingControls(config, "/defaultWorktreeFolder", this.machineLoading || this.saving, this.onResetMachine)}
-
-            ${this.renderMachineEffectiveConfig()}
+            </label>`, "/defaultWorktreeFolder")}
 
             <footer class="form-actions ui-settings-actions">
               ${draftsEqual(this.machineDraft, this.machineBaseline) ? null : html`<small>${messages.t("unsaved")}</small>`}
               <button class="primary ui-button ui-button--action ui-button--primary" ?disabled=${this.machineLoading || this.saving}>${this.saving ? messages.t("saving") : messages.t("saveMachine")}</button>
             </footer>
           </form>
+          ${this.renderMachineEffectiveConfig()}
+          ${this.renderConfigDetails(config)}
         `}
+      </section>
+    `;
+  }
+
+  private renderConfigDetails(config: PiWebConfigResponse): TemplateResult {
+    return html`
+      <section class="ui-settings-detail-section">
+        <h3>${settingsConfigDetailsMessages.t("heading")}</h3>
+        <dl class="ui-settings-details">${renderSettingsConfigFile(config)}</dl>
       </section>
     `;
   }
 
   private panelNotices(): readonly SettingsNotice[] {
     const notices: SettingsNotice[] = [];
-    const gatewayError = this.gatewayLocalError !== "" ? generalConfigError(this.gatewayLocalError) : this.error;
+    const gatewayError = this.page === "files" ? "" : this.page === "network" && this.gatewayLocalError !== "" ? generalConfigError(this.gatewayLocalError) : this.error;
     if (gatewayError !== "") notices.push({ type: "error", title: messages.t("configuration"), content: gatewayError });
     if (this.savedMessage !== "") notices.push({ type: "success", content: this.savedMessage });
     return notices;
@@ -312,17 +300,22 @@ export class SettingsGeneralPanel extends LitElement {
     return html`<div class="message error-message ui-form-error" role="alert">${error}</div>`;
   }
 
-  private renderOverrideBadge(key: keyof PiWebConfigEnvOverrides): ReturnType<typeof settingControls> {
-    return settingControls(this.configResponse, `/${key}`, this.loading || this.saving, this.onReset);
+  private renderConfigField(label: TemplateResult, path: string): TemplateResult {
+    const files = this.page === "files";
+    const controls = files
+      ? settingControls(this.machineConfigResponse, path, this.machineLoading || this.saving, this.onResetMachine)
+      : settingControls(this.configResponse, path, this.loading || this.saving, this.onReset);
+    // Group provenance and reset with the field without putting a button inside a label.
+    return html`<div class="ui-form-field">${label}${controls}</div>`;
   }
 
   private renderGatewayEffectiveConfig(): TemplateResult {
     const effective = this.configResponse?.effectiveConfig ?? {};
     return html`
-      <section class="effective-card ui-settings-summary" aria-label=${messages.t("effectiveGatewayAria")}>
+      <section class="ui-settings-detail-section" aria-label=${messages.t("effectiveGatewayAria")}>
         <h3>${messages.t("effectiveGateway")}</h3>
         <p>${messages.t("effectiveHelp")}</p>
-        <dl>
+        <dl class="ui-settings-details">
           <div><dt>${messages.t("host")}</dt><dd><bdi>${effective.host ?? html`<span class="muted">${messages.t("defaultValue", { value: "127.0.0.1" })}</span>`}</bdi></dd></div>
           <div><dt>${messages.t("port")}</dt><dd>${effective.port === undefined ? html`<span class="muted">${messages.t("defaultValue", { value: "8504" })}</span>` : localization.number(effective.port)}</dd></div>
           <div><dt>${messages.t("hostAccess")}</dt><dd>${formatHostAccess(effective.hostAccess ?? null)}</dd></div>
@@ -335,10 +328,10 @@ export class SettingsGeneralPanel extends LitElement {
   private renderMachineEffectiveConfig(): TemplateResult {
     const effective = this.machineConfigResponse?.effectiveConfig ?? {};
     return html`
-      <section class="effective-card ui-settings-summary" aria-label=${messages.t("effectiveMachineAria")}>
+      <section class="ui-settings-detail-section" aria-label=${messages.t("effectiveMachineAria")}>
         <h3>${messages.t("effectiveMachine")}</h3>
         <p>${messages.t("machineSummaryHelp")}</p>
-        <dl>
+        <dl class="ui-settings-details">
           <div><dt>${messages.t("baseRoots")}</dt><dd>
             <div>${formatAllowedPaths(effective.basePaths)}</div>
             <div class="field ui-form-field">
@@ -353,11 +346,6 @@ export class SettingsGeneralPanel extends LitElement {
         ${(effective.basePaths?.length ?? 0) === 0 && (effective.pathAccess?.allowedPaths?.length ?? 0) === 0 ? html`<p>${messages.t("denied")}</p>` : null}
       </section>
     `;
-  }
-
-  private reloadAll(): void {
-    void this.onReload?.();
-    void this.onReloadMachine?.();
   }
 
   // The dialog owns quiet-mode failure reporting through its error notice; this
@@ -454,24 +442,17 @@ export class SettingsGeneralPanel extends LitElement {
     h3 { font-size: 13px; line-height: 1.3; }
     p { color: var(--pi-muted); line-height: 1.45; }
     .loading-card { color: var(--pi-muted); }
-    .config-path-card span, .field-heading, dt { color: var(--pi-muted); font-size: 12px; font-weight: 600; }
+    .field-heading { color: var(--pi-muted); font-size: 12px; font-weight: 600; }
     code { border: 1px solid var(--pi-border-muted); border-radius: 5px; background: var(--pi-bg); padding: 1px 4px; color: var(--pi-text); font: 12px var(--pi-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); overflow-wrap: anywhere; }
-    .config-path-card small, .field small { color: var(--pi-muted); }
+    .field small { color: var(--pi-muted); }
     .field-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     input:not([name="installationName"]), textarea { direction: ltr; text-align: start; }
     .override-badge { overflow-wrap: anywhere; }
     textarea { resize: vertical; min-height: 94px; --ui-input-font-family: var(--pi-control-monospace-font-family, var(--pi-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace)); }
     textarea:disabled { opacity: .55; }
     .override-badge { border: 1px solid var(--pi-warning-border); border-radius: 999px; color: var(--pi-warning); background: var(--pi-warning-surface); padding: 2px 7px; font-size: 11px; font-weight: 600; text-transform: none; }
-    .effective-card dl { display: grid; gap: 8px; margin: 0; }
-    .effective-card dl > div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px; align-items: baseline; }
-    dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
     .muted { color: var(--pi-muted); }
     .form-actions small { align-self: center; color: var(--pi-muted); padding-inline-end: 12px; }
-
-    @media (max-width: 760px) {
-      .effective-card dl > div { grid-template-columns: minmax(0, 1fr); gap: 3px; }
-    }
     }
   `];
 }

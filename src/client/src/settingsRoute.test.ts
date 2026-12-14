@@ -35,6 +35,11 @@ function installWindow(href: string): { pushed: string[]; replaced: string[] } {
 describe("settings route helpers", () => {
   it("parses supported settings deep links and aliases", () => {
     expect(parseSettingsSection("general")).toBe("general");
+    expect(parseSettingsSection("appearance")).toBe("general");
+    expect(parseSettingsSection("language")).toBe("language");
+    expect(parseSettingsSection("chat")).toBe("chat");
+    expect(parseSettingsSection("files")).toBe("files");
+    expect(parseSettingsSection("network")).toBe("network");
     expect(parseSettingsSection("sessiond")).toBe("sessiond");
     expect(parseSettingsSection("sessions")).toBe("sessiond");
     expect(parseSettingsSection("packages")).toBe("packages");

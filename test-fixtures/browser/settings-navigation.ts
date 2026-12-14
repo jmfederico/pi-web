@@ -1,6 +1,6 @@
 import { css, html, LitElement } from "lit";
 import { property } from "lit/decorators.js";
-import { api, configApi, piPackagesApi, pluginsApi, type PiWebConfigResponse } from "../../src/client/src/api";
+import { api, configApi, piPackagesApi, pluginsApi, type Machine, type PiWebConfigResponse } from "../../src/client/src/api";
 import { SettingsDialog } from "../../src/client/src/components/SettingsDialog";
 import type { SettingsGeneralPanel } from "../../src/client/src/components/settings/SettingsGeneralPanel";
 import { uiFormStyles } from "../../src/client/src/components/ui/formStyles";
@@ -9,6 +9,7 @@ import { saveNavigationPreferences } from "../../src/client/src/navigationPrefer
 import type { RestartDialog } from "../../src/client/src/components/RestartDialog";
 import { RestartController } from "../../src/client/src/controllers/restartController";
 import { initialAppState } from "../../src/client/src/appState";
+import { readSettingsSection } from "../../src/client/src/settingsRoute";
 
 function deferred() {
   let resolve!: () => void;
@@ -17,8 +18,12 @@ function deferred() {
 }
 
 const parameters = new URLSearchParams(location.search);
-const target = parameters.get("target") ?? "host-access";
+const routeSection = readSettingsSection();
+const target = parameters.get("target") ?? (routeSection === undefined ? "host-access" : undefined);
 const noticesMode = parameters.has("notices");
+const gateway: Machine = { id: "local", name: "Fixture Gateway", kind: "local", createdAt: "fixture", updatedAt: "fixture" };
+const remote: Machine = { id: "remote", name: "Fixture Remote", kind: "remote", createdAt: "fixture", updatedAt: "fixture" };
+const installationName = "Remote installation";
 const configLoad = deferred();
 const configSave = deferred();
 const configUpdates: Parameters<typeof configApi.updateConfig>[0][] = [];
@@ -27,14 +32,21 @@ let response: PiWebConfigResponse = {
   config: { port: 8504, allowedHosts: ["fixture.local"] },
   effectiveConfig: { port: 8504, allowedHosts: ["fixture.local"], ...(parameters.has("locked") ? { hostAccess: { mode: "restricted", hosts: ["fixture.local"] } as const } : {}) },
   activeHostAccess: null,
+  configSources: { "/shortcuts": "config" },
   envOverrides: { host: false, port: false, allowedHosts: false, spawnSessions: false, subsessions: false, sessionMessages: false, askUser: false },
   ...(parameters.has("locked") ? { enforcedSettings: { "/hostAccess": "PI_WEB_HOST_ACCESS" } } : {}),
 };
 
 // Replace public API collaborators only; all dialog, panel, modal and target
 // navigation code is real. The test controls completion rather than sleeping.
-configApi.config = async () => { await configLoad.promise; return response; };
-configApi.updateConfig = async (update) => {
+configApi.config = async (machineId = gateway.id) => {
+  await configLoad.promise;
+  if (machineId === gateway.id) return response;
+  if (machineId !== remote.id) throw new Error(`Unknown fixture machine: ${machineId}`);
+  return { ...response, path: "/remote/config.json", config: { installationName }, effectiveConfig: { installationName } };
+};
+configApi.updateConfig = async (update, machineId = gateway.id) => {
+  if (machineId !== gateway.id) throw new Error(`Unexpected config write for ${machineId}`);
   configUpdates.push(structuredClone(update));
   document.body.dataset["save"] = "pending";
   await configSave.promise;
@@ -49,7 +61,10 @@ pluginsApi.plugins = () => Promise.resolve({
   } },
 });
 piPackagesApi.packages = () => Promise.resolve({ packages: [] });
-api.runtime = () => Promise.resolve({ machineId: "local", ok: true, checkedAt: "fixture", capabilities: [] });
+api.runtime = (machineId) => Promise.resolve({ machineId, ok: true, checkedAt: "fixture", capabilities: [] });
+api.mcpAuthServers = (session, machineId) => Promise.resolve({
+  servers: machineId === gateway.id && session.id === "fixture-session" ? [{ name: "Fixture session server" }] : [],
+});
 const terminalLaunches: { command: string; title: string }[] = [];
 const restartTargets: { machineId: string; services: string }[] = [];
 
@@ -94,6 +109,10 @@ async function openSettings(): Promise<void> {
   dialog = new SettingsDialog();
   dialog.currentHostname = parameters.get("hostname") ?? location.hostname;
   dialog.target = target;
+  dialog.section = routeSection ?? (target === "fixture-preference" ? "general" : "network");
+  dialog.machines = [gateway, remote];
+  dialog.machine = gateway;
+  dialog.mcpContext = { machineId: gateway.id, session: { id: "fixture-session", cwd: "/repo" } };
   dialog.onClose = () => { dialog?.remove(); };
   dialog.onNavigate = (section) => { if (dialog) dialog.section = section; };
   dialog.onConfigSaved = (config) => { document.body.dataset["savedPort"] = String(config.port); };
@@ -169,7 +188,6 @@ if (noticesMode) {
   customElements.define("fixture-notices-app", FixtureNoticesApp);
   saveNavigationPreferences({ pinnedIds: ["chat", "core:notices"], mobileCollapsed: false });
   app = new FixtureNoticesApp();
-  const gateway = { id: "local", name: "Gateway", kind: "local" as const, createdAt: "fixture", updatedAt: "fixture" };
   const state = { ...initialAppState(), machines: [gateway], selectedMachine: gateway };
   if (parameters.has("chat")) {
     const workspace = { id: "workspace", projectId: "project", path: "/repo", label: "main", isMain: true, effectiveConfig: {} };

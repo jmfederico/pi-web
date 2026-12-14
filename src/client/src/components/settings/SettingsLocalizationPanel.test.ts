@@ -2,7 +2,10 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { initializeLocalization, localization } from "../../localization/browser";
 import { SettingsLocalizationPanel, localizationSettingsMessages as messages } from "./SettingsLocalizationPanel";
-import { SettingsGeneralPanel } from "./SettingsGeneralPanel";
+import { configApi, piPackagesApi, pluginsApi } from "../../api";
+import * as themeCatalog from "../../themeCatalog";
+import { SettingsDialog } from "../SettingsDialog";
+import { pluginsResponse, remoteMachine } from "../SettingsDialog.testSupport";
 
 const releases: (() => void)[] = [];
 beforeEach(async () => {
@@ -46,13 +49,18 @@ function addGerman(load = () => Promise.resolve({ heading: "Sprache und Region",
   releases.push(localization.registerCatalog({ id: "settings-language-test", namespace: "core.settingsLocalization", locale: "de", load }));
 }
 
-it("is available inside General even while gateway and machine configuration are unavailable", async () => {
-  const general = new SettingsGeneralPanel();
-  general.loading = true;
-  general.machineLoading = true;
-  document.body.append(general);
-  await general.updateComplete;
-  const panel = required(general.renderRoot.querySelector<SettingsLocalizationPanel>("settings-localization-panel"));
+it("is available from Language even when gateway and machine configuration are unavailable", async () => {
+  vi.spyOn(configApi, "config").mockRejectedValue(new Error("Unavailable"));
+  vi.spyOn(pluginsApi, "plugins").mockResolvedValue(pluginsResponse([]));
+  vi.spyOn(piPackagesApi, "packages").mockResolvedValue({ packages: [] });
+  vi.spyOn(themeCatalog, "loadThemeCatalog").mockResolvedValue({ themes: [], themePairs: [] });
+  const dialog = new SettingsDialog();
+  dialog.section = "language";
+  dialog.machine = remoteMachine;
+  document.body.append(dialog);
+  await dialog.updateComplete;
+  const panel = required(dialog.renderRoot.querySelector<SettingsLocalizationPanel>("settings-localization-panel"));
+  expect(dialog.renderRoot.querySelector("settings-general-panel")).toBeNull();
   await panel.updateComplete;
   expect(control(panel, "formatLocale").disabled).toBe(false);
 });
@@ -72,8 +80,9 @@ it("discovers language packs lazily and applies independent preferences, live me
   expect(localization.preferences.language).toBe("en");
   await submit(panel);
   expect(localization.preferences).toEqual({ language: "de", formatLocale: "ar-EG", timeZone: "Asia/Tokyo", hourCycle: "h23" });
-  expect(panel.renderRoot.querySelector("h3")?.textContent).toBe("Sprache und Region");
-  expect(panel.renderRoot.querySelector(".ui-settings-summary")?.textContent).toContain(new Intl.NumberFormat("ar-EG").format(12345.67));
+  expect(panel.renderRoot.querySelector("#localization-heading")?.textContent).toBe("Sprache und Region");
+  const preview = required(panel.renderRoot.querySelector('[aria-labelledby="localization-preview"]'));
+  expect(preview.textContent).toContain(new Intl.NumberFormat("ar-EG").format(12345.67));
   expect(document.documentElement.lang).toBe("de");
   expect(JSON.parse(localStorage.getItem("pi-web-localization") ?? "{}")).toEqual(localization.preferences);
   expect(load).toHaveBeenCalledOnce();
@@ -140,7 +149,7 @@ it("keeps drafts and focus across catalog/pseudo changes, and releases disconnec
     expect(control(panel, "formatLocale")).toBe(field);
     expect(field.value).toBe("de-DE");
     expect(panel.shadowRoot?.activeElement).toBe(field);
-    expect(panel.renderRoot.querySelector("h3")?.textContent).toBe(messages.t("heading"));
+    expect(panel.renderRoot.querySelector("#localization-heading")?.textContent).toBe(messages.t("heading"));
     expect(field.dir).toBe("ltr");
   }
   panel.remove();
@@ -150,7 +159,7 @@ it("keeps drafts and focus across catalog/pseudo changes, and releases disconnec
   document.body.append(panel);
   await panel.updateComplete;
   expect(field.value).toBe("de-DE");
-  expect(panel.renderRoot.querySelector("h3")?.textContent).toBe(messages.t("heading"));
+  expect(panel.renderRoot.querySelector("#localization-heading")?.textContent).toBe(messages.t("heading"));
 });
 
 it("saves preferences and keeps controls usable while a catalog loads, then updates translated labels", async () => {
@@ -171,7 +180,7 @@ it("saves preferences and keeps controls usable while a catalog loads, then upda
   await localization.ready;
   await panel.updateComplete;
   expect(control(panel, "language").disabled).toBe(false);
-  expect(panel.renderRoot.querySelector("h3")?.textContent).toBe("Sprache und Region");
+  expect(panel.renderRoot.querySelector("#localization-heading")?.textContent).toBe("Sprache und Region");
   expect(load).toHaveBeenCalledOnce();
 });
 
@@ -217,6 +226,7 @@ it.each([
   expect(control(panel, "formatLocale").value).toBe("");
   expect(control(panel, "timeZone").value).toBe("");
   expect(control(panel, "formatLocale").getAttribute("aria-describedby")).toContain("region-default");
+  expect(control(panel, "timeZone").getAttribute("aria-describedby")).toContain("zone-default");
   const label = source === "gatewayDefault" ? "Gateway default" : "Browser default";
   expect(panel.renderRoot.querySelector("#region-default")?.textContent).toBe(`${label}: ${region}`);
   expect(panel.renderRoot.querySelector("#zone-default")?.textContent).toBe(`${label}: ${zone}`);

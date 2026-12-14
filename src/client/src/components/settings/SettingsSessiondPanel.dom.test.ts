@@ -123,11 +123,10 @@ describe("SettingsSessiondPanel DOM", () => {
     const config = configResponse();
     config.effectiveConfig.spawnSessions = false;
     const panel = await mount(config);
-    const summary = panel.shadowRoot?.querySelector("section.effective-card");
-    expect(summary?.getAttribute("aria-labelledby")).toBe("restart-summary-heading");
-    expect(summary?.getAttribute("aria-describedby")).toBe("restart-summary-help");
-    expect(summary?.querySelector("h3")?.textContent).toBe("After the next daemon restart");
-    expect(summary?.querySelector("small")?.textContent).toContain("This does not show the running daemon’s active settings.");
+    const summary = panel.shadowRoot?.querySelector('section[aria-labelledby="restart-summary-heading"]');
+    expect(summary?.querySelector("#restart-summary-heading")?.textContent).toBe("After the next daemon restart");
+    const description = summary?.getAttribute("aria-describedby") ?? "";
+    expect(panel.shadowRoot?.getElementById(description)?.textContent).toContain("This does not show the running daemon’s active settings.");
     expect(Array.from(summary?.querySelectorAll("dd") ?? [], (item) => item.textContent)).toEqual(["Disabled", "Disabled", "Enabled", "Enabled"]);
   });
 
@@ -148,7 +147,7 @@ describe("SettingsSessiondPanel DOM", () => {
     expect(messages.disabled).toBe(false);
     messages.click();
     expect(onSave).toHaveBeenCalledExactlyOnceWith({ sessionMessages: false });
-    const reset = panel.shadowRoot?.querySelector<HTMLButtonElement>('button[aria-label="Reset saved override for /sessionMessages"]');
+    const reset = messages.closest("div")?.querySelector<HTMLButtonElement>('button[aria-label="Reset saved override for /sessionMessages"]');
     expect(reset).not.toBeNull();
     reset?.click();
     expect(onReset).toHaveBeenCalledExactlyOnceWith(["/sessionMessages"]);

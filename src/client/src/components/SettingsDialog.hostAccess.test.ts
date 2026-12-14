@@ -19,6 +19,7 @@ async function mount(snapshot: PiWebConfigResponse = configResponse({ hostAccess
   vi.spyOn(themeCatalog, "loadThemeCatalog").mockResolvedValue({ themes: [], themePairs: [] });
   const save = vi.spyOn(configApi, "updateConfig").mockResolvedValue(configResponse({ hostAccess: blocked }));
   const dialog = new SettingsDialog();
+  dialog.section = "network";
   dialog.currentHostname = "pi.example.test";
   dialog.machine = remoteMachine;
   document.body.append(dialog);

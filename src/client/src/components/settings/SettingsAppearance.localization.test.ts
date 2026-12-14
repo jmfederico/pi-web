@@ -61,34 +61,42 @@ function notice(panel: SettingsShortcutsPanel): string {
 }
 
 it("updates the whole theme panel live without changing staged choices, focus, or applying actions", async () => {
-  releases.push(localization.registerCatalog({ id: "theme-test", namespace: "core.settingsTheme", locale: "de", load: () => Promise.resolve({ heading: "Thema", unavailable: "Nicht verfügbar: {id}", useLocal: "Hier anwenden" }) }));
+  releases.push(localization.registerCatalog({ id: "theme-test", namespace: "core.settingsTheme", locale: "de", load: () => Promise.resolve({ heading: "Thema", activeThemeLabel: "In diesem Browser aktiv", namedServerScope: "Serverstandard ({server})", saveBrowser: "Hier speichern" }) }));
   const panel = new SettingsThemePanel();
+  panel.serverLabel = "Raw server <img>";
   panel.themes = [{ id: "raw:theme", name: "Raw <img> العربية", pluginId: "raw", localId: "theme", colorScheme: "dark" }];
   panel.preference = { themeId: "missing:theme", auto: true };
+  panel.activeThemeId = "raw:theme";
   panel.onUseLocal = vi.fn();
   panel.onSetDefault = vi.fn();
   document.body.append(panel);
   await panel.updateComplete;
-  const select = required(panel.renderRoot.querySelector("select"));
+  const select = required(panel.renderRoot.querySelector<HTMLSelectElement>("#theme-picker"));
   select.value = "raw:theme";
   select.dispatchEvent(new Event("change"));
-  const checkbox = required(panel.renderRoot.querySelector("input"));
+  const checkbox = required(panel.renderRoot.querySelector<HTMLInputElement>('input[type="checkbox"]'));
+  const serverScope = required(panel.renderRoot.querySelector('input[name="theme-scope"][value="server"]')).closest("label");
+  const save = required(panel.renderRoot.querySelector<HTMLButtonElement>("#theme-save"));
   checkbox.click();
   await panel.updateComplete;
   select.focus();
   for (const locale of ["de", "en-XA", "ar-XB"]) {
     await language(locale, panel);
-    expect(panel.renderRoot.querySelector("select")).toBe(select);
+    expect(panel.renderRoot.querySelector("#theme-picker")).toBe(select);
     expect(panel.shadowRoot?.activeElement).toBe(select);
     expect(select.value).toBe("raw:theme");
     expect(checkbox.checked).toBe(false);
     expect(select.getAttribute("aria-label")).toBe(themeMessages.t("heading"));
+    expect(serverScope?.textContent.trim()).toBe(themeMessages.t("namedServerScope", { server: panel.serverLabel }));
+    expect(save.textContent).toBe(themeMessages.t("saveBrowser"));
+    const activeLabel = [...panel.renderRoot.querySelectorAll("dt")].find((label) => label.textContent === themeMessages.t("activeThemeLabel"));
+    expect(activeLabel?.nextElementSibling?.textContent).toBe("Raw <img> العربية");
     expect(panel.renderRoot.querySelector("option")?.textContent).toBe("Raw <img> العربية");
     expect(panel.renderRoot.querySelector("img")).toBeNull();
     expect(panel.onUseLocal).not.toHaveBeenCalled();
     expect(panel.onSetDefault).not.toHaveBeenCalled();
   }
-  required(panel.renderRoot.querySelector("button")).click();
+  save.click();
   expect(panel.onUseLocal).toHaveBeenCalledExactlyOnceWith({ themeId: "raw:theme", auto: false });
 });
 
@@ -112,7 +120,7 @@ it.each([false, true])("preserves shortcut drafts, details, focus and raw fields
     expect(field.getAttribute("aria-label")).toBe(shortcutMessages.t("shortcutFor", { title: action.title }));
     expect(details.open).toBe(true);
     expect(row(panel).querySelector("strong")?.textContent).toBe(action.title);
-    expect(panel.renderRoot.querySelector(".config-path-card > code")?.textContent).toBe("/raw/<img>/config.json");
+    expect(panel.renderRoot.querySelector(".ui-settings-detail-value--path")?.textContent).toBe("/raw/<img>/config.json");
     expect(panel.renderRoot.querySelector("img")).toBeNull();
     expect(panel.onSave).not.toHaveBeenCalled();
     expect(panel.onReload).not.toHaveBeenCalled();

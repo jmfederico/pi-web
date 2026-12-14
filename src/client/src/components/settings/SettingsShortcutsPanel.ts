@@ -15,6 +15,7 @@ import { uiFormStyles } from "../ui/formStyles";
 import { uiSettingsStyles } from "../ui/settingsStyles";
 import "./SettingsPanelFrame";
 import { enforcedSetting, settingControls, type ResetSettings } from "./settingsConfigUpdate";
+import { renderSettingsConfigFile, settingsConfigDetailsMessages } from "./settingsConfigDetails";
 import type { SettingsNotice } from "./SettingsPanelFrame";
 
 const RECORD_SHORTCUT_LISTENER_OPTIONS = { capture: true } as const;
@@ -39,6 +40,7 @@ export class SettingsShortcutsPanel extends LitElement {
   @property({ type: Boolean }) saving = false;
   @property() error = "";
   @property() savedMessage = "";
+  @property({ attribute: false }) scope: string | TemplateResult = "";
   @property({ attribute: false }) onReload?: () => void | Promise<void>;
   @property({ attribute: false }) onReset?: ResetSettings;
   @property({ attribute: false }) onSave?: (config: PiWebConfigValues) => void | Promise<void>;
@@ -122,36 +124,29 @@ export class SettingsShortcutsPanel extends LitElement {
     return html`
       <settings-panel-frame
         heading=${messages.t("heading")}
+        .scope=${this.scope}
         .description=${renderShortcutsDescription()}
         actionLabel=${messages.t("refresh")}
         .actionDisabled=${this.loading || this.saving}
         .notices=${this.panelNotices()}
         .onAction=${this.onReload}
       >
-        ${this.configResponse === undefined && this.loading ? html`<div class="loading-card ui-settings-path">${messages.t("loading")}</div>` : html`
-          ${this.configResponse === undefined ? html`<div class="loading-card ui-settings-path" role="status">${messages.t("unavailable")}</div>` : null}
-          <details class="config-path-card ui-settings-path">
-            <summary>${messages.t("details")}</summary>
-            <p>${messages.t("editableHelp")}</p>
-            <p>${messages.t("screenHelp")}</p>
-            <p>${messages.t("priorityHelp")}</p>
-            <span>${messages.t("configFile")}</span>
-            <code dir="ltr">${this.configResponse?.path ?? messages.t("unknown")}</code>
-            <small>${messages.rich("configHelp", { code: (parts) => html`<code dir="ltr">${parts}</code>` })}</small>
-          </details>
+        ${this.configResponse === undefined && this.loading ? html`<div class="loading-card ui-settings-section" role="status">${messages.t("loading")}</div>` : html`
+          ${this.configResponse === undefined ? html`<div class="loading-card ui-settings-section" role="status">${messages.t("unavailable")}</div>` : null}
           <section class="shortcut-group ui-settings-section">
             <div class="ui-settings-heading"><h3>${messages.t("sendBehavior")}</h3></div>
-            <label class="shortcut-input-label ui-form-field">
-              <span>${messages.t("sendWhileRunning")}</span>
-              <select class="ui-select" aria-label=${messages.t("sendWhileRunning")} .value=${live(this.configResponse?.effectiveConfig.defaultStreamingBehavior ?? "steer")} ?disabled=${this.loading || this.saving || this.configResponse === undefined || enforcedSetting(this.configResponse, "/defaultStreamingBehavior") !== undefined} @change=${(event: Event) => { void this.saveSendBehavior(event); }}>
-                <option value="steer">${messages.t("steer")}</option>
-                <option value="followUp">${messages.t("followUp")}</option>
-              </select>
-            </label>
-            <p>${messages.t("sendHelp")}</p>
-            ${settingControls(this.configResponse, "/defaultStreamingBehavior", this.loading || this.saving, this.onReset)}
+            <div class="ui-form-field">
+              <label class="shortcut-input-label ui-form-field">
+                <span>${messages.t("sendWhileRunning")}</span>
+                <select class="ui-input" aria-describedby="send-behavior-help" .value=${live(this.configResponse?.effectiveConfig.defaultStreamingBehavior ?? "steer")} ?disabled=${this.loading || this.saving || this.configResponse === undefined || enforcedSetting(this.configResponse, "/defaultStreamingBehavior") !== undefined} @change=${(event: Event) => { void this.saveSendBehavior(event); }}>
+                  <option value="steer">${messages.t("steer")}</option>
+                  <option value="followUp">${messages.t("followUp")}</option>
+                </select>
+              </label>
+              <small id="send-behavior-help" class="ui-settings-field-note">${messages.t("sendHelp")}</small>
+              ${settingControls(this.configResponse, "/defaultStreamingBehavior", this.loading || this.saving, this.onReset)}
+            </div>
           </section>
-          ${settingControls(this.configResponse, "/shortcuts", this.loading || this.saving, this.onReset)}
           ${this.renderLeader()}
           <section class="shortcut-group ui-settings-section">
             <div class="ui-settings-heading"><h3>${messages.t("hintHeading")}</h3></div>
@@ -166,7 +161,7 @@ export class SettingsShortcutsPanel extends LitElement {
               </label>`;
             })}
           </section>
-          ${groups.length === 0 ? html`<div class="loading-card ui-settings-path">${messages.t("noActions")}</div>` : repeat(groups, (group) => group.id, (group) => html`
+          ${groups.length === 0 ? html`<div class="loading-card ui-settings-section">${messages.t("noActions")}</div>` : repeat(groups, (group) => group.id, (group) => html`
             <section class="shortcut-group ui-settings-section">
               <div class="ui-settings-heading"><h3>${group.name}</h3></div>
               <div class="shortcut-list ui-settings-list">
@@ -174,8 +169,31 @@ export class SettingsShortcutsPanel extends LitElement {
               </div>
             </section>
           `)}
+          ${this.renderConfigDetails()}
         `}
       </settings-panel-frame>
+    `;
+  }
+
+  private renderConfigDetails(): TemplateResult {
+    const config = this.configResponse;
+    return html`
+      <section class="ui-settings-section">
+        <div class="ui-settings-heading"><h3>${settingsConfigDetailsMessages.t("heading")}</h3></div>
+        ${config === undefined ? null : html`<dl class="ui-settings-details">${renderSettingsConfigFile(config)}</dl>`}
+        <div class="ui-form-field">
+          <small class="ui-settings-field-note">${messages.rich("configHelp", { code: (parts) => html`<code dir="ltr">${parts}</code>` })}</small>
+          ${settingControls(config, "/shortcuts", this.loading || this.saving, this.onReset)}
+        </div>
+        <details>
+          <summary>${messages.t("details")}</summary>
+          <div class="shortcut-details ui-form-field">
+            <p>${messages.t("editableHelp")}</p>
+            <p>${messages.t("screenHelp")}</p>
+            <p>${messages.t("priorityHelp")}</p>
+          </div>
+        </details>
+      </section>
     `;
   }
 
@@ -454,7 +472,8 @@ export class SettingsShortcutsPanel extends LitElement {
     :host { display: block; }
     h3, p { margin: 0; }
     p { color: var(--pi-muted); line-height: 1.45; }
-    .config-path-card span { color: var(--pi-muted); font-size: 12px; font-weight: 600; }
+    summary { cursor: pointer; }
+    .shortcut-details { margin-block-start: 8px; }
     code { border: 1px solid var(--pi-border-muted); border-radius: 5px; background: var(--pi-bg); padding: 1px 4px; color: var(--pi-text); font: 12px var(--pi-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); overflow-wrap: anywhere; }
     .shortcut-group { margin: 0; }
     .shortcut-group:has(.shortcut-list) { padding: 0; gap: 0; }

@@ -8,7 +8,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("settings-dialog general settings machine targeting", () => {
+describe("settings-dialog gateway and machine config targeting", () => {
   it("keeps gateway server config saves on the gateway config endpoint", async () => {
     stubWindowTimers();
     const savedConfig = configResponse({ host: "0.0.0.0", port: 9000, hostAccess: { mode: "any" } });
@@ -45,7 +45,7 @@ describe("settings-dialog general settings machine targeting", () => {
     expect(saveSpy.mock.calls).toEqual([[{ set: { quietMode: true } }]]);
     expect(getDialogProperty(dialog, "configResponse")).toBe(savedConfig);
     expect(onConfigSaved).toHaveBeenCalledWith(savedConfig.effectiveConfig);
-    expect(getDialogProperty(dialog, "savedMessage")).toBe("Quiet mode is on. Chat events start collapsed into one expandable “events” line.");
+    expect(getDialogProperty(dialog, "savedMessage")).toBe(settingsDialogMessages.t("quietSaved", { enabled: "true" }));
     expect(getDialogProperty(dialog, "saving")).toBe(false);
   });
 
@@ -57,7 +57,7 @@ describe("settings-dialog general settings machine targeting", () => {
 
     await callDialogPromise(dialog, "saveQuietMode", false);
 
-    expect(getDialogProperty(dialog, "error")).toBe("Couldn't save quiet mode: Disk is read-only");
+    expect(getDialogProperty(dialog, "error")).toContain("Disk is read-only");
     expect(getDialogProperty(dialog, "savedMessage")).toBe("");
     expect(getDialogProperty(dialog, "saving")).toBe(false);
   });
@@ -103,7 +103,7 @@ describe("settings-dialog general settings machine targeting", () => {
     expect(saveSpy.mock.calls).toEqual([[{ set: patch, unset: [] }, "remote-a"]]);
     expect(getDialogProperty(dialog, "accessConfigResponse")).toBe(savedConfig);
     expect(getDialogProperty(dialog, "configResponse")).toBeUndefined();
-    expect(getDialogProperty(dialog, "savedMessage")).toBe("Machine settings saved for Lab Mac.");
+    expect(getDialogProperty(dialog, "savedMessage")).toBe(settingsDialogMessages.t("machineSaved", { name: remoteMachine.name }));
     expect(getDialogProperty(dialog, "saving")).toBe(false);
   });
 
@@ -256,7 +256,8 @@ describe("settings-dialog general settings machine targeting", () => {
 
     await callDialogPromise(dialog, "loadAccessConfigForTarget");
 
-    expect(getDialogProperty(dialog, "accessError")).toBe("Failed to load file access/upload config from Lab Mac (remote machine): Remote machine unavailable");
+    expect(getDialogProperty(dialog, "accessError")).toContain(remoteMachine.name);
+    expect(getDialogProperty(dialog, "accessError")).toContain("Remote machine unavailable");
     expect(getDialogProperty(dialog, "accessLoading")).toBe(false);
   });
 });

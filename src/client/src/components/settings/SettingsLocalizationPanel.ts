@@ -109,37 +109,37 @@ export class SettingsLocalizationPanel extends LitElement {
     return html`
       <section class="ui-settings-section" aria-labelledby="localization-heading">
         <header class="ui-settings-heading">
-          <h3 id="localization-heading">${messages.t("heading")}</h3>
+          <h2 id="localization-heading">${messages.t("heading")}</h2>
           <p>${messages.t("description")}</p>
         </header>
         <form class="ui-settings-fields" novalidate @submit=${(event: Event) => { event.preventDefault(); void this.apply(this.draft); }}>
-          <label class="ui-form-field" for="language">
-            <span>${messages.t("language")}</span>
+          <div class="ui-form-field">
+            <label for="language">${messages.t("language")}</label>
             <select id="language" class="ui-input" aria-describedby=${this.helpIds("language", "language-help")} aria-invalid=${this.validation?.field === "language" ? "true" : nothing} ?disabled=${this.applying || this.locked("language")}
               @change=${(event: Event) => { this.edit("language", event); }}>
               ${languages.map((code) => html`<option value=${code} ?selected=${code === selectedLanguage}>${messages.t("languageOption", { name: displayNames.of(code) ?? code, code })}</option>`)}
             </select>
             ${this.fieldSource("language")}
-            <small id="language-help">${messages.t("languageHelp")}</small>
-          </label>
+            <small class="ui-settings-field-note" id="language-help">${messages.t("languageHelp")}</small>
+          </div>
           <div class="ui-form-field">
             <label for="formatLocale">${messages.t("region")}</label>
             <input id="formatLocale" class="ui-input" dir="ltr" spellcheck="false" autocapitalize="off" .value=${live(this.draft.formatLocale)}
               placeholder=${messages.t("useDefault")} aria-describedby=${this.helpIds("formatLocale", "region-help region-default")} aria-invalid=${this.validation?.field === "formatLocale" ? "true" : nothing}
               ?disabled=${this.applying || this.locked("formatLocale")} @input=${(event: Event) => { this.edit("formatLocale", event); }}>
             ${this.fieldSource("formatLocale")}
-            <small id="region-help">${messages.t("regionHelp")}</small>
-            <small id="region-default">${messages.rich(regionDefault.source === "server" ? "gatewayDefault" : "browserDefault", { value: regionDefault.value, isolate: (parts) => html`<bdi dir="ltr">${parts}</bdi>` })}</small>
+            <small class="ui-settings-field-note" id="region-help">${messages.t("regionHelp")}</small>
+            <small class="ui-settings-field-note" id="region-default">${messages.rich(regionDefault.source === "server" ? "gatewayDefault" : "browserDefault", { value: regionDefault.value, isolate: (parts) => html`<bdi dir="ltr">${parts}</bdi>` })}</small>
           </div>
-          <label class="ui-form-field" for="timeZone">
-            <span>${messages.t("zone")}</span>
+          <div class="ui-form-field">
+            <label for="timeZone">${messages.t("zone")}</label>
             <input id="timeZone" class="ui-input" dir="ltr" spellcheck="false" autocapitalize="off" .value=${live(this.draft.timeZone)}
               placeholder=${messages.t("useDefault")} aria-describedby=${this.helpIds("timeZone", "zone-help zone-default")} aria-invalid=${this.validation?.field === "timeZone" ? "true" : nothing}
               ?disabled=${this.applying || this.locked("timeZone")} @input=${(event: Event) => { this.edit("timeZone", event); }}>
             ${this.fieldSource("timeZone")}
-            <small id="zone-help">${messages.t("zoneHelp")}</small>
-            <small id="zone-default">${messages.rich(zoneDefault.source === "server" ? "gatewayDefault" : "browserDefault", { value: zoneDefault.value, isolate: (parts) => html`<bdi dir="ltr">${parts}</bdi>` })}</small>
-          </label>
+            <small class="ui-settings-field-note" id="zone-help">${messages.t("zoneHelp")}</small>
+            <small class="ui-settings-field-note" id="zone-default">${messages.rich(zoneDefault.source === "server" ? "gatewayDefault" : "browserDefault", { value: zoneDefault.value, isolate: (parts) => html`<bdi dir="ltr">${parts}</bdi>` })}</small>
+          </div>
           <label class="ui-form-field" for="hourCycle">
             <span>${messages.t("hours")}</span>
             <select id="hourCycle" class="ui-input" aria-describedby=${this.validation?.field === "hourCycle" ? "localization-validation" : nothing} aria-invalid=${this.validation?.field === "hourCycle" ? "true" : nothing} ?disabled=${this.applying || this.locked("hourCycle")} @change=${(event: Event) => { this.edit("hourCycle", event); }}>
@@ -150,11 +150,6 @@ export class SettingsLocalizationPanel extends LitElement {
           ${this.fieldSource("hourCycle")}
           ${this.validation ? html`<p class="ui-form-error" id="localization-validation" role="alert">${messages.t(this.validation.key)}</p>` : nothing}
           ${this.failure !== undefined ? html`<p class="ui-form-error" role="alert">${messages.t("applyFailure", { diagnostic: this.failure })}</p>` : nothing}
-          <div class="ui-settings-summary" aria-label=${messages.t("preview")}>
-            <strong>${messages.t("preview")}</strong>
-            <span>${messages.t("datePreview", { value: localization.date(this.previewDate, { dateStyle: "medium", timeStyle: "short" }) })}</span>
-            <span>${messages.t("numberPreview", { value: localization.number(12345.67) })}</span>
-          </div>
           <footer class="ui-settings-actions">
             <button type="submit" class="ui-button ui-button--action ui-button--primary" ?disabled=${this.applying}>${messages.t(this.applying ? "applying" : "apply")}</button>
             <button type="button" class="ui-button ui-button--action" ?disabled=${this.applying}
@@ -162,6 +157,13 @@ export class SettingsLocalizationPanel extends LitElement {
           </footer>
           <p role="status">${this.saved ? messages.t("saved") : nothing}</p>
         </form>
+        <section class="ui-settings-detail-section" aria-labelledby="localization-preview">
+          <div class="ui-settings-heading"><h3 id="localization-preview">${messages.t("preview")}</h3></div>
+          <dl class="ui-settings-details">
+            <div><dt>${messages.t("datePreviewLabel")}</dt><dd><bdi>${localization.date(this.previewDate, { dateStyle: "medium", timeStyle: "short" })}</bdi></dd></div>
+            <div><dt>${messages.t("numberPreviewLabel")}</dt><dd><bdi>${localization.number(12345.67)}</bdi></dd></div>
+          </dl>
+        </section>
       </section>
     `;
   }
@@ -228,9 +230,9 @@ export class SettingsLocalizationPanel extends LitElement {
 
   static override styles = [uiButtonStyles, uiFormStyles, uiSettingsStyles, css`
     :host { display: block; min-width: 0; }
+    h2 { margin: 0; font-size: 17px; line-height: 1.25; }
     p { margin: 0; }
     p, small { color: var(--pi-muted); line-height: 1.45; }
-    .ui-settings-summary span { overflow-wrap: anywhere; }
     .ui-form-error { color: var(--pi-error); }
   `];
 }

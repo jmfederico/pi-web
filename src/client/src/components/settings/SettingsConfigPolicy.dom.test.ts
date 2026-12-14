@@ -18,6 +18,7 @@ function resetButton(panel: HTMLElement, path: string): HTMLButtonElement {
 describe("Settings source, enforcement and reset controls", () => {
   it("shows effective defaults but saves only changed machine fields and resets at the machine scope", async () => {
     const panel = new SettingsGeneralPanel();
+    panel.page = "files";
     panel.configResponse = configResponse({ host: "gateway" });
     panel.machineConfigResponse = { ...configResponse({ installationName: "Saved", uploads: { defaultFolder: "hidden" } }), effectiveConfig: { installationName: "Saved", uploads: { defaultFolder: "enforced" }, attachments: { defaultFolder: "deployed" } }, enforcedSettings: { "/uploads/defaultFolder": "PI_WEB_UPLOADS" }, configSources: { "/attachments/defaultFolder": "defaults" } };
     panel.targetId = "remote";
@@ -35,7 +36,7 @@ describe("Settings source, enforcement and reset controls", () => {
     if (!name) throw new Error("Missing name input");
     name.value = "Changed";
     name.dispatchEvent(new Event("input"));
-    panel.shadowRoot?.querySelectorAll("form")[1]?.dispatchEvent(new Event("submit", { cancelable: true }));
+    name.form?.dispatchEvent(new Event("submit", { cancelable: true }));
     expect(panel.onSaveMachineConfig).toHaveBeenCalledExactlyOnceWith({ installationName: "Changed" });
     resetButton(panel, "/installationName").click();
     expect(panel.onResetMachine).toHaveBeenCalledExactlyOnceWith(["/installationName"]);
@@ -44,6 +45,7 @@ describe("Settings source, enforcement and reset controls", () => {
 
   it("edits the machine worktree default without saving inherited values", async () => {
     const panel = new SettingsGeneralPanel();
+    panel.page = "files";
     panel.machineConfigResponse = { ...configResponse({}), effectiveConfig: { defaultWorktreeFolder: "../inherited" } };
     panel.onSaveMachineConfig = vi.fn();
     document.body.append(panel);
@@ -67,9 +69,25 @@ describe("Settings source, enforcement and reset controls", () => {
     panel.onUseDefault = vi.fn();
     document.body.append(panel);
     await panel.updateComplete;
-    expect(panel.shadowRoot?.textContent).toContain("PI_WEB_DEFAULT_THEME");
-    for (const control of panel.shadowRoot?.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLSelectElement>("button,input,select") ?? []) expect(control.disabled).toBe(true);
+    const root = panel.shadowRoot;
+    expect(root?.textContent).toContain("PI_WEB_DEFAULT_THEME");
+    expect(root?.querySelector<HTMLSelectElement>("#theme-picker")?.disabled).toBe(true);
+    expect(root?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.disabled).toBe(true);
+    expect(root?.querySelector<HTMLButtonElement>("#theme-save")?.disabled).toBe(true);
+    const useDefault = root?.querySelector<HTMLButtonElement>("#theme-use-server-default");
+    expect(useDefault?.disabled).toBe(true);
+    useDefault?.click();
     expect(panel.onUseDefault).not.toHaveBeenCalled();
+    expect(panel.hasLocalOverride).toBe(true);
+
+    root?.querySelector<HTMLInputElement>('input[name="theme-scope"][value="server"]')?.click();
+    await panel.updateComplete;
+    expect(root?.querySelector("#theme-use-server-default")).toBeNull();
+    expect(root?.querySelector<HTMLSelectElement>("#theme-picker")?.disabled).toBe(true);
+    expect(root?.querySelector<HTMLInputElement>('input[type="checkbox"]')?.disabled).toBe(true);
+    expect(root?.querySelector<HTMLButtonElement>("#theme-save")?.disabled).toBe(true);
+    expect(resetButton(panel, "/defaultTheme").disabled).toBe(true);
+    expect(panel.onReset).not.toHaveBeenCalled();
   });
 
   it("locks escaped plugin enablement and emits a leaf reset for an editable plugin", async () => {
@@ -112,6 +130,7 @@ describe("Settings source, enforcement and reset controls", () => {
 
   it("clears folder overrides and saves other machine changes in one update", async () => {
     const panel = new SettingsGeneralPanel();
+    panel.page = "files";
     panel.machineConfigResponse = configResponse({ installationName: "Saved", uploads: { defaultFolder: "saved-uploads" }, attachments: { defaultFolder: "saved-attachments" }, defaultWorktreeFolder: "../saved-worktrees", pathAccess: { allowedPaths: ["/saved"] } });
     panel.onSaveMachineConfig = vi.fn();
     document.body.append(panel);
