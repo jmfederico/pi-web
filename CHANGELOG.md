@@ -1,5 +1,18 @@
 # @jmfederico/pi-web
 
+## 1.202612.4
+
+### Patch Changes
+
+- 7792c5f: Make the Archive with descendants shortcut archive the selected session even when there are no unarchived descendants. Archiving descendants still requires confirmation.
+- 4954dcf: Assign shortcuts to copy the selected session ID, session link, workspace ID, or workspace path. Copy a saved or archived session’s link from its row menu as well.
+- a3d3ef2: Press Escape to leave the chat input, then W to see navigation shortcuts. Use W S for sessions, W T for tabs, or W ? to change the leader key. The action palette keeps ⌘K on Mac and Ctrl+K elsewhere. Holding the final key of a shortcut that focuses chat no longer types it into the draft. These defaults leave browser settings and browser tab shortcuts available. In Keyboard shortcuts, you can hide the badges on controls or the shortcut panel independently.
+- 5481eb7: Truncate oversized plugin backend channel payloads (close reasons and error messages) in linear time instead of quadratic. The truncated output is byte-identical; only over-limit inputs are affected, and normal-sized payloads are unchanged.
+- 5e2a030: Add Restore archived session and Archive with descendants to the Actions palette. Both can be assigned keyboard shortcuts in Settings.
+- 15f4a88: Support Pi 1.10.0.
+- edde108: Support Pi 1.9.1. Update the server TypeBox release and the Material file-icon theme.
+- 8da0fa7: Support Pi 1.9. Update the locked undici release used for HTTP.
+
 ## 1.202612.3
 
 ### Patch Changes
