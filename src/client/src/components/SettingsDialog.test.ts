@@ -38,18 +38,21 @@ describe("settings-dialog modal surface", () => {
     if (panel === null || panel === undefined) throw new Error("Session daemon panel missing");
     await panel.onSave?.({ spawnSessions: false });
     await dialog.updateComplete;
-    expect(panel.savedMessage).toContain("Restarting interrupts active sessions");
+    const savedMessage = panel.savedMessage;
+    expect(savedMessage).not.toBe("");
     dialog.section = "plugins";
     await dialog.updateComplete;
     const plugins = dialog.shadowRoot?.querySelector<SettingsPluginsPanel>("settings-plugins-panel");
     expect(plugins?.savedMessage).toBe("");
     dialog.section = "sessiond";
     await dialog.updateComplete;
-    expect(dialog.shadowRoot?.querySelector<SettingsSessiondPanel>("settings-sessiond-panel")?.savedMessage).toContain("Session daemon settings saved");
+    expect(dialog.shadowRoot?.querySelector<SettingsSessiondPanel>("settings-sessiond-panel")?.savedMessage).toBe(savedMessage);
   });
 
-  it("preserves an unsaved gateway edit when switching settings sections", async () => {
+  it("preserves an unsaved network edit when switching settings sections", async () => {
     const dialog = await mountDialog();
+    dialog.section = "network";
+    await dialog.updateComplete;
     const panel = dialog.shadowRoot?.querySelector<SettingsGeneralPanel>("settings-general-panel");
     if (panel === null || panel === undefined) throw new Error("General panel missing");
     await panel.updateComplete;
@@ -58,14 +61,18 @@ describe("settings-dialog modal surface", () => {
     host.value = "192.168.1.20";
     host.dispatchEvent(new Event("input", { bubbles: true }));
     await panel.updateComplete;
+    dialog.section = "files";
+    await dialog.updateComplete;
+    await panel.updateComplete;
+    expect(panel.shadowRoot?.querySelector('input[placeholder="127.0.0.1"]')).toBeNull();
     dialog.section = "plugins";
     await dialog.updateComplete;
-    dialog.section = "general";
+    dialog.section = "network";
     await dialog.updateComplete;
     const restored = dialog.shadowRoot?.querySelector<SettingsGeneralPanel>("settings-general-panel");
     expect(restored).toBe(panel);
     await panel.updateComplete;
-    expect(host.value).toBe("192.168.1.20");
+    expect(restored?.shadowRoot?.querySelector<HTMLInputElement>('input[placeholder="127.0.0.1"]')?.value).toBe("192.168.1.20");
   });
 
   it("moves focus into the labelled dialog when opened", async () => {

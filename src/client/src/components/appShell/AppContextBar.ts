@@ -6,6 +6,7 @@ import { LitElement, css, html } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import type { Machine, Project, SessionInfo, Workspace } from "../../api";
 import { machineIconUrl } from "../../instanceIdentity";
+import { machineMessages } from "../../machineMessages";
 import { shortSessionId } from "../../sessionLabels";
 import { renderNavigationMenuIcon } from "../tabIcons";
 import type { NavigationSection } from "../../appShell/navigationState";
@@ -26,6 +27,7 @@ export class AppContextBar extends LitElement {
   @property({ attribute: false }) session?: SessionInfo;
   @property({ attribute: false }) refreshControl: unknown;
   @property({ attribute: false }) onOpenSection?: (section: NavigationSection) => void;
+  @property({ attribute: false }) onMachineDetails?: (machine: Machine) => void;
   @property({ attribute: false }) onShowActions?: () => void;
   @property({ attribute: false }) onShowNavigation?: () => void;
   @property({ type: Boolean }) hiddenActiveDestination = false;
@@ -69,8 +71,14 @@ export class AppContextBar extends LitElement {
                   ${this.renderMachineChipContent(machine)}
                   <shortcut-hint action="app.navigation.focus-machines"></shortcut-hint>
                 </button>
+              ` : this.machines.length === 1 && machine !== undefined && this.onMachineDetails !== undefined ? html`
+                <button type="button" class=${machineChipClass} aria-haspopup="dialog"
+                  title=${machineMessages.t("detailsFor", { name: machine.name })}
+                  aria-label=${machineMessages.t("detailsFor", { name: machine.name })}
+                  @click=${() => { this.onMachineDetails?.(machine); }}>
+                  ${this.renderMachineChipContent(machine)}<span aria-hidden="true">⋯</span>
+                </button>
               ` : html`
-                <!-- No machine choice: the chip is the instance identity, not a control. -->
                 <span class="${machineChipClass} static" title=${machineContextTitle(machine)}>
                   ${this.renderMachineChipContent(machine)}
                 </span>

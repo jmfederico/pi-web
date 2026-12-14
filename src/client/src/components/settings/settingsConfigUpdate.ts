@@ -81,7 +81,10 @@ export function mergeSelectedSettingsResponse(base: PiWebConfigResponse, incomin
 }
 
 export function settingSource(variable: string | undefined, sourceName: string | undefined): TemplateResult | typeof nothing {
-  return variable !== undefined ? html`<small>${messages.t("enforced", { variable })}</small>` : sourceName !== undefined ? html`<small>${messages.t("source", { source: sourceName })}</small>` : nothing;
+  if (variable !== undefined) return html`<small class="ui-settings-field-note">${messages.t("enforced", { variable })}</small>`;
+  if (sourceName === undefined) return nothing;
+  const text = sourceName === "config" ? messages.t("savedInConfig") : sourceName === "defaults" ? messages.t("inherited") : messages.t("source", { source: sourceName });
+  return html`<small class="ui-settings-field-note">${text}</small>`;
 }
 
 /** A source label and deletion-based reset, shared by all core Settings surfaces. */

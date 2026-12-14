@@ -97,7 +97,7 @@ describe("configuration accessibility and activation guidance", () => {
     };
     document.body.append(panel);
     await panel.updateComplete;
-    const select = panel.shadowRoot?.querySelector<HTMLSelectElement>('select[aria-label="Send while agent is running"]');
+    const select = panel.shadowRoot?.querySelector<HTMLSelectElement>('select[aria-describedby="send-behavior-help"]');
     if (select === null || select === undefined) throw new Error("Send behavior missing");
     select.value = "followUp";
     select.dispatchEvent(new Event("change", { bubbles: true }));

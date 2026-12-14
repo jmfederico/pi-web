@@ -5,7 +5,7 @@ export default {
   description: message("Manage authentication for enabled MCP servers that support OAuth in the selected session.", "MCP settings scope guidance"),
   refresh: message("Refresh servers", "Reload MCP servers in the selected session"),
   thisMachine: message("this machine", "Fallback machine target when no display name is provided"),
-  selectSession: message<{ target: string }>("Select a nonarchived session on {target} to manage MCP authentication. Close settings to select a session, or use Configure machine to match the selected session’s machine.", "No eligible session; target is the raw selected machine label; Configure machine names the settings machine selector"),
+  selectSession: message("Open a session that isn’t archived, then return here to manage its MCP authentication.", "No eligible session for MCP authentication"),
   context: message("Session context", "MCP session context section heading"),
   contextAria: message("MCP session context", "Accessible name for selected MCP machine, session and workspace"),
   machine: message("Machine:", "Selected machine value label"),

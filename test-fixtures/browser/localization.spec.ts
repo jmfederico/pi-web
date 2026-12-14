@@ -5,11 +5,12 @@ for (const languageTag of ["es", "sv"]) {
     await page.goto("/localization.html");
     await expect(page.locator("body")).toHaveAttribute("data-ready", "true");
     const panel = page.locator("settings-localization-panel");
-    const initialHeading = await panel.locator("h3").innerText();
+    const heading = panel.getByRole("heading", { level: 2 });
+    const initialHeading = await heading.innerText();
     await panel.locator("#language").selectOption(languageTag);
     await panel.locator('button[type="submit"]').click();
     await expect(page.locator("html")).toHaveAttribute("lang", languageTag);
-    await expect(panel.locator("h3")).not.toHaveText(initialHeading);
+    await expect(heading).not.toHaveText(initialHeading);
     for (const width of [1100, 390]) {
       await page.setViewportSize({ width, height: 800 });
       for (const control of await panel.locator("select, input, button").all()) {

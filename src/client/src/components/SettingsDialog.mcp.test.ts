@@ -2,7 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, configApi, piPackagesApi, pluginsApi } from "../api";
-import { SettingsDialog } from "./SettingsDialog";
+import { SettingsDialog, settingsDialogMessages } from "./SettingsDialog";
 import * as themeCatalog from "../themeCatalog";
 import { builtInThemeCatalog } from "../themeCatalog.testSupport";
 import { configResponse, pluginsResponse, remoteMachine, secondRemoteMachine } from "./SettingsDialog.testSupport";
@@ -10,7 +10,6 @@ import type { SettingsMcpPanel } from "./settings/SettingsMcpPanel";
 
 beforeEach(() => {
   vi.spyOn(themeCatalog, "loadThemeCatalog").mockResolvedValue(builtInThemeCatalog());
-  vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => undefined);
   vi.spyOn(configApi, "config").mockResolvedValue(configResponse({}));
   vi.spyOn(pluginsApi, "plugins").mockResolvedValue(pluginsResponse([]));
   vi.spyOn(piPackagesApi, "packages").mockResolvedValue({ packages: [] });
@@ -37,8 +36,9 @@ function panel(dialog: SettingsDialog): SettingsMcpPanel {
   return result;
 }
 
-async function mount(): Promise<SettingsDialog> {
+async function mount(section: "general" | "files" = "general"): Promise<SettingsDialog> {
   const dialog = new SettingsDialog();
+  dialog.section = section;
   dialog.machine = remoteMachine;
   dialog.machines = [remoteMachine, secondRemoteMachine];
   dialog.mcpContext = { session: { id: "session-a", cwd: "/workspace/a" }, machineId: remoteMachine.id };
@@ -46,12 +46,16 @@ async function mount(): Promise<SettingsDialog> {
   dialog.onNavigate = (section) => { dialog.section = section; };
   document.body.append(dialog);
   await settle(dialog);
-  const nav = Array.from(dialog.shadowRoot?.querySelectorAll("nav button") ?? [])
-    .find((button) => button.querySelector("strong")?.textContent === "MCP");
-  if (!(nav instanceof HTMLButtonElement)) throw new Error("Missing MCP navigation");
+  return dialog;
+}
+
+async function openMcp(dialog: SettingsDialog): Promise<HTMLButtonElement> {
+  const nav = Array.from(dialog.shadowRoot?.querySelectorAll<HTMLButtonElement>("nav button") ?? [])
+    .find((button) => button.textContent.trim() === settingsDialogMessages.t("mcp"));
+  if (!nav) throw new Error("Missing MCP navigation");
   nav.click();
   await settle(dialog);
-  return dialog;
+  return nav;
 }
 
 async function selectMachine(dialog: SettingsDialog, id: string): Promise<void> {
@@ -65,30 +69,33 @@ async function selectMachine(dialog: SettingsDialog, id: string): Promise<void> 
 describe("settings MCP integration", () => {
   it("navigates to MCP and forwards server actions with their origin", async () => {
     const dialog = await mount();
+    const nav = await openMcp(dialog);
     expect(dialog.section).toBe("mcp");
-    const selectedTab = dialog.shadowRoot?.querySelector("nav button.selected");
-    expect(vi.spyOn(Element.prototype, "scrollIntoView").mock.contexts).toContain(selectedTab);
+    expect(nav.getAttribute("aria-current")).toBe("page");
     const login = panel(dialog).shadowRoot?.querySelector<HTMLButtonElement>('button[aria-label="Login to docs"]');
     if (!login) throw new Error("Missing login");
     login.click();
     expect(dialog.onMcpAuth).toHaveBeenCalledWith("login", "docs", dialog.mcpContext);
   });
 
-  it("withholds mismatched context instead of fetching from the settings machine", async () => {
-    const dialog = await mount();
-    vi.mocked(api.mcpAuthServers).mockClear();
+  it("keeps MCP on the open session's machine even when settings targets another machine", async () => {
+    const dialog = await mount("files");
     await selectMachine(dialog, secondRemoteMachine.id);
-    expect(panel(dialog).context).toBeUndefined();
-    expect(panel(dialog).shadowRoot?.textContent).toContain("Select a nonarchived session on");
-    expect(panel(dialog).shadowRoot?.querySelector("li")).toBeNull();
+    expect(dialog.shadowRoot?.querySelector<HTMLSelectElement>("#settings-machine")?.value).toBe(secondRemoteMachine.id);
+    dialog.machine = secondRemoteMachine;
+    await settle(dialog);
     expect(api.mcpAuthServers).not.toHaveBeenCalled();
-    expect(dialog.machine).toBe(remoteMachine);
-    await selectMachine(dialog, remoteMachine.id);
+    await openMcp(dialog);
+    expect(dialog.shadowRoot?.querySelector("#settings-machine")).toBeNull();
+    expect(panel(dialog).context).toBe(dialog.mcpContext);
+    expect(panel(dialog).shadowRoot?.textContent).toContain(remoteMachine.name);
+    expect(panel(dialog).shadowRoot?.textContent).not.toContain(secondRemoteMachine.name);
     expect(api.mcpAuthServers).toHaveBeenCalledExactlyOnceWith(dialog.mcpContext?.session, remoteMachine.id);
   });
 
   it("removes controls when the parent withdraws an archived or missing session", async () => {
     const dialog = await mount();
+    await openMcp(dialog);
     dialog.mcpContext = undefined;
     await settle(dialog);
     expect(panel(dialog).context).toBeUndefined();

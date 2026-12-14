@@ -240,7 +240,7 @@ describe("app theme defaults and device overrides", () => {
     const panel = themePanel(app);
     selectTheme(panel, "themes:classic");
     await panel.updateComplete;
-    button(panel, "Use in this browser").click();
+    button(panel, "Save for this browser").click();
     await vi.waitFor(() => { expect(document.documentElement.dataset["piWebTheme"]).toBe("themes:classic"); });
     expect(JSON.parse(localStorage.getItem(THEME_STORAGE_KEY) ?? "null")).toEqual({ themeId: "themes:classic", auto: false });
 
@@ -249,7 +249,7 @@ describe("app theme defaults and device overrides", () => {
     await app.updateComplete;
     await panel.updateComplete;
     expect(document.documentElement.dataset["piWebTheme"]).toBe("themes:classic");
-    button(panel, "Use the default").click();
+    button(panel, "Use server default").click();
     await app.updateComplete;
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
     await vi.waitFor(() => { expect(document.documentElement.dataset["piWebTheme"]).toBe("themes:pi-web-dark"); });
@@ -259,9 +259,13 @@ describe("app theme defaults and device overrides", () => {
     localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify({ themeId: "themes:classic", auto: false }));
     const app = await mountApp();
     const panel = themePanel(app);
+    const scope = panel.shadowRoot?.querySelector<HTMLInputElement>('input[name="theme-scope"][value="server"]');
+    if (scope == null) throw new Error("Expected server theme scope");
+    scope.click();
+    await panel.updateComplete;
     selectTheme(panel, "themes:pi-web-dark");
     await panel.updateComplete;
-    button(panel, "Set gateway default").click();
+    button(panel, "Save server default").click();
     await vi.waitFor(() => { expect(config.defaultTheme).toEqual({ themeId: "themes:pi-web-dark", auto: false }); });
     await app.updateComplete;
     expect(document.documentElement.dataset["piWebTheme"]).toBe("themes:classic");
@@ -372,9 +376,7 @@ it.each(["restricted", "any"] as const)("keeps the gateway decision warning unti
   const open = workspace.shadowRoot?.querySelector("session-notices-panel")?.shadowRoot?.querySelector<HTMLButtonElement>("button");
   if (open == null) throw new Error("Expected persistent Host decision action");
   open.click();
-  await vi.waitFor(() => { expect(themePanel(app).loading).toBe(false); });
-  const panel = settings(app).shadowRoot?.querySelector<SettingsGeneralPanel>("settings-general-panel");
-  if (panel == null) throw new Error("Expected General settings");
+  const panel = await networkPanel(app);
   await panel.updateComplete;
   expect(panel.machineConfigResponse?.effectiveConfig.hostAccess).toEqual({ mode: "any" });
   expect(panel.configResponse?.effectiveConfig.hostAccess).toBeUndefined();
@@ -413,9 +415,12 @@ it.each(["closed Settings read", "app refresh read", "closed Settings machine sa
   const notice = () => workspace.shadowRoot?.querySelector("session-notices-panel")?.shadowRoot?.querySelector('[data-notice-id="gateway-host-access"]') ?? null;
   await vi.waitFor(() => { expect(notice()).not.toBeNull(); });
 
+  settings(app).onNavigate?.(source === "closed Settings machine save" ? "files" : "network");
+  await app.updateComplete;
   const originalDialog = settings(app);
+  await originalDialog.updateComplete;
   const originalPanel = originalDialog.shadowRoot?.querySelector<SettingsGeneralPanel>("settings-general-panel");
-  if (!originalPanel) throw new Error("Expected General settings");
+  if (!originalPanel) throw new Error("Expected settings panel");
   let releaseOlderOperation!: () => void;
   const gate = new Promise<void>((resolve) => { releaseOlderOperation = resolve; });
   let olderOperation: Promise<unknown>;
@@ -431,10 +436,10 @@ it.each(["closed Settings read", "app refresh read", "closed Settings machine sa
   } else if (source === "closed Settings machine save") {
     vi.mocked(configApi.updateConfig).mockImplementationOnce(async () => {
       await gate;
-      return configResponse({ installationName: "Updated machine" });
+      return configResponse({ defaultWorktreeFolder: "/updated" });
     });
     if (!originalPanel.onSaveMachineConfig) throw new Error("Expected machine save callback");
-    olderOperation = Promise.resolve(originalPanel.onSaveMachineConfig({ installationName: "Updated machine" }));
+    olderOperation = Promise.resolve(originalPanel.onSaveMachineConfig({ defaultWorktreeFolder: "/updated" }));
   } else {
     const oldResponse = gatewayResponse();
     vi.mocked(configApi.config).mockImplementationOnce(async () => {
@@ -454,10 +459,8 @@ it.each(["closed Settings read", "app refresh read", "closed Settings machine sa
   const open = notice()?.querySelector<HTMLButtonElement>("button");
   if (!open) throw new Error("Expected Host notice settings action");
   open.click();
-  await vi.waitFor(() => { expect(themePanel(app).loading).toBe(false); });
+  const panel = await networkPanel(app);
   expect(settings(app)).not.toBe(originalDialog);
-  const panel = settings(app).shadowRoot?.querySelector<SettingsGeneralPanel>("settings-general-panel");
-  if (!panel) throw new Error("Expected reopened General settings");
   await panel.updateComplete;
   const mode = panel.shadowRoot?.querySelector<HTMLSelectElement>("#host-access");
   if (!mode) throw new Error("Expected hostname policy selector");
@@ -501,9 +504,10 @@ it.each([false, true])("refreshes an acknowledged save after its dialog closes w
   if (!workspace) throw new Error("Expected application panels");
   const notice = () => workspace.shadowRoot?.querySelector("session-notices-panel")?.shadowRoot?.querySelector('[data-notice-id="gateway-host-access"]') ?? null;
   await vi.waitFor(() => { expect(notice()).not.toBeNull(); });
+  settings(app).onNavigate?.("network");
+  const originalPanel = await networkPanel(app);
   const originalDialog = settings(app);
-  const originalPanel = originalDialog.shadowRoot?.querySelector<SettingsGeneralPanel>("settings-general-panel");
-  if (!originalPanel?.onSave) throw new Error("Expected gateway save callback");
+  if (!originalPanel.onSave) throw new Error("Expected gateway save callback");
   const save = originalPanel.onSave({ hostAccess: { mode: "any" } });
   originalDialog.onClose?.();
   await app.updateComplete;
@@ -516,9 +520,8 @@ it.each([false, true])("refreshes an acknowledged save after its dialog closes w
     const open = notice()?.querySelector<HTMLButtonElement>("button");
     if (!open) throw new Error("Expected Host notice settings action");
     open.click();
-    await vi.waitFor(() => { expect(themePanel(app).loading).toBe(false); });
-    livePanel = settings(app).shadowRoot?.querySelector<SettingsGeneralPanel>("settings-general-panel") ?? undefined;
-    if (!livePanel?.onReload) throw new Error("Expected gateway refresh callback");
+    livePanel = await networkPanel(app);
+    if (!livePanel.onReload) throw new Error("Expected gateway refresh callback");
     const gate = new Promise<void>((resolve) => { releaseOlderRead = resolve; });
     vi.mocked(pluginsApi.plugins).mockImplementationOnce(async () => {
       await gate;
@@ -565,6 +568,14 @@ function settings(app: ThemeSettingsApp): SettingsDialog {
   const dialog = app.shadowRoot?.querySelector<SettingsDialog>("settings-dialog");
   if (dialog == null) throw new Error("Expected settings dialog");
   return dialog;
+}
+
+async function networkPanel(app: ThemeSettingsApp): Promise<SettingsGeneralPanel> {
+  return vi.waitFor(() => {
+    const panel = settings(app).shadowRoot?.querySelector<SettingsGeneralPanel>("settings-general-panel");
+    if (panel?.page !== "network" || panel.loading) throw new Error("Expected loaded Network settings");
+    return panel;
+  });
 }
 
 function themePanel(app: ThemeSettingsApp): SettingsThemePanel {

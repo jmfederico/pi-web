@@ -1,11 +1,10 @@
 import { message, type RichMessageTag as Rich } from "../../localization/service";
 
 export default {
-  heading: message("Session daemon", "Session daemon settings heading"),
+  heading: message("Agent permissions", "Agent permissions settings heading"),
   description: message<{ target: string }>("Configure agent permissions on {target}. Changes require that machine’s session daemon to restart. Restarting interrupts active sessions and running work.", "Selected machine scope and restart consequences; target is a raw machine label"),
   selectedMachine: message("selected machine", "Fallback when no selected machine label is supplied"),
   refresh: message("Refresh settings", "Reload selected machine daemon configuration"),
-  configFile: message("Config file", "Selected machine configuration path label"),
   spawn: message("Allow agents to start sessions", "Agent session spawning permission toggle"),
   spawnHelp: message<{ code: Rich; tool: string }>("Agents can start sessions in any workspace of the same registered project with <code>{tool}</code>.", "Session spawning guidance; tool is an untranslated tool identifier"),
   subsessions: message("Allow agents to track child sessions", "Tracked child session permission toggle"),

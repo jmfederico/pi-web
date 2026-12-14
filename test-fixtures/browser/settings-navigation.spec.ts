@@ -1,4 +1,32 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { SettingsSection } from "../../src/client/src/settingsRoute";
+
+const labels: Record<SettingsSection, string> = {
+  general: "Appearance",
+  language: "Language and region",
+  chat: "Chat",
+  shortcuts: "Keyboard shortcuts",
+  files: "Files and folders",
+  sessiond: "Agent permissions",
+  packages: "Pi packages",
+  plugins: "PI WEB plugins",
+  network: "Network",
+  mcp: "MCP",
+};
+
+const saveNetwork = { name: "Save network settings", exact: true };
+
+async function selectSection(settings: Locator, section: SettingsSection, isMobile: boolean) {
+  if (isMobile) {
+    const selector = settings.locator("select#settings-section");
+    await selector.selectOption({ label: labels[section] });
+    await expect(selector).toHaveValue(section);
+  } else {
+    const button = settings.getByRole("navigation", { name: "Settings sections" }).getByRole("button", { name: labels[section], exact: true });
+    await button.click();
+    await expect(button).toHaveAttribute("aria-current", "page");
+  }
+}
 
 async function isolateRequests(page: Page) {
   // Theme reads are the only HTTP requests not supplied through the fixture's
@@ -21,9 +49,11 @@ async function openSettings(page: Page, query = "") {
   await expect(page.locator("body")).toHaveAttribute("data-opened", "true");
   const modal = page.getByRole("dialog", { name: "PI WEB settings", exact: true });
   await expect(modal).toBeVisible();
-  const content = page.locator("settings-dialog .settings-content");
+  // ModalSurface projects the controls into a slot; the host contains them in the DOM.
+  const settings = page.locator("settings-dialog");
+  const content = settings.locator(".settings-content");
   await expect.poll(() => content.evaluate((element) => element.scrollTop)).toBe(0);
-  return { modal, content };
+  return { settings, modal, content };
 }
 
 async function expectRevealed(content: Locator, group: Locator, control: Locator, focusTarget = control) {
@@ -240,12 +270,13 @@ test("routes the gateway warning through existing Notices without a session or w
   await expect(notice).toBeVisible();
   await expect(notice).toHaveCount(1);
   await expect(notice.locator(".session-warning-dismiss")).toHaveCount(0);
-  const action = notice.getByRole("button", { name: "Open General settings" });
+  const action = notice.getByRole("button", { name: "Open Network settings", exact: true });
   await expect(action).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: testInfo.outputPath("gateway-notices.png") });
   await action.click();
   const modal = page.getByRole("dialog", { name: "PI WEB settings", exact: true });
   await expect(modal).toBeVisible();
+  await expect(page).toHaveURL(/[?&]settings=network\b/);
   const selector = page.locator('[data-settings-target="host-access"]').getByRole("combobox");
   await expect(selector).toBeFocused();
   await expect(selector).toBeInViewport({ ratio: 1 });
@@ -261,7 +292,7 @@ test("routes the gateway warning through existing Notices without a session or w
   await selector.selectOption("restricted");
   await expect(page.locator("#host-access-list")).toHaveValue("fixture.local");
   await expect(notice).toHaveCount(1);
-  await page.getByRole("button", { name: "Save gateway server config", exact: true }).click();
+  await page.getByRole("button", saveNetwork).click();
   await expect(page.locator("body")).toHaveAttribute("data-save", "pending");
   await page.evaluate(() => window.settingsNavigationFixture.releaseSave());
   await expect(page.locator("body")).toHaveAttribute("data-save", "complete");
@@ -283,6 +314,137 @@ test("routes the gateway warning through existing Notices without a session or w
   await expect(notice).toBeVisible();
   await expect(noticesNavigation).toBeVisible();
   expect(sockets).toEqual([]);
+});
+
+test("section navigation keeps machine, UI server, browser, and session scopes separate", async ({ page, isMobile }) => {
+  const { settings, content } = await openSettings(page, "?settings=general");
+  await page.evaluate(() => window.settingsNavigationFixture.releaseConfig());
+  const navigation = settings.getByRole("navigation", { name: "Settings sections" });
+  const sectionPicker = settings.locator("select#settings-section");
+  const machinePicker = settings.getByRole("combobox", { name: "Machine to configure", exact: true });
+  if (isMobile) {
+    await expect(navigation).toBeHidden();
+    await expect(sectionPicker).toBeInViewport({ ratio: 1 });
+    await expect(sectionPicker).toHaveValue("general");
+  } else {
+    await expect(sectionPicker).toBeHidden();
+    await expect(navigation.getByRole("button", { name: "Appearance", exact: true })).toHaveAttribute("aria-current", "page");
+  }
+
+  await expect(machinePicker).toHaveCount(0);
+  const theme = settings.getByRole("combobox", { name: "Theme", exact: true });
+  await expect(theme).toHaveCount(1);
+  await expect(settings.getByRole("radio", { name: "This browser", exact: true })).toBeChecked();
+  await settings.getByRole("radio", { name: "Server default (Fixture Gateway)", exact: true }).check();
+  await expect(theme).toHaveCount(1);
+  await expect(settings.getByRole("button", { name: "Save server default", exact: true })).toBeVisible();
+
+  await selectSection(settings, "files", isMobile);
+  await machinePicker.selectOption("remote");
+  const uploadFolder = settings.getByRole("textbox", { name: /^Default upload folder\b/ });
+  await expect(uploadFolder).toHaveValue("remote/uploads");
+  await expect(settings.getByRole("textbox", { name: "Machine name", exact: true })).toHaveCount(0);
+  for (const section of ["sessiond", "packages", "plugins"] as const) {
+    await selectSection(settings, section, isMobile);
+    await expect(machinePicker).toHaveValue("remote");
+  }
+
+  const uiServer = settings.getByText(/^UI server: Fixture Gateway$/);
+  for (const section of ["chat", "shortcuts", "network"] as const) {
+    await selectSection(settings, section, isMobile);
+    await expect(machinePicker).toHaveCount(0);
+    await expect(uiServer).toBeVisible();
+  }
+  await settings.locator("#host-access").selectOption("restricted");
+  const hosts = settings.locator("#host-access-list");
+  await hosts.fill("draft.example.test");
+  await settings.getByRole("button", saveNetwork).scrollIntoViewIfNeeded();
+  await expect.poll(() => content.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+  await selectSection(settings, "files", isMobile);
+  await expect.poll(() => content.evaluate((element) => element.scrollTop)).toBe(0);
+  await expect(uploadFolder).toBeInViewport({ ratio: 1 });
+  await expect(uploadFolder).toHaveValue("remote/uploads");
+  await expect(machinePicker).toHaveValue("remote");
+  await selectSection(settings, "network", isMobile);
+  await expect(hosts).toHaveValue("draft.example.test");
+
+  await selectSection(settings, "mcp", isMobile);
+  await expect(machinePicker).toHaveCount(0);
+  await expect(settings.getByLabel("MCP session context")).toContainText("Fixture Gateway");
+  await expect(settings.getByRole("heading", { name: "Fixture session server", exact: true })).toBeVisible();
+  await selectSection(settings, "language", isMobile);
+  await expect(machinePicker).toHaveCount(0);
+  await expect(settings.locator("settings-localization-panel")).toBeVisible();
+  await expect(theme).toHaveCount(0);
+  expect(await page.evaluate(() => window.settingsNavigationFixture.configUpdates())).toEqual([]);
+});
+
+test("renames the remote installation from its machine menu without changing the alias or selection", async ({ page, isMobile }) => {
+  await isolateRequests(page);
+  await page.goto("/settings-navigation.html?machineDetails=remote");
+  await expect(page.locator("body")).toHaveAttribute("data-ready", "true");
+  const switcher = page.getByRole("button", { name: /Machine: Fixture Gateway.*Switch machine/ });
+  const menu = page.locator(isMobile ? "machine-list" : "machine-switcher");
+  const actions = menu.getByRole("button", { name: "Actions for Fixture Remote", exact: true });
+  const openDetails = async () => {
+    if (!isMobile) await switcher.click();
+    else if (!await actions.isVisible()) await page.getByRole("button", { name: /Machine: Fixture Gateway.*Open machine selection/ }).click();
+    await actions.click();
+    await expect(menu.getByRole("button", { name: "Edit display name", exact: true })).toBeVisible();
+    await menu.getByRole("button", { name: "Details", exact: true }).click();
+  };
+  await openDetails();
+  const details = page.locator("machine-details-dialog");
+  await expect(page.getByRole("dialog", { name: "Machine details: Fixture Remote" })).toBeVisible();
+  await expect(details.getByText("Fixture Remote", { exact: true })).toBeVisible();
+  const name = details.getByRole("textbox", { name: "Machine name", exact: true });
+  await expect(name).toHaveValue("Remote installation");
+  await expect(name).toBeInViewport({ ratio: 1 });
+  await name.fill(" Build lab ");
+  await details.getByRole("button", { name: "Save name", exact: true }).click();
+  await expect(details).toHaveCount(0);
+  await expect(isMobile ? actions : switcher).toBeFocused();
+  expect(await page.evaluate(() => window.settingsNavigationFixture.configUpdates())).toEqual([{ set: { installationName: "Build lab" } }]);
+  expect(await page.evaluate(() => window.settingsNavigationFixture.machineIdentityReads())).toEqual(["remote"]);
+  await openDetails();
+  await expect(name).toHaveValue("Build lab");
+  await details.getByRole("button", { name: "Reset saved override for /installationName" }).click();
+  await expect(details).toHaveCount(0);
+  expect(await page.evaluate(() => window.settingsNavigationFixture.configUpdates().at(-1))).toEqual({ unset: ["/installationName"] });
+  await openDetails();
+  await expect(name).toHaveValue("");
+});
+
+test("opens details directly for one machine and prevents edits to an enforced name", async ({ page }) => {
+  await isolateRequests(page);
+  await page.goto("/settings-navigation.html?machineDetails=locked");
+  const opener = page.getByRole("button", { name: "Machine details: Fixture Gateway" });
+  await opener.click();
+  const details = page.locator("machine-details-dialog");
+  const name = details.getByRole("textbox", { name: "Machine name", exact: true });
+  await expect(name).toHaveValue("Enforced name");
+  await expect(name).toBeDisabled();
+  await expect(details.getByText(/PI_WEB_INSTALLATION_NAME/)).toBeVisible();
+  await expect(details.getByRole("button", { name: "Reset saved override for /installationName" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(opener).toBeFocused();
+  expect(await page.evaluate(() => window.settingsNavigationFixture.configUpdates())).toEqual([]);
+
+  await page.getByRole("button", { name: "Show Actions", exact: true }).click();
+  await page.locator("action-palette input").fill("Machine Details");
+  await page.keyboard.press("Enter");
+  await expect(name).toHaveValue("Enforced name");
+});
+
+test("keeps shortcut config provenance aligned with the configuration details", async ({ page }) => {
+  const { settings } = await openSettings(page, "?settings=shortcuts");
+  await page.evaluate(() => window.settingsNavigationFixture.releaseConfig());
+  const source = settings.getByText("Saved in the config file", { exact: true });
+  await source.scrollIntoViewIfNeeded();
+  const heading = await settings.getByRole("heading", { name: "Configuration details", exact: true }).boundingBox();
+  const label = await source.boundingBox();
+  if (heading === null || label === null) throw new Error("Missing shortcut settings geometry");
+  expect(label.x).toBeCloseTo(heading.x, 0);
 });
 
 test("keeps the direct gateway restart warning and action reachable inside Settings", async ({ page }, testInfo) => {
@@ -346,7 +508,7 @@ test("keeps the hostname editor and save action reachable when changing policy",
   await page.screenshot({ path: testInfo.outputPath("restricted-hostnames.png") });
   await policy.selectOption("any");
   await expect(hosts).toHaveCount(0);
-  await page.getByRole("button", { name: "Save gateway server config", exact: true }).click();
+  await page.getByRole("button", saveNetwork).click();
   await expect(page.locator("body")).toHaveAttribute("data-save", "pending");
   await page.evaluate(() => window.settingsNavigationFixture.releaseSave());
   await expect(policy).toHaveValue("any");
@@ -358,7 +520,7 @@ test("confirms a hostname lockout without losing the draft or closing Settings",
   await page.evaluate(() => window.settingsNavigationFixture.releaseConfig());
   const policy = page.locator("#host-access");
   const hosts = page.locator("#host-access-list");
-  const save = page.getByRole("button", { name: "Save gateway server config", exact: true });
+  const save = page.getByRole("button", saveNetwork);
   const confirmation = page.locator("settings-dialog confirmation-dialog");
   const prompt = confirmation.getByRole("dialog");
   const draft = "other.example.test\n.trusted.test";
@@ -401,7 +563,7 @@ test("saves without confirmation when the policy allows the current hostname", a
   await page.evaluate(() => window.settingsNavigationFixture.releaseConfig());
   await page.locator("#host-access").selectOption("restricted");
   await page.locator("#host-access-list").fill(".example.test");
-  await page.getByRole("button", { name: "Save gateway server config", exact: true }).click();
+  await page.getByRole("button", saveNetwork).click();
   await expect(page.locator("body")).toHaveAttribute("data-save", "pending");
   await expect(page.locator("confirmation-dialog").getByRole("dialog")).toHaveCount(0);
   const updates = await page.evaluate(() => window.settingsNavigationFixture.configUpdates());
@@ -422,17 +584,16 @@ test("reveals an arbitrary named destination inside a slotted panel shadow root"
   await expect(selector).toHaveValue("Second");
 });
 
-test("a missing target leaves initial focus and ordinary dialog navigation intact", async ({ page }) => {
-  const { modal, content } = await openSettings(page, "?target=not-a-setting");
+test("a missing target leaves initial focus and ordinary dialog navigation intact", async ({ page, isMobile }) => {
+  const { settings, modal, content } = await openSettings(page, "?target=not-a-setting");
   await expect(modal).toBeFocused();
   await page.evaluate(() => window.settingsNavigationFixture.releaseConfig());
   await expect(page.locator("#host-access")).toHaveCount(1);
   await page.evaluate(() => window.settingsNavigationFixture.rerender());
   await expect(modal).toBeFocused();
   expect(await content.evaluate((element) => element.scrollTop)).toBe(0);
-  const shortcuts = page.getByRole("button", { name: /Keyboard shortcuts/ });
-  await shortcuts.click();
-  await expect(shortcuts).toHaveAttribute("aria-current", "page");
+  await selectSection(settings, "shortcuts", isMobile);
+  await expect(settings.getByRole("textbox", { name: "Leader key", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(modal).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Open settings" })).toBeFocused();

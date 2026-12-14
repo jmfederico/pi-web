@@ -296,7 +296,7 @@
               <details class="config-details">
                 <summary>Set allowed hostnames and restart web services</summary>
               <div class="callout">
-                Choose <strong>Allowed hostnames</strong> in General settings to apply one hostname policy in production
+                Choose <strong>Allowed hostnames</strong> in <strong>Settings → Network</strong> to apply one hostname policy in production
                 and development. For example, save
                 <code>{ "hostAccess": { "mode": "restricted", "hosts": ["pi.example.com"] } }</code>
                 in gateway global config, including every public hostname you use. Choosing <code>{"mode":"any"}</code>
@@ -486,9 +486,10 @@ server {
               <details class="config-details">
                 <summary>Find settings and apply plugin changes</summary>
               <p>
-                Use <strong>Settings → General</strong> for bind address, port, allowed hostnames, and external filesystem roots; <strong>Settings → Session daemon</strong>
-                for agent-spawn tools; <strong>Settings → Pi packages</strong> for Pi package install/remove/update;
-                <strong>Settings → PI WEB plugins</strong> to enable or disable plugins; and <strong>Settings → Keyboard</strong>
+                Use <strong>Settings → Network</strong> for bind address, port, and allowed hostnames; <strong>Settings → Files and folders</strong>
+                for external filesystem roots; <strong>Settings → Agent permissions</strong> for agent-spawn tools;
+                <strong>Settings → Pi packages</strong> for Pi package install/remove/update;
+                <strong>Settings → PI WEB plugins</strong> to enable or disable plugins; and <strong>Settings → Keyboard shortcuts</strong>
                 for shortcut overrides. Browser-only plugin changes need a tab reload; server-backed changes need a
                 session-daemon restart, which can interrupt active sessions. See
                 <a href="plugins#install-and-manage">installing and managing plugins</a> and

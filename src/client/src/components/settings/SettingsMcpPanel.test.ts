@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../../api";
 import { deferred } from "../SettingsDialog.testSupport";
-import { SettingsMcpPanel, type McpAuthContext } from "./SettingsMcpPanel";
+import { SettingsMcpPanel, mcpMessages as messages, type McpAuthContext } from "./SettingsMcpPanel";
 import type { SettingsPanelFrame } from "./SettingsPanelFrame";
 
 const context: McpAuthContext = { machineId: "remote-a", session: { id: "session-a", cwd: "/workspace/a" } };
@@ -53,13 +53,12 @@ function action(panel: SettingsMcpPanel, label: string): HTMLButtonElement {
 }
 
 describe("MCP settings DOM", () => {
-  it("requires a selected nonarchived session without making a request", async () => {
+  it("requires an open nonarchived session without making a request", async () => {
     const panel = new SettingsMcpPanel();
-    panel.targetLabel = "Build Box";
     document.body.append(panel);
     await settle(panel);
-    expect(panel.shadowRoot?.textContent).toContain("Select a nonarchived session on Build Box");
-    expect(panel.shadowRoot?.textContent).toContain("Configure machine");
+    expect(panel.shadowRoot?.querySelector('[role="status"]')?.textContent).toBe(messages.t("selectSession"));
+    expect(panel.shadowRoot?.querySelector("li")).toBeNull();
     expect(refresh(panel).disabled).toBe(true);
     refresh(panel).click();
     expect(api.mcpAuthServers).not.toHaveBeenCalled();

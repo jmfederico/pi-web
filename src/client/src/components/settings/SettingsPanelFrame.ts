@@ -46,6 +46,7 @@ export class SettingsPanelFrame extends LitElement {
   }
 
   @property() heading = "";
+  @property({ attribute: false }) scope: SettingsNoticeContent = "";
   @property({ attribute: false }) description: SettingsNoticeContent = "";
   @property() actionLabel = "";
   @property() actionTitle = "";
@@ -59,6 +60,7 @@ export class SettingsPanelFrame extends LitElement {
         <header class="section-heading">
           <div class="heading-copy">
             ${this.heading === "" ? nothing : html`<h2>${this.heading}</h2>`}
+            ${this.scope === "" ? nothing : html`<p class="scope">${this.scope}</p>`}
             <div class="description"><slot name="description">${this.description}</slot></div>
           </div>
           <div class="heading-actions"><slot name="actions">${this.renderDefaultAction()}</slot></div>
@@ -109,7 +111,8 @@ export class SettingsPanelFrame extends LitElement {
     .heading-copy { display: grid; gap: 6px; min-width: 0; }
     .heading-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; }
     h2 { margin: 0; font-size: 17px; line-height: 1.25; }
-    .description { color: var(--pi-muted); line-height: 1.45; }
+    .scope, .description { color: var(--pi-muted); line-height: 1.45; overflow-wrap: anywhere; }
+    .scope { margin: 0; font-size: 12px; }
     .description ::slotted(*) { margin: 0; }
     .secondary { flex: 0 0 auto; }
     .notice-stack { display: grid; gap: 1px; }

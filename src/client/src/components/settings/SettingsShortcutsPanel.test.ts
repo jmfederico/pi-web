@@ -35,7 +35,7 @@ describe("settings-shortcuts-panel layout", () => {
     ]);
     button(frame, "Refresh shortcuts").click();
     expect(panel.onReload).toHaveBeenCalledOnce();
-    expect(panel.renderRoot.querySelector(".config-path-card")?.textContent).toContain("/tmp/pi-web/config.json");
+    expect(panel.renderRoot.querySelector(".ui-settings-detail-value--path")?.textContent).toBe("/tmp/pi-web/config.json");
     expect([...panel.renderRoot.querySelectorAll("h3")].map((heading) => heading.textContent)).toContain("Chat composer");
     expect(row(panel, COMPOSER_SEND_DESKTOP).textContent).toContain("Send message — desktop");
     expect(row(panel, COMPOSER_SEND_MOBILE).textContent).toContain("Send message — touch");
@@ -52,7 +52,7 @@ describe("settings-shortcuts-panel layout", () => {
     expect(frameRoot(panel).querySelector("h2")?.textContent).toBe("Keyboard shortcuts");
     expect(button(frameRoot(panel), "Refresh shortcuts").disabled).toBe(true);
     expect(panel.renderRoot.querySelector(".loading-card")?.textContent).toBe("Loading shortcuts…");
-    expect(panel.renderRoot.querySelector(".config-path-card")).toBeNull();
+    expect(panel.renderRoot.querySelector(".ui-settings-details")).toBeNull();
     expect(panel.renderRoot.querySelector(".prompt-enter-card")).toBeNull();
   });
 });
@@ -61,7 +61,7 @@ describe("settings-shortcuts-panel send behavior", () => {
   it("defaults to steer and saves either behavior without dropping other config", async () => {
     const onSave = vi.fn<SaveHandler>();
     const panel = await panelWithShortcuts({ shortcuts: { "core:other": "mod+o" } }, onSave);
-    const select = panel.renderRoot.querySelector<HTMLSelectElement>('select[aria-label="Send while agent is running"]');
+    const select = panel.renderRoot.querySelector<HTMLSelectElement>('select[aria-describedby="send-behavior-help"]');
     if (select === null) throw new Error("Missing send behavior setting");
     expect(select.value).toBe("steer");
     select.value = "followUp";

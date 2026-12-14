@@ -65,8 +65,12 @@ it("localizes the panel live with unchanged raw values, controls and focus", asy
     expect(ask.closest("label")?.textContent.trim()).toBe(messages.t("askUser"));
     expect(Array.from(panel.shadowRoot?.querySelectorAll("small code") ?? [], (node) => node.textContent)).toEqual(["spawn_session", "spawn_subsession", "list_subsessions", "check_subsession", "read_subsession", "send_session_message", "ask_user"]);
     expect(panel.shadowRoot?.querySelector("#restart-summary-help")?.textContent).toBe(messages.t("restartHelp"));
-    expect(panel.shadowRoot?.querySelector(".config-path-card code")?.textContent).toBe(panel.configResponse?.path);
-    expect(Array.from(panel.shadowRoot?.querySelectorAll("dd") ?? [], (node) => node.textContent)).toEqual(Array<string>(4).fill(messages.t("enabled")));
+    const configDetails = panel.shadowRoot?.querySelector('section[aria-labelledby="config-details-heading"]');
+    const path = configDetails?.querySelector("dd bdi");
+    expect(path?.textContent).toBe(panel.configResponse?.path);
+    expect(path?.getAttribute("dir")).toBe("ltr");
+    const summary = panel.shadowRoot?.querySelector('section[aria-labelledby="restart-summary-heading"]');
+    expect(Array.from(summary?.querySelectorAll("dd") ?? [], (node) => node.textContent)).toEqual(Array<string>(4).fill(messages.t("enabled")));
     expect(input(panel, ask.id)).toBe(ask);
     expect(ask.checked).toBe(true);
     expect(panel.shadowRoot?.activeElement).toBe(ask);

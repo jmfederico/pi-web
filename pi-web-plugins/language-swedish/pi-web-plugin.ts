@@ -30,6 +30,7 @@ const namespaces = [
   "core.sessionNotifications",
   "core.sessionTree",
   "core.settingsFeedback",
+  "core.settingsConfigUpdate",
   "core.settingsFrame",
   "core.settingsGeneral",
   "core.settingsLocalization",

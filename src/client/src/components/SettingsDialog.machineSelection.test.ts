@@ -87,6 +87,7 @@ async function settleChild(element: LitElement): Promise<void> {
 
 async function mount(): Promise<SettingsDialog> {
   const dialog = new SettingsDialog();
+  dialog.section = "files";
   dialog.machine = remoteMachine;
   dialog.machines = [gatewayMachine, remoteMachine, secondRemoteMachine];
   dialog.onNavigate = (section) => { dialog.section = section; };
@@ -109,7 +110,7 @@ async function selectMachine(dialog: SettingsDialog, id: string): Promise<void> 
 
 async function navigate(dialog: SettingsDialog, section: SettingsSection, label: string): Promise<void> {
   const nav = query(root(dialog), "nav");
-  const match = Array.from(nav.querySelectorAll("button")).find((candidate) => candidate.querySelector("strong")?.textContent === label);
+  const match = Array.from(nav.querySelectorAll("button")).find((candidate) => candidate.textContent.trim() === label);
   if (match === undefined) throw new Error(`Missing section ${label}`);
   match.click();
   await settle(dialog);
@@ -121,7 +122,7 @@ function general(dialog: SettingsDialog): SettingsGeneralPanel {
 }
 
 function uploadInput(panel: SettingsGeneralPanel): HTMLInputElement {
-  return query(root(panel), 'section[aria-label="Selected machine settings"] input:not([name="installationName"])');
+  return query(root(panel), 'input[placeholder=".pi-web/uploads"]');
 }
 
 function hostInput(panel: SettingsGeneralPanel): HTMLInputElement {
@@ -161,7 +162,7 @@ describe("settings-only machine selection DOM", () => {
     await settle(dialog);
     expect(configApi.updateConfig).toHaveBeenLastCalledWith({ set: { uploads: { defaultFolder: "new/uploads" } }, unset: [] }, "remote-b");
 
-    await navigate(dialog, "sessiond", "Session daemon");
+    await navigate(dialog, "sessiond", "Agent permissions");
     const sessiond = query<SettingsSessiondPanel>(root(dialog), "settings-sessiond-panel");
     expect(sessiond.configResponse?.config.uploads?.defaultFolder).toBe("remote-b/uploads");
     query<HTMLInputElement>(root(sessiond), "#spawn-sessions").click();
@@ -195,19 +196,27 @@ describe("settings-only machine selection DOM", () => {
       dialog.onUseDefaultTheme = vi.fn();
       dialog.hasLocalThemeOverride = true;
       await selectMachine(dialog, secondRemoteMachine.id);
+      await navigate(dialog, "network", "Network");
+      expect(root(dialog).querySelector("#settings-machine")).toBeNull();
       expect(hostInput(general(dialog)).value).toBe("gateway.local");
       await edit(general(dialog), hostInput(general(dialog)), "new.gateway.local");
       submit(hostInput(general(dialog)));
       await settle(dialog);
       expect(vi.mocked(configApi.updateConfig).mock.lastCall).toEqual([{ set: { host: "new.gateway.local" }, unset: [] }]);
 
+      await navigate(dialog, "general", "Appearance");
+      expect(root(dialog).querySelector("#settings-machine")).toBeNull();
       const theme = query<SettingsThemePanel>(root(dialog), "settings-theme-panel");
-      button(theme, "Use in this browser").click();
-      button(theme, "Use the default").click();
+      expect(theme.serverLabel).toBe(gatewayMachine.name);
+      query<HTMLButtonElement>(root(theme), "#theme-save").click();
+      query<HTMLButtonElement>(root(theme), "#theme-use-server-default").click();
       expect(dialog.onUseLocalTheme).toHaveBeenCalledWith(dialog.themePreference);
       expect(dialog.onUseDefaultTheme).toHaveBeenCalledOnce();
       vi.mocked(configApi.config).mockClear();
-      button(theme, "Set gateway default").click();
+      query<HTMLInputElement>(root(theme), 'input[name="theme-scope"][value="server"]').click();
+      await theme.updateComplete;
+      expect(configApi.updateConfig).toHaveBeenCalledOnce();
+      query<HTMLButtonElement>(root(theme), "#theme-save").click();
       await settle(dialog);
       expect(vi.mocked(configApi.config).mock.calls).toEqual([]);
       expect(vi.mocked(configApi.updateConfig).mock.lastCall).toEqual([{ set: { defaultTheme: dialog.themePreference } }]);
@@ -258,17 +267,14 @@ describe("settings-only machine selection DOM", () => {
     expect(selector(dialog).disabled).toBe(false);
   });
 
-  it("keeps machine controls out of the header and scope guidance collapsed until requested", async () => {
+  it("keeps the machine picker off UI server, browser, and session pages", async () => {
     const dialog = await mount();
-    const select = selector(dialog);
-    expect(select.closest("header")).toBeNull();
-    expect(select.closest("main")).not.toBeNull();
-    const details = query<HTMLDetailsElement>(root(dialog), "details.machine-scope");
-    expect(details.open).toBe(false);
-    expect(details.textContent).toContain("Your browser theme, workspace, and session stay unchanged");
-    query<HTMLElement>(details, "summary").click();
-    expect(details.open).toBe(true);
-    expect(root(dialog).querySelector("#settings-machine-error")).toBeNull();
+    expect(selector(dialog).labels.length).toBeGreaterThan(0);
+    for (const section of ["general", "language", "chat", "shortcuts", "network", "mcp"] as const) {
+      dialog.section = section;
+      await dialog.updateComplete;
+      expect(root(dialog).querySelector("#settings-machine")).toBeNull();
+    }
   });
 
   it("hides the selector with only one registered machine", async () => {
@@ -279,9 +285,11 @@ describe("settings-only machine selection DOM", () => {
     expect(uploadInput(general(dialog)).value).toBe("remote-a/uploads");
   });
 
-  it("confirms dirty machine drafts while General is cached, keeps edits or discards only machine edits", async () => {
+  it("confirms dirty machine drafts from another page and discards only machine edits", async () => {
     const dialog = await mount();
+    await navigate(dialog, "network", "Network");
     await edit(general(dialog), hostInput(general(dialog)), "unsaved.gateway.local");
+    await navigate(dialog, "files", "Files and folders");
     await edit(general(dialog), uploadInput(general(dialog)), "unsaved/uploads");
     await navigate(dialog, "packages", "Pi packages");
     vi.mocked(configApi.config).mockClear();
@@ -292,8 +300,9 @@ describe("settings-only machine selection DOM", () => {
     button(dialog, "Keep editing").click();
     await settle(dialog);
     expect(root(dialog).querySelector('[aria-label="Unsaved machine settings"]')).toBeNull();
-    await navigate(dialog, "general", "General");
+    await navigate(dialog, "files", "Files and folders");
     expect(uploadInput(general(dialog)).value).toBe("unsaved/uploads");
+    await navigate(dialog, "network", "Network");
     expect(hostInput(general(dialog)).value).toBe("unsaved.gateway.local");
 
     await navigate(dialog, "packages", "Pi packages");
@@ -303,13 +312,13 @@ describe("settings-only machine selection DOM", () => {
     expect(selector(dialog).value).toBe("remote-b");
     expect(dialog.section).toBe("packages");
     expect(dialog.machine).toBe(remoteMachine);
-    await navigate(dialog, "general", "General");
+    await navigate(dialog, "files", "Files and folders");
     expect(uploadInput(general(dialog)).value).toBe("remote-b/uploads");
-    expect(hostInput(general(dialog)).value).toBe("unsaved.gateway.local");
     // A gateway-only draft must not trigger the machine-discard prompt.
     await selectMachine(dialog, "remote-a");
     expect(selector(dialog).value).toBe("remote-a");
     expect(root(dialog).querySelector('[aria-label="Unsaved machine settings"]')).toBeNull();
+    await navigate(dialog, "network", "Network");
     expect(hostInput(general(dialog)).value).toBe("unsaved.gateway.local");
     expect(configApi.updateConfig).not.toHaveBeenCalled();
   });
@@ -329,7 +338,7 @@ describe("settings-only machine selection DOM", () => {
     packages.resolve({ packages: [packageInfo("npm:stale")] });
     await settle(dialog);
     expect(uploadInput(general(dialog)).value).toBe("current/uploads");
-    await navigate(dialog, "sessiond", "Session daemon");
+    await navigate(dialog, "sessiond", "Agent permissions");
     expect(query<SettingsSessiondPanel>(root(dialog), "settings-sessiond-panel").configResponse?.config.uploads?.defaultFolder).toBe("current/uploads");
     await navigate(dialog, "plugins", "PI WEB plugins");
     expect(query<SettingsPluginsPanel>(root(dialog), "settings-plugins-panel").pluginsResponse?.plugins.map((plugin) => plugin.id)).toEqual(["current"]);

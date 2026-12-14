@@ -67,6 +67,7 @@ const sourcePaths: Record<string, string> = {
   "core.settingsLocalization": "../src/client/src/components/settings/settingsLocalization.messages.ts",
   "core.settingsPlugins": "../src/client/src/components/settings/settingsPlugins.messages.ts",
   "core.settingsPackages": "../src/client/src/components/settings/settingsPackages.messages.ts",
+  "core.settingsConfigUpdate": "../src/client/src/components/settings/settingsConfigUpdate.messages.ts",
   "core.settingsFrame": "../src/client/src/components/settings/settingsFrame.messages.ts",
   "core.settingsTheme": "../src/client/src/components/settings/settingsTheme.messages.ts",
   "core.settingsShortcuts": "../src/client/src/components/settings/settingsShortcuts.messages.ts",
