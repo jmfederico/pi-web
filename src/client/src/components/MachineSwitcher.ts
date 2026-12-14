@@ -9,6 +9,8 @@ import { browserGatewayDisplayUrl, machineIconUrl } from "../instanceIdentity";
 import { AnchoredPopupController } from "./anchoredPopup";
 import { hasStatusUnread, renderActivityIndicator, statusActivityKind, statusWorkKind } from "./activityBadge";
 import { canRemoveMachine } from "./MachineList";
+import { renderCopyIdAction } from "./copyIdAction";
+import { DetailCopyController } from "./detailCopy";
 import type { KeyboardNavigableSection } from "./navigationFocus";
 import { uiButtonStyles, uiMenuStyles } from "./ui/controlStyles";
 import { activityIndicatorStyles } from "../theme/base/activityIndicatorStyles";
@@ -31,6 +33,7 @@ export class MachineSwitcher extends LitElement implements KeyboardNavigableSect
   @property({ attribute: false }) onRemove?: (machine: Machine) => void | Promise<void>;
   @property({ attribute: false }) onFocusNextSection?: () => void | Promise<void>;
   @property({ attribute: false }) onCancelKeyboardNavigation?: () => void | Promise<void>;
+  private readonly detailCopy = new DetailCopyController(this);
   @state() private open = false;
   @state() private openActionsMachineId: string | undefined;
   readonly popup = new AnchoredPopupController(this, () => {
@@ -98,11 +101,12 @@ export class MachineSwitcher extends LitElement implements KeyboardNavigableSect
   private renderMachineOption(machine: Machine): TemplateResult {
     const selected = this.selectedMachine()?.id === machine.id;
     const status = machineStatus(machine, this.statuses);
-    const hasActions = canRemoveMachine(machine) && (this.onRemove !== undefined || this.onEdit !== undefined);
+    const manageable = canRemoveMachine(machine);
+    const hasManagement = manageable && (this.onRemove !== undefined || this.onEdit !== undefined);
     const actionsOpen = this.openActionsMachineId === machine.id;
     const actionsId = `machine-option-actions-${encodeURIComponent(machine.id)}`;
     return html`
-      <div class=${`machine-option ${selected ? "selected" : ""} ${hasActions ? "" : "no-actions"}`}>
+      <div class=${`machine-option ${selected ? "selected" : ""}`}>
         <button
           type="button"
           class="ui-button ui-menu-item machine-option-main"
@@ -116,8 +120,7 @@ export class MachineSwitcher extends LitElement implements KeyboardNavigableSect
           <span class="machine-option-name">${this.renderMachineIcon(machine)}${this.renderActivity(machine)}<span><bdi>${machine.name}</bdi></span></span>
           <small>${messages.t("subtitle", { location: machineSubtitle(machine), status: machineStatusLabel(status) })}</small>
         </button>
-        ${hasActions ? html`
-          <div class="machine-option-actions">
+        <div class="machine-option-actions">
             <button
               type="button"
               class="ui-button ui-button--icon machine-option-actions-toggle ui-popup-trigger"
@@ -128,13 +131,15 @@ export class MachineSwitcher extends LitElement implements KeyboardNavigableSect
               @click=${(event: MouseEvent) => { event.stopPropagation(); this.toggleActionsMenu(machine.id); }}
             >⋯</button>
             ${actionsOpen ? html`
-              <div popover="auto" id=${actionsId} class="machine-option-actions-panel ui-menu ui-popup-panel" data-ui-context="machine-actions" @click=${(event: MouseEvent) => { event.stopPropagation(); }}>
-                ${this.onEdit === undefined ? null : html`<button class="ui-button ui-menu-item" @click=${() => { this.open = false; this.openActionsMachineId = undefined; this.onEdit?.(machine); }}>${messages.t("edit")}</button>`}
-                ${this.onRemove === undefined ? null : html`<button class="danger ui-button ui-menu-item" title=${messages.t("removeNamed", { name: machine.name })} @click=${() => { this.removeMachine(machine); }}>${messages.t("remove")}</button>`}
+              <div popover="auto" id=${actionsId} class="machine-option-actions-panel ui-menu ui-menu--grouped ui-popup-panel" data-ui-context="machine-actions" @click=${(event: MouseEvent) => { event.stopPropagation(); }}>
+                ${hasManagement ? html`<div class="ui-menu-group" data-menu-group="actions">
+                  ${this.onEdit === undefined ? null : html`<button class="ui-button ui-menu-item" @click=${() => { this.open = false; this.openActionsMachineId = undefined; this.onEdit?.(machine); }}>${messages.t("edit")}</button>`}
+                  ${this.onRemove === undefined ? null : html`<button class="danger ui-button ui-menu-item" title=${messages.t("removeNamed", { name: machine.name })} @click=${() => { this.removeMachine(machine); }}>${messages.t("remove")}</button>`}
+                </div>` : nothing}
+                <div class="ui-menu-group" data-menu-group="details">${renderCopyIdAction("machine", machine.id, this.detailCopy)}</div>
               </div>
             ` : null}
-          </div>
-        ` : null}
+        </div>
       </div>
     `;
   }
@@ -355,7 +360,6 @@ export class MachineSwitcher extends LitElement implements KeyboardNavigableSect
     .machine-info { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 6px; border: 0; border-radius: 0; background: transparent; color: var(--pi-text); padding: 6px 10px; }
     .machine-option { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; }
     .machine-option + .machine-option { border-top: 1px solid var(--pi-border-muted); }
-    .machine-option.no-actions { grid-template-columns: minmax(0, 1fr); }
     .machine-option-main { min-width: 0; display: grid; gap: 2px; }
     .machine-option-name { min-width: 0; display: flex; align-items: center; gap: 6px; }
     .machine-option-name span:last-child { min-width: 0; white-space: normal; overflow-wrap: anywhere; }

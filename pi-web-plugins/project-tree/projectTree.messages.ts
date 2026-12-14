@@ -16,6 +16,7 @@ export function projectTreeMessages(localization: PluginLocalization) {
     showWorkspaceSessions: message<{ workspace: string }>("Show sessions for {workspace}", "Expand a workspace branch"),
     hideWorkspaceSessions: message<{ workspace: string }>("Hide sessions for {workspace}", "Collapse a workspace branch"),
     startSession: message<{ workspace: string }>("Start a session in {workspace}", "Start a new session from the workspace row"),
+    rowActions: message<{ name: string }>("Actions for {name}", "Open the actions dropdown for a project, workspace, or session"),
     workspaceActions: message<{ workspace: string }>("Session controls for {workspace}", "Controls on an expanded workspace row"),
     archivedSessions: message("Archived sessions", "Toggle and heading for the workspace archive"),
     selectSessions: message("Select sessions", "Toggle workspace selection mode"),

@@ -55,6 +55,7 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
   }
 
   @property({ attribute: false }) sessions: SessionInfo[] = [];
+  @property({ attribute: false }) actionsFor?: string;
   @property({ attribute: false }) machineId = "local";
   @property({ attribute: false }) projectId = "";
   @property({ attribute: false }) workspaceId = "";
@@ -338,6 +339,14 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
   }
 
   override render() {
+    if (this.actionsFor !== undefined) {
+      const session = this.sessions.find(({ id }) => id === this.actionsFor);
+      if (session === undefined) return nothing;
+      const row = sessionRows(this.sessions.filter((candidate) => (candidate.archived === true) === (session.archived === true))).find((candidate) => candidate.session === session);
+      return row === undefined ? nothing : html`<div class="ui-menu--grouped" data-ui-context="session-actions">
+        ${this.renderSessionActionGroups(row, unarchivedDescendantCounts(this.sessions))}
+      </div>`;
+    }
     const tree = this.sessionTree();
     const { currentRows, archivedRows, currentAgentOffsets, archivedAgentOffsets, pinnedRowCount, pinnedGroupIds } = this.visibleSessionTree();
     // The collapsed heading still needs tree counts, but never descendant actions.
@@ -583,18 +592,23 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
       ?? (this.archivedExpanded ? archivedRows.find((candidate) => candidate.session.id === this.openMenuSessionId) : undefined);
     if (row === undefined) return null;
     const { session } = row;
+    // Keep the panel beside the row scroller; the shared popup uses the top layer.
+    return html`
+      <div popover="auto" class="action-menu-panel ui-menu ui-menu--grouped ui-nav-row-menu ui-popup-panel" data-ui-context="session-actions" id=${sessionMenuId(session.id)}
+        @focusin=${(event: FocusEvent) => { this.focusedMenuControl = event.target instanceof HTMLElement ? event.target : undefined; }}
+        @focusout=${() => { this.focusedMenuControl = undefined; }}
+      >${this.renderSessionActionGroups(row, descendantCounts)}</div>`;
+  }
+
+  private renderSessionActionGroups(row: SessionRow, descendantCounts: ReadonlyMap<string, number> | undefined) {
+    const { session } = row;
     const status = this.statuses[session.id];
     const canArchive = isArchivableSessionInfo(session, status);
     const isWorking = sessionRowIsWorking(session, status, this.activities[session.id], this.sessionFlags);
     const canDeleteTransient = isTransientNewSessionInfo(session, status);
     const descendantCount = descendantCounts?.get(session.id) ?? 0;
     const linkCopy = sessionLinkCopyTarget(session, this.machineId, status);
-    // Keep the panel beside the row scroller; the shared popup uses the top layer.
     return html`
-      <div popover="auto" class="action-menu-panel ui-menu ui-menu--grouped ui-nav-row-menu ui-popup-panel" data-ui-context="session-actions" id=${sessionMenuId(session.id)}
-        @focusin=${(event: FocusEvent) => { this.focusedMenuControl = event.target instanceof HTMLElement ? event.target : undefined; }}
-        @focusout=${() => { this.focusedMenuControl = undefined; }}
-      >
         <div class="ui-menu-group" data-menu-group="actions">
           ${this.renderPinActions(row)}
           ${session.archived === true
@@ -621,7 +635,6 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
             ${renderCopyIdAction("session", session.id, this.detailCopy)}
           </div>
         `}
-      </div>
     `;
   }
 

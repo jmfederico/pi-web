@@ -1,6 +1,6 @@
 import { LitElement, css, html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
-import type { PluginCatalogProject, PluginCatalogWorkspace, PluginLocalization, PluginNavigationDestination, PluginSessionSnapshot, PluginWorkspaceSelection, SidebarPanelContext, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
+import type { PluginCatalogProject, PluginCatalogWorkspace, PluginLocalization, PluginNavigationDestination, PluginSessionSnapshot, PluginWorkspaceSelection, SidebarPanelContext, SidebarRowTarget, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
 import type { ProjectTreeMessages } from "./projectTree.messages.js";
 import { ProjectTreeState, canUpdate, errorText, workspaceSessionRows, type TreeList, type WorkspaceBranch } from "./treeState.js";
 import { treeIcon } from "./treeIcons.js";
@@ -10,6 +10,11 @@ type SessionLabelRenderer = Awaited<ReturnType<NonNullable<SidebarPanelContext["
 
 export function defineProjectTree(): void {
   if (!customElements.get(tag)) customElements.define(tag, ProjectTree);
+}
+
+function orderRows<Row extends { readonly id: string }>(rows: readonly Row[], ids: readonly string[]): Row[] {
+  const rank = new Map(ids.map((id, index) => [id, index]));
+  return [...rows].sort((a, b) => (rank.get(a.id) ?? ids.length) - (rank.get(b.id) ?? ids.length));
 }
 
 export class ProjectTree extends LitElement {
@@ -25,9 +30,11 @@ export class ProjectTree extends LitElement {
   private releaseStyles: (() => void) | undefined;
   private releaseLocalization: (() => void) | undefined;
   private releaseSessionChanges: (() => void) | undefined;
+  private releaseTreeChanges: (() => void) | undefined;
   // Catalog refresh replaces workspace snapshots, allowing failed or stale bindings to be read again.
   private readonly sessionLabelRenderers = new WeakMap<PluginCatalogWorkspace, SessionLabelRenderer | undefined>();
   private readonly requestedPins = new WeakSet<PluginCatalogWorkspace>();
+  private readonly requestedWorkspaceOrder = new WeakSet<PluginCatalogProject>();
   private focusedControl: HTMLElement | undefined;
   private tree: ProjectTreeState | undefined;
   private machineId: string | undefined;
@@ -45,6 +52,8 @@ export class ProjectTree extends LitElement {
     this.tree = undefined;
     this.releaseSessionChanges?.();
     this.releaseSessionChanges = undefined;
+    this.releaseTreeChanges?.();
+    this.releaseTreeChanges = undefined;
     this.releaseStyles?.();
     this.releaseStyles = undefined;
     this.releaseLocalization?.();
@@ -59,12 +68,14 @@ export class ProjectTree extends LitElement {
     if (this.tree === undefined || this.machineId !== context.machine.id) {
       this.tree?.dispose();
       this.releaseSessionChanges?.();
+      this.releaseTreeChanges?.();
       this.machineId = context.machine.id;
       this.openingWorkspace = undefined;
       this.actionError = undefined;
       const tree = new ProjectTreeState(context.catalog, () => { this.requestUpdate(); });
       this.tree = tree;
       this.releaseSessionChanges = context.subscribeSessionCatalogChanges?.((id) => { tree.invalidateSessions(id); });
+      this.releaseTreeChanges = context.subscribeTreeChanges?.(() => { void tree.refresh(); });
       void tree.projects.load();
     }
     this.tree.reveal(context.selection, this.openingWorkspace);
@@ -81,6 +92,12 @@ export class ProjectTree extends LitElement {
     this.releaseLocalization ??= this.localization?.subscribe(() => { this.requestUpdate(); });
     const tree = this.tree;
     if (tree === undefined) return;
+    const order = this.context?.rowOrder;
+    if (order !== undefined) for (const project of tree.projects.rows ?? []) {
+      if (!tree.project(project.id).expanded || this.requestedWorkspaceOrder.has(project)) continue;
+      this.requestedWorkspaceOrder.add(project);
+      void order.load(project.id).catch(() => undefined);
+    }
     const resolve = this.context?.resolveSessionLabels;
     const pins = this.context?.sessionPins;
     const { signal } = tree;
@@ -172,11 +189,13 @@ export class ProjectTree extends LitElement {
           ${result.updated === 0 ? nothing : text.t(result.archived ? "restored" : "archived", { count: result.updated })}
           ${result.firstError === undefined ? nothing : html`<div class="error">${text.t("failed", { count: result.failed, error: result.firstError })}</div>`}
         </div>`}
-        ${this.list(tree.projects, text.t("noProjects"), (project) => this.renderProject(tree, project, text), text, "roots")}
+        ${this.list(tree.projects, text.t("noProjects"), (project) => this.renderProject(tree, project, text), text, "roots", this.context?.rowOrder?.ids())}
       </nav>`;
   }
 
-  private list<Row extends { readonly id: string }>(list: Pick<TreeList<Row>, "rows" | "pending" | "error" | "load">, empty: string, renderRow: (row: Row) => unknown, text: ProjectTreeMessages, className = "branch") {
+  private list<Row extends { readonly id: string }>(list: Pick<TreeList<Row>, "rows" | "pending" | "error" | "load">, empty: string, renderRow: (row: Row) => unknown, text: ProjectTreeMessages, className = "branch", order: readonly string[] = []) {
+    const rows = list.rows ?? [];
+    const ordered = order.length === 0 ? rows : orderRows(rows, order);
     return html`
       ${list.error === undefined ? nothing : html`<div class="notice list-notice error">
         <span role="alert">${text.t("loadFailed", { error: list.error })}</span>
@@ -184,21 +203,32 @@ export class ProjectTree extends LitElement {
       </div>`}
       ${list.pending !== undefined && list.rows === undefined ? html`<p class="notice list-notice" role="status">${text.t("loading")}</p>` : nothing}
       ${list.rows?.length === 0 && list.error === undefined ? html`<p class="notice list-notice">${empty}</p>` : nothing}
-      <ul class=${className} aria-busy=${String(list.pending !== undefined)}>${repeat(list.rows ?? [], (row) => row.id, renderRow)}</ul>`;
+      <ul class=${className} aria-busy=${String(list.pending !== undefined)}>${repeat(ordered, (row) => row.id, renderRow)}</ul>`;
+  }
+
+  private rowActions(target: SidebarRowTarget, name: string, text: ProjectTreeMessages) {
+    const open = this.context?.openRowActions;
+    if (open === undefined) return nothing;
+    const label = text.t("rowActions", { name });
+    return html`<button type="button" class="ui-button ui-button--icon ui-popup-trigger tool" aria-expanded="false"
+      aria-label=${label} title=${label} @click=${(event: MouseEvent) => {
+        if (event.currentTarget instanceof HTMLButtonElement) open(target, event.currentTarget);
+      }}>⋯</button>`;
   }
 
   private renderProject(tree: ProjectTreeState, project: PluginCatalogProject, text: ProjectTreeMessages) {
     const branch = tree.project(project.id);
     const ownsSelection = tree.selection?.workspace.target.projectId === project.id;
     return html`<li>
-      <button type="button" class="ui-button tree-row project" title=${project.path} aria-expanded=${String(branch.expanded)}
+      <div class="row-line"><button type="button" class="ui-button tree-row project" title=${project.path} aria-expanded=${String(branch.expanded)}
         ?disabled=${ownsSelection && tree.selection?.saving === true} @click=${() => {
           branch.expanded = !branch.expanded;
           if (branch.expanded) void tree.loadProject(branch);
           else if (ownsSelection) tree.selection = undefined;
           this.requestUpdate();
         }}><span class="chevron" aria-hidden="true"></span>${treeIcon("project")}<span class="row-name">${project.name}</span></button>
-      ${branch.expanded ? html`<div class="children">${this.list(branch.workspaces, text.t("noWorkspaces"), (workspace) => this.renderWorkspace(tree, workspace, text), text)}</div>` : nothing}
+      ${this.rowActions({ kind: "project", projectId: project.id }, project.name, text)}</div>
+      ${branch.expanded ? html`<div class="children">${this.list(branch.workspaces, text.t("noWorkspaces"), (workspace) => this.renderWorkspace(tree, workspace, text), text, "branch", this.context?.rowOrder?.ids(project.id))}</div>` : nothing}
     </li>`;
   }
 
@@ -232,6 +262,7 @@ export class ProjectTree extends LitElement {
         ${startSession === undefined ? nothing : html`
           <button type="button" class="ui-button ui-button--icon tool" title=${startLabel} aria-label=${startLabel}
             @click=${() => { void this.runAction("startFailed", () => startSession(branch.target)); }}>${treeIcon("plus")}</button>`}
+        ${batch === undefined ? this.rowActions({ kind: "workspace", ...branch.target }, workspace.label, text) : nothing}
         ${branch.expanded ? html`<div class="workspace-actions" role="group" aria-label=${text.t("workspaceActions", { workspace: workspace.label })}>
           <button type="button" class="ui-button ui-button--icon tool archive-toggle" title=${archiveLabel} aria-label=${archiveLabel}
             aria-pressed=${String(branch.archived)} ?disabled=${batch !== undefined} @click=${() => {
@@ -322,6 +353,7 @@ export class ProjectTree extends LitElement {
             title=${pinned ? text.t("unpinSession", { session: name }) : pinLabel} aria-pressed=${String(pinned)}
             aria-disabled=${branch.savingPins.has(session.id) ? "true" : nothing}
             @click=${() => { void this.setPin(branch, session.id, !pinned); }}>${treeIcon("pin")}</button>` : nothing}
+          ${batch === undefined ? this.rowActions({ kind: "session", ...branch.target, sessionId: session.id }, name, text) : nothing}
         </div>
         ${labels === undefined || labels.length === 0 ? nothing : html`<div class="session-labels">${labels}</div>`}
       </div>
@@ -394,6 +426,11 @@ export class ProjectTree extends LitElement {
     .check-target + .session-content .session { padding-inline-start: 0; }
     .check-target + .session-content .session-labels { padding-inline-start: 0; }
     .workspace-actions { display: flex; flex: none; align-items: stretch; }
+    nav { container-type: inline-size; }
+    @container (max-width: 290px) {
+      .workspace-line:has(.workspace-actions) { display: grid; grid-template-columns: auto minmax(0, 1fr) repeat(2, auto); }
+      .workspace-line > .workspace-actions { grid-column: 2 / -1; }
+    }
     .tool.ui-button { flex: none; min-inline-size: 40px; min-block-size: 40px; border: 0; border-radius: 0; background: transparent; color: var(--pi-muted); }
     .tool.ui-button[aria-pressed="true"] { background: var(--pi-selection-bg); color: var(--pi-accent); }
     .workspace-tools.ui-toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 8px; background: var(--pi-surface); }

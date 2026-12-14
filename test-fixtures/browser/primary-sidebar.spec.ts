@@ -138,6 +138,90 @@ for (const layout of ["desktop", "mobile"]) {
   });
 }
 
+test("Project Tree actions copy from a background row and return focus without navigating", async ({ page, hasTouch }) => {
+  await page.setViewportSize({ width: hasTouch ? 360 : 1280, height: 800 });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", { value: {
+      writeText: (value: string) => { sessionStorage.setItem("fixture-clipboard", value); return Promise.resolve(); },
+    } });
+  });
+  const session = {
+    id: "background-session", name: "Background session", cwd: "/fixture/beta", created: timestamp, modified: timestamp,
+    archived: false, runtime: "idle", pinned: false, path: "/fixture/sessions/background.jsonl", messageCount: 1, firstMessage: "Hello",
+  };
+  await serveFixture(page, () => true, {
+    module: "project-tree-plugin.js",
+    async api(route, path) {
+      const catalog = "/api/machines/local/plugin-catalog";
+      let json: unknown;
+      if (path === `${catalog}/projects`) json = projects;
+      else if (path.startsWith(`${catalog}/projects/`) && path.endsWith("/workspaces")) {
+        json = workspaces.filter(({ projectId }) => path === `${catalog}/projects/${projectId}/workspaces`);
+      } else if (path === `${catalog}/projects/beta/workspaces/main-beta/sessions`) json = [{ ...session, archivedAt: null }];
+      else if (path.endsWith("/sessions") && path.startsWith(catalog)) json = [];
+      else if (path === "/api/machines/local/sessions/background-session/name") {
+        expect(route.request().method()).toBe("POST");
+        expect(route.request().postDataJSON()).toEqual({ cwd: session.cwd, name: "Renamed in Project Tree" });
+        json = { accepted: true };
+      } else if (path === "/api/machines/local/projects/beta/workspaces/main-beta/trust") json = { path: session.cwd, decision: null, trusted: false };
+      else if (path === "/api/machines/local/sessions" && new URL(route.request().url()).searchParams.get("cwd") === session.cwd) json = [session];
+      else return false;
+      await route.fulfill({ json });
+      return true;
+    },
+  });
+  await page.goto("/primary-sidebar.html?project=alpha&workspace=main-alpha&view=navigation");
+  const initialUrl = page.url();
+  await page.getByRole("button", { name: "Project Tree" }).click();
+  const tree = page.getByRole("navigation", { name: "Project Tree" });
+  await tree.getByRole("button", { name: "Beta", exact: true }).click();
+  const workspaceActions = tree.getByRole("button", { name: "Actions for beta workspace" });
+  if (hasTouch) await workspaceActions.tap();
+  else await workspaceActions.press("Enter");
+  const workspaceMenu = page.getByRole("group", { name: "Actions for beta workspace", exact: true });
+  await expect(workspaceMenu).toBeVisible();
+  await expect(workspaceActions).toHaveAttribute("aria-expanded", "true");
+  const anchor = await workspaceActions.boundingBox();
+  const menu = await workspaceMenu.boundingBox();
+  if (anchor === null || menu === null) throw new Error("Missing row-action geometry");
+  expect(Math.abs(menu.x + menu.width - (anchor.x + anchor.width))).toBeLessThanOrEqual(2);
+  expect(Math.min(Math.abs(menu.y - (anchor.y + anchor.height)), Math.abs(menu.y + menu.height - anchor.y))).toBeLessThanOrEqual(2);
+  if (!hasTouch) {
+    await page.keyboard.press("Tab");
+    await expect(workspaceMenu.getByRole("checkbox", { name: "Trusted" })).toBeFocused();
+  }
+  await workspaceMenu.getByRole("button", { name: "Copy path" }).click();
+  expect(await page.evaluate(() => sessionStorage.getItem("fixture-clipboard"))).toBe("/fixture/beta");
+  await page.keyboard.press("Escape");
+  await expect(workspaceMenu).not.toBeVisible();
+  await expect(workspaceActions).toHaveAttribute("aria-expanded", "false");
+  if (!hasTouch) await expect(workspaceActions).toBeFocused();
+  await workspaceActions.click();
+  await expect(workspaceMenu).toBeVisible();
+  await workspaceActions.click();
+  await expect(workspaceMenu).not.toBeVisible();
+  await workspaceActions.click();
+  await expect(workspaceMenu).toBeVisible();
+  await page.getByRole("button", { name: "Project Tree", exact: true }).click();
+  await expect(workspaceMenu).not.toBeVisible();
+  await tree.getByRole("button", { name: "Show sessions for beta workspace" }).click();
+  await tree.getByRole("button", { name: "Actions for Background session" }).click();
+  const sessionMenu = page.getByRole("group", { name: "Actions for Background session", exact: true });
+  await expect(sessionMenu).toBeVisible();
+  await sessionMenu.getByRole("button", { name: "Copy session ID" }).click();
+  expect(await page.evaluate(() => sessionStorage.getItem("fixture-clipboard"))).toBe(session.id);
+  await sessionMenu.getByRole("button", { name: "Rename session…" }).click();
+  await expect(sessionMenu).not.toBeVisible();
+  const renameDialog = page.getByRole("dialog", { name: "Rename session", exact: true });
+  await expect(renameDialog).toBeVisible();
+  const nameInput = page.getByRole("textbox", { name: "Session name" });
+  await expect(nameInput).toHaveValue(session.name);
+  await nameInput.fill("Renamed in Project Tree");
+  await page.getByRole("button", { name: "Rename", exact: true }).click();
+  await expect(renameDialog).not.toBeVisible();
+  await expect(page).toHaveURL(initialUrl);
+});
+
 test("Project Tree separates workspace selection and disclosure and starts work in a collapsed empty workspace", async ({ page, hasTouch }) => {
   await page.setViewportSize(hasTouch ? { width: 360, height: 660 } : { width: 1280, height: 820 });
   const prefix = "/api/machines/local";
@@ -417,7 +501,7 @@ test("Project Tree reveals the linked session and manages only checked rows in o
   const controls = tree.getByRole("group", { name: "Session controls for alpha workspace" });
   const archived = controls.getByRole("button", { name: "Archived sessions" });
   const select = controls.getByRole("button", { name: "Select sessions" });
-  const linked = tree.getByRole("button", { name: "Linked conversation" });
+  const linked = tree.getByRole("button", { name: "Linked conversation", exact: true });
   await expect(linked).toHaveAttribute("aria-current", "page");
   await expect(tree.getByRole("button", { name: "Beta", exact: true })).toHaveAttribute("aria-expanded", "false");
 

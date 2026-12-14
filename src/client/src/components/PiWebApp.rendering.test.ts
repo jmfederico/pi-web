@@ -119,7 +119,9 @@ describe("primary sidebar", () => {
     custom.focus();
     custom.click();
     await settle(app);
-    expect(frame?.querySelector("app-navigation-panel")).toBeNull();
+    const panelChrome = frame?.querySelector("app-navigation-panel")?.shadowRoot;
+    expect(panelChrome?.querySelector("session-list")).toBeNull();
+    expect(namedButton(panelChrome, "Show Actions").disabled).toBe(false);
     expect(deepActiveElement(document)).toBe(custom);
     namedButton(frame, "Current chat: 0").click();
     await settle(app);

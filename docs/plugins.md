@@ -85,9 +85,9 @@ Older hosts may omit application tabs or maintenance commands; update PI WEB to 
 
 ### Primary sidebar panels
 
-Choose the **Project Tree** icon at the bottom of the sidebar to browse projects, workspaces, and sessions together. Select a workspace by its name, use the chevron to show or hide its sessions, or use the plus button to start a session there. Expanded branches update as sessions are created or renamed. Session rows show activity, unread state, and [indicators from plugins](#add-indicators-to-session-list-rows). Expand a workspace to reveal **Archived sessions** and **Select sessions** on its row. Use **Clean Up Sessions** in the Actions palette for rule-based cleanup.
+Choose the **Project Tree** icon at the bottom of the sidebar to browse projects, workspaces, and sessions together. Select a workspace by its name, use the chevron to show or hide its sessions, or use the plus button to start a session there. Expanded branches update as sessions are created or renamed. Session rows show activity, unread state, and [indicators from plugins](#add-indicators-to-session-list-rows). Expand a workspace to reveal **Archived sessions** and **Select sessions** on its row. Open **⋯** on a project, workspace, or session to copy its details or manage it without switching to Standard. The dropdown acts on that row, even in a background workspace. Use **Clean Up Sessions** in the Actions palette for rule-based cleanup.
 
-Use `activate().contributions.sidebarPanels` in a browser v5 plugin to add a selectable body to the primary sidebar, shown in the **Navigation** view on mobile. The host shows one body at a time and owns the icon switcher at the bottom. When the preferred panel is unavailable, the host shows **Standard** without forgetting the preference.
+Use `activate().contributions.sidebarPanels` in a browser v5 plugin to add a selectable body to the primary sidebar, shown in the **Navigation** view on mobile. The host shows one body at a time and owns the machine switcher, Actions button, and sidebar icon switcher. When the preferred panel is unavailable, the host shows **Standard** without forgetting the preference.
 
 ```ts
 import type { PiWebPluginV5 } from "@jmfederico/pi-web/plugin-api";
@@ -116,6 +116,10 @@ Each panel has a stable local `id`, a `title` used for the tooltip and accessibl
 Switching panels changes a browser preference, not the current selection, URL, or history. To open a workspace, session, or other destination from a panel, call `context.navigate()` from an event handler using the [normal host destination fields](#panel-and-tab-navigation). Do not use a sidebar panel ID as `view` or `tool`. A shared link to a standard destination opens independently of the sender's sidebar plugin.
 
 Use `context.startSession?.({ projectId, workspaceId })` from an event handler to start a new session on the panel’s machine and open Chat. This uses the same pending session and startup feedback as Standard. The promise resolves after dispatch, not after session creation. The host skips dispatch if the request has been superseded while resolving the workspace.
+
+Call `context.openRowActions?.(target, button)` from a row button’s event handler to toggle an actions dropdown beside the button without selecting the row. Initialize the button with `aria-expanded="false"`; the host updates it while the dropdown is open. Pass the row’s `kind` and its catalog IDs: `projectId`, `workspaceId` for a workspace or session, and `sessionId` for a session. The host resolves the row on the panel’s machine and applies the same action rules as Standard.
+
+For shared ordering, call `context.rowOrder?.load(projectId)` from an event handler or component lifecycle and read `context.rowOrder?.ids(projectId)` during render. Omit `projectId` for project order; supply it for that project’s workspace order. Put saved IDs first and retain catalog order for the remaining rows. Use `context.subscribeTreeChanges?.(listener)` to invalidate cached project or workspace lists and unsubscribe when the component unmounts or changes machine.
 
 A panel that caches catalog reads can use `context.subscribeSessionCatalogChanges?.(listener)` to know when to reread. The listener receives the affected session ID when known, or `undefined` when any session on the panel’s machine could have changed, such as after a connection gap. Subscribe from your component’s lifecycle and call the returned unsubscribe function when it unmounts or changes machine. The notification is an invalidation, not a row snapshot.
 

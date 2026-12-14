@@ -901,6 +901,15 @@ export interface ApplicationPanelContribution {
     onInvalidate?: (context: ApplicationPanelContext) => void | Promise<void>;
     render: (context: ApplicationPanelContext) => TemplateResult;
 }
+export type SidebarRowTarget = {
+    kind: "project";
+    projectId: string;
+} | ({
+    kind: "workspace";
+} & PluginWorkspaceSelection) | ({
+    kind: "session";
+    sessionId: string;
+} & PluginWorkspaceSelection);
 /** The context for the active primary sidebar panel, even without a selected workspace. */
 export interface SidebarPanelContext extends PluginDiscoveryContext {
     readonly machine: Readonly<PluginMachine>;
@@ -941,6 +950,15 @@ export interface SidebarPanelContext extends PluginDiscoveryContext {
         readonly load: (target: PluginWorkspaceSelection) => Promise<void>;
         readonly ids: (target: PluginWorkspaceSelection) => readonly string[] | undefined;
     };
+    /** Toggle the host's actions for this row, anchored to the row's action button. The host updates the button's aria-expanded state. Call from an event handler. Omitted by older hosts. */
+    readonly openRowActions?: (target: SidebarRowTarget, anchor: HTMLButtonElement) => void;
+    /** Shared project order, or workspace order when a project ID is supplied. Omitted by older hosts. */
+    readonly rowOrder?: {
+        readonly load: (projectId?: string) => Promise<void>;
+        readonly ids: (projectId?: string) => readonly string[];
+    };
+    /** Observe project/workspace catalog changes on this panel’s machine. Omitted by older hosts. */
+    readonly subscribeTreeChanges?: (listener: () => void) => () => void;
     /** Request another render if this panel is still selected. */
     readonly requestRender: () => void;
 }

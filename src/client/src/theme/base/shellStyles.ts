@@ -11,6 +11,7 @@ export const scrollBoundaryShadow = css`0 8px 18px -8px var(--pi-shadow-soft)`;
 
 export const appStyles = css`
   ${uiButtonStyles}
+  ${uiMenuStyles}
   @layer pi-web-base {
   /* Mobile browsers already subtract browser controls from 100dvh; reserve bottom safe area only in standalone PWA modes. */
   :host { --pi-app-safe-area-bottom: 0px; position: fixed; top: 0; right: 0; left: 0; display: block; height: 100dvh; box-sizing: border-box; overflow: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) var(--pi-app-bottom-inset) env(safe-area-inset-left); color: var(--pi-text); background: var(--pi-bg); font: 14px var(--pi-font, system-ui, sans-serif); }
@@ -23,8 +24,9 @@ export const appStyles = css`
   }
   .shell { --navigation-panel-size: 340px; --workspace-panel-size: minmax(360px, 42vw); --navigation-panel-width: var(--navigation-panel-size); --workspace-panel-width: var(--workspace-panel-size); display: grid; grid-template-columns: var(--navigation-panel-width) 1px minmax(320px, 1fr) 1px var(--workspace-panel-width); height: 100%; min-height: 0; }
   aside { grid-column: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
-  aside app-navigation-panel, .sidebar-panel-body { flex: 1 1 auto; min-height: 0; }
+  aside app-navigation-panel:not([headeronly]), .sidebar-panel-body { flex: 1 1 auto; min-height: 0; }
   .sidebar-panel-body { display: flex; flex-direction: column; min-width: 0; overflow: auto; }
+  .sidebar-row-actions-message { margin: 0; max-inline-size: 24rem; padding: 8px 12px; }
   .sidebar-panel-switcher { display: flex; flex: 0 0 auto; align-items: stretch; min-width: 0; border-block-start: 1px solid var(--pi-border-muted); background: var(--pi-bg); }
   .sidebar-panel-buttons { display: flex; flex: 1 1 auto; min-width: 0; overflow-x: auto; }
   .sidebar-panel-buttons .ui-button { flex: 0 0 44px; min-block-size: 44px; border: 0; border-radius: 0; background: transparent; color: var(--pi-muted); }

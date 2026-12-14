@@ -216,9 +216,10 @@ export class AppNavigationPanel extends LitElement {
     cancelKeyboardNavigation: () => { this.cancelKeyboardNavigation(); },
   };
 
-  override render() {
-    return html`
-      <header>
+  @property({ type: Boolean, reflect: true }) headerOnly = false;
+
+  private renderHeader() {
+    return html`<header>
         ${renderPanelToggleButton("navigation", false, this.onTogglePanel)}
         <machine-switcher
           .machines=${this.machines}
@@ -241,7 +242,13 @@ export class AppNavigationPanel extends LitElement {
             <shortcut-hint action="core:actions.show"></shortcut-hint>
           </button>
         </div>
-      </header>
+      </header>`;
+  }
+
+  override render() {
+    if (this.headerOnly) return this.renderHeader();
+    return html`
+      ${this.renderHeader()}
       <div class="navigation-sections">
       ${this.compact && shouldShowMachinesSection(this.machines) ? html`
         <machine-list
@@ -410,6 +417,7 @@ export class AppNavigationPanel extends LitElement {
   static override styles = [uiButtonStyles, css`
     :host { display: flex; flex-direction: column; min-height: 0; overflow: hidden; container: navigation-panel / inline-size; }
     :host([compact]) { flex: 1 1 auto; }
+    :host([headeronly]) { flex: none; }
     header { flex: 0 0 auto; display: flex; align-items: stretch; min-height: 44px; gap: 0; padding: 0; border-bottom: 1px solid var(--pi-border); }
     machine-switcher { flex: 1 1 auto; min-width: 0; }
     :host([compact]) header { display: none; }

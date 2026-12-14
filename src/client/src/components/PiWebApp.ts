@@ -1,4 +1,6 @@
 import { queuedMessageRecallConfirmation, type QueuedMessageActionTarget } from "../queuedMessageActions";
+import { AnchoredPopupController } from "./anchoredPopup";
+import { loadSidebarRowActionData, type SidebarRowActionData } from "./appShell/sidebarRowActions";
 import { appActionMessages } from "../appActionMessages";
 import { chatActionMessages, HistoryActionError } from "../chatActionMessages";
 import { configureLocalizationPolicy, localization, LocalizationController } from "../localization/browser";
@@ -71,7 +73,7 @@ import { pluginStyles, PluginStyleRuntime, stylesheetIntegrationCapability } fro
 import { addThemeStylesheets } from "../plugins/styleSources";
 import { loadExternalPlugins, type ExternalPluginLoadResult } from "../plugins/external";
 import { publicPluginSelection, publicPluginSession } from "../plugins/publicContext";
-import type { DisplayedMessageActionAvailabilityContext, MachineLifecycle, RestartRequest, RestartResult, RestartServices, MessageActionAvailabilityContext, MessageActionContext, MessageActionResult, PluginSessionSnapshot, PluginWorkspaceSelection, SidebarPanelContext } from "../../../plugin-api";
+import type { DisplayedMessageActionAvailabilityContext, MachineLifecycle, RestartRequest, RestartResult, RestartServices, MessageActionAvailabilityContext, MessageActionContext, MessageActionResult, PluginSessionSnapshot, PluginWorkspaceSelection, SidebarPanelContext, SidebarRowTarget } from "../../../plugin-api";
 import { messageActionMessage } from "../plugins/messageActions";
 import { createPluginProjects } from "../plugins/projects";
 import { REQUIRED_TERMINAL_PLUGIN_ID, type TerminalPluginMode } from "../../../shared/requiredTerminalPlugin";
@@ -231,6 +233,19 @@ export class PiWebApp extends LitElement {
   @state() private queuedMessageActionTarget: QueuedMessageActionTarget | undefined;
   @query("app-navigation-panel") private navigationPanel?: AppNavigationPanel;
   @state() private preferredSidebarPanel = readSidebarPanelPreference();
+  @state() private sidebarRowActions: { target: SidebarRowTarget; anchor: HTMLButtonElement; machineId: string; abort: AbortController; data?: SidebarRowActionData; failed?: boolean } | undefined;
+  private readonly sidebarRowActionsPopup = new AnchoredPopupController(this, () => {
+    const request = this.sidebarRowActions;
+    if (request === undefined) return undefined;
+    const panel = this.renderRoot.querySelector<HTMLElement>(".sidebar-row-actions");
+    if (panel === null) return undefined;
+    // Associate the cross-shadow trigger for native light dismissal. A show
+    // action avoids a second toggle after the click handler opens the popup.
+    request.anchor.popoverTargetAction = "show";
+    request.anchor.popoverTargetElement = panel;
+    return { anchor: request.anchor, panel, onClose: () => { this.closeSidebarRowActions(); }, options: { minWidth: 120 } };
+  });
+  private readonly sidebarTreeChangeListeners = new Set<(machineId: string) => void>();
   private readonly sidebarSessionChangeListeners = new Set<(machineId: string, sessionId?: string) => void>();
   @query("#navigation-panel") private navigationPanelFrame?: HTMLElement;
   @query("#workspace-panel") private workspacePanelFrame?: HTMLElement;
@@ -803,6 +818,7 @@ export class PiWebApp extends LitElement {
   }
 
   override disconnectedCallback(): void {
+    this.closeSidebarRowActions();
     this.clientConfigRequestSeq += 1;
     cancelInitialTheme();
     this.themeRequest?.abort();
@@ -859,6 +875,8 @@ export class PiWebApp extends LitElement {
     if (!patchChangesState(this.state, patch)) return;
     const previous = this.state;
     this.state = { ...this.state, ...patch };
+    if (selectedMachineId(previous) !== selectedMachineId(this.state)) this.closeSidebarRowActions();
+    if (patch.projects !== undefined) this.invalidateSidebarTree(selectedMachineId(this.state));
     const pending = this.pendingProjectNavigation;
     if (pending?.seq === this.navigationSelectionSeq && !pending.cancelled && pending.target === undefined
       && previous.isLoadingWorkspaces && !this.state.isLoadingWorkspaces && this.state.workspaceResolution !== undefined) {
@@ -2197,6 +2215,7 @@ export class PiWebApp extends LitElement {
     else if (event.type === "notices.updated") this.serverNotices.applyEvent(machineId, event);
     else if (event.type === "machine.status") this.machineStatus.apply(machineId, event.status);
     else if (event.type === "workspaces.changed") {
+      this.invalidateSidebarTree(machineId);
       if (selectedMachineId(this.state) === machineId && this.state.selectedProject?.id === event.projectId) {
         void this.workspaces.refreshSelectedProjectTopology();
         void this.sessions.refreshCurrentWorkspaceSessions(machineId, { recoverNetwork: true });
@@ -2211,6 +2230,13 @@ export class PiWebApp extends LitElement {
       } else if (event.type === "session.created") this.invalidateSidebarSessionCatalog(machineId);
       else if (event.type === "session.name") this.invalidateSidebarSessionCatalog(machineId, event.sessionId);
       this.sessions.applyGlobalEvent(event);
+    }
+  }
+
+  private invalidateSidebarTree(machineId: string): void {
+    for (const listener of this.sidebarTreeChangeListeners) {
+      try { listener(machineId); }
+      catch (error) { console.warn("PI WEB sidebar catalog listener failed", error); }
     }
   }
 
@@ -2490,6 +2516,7 @@ export class PiWebApp extends LitElement {
   private readonly navigationActions = {
     toggleMachines: () => { this.cancelAutomaticProjectNavigation(); this.navigationSections.toggle("machines"); },
     selectMachine: (machine: Machine) => this.selectNavigationItem("machines", "projects", () => this.selectMachineWithMemory(machine)),
+    editMachine: (machine: Machine) => { this.machineNameEditTarget = machine; this.setState({ machineDialogOpen: true, error: "" }); },
     removeMachine: (machine: Machine) => { void this.removeMachine(machine); },
     showActions: () => { this.setState({ actionPaletteOpen: true }); },
     toggleProjects: () => { this.cancelAutomaticProjectNavigation(); this.navigationSections.toggle("projects"); },
@@ -2509,11 +2536,7 @@ export class PiWebApp extends LitElement {
     markSessionUnread: (session: SessionInfo) => { void this.markSessionUnread(session); },
     markSessionsRead: (sessions: SessionInfo[]) => { this.markSessionsRead(sessions); },
     archiveSession: (session: SessionInfo) => this.sessions.archiveSession(session),
-    archiveSessionWithDescendants: (session: SessionInfo) => {
-      const count = unarchivedDescendantCounts(this.state.sessions).get(session.id) ?? 0;
-      if (count === 0 || !window.confirm(sessionNavigationMessages.t("confirmArchive", { label: sessionLabel(session), count }))) return;
-      return this.sessions.archiveSessionWithDescendants(session);
-    },
+    archiveSessionWithDescendants: (session: SessionInfo) => this.archiveNavigationSessionTree(session, this.state.sessions),
     archiveSessions: (sessions: SessionInfo[]) => this.sessions.archiveSessions(sessions),
     restoreSession: (session: SessionInfo) => this.selectNavigationItem("sessions", "chat", async () => {
       const restored = await this.sessions.restoreSession(session);
@@ -2541,6 +2564,12 @@ export class PiWebApp extends LitElement {
     },
   };
 
+  private archiveNavigationSessionTree(session: SessionInfo, sessions: readonly SessionInfo[]) {
+    const count = unarchivedDescendantCounts(sessions).get(session.id) ?? 0;
+    if (count === 0 || !window.confirm(sessionNavigationMessages.t("confirmArchive", { label: sessionLabel(session), count }))) return;
+    return this.sessions.archiveSessionWithDescendants(session);
+  }
+
   private navigationOrderScopes(): NavigationOrderScope[] {
     const machineId = selectedMachineId(this.state);
     const scopes: NavigationOrderScope[] = [{ kind: "projects", machineId }];
@@ -2555,8 +2584,7 @@ export class PiWebApp extends LitElement {
     for (const scope of this.navigationOrderScopes()) void this.navigationOrder.ensure(scope).catch(() => undefined);
   }
 
-  private moveNavigationItem(scope: NavigationOrderScope, id: string, direction: -1 | 1): void {
-    const items = scope.kind === "projects" ? this.state.projects : this.state.workspaces;
+  private moveNavigationItem(scope: NavigationOrderScope, id: string, direction: -1 | 1, items = scope.kind === "projects" ? this.state.projects : this.state.workspaces): void {
     const visibleIds = items.map((item) => item.id);
     void this.navigationOrder.mutate(scope, (ids) => {
       const displayed = orderItems(visibleIds.map((id) => ({ id })), ids).map((item) => item.id);
@@ -2584,7 +2612,12 @@ export class PiWebApp extends LitElement {
     const workspace = this.state.selectedWorkspace;
     if (!workspace || session.parentSessionPath !== undefined) return;
     const scope: NavigationOrderScope = { kind: "sessionPins", machineId: selectedMachineId(this.state), projectId: workspace.projectId, workspaceId: workspace.id };
-    const rootIds = new Set(this.state.sessions.filter((item) => item.parentSessionPath === undefined && item.archived !== true).map((item) => item.id));
+    this.changeSessionPinInScope(scope, this.state.sessions, session, action);
+  }
+
+  private changeSessionPinInScope(scope: NavigationOrderScope, sessions: readonly SessionInfo[], session: SessionInfo, action: "pin" | "unpin" | -1 | 1): void {
+    if (session.parentSessionPath !== undefined) return;
+    const rootIds = new Set(sessions.filter((item) => item.parentSessionPath === undefined && item.archived !== true).map((item) => item.id));
     void this.navigationOrder.mutate(scope, (ids) => {
       if (action === "unpin") return ids.filter((id) => id !== session.id);
       if (action === "pin") return rootIds.has(session.id) && !ids.includes(session.id) ? [...ids, session.id] : ids;
@@ -2603,6 +2636,7 @@ export class PiWebApp extends LitElement {
     if (this.preferredSidebarPanel === id) return;
     // Do not let a pending Standard row's automatic focus override the picker.
     this.invalidateNavigationSelection();
+    this.closeSidebarRowActions();
     this.preferredSidebarPanel = id;
     writeSidebarPanelPreference(id);
   }
@@ -2649,11 +2683,19 @@ export class PiWebApp extends LitElement {
     const pinScope = ({ projectId, workspaceId }: PluginWorkspaceSelection): NavigationOrderScope => ({
       kind: "sessionPins", machineId, projectId, workspaceId,
     });
+    const rowScope = (projectId?: string): NavigationOrderScope => projectId === undefined
+      ? { kind: "projects", machineId } : { kind: "workspaces", machineId, projectId };
     const context: Parameters<NonNullable<typeof active>["render"]>[0] = {
       machine,
       selection,
       navigate: (destination, options) => isCurrent() ? this.navigate(destination, options, machineId) : Promise.resolve(),
       startSession: (target) => this.startSessionFromSidebar(machineId, target, isCurrent),
+      openRowActions: (target, anchor) => { if (isCurrent() && anchor.isConnected) void this.openSidebarRowActions(target, anchor, machineId); },
+      subscribeTreeChanges: (listener) => {
+        const notify = (changedMachineId: string) => { if (changedMachineId === machineId && isCurrent()) listener(); };
+        this.sidebarTreeChangeListeners.add(notify);
+        return () => { this.sidebarTreeChangeListeners.delete(notify); };
+      },
       subscribeSessionCatalogChanges: (listener) => {
         const notify = (changedMachineId: string, sessionId?: string) => {
           if (changedMachineId === machineId && isCurrent()) listener(sessionId);
@@ -2663,6 +2705,10 @@ export class PiWebApp extends LitElement {
       },
       sessionAttention: (session) => isCurrent() ? this.sidebarSessionAttention(machineId, session) : { unread: false },
       ...(this.plugins.hasSessionLabels(machineId) ? { resolveSessionLabels: this.sidebarSessionLabels(machine, isCurrent) } : {}),
+      rowOrder: {
+        load: (projectId) => isCurrent() ? this.navigationOrder.ensure(rowScope(projectId)) : Promise.resolve(),
+        ids: (projectId) => isCurrent() ? this.navigationOrder.ids(rowScope(projectId)) : [],
+      },
       sessionPins: {
         load: (target) => isCurrent() ? this.navigationOrder.load(pinScope(target)) : Promise.resolve(),
         ids: (target) => isCurrent() ? this.navigationOrder.loadedIds(pinScope(target)) : undefined,
@@ -2686,7 +2732,15 @@ export class PiWebApp extends LitElement {
     }
     return html`
       ${failed ? html`<div class="error warning" role="status">${appShellText.t("sidebarPanelFailed")}</div>` : null}
-      ${keyed(rendered, rendered === standard ? body : html`<div class="sidebar-panel-body">${body}</div>`)}
+      ${keyed(rendered, rendered === standard ? body : html`
+        <app-navigation-panel .headerOnly=${true} .machines=${this.state.machines} .selectedMachine=${this.state.selectedMachine}
+          .machineStatuses=${this.state.machineStatuses} .machineStatusSnapshots=${this.state.machineStatusSnapshots}
+          .onEditMachine=${this.navigationActions.editMachine} .onRemoveMachine=${this.navigationActions.removeMachine}
+          .onSelectMachine=${(machine: Machine) => { void this.selectMachineWithMemory(machine); }}
+          .onShowActions=${this.navigationActions.showActions}
+          .refreshControl=${this.appShell.shouldShowAppRefreshInHeader() ? this.renderAppRefresh() : undefined}
+        ></app-navigation-panel>
+        <div class="sidebar-panel-body">${body}</div>`)}
       ${panels.length > 1 ? html`
         <div class="sidebar-panel-switcher">
           <div class="sidebar-panel-buttons" role="group" aria-label=${appShellText.t("sidebarPanel")}>
@@ -2703,6 +2757,100 @@ export class PiWebApp extends LitElement {
     `;
   }
 
+  private async openSidebarRowActions(target: SidebarRowTarget, anchor: HTMLButtonElement, machineId: string): Promise<void> {
+    const toggling = this.sidebarRowActions?.anchor === anchor;
+    this.closeSidebarRowActions();
+    if (toggling) return;
+    const abort = new AbortController();
+    anchor.setAttribute("aria-expanded", "true");
+    const request = { target, anchor, machineId, abort };
+    this.sidebarRowActions = request;
+    try {
+      const data = await loadSidebarRowActionData(target, machineId, abort.signal, this.state.selectedWorkspace, this.state.sessions);
+      if (!abort.signal.aborted) this.sidebarRowActions = { ...request, ...(data === undefined ? { failed: true } : { data }) };
+    } catch (error) {
+      if (abort.signal.aborted) return;
+      console.warn("Could not load sidebar row actions", error);
+      this.sidebarRowActions = { ...request, failed: true };
+    }
+  }
+
+  private closeSidebarRowActions(): void {
+    const request = this.sidebarRowActions;
+    if (request === undefined) return;
+    this.sidebarRowActions = undefined;
+    request.abort.abort();
+    request.anchor.setAttribute("aria-expanded", "false");
+    request.anchor.popoverTargetElement = null;
+    request.anchor.removeAttribute("popovertargetaction");
+    this.sidebarRowActionsPopup.close();
+  }
+
+  private renderSidebarRowActions() {
+    const request = this.sidebarRowActions;
+    if (request === undefined) return undefined;
+    const { target, machineId, data } = request;
+    const act = <Row,>(run: (row: Row) => unknown) => (row: Row) => {
+      if (request.abort.signal.aborted || selectedMachineId(this.state) !== machineId) return;
+      this.closeSidebarRowActions();
+      request.anchor.focus({ preventScroll: true });
+      void run(row);
+    };
+    let name: string | undefined;
+    let body: TemplateResult | undefined;
+    if (target.kind === "project" && data?.kind === "project") {
+      name = this.state.projects.find(({ id }) => id === target.projectId)?.name;
+      const scope: NavigationOrderScope = { kind: "projects", machineId };
+      body = html`<project-list .actionsFor=${target.projectId} .machineId=${machineId}
+        .projects=${orderItems(this.state.projects, this.navigationOrder.ids(scope))}
+        .onMove=${this.navigationActions.moveProject} .onProjectSettings=${act(this.navigationActions.projectSettings)}
+        .onClose=${act(this.navigationActions.closeProject)}></project-list>`;
+    } else if (target.kind === "workspace" && data?.kind === "workspace") {
+      const scope: NavigationOrderScope = { kind: "workspaces", machineId, projectId: target.projectId };
+      const workspaces = this.state.selectedProject?.id === target.projectId ? this.state.workspaces : data.workspaces;
+      name = workspaces.find(({ id }) => id === target.workspaceId)?.label;
+      body = html`<workspace-list .actionsFor=${target.workspaceId} .projectId=${target.projectId} .machineId=${machineId}
+        .workspaces=${orderItems(workspaces, this.navigationOrder.ids(scope))}
+        .workspaceLabelItems=${(workspace: Workspace) => this.workspaceLabelItems(workspace)}
+        .workspaceRemovalStatuses=${workspaceRemovalStatuses(this.state.workspaceDeletionRuns)}
+        .onMove=${(workspace: Workspace, direction: -1 | 1) => { this.moveNavigationItem(scope, workspace.id, direction, workspaces); }}
+        .onDelete=${act(this.navigationActions.deleteWorkspace)} .onViewRemovalOutput=${act(this.navigationActions.viewWorkspaceRemovalOutput)}></workspace-list>`;
+    } else if (target.kind === "session" && data?.kind === "session") {
+      const workspace = this.state.selectedWorkspace;
+      const current = workspace?.id === target.workspaceId && workspace.projectId === target.projectId;
+      const sessions = current ? this.state.sessions : data.sessions;
+      const session = sessions.find(({ id }) => id === target.sessionId);
+      name = session === undefined ? undefined : sessionLabel(session);
+      const scope: NavigationOrderScope = { kind: "sessionPins", machineId, projectId: target.projectId, workspaceId: target.workspaceId };
+      const unread = new Set(sessions.filter((row) => this.sessionUnread.isUnread(machineId, row)).map(({ id }) => id));
+      const change = (run: (row: SessionInfo) => unknown) => act(async (row: SessionInfo) => {
+        await run(row);
+        this.invalidateSidebarSessionCatalog(machineId, row.id);
+      });
+      body = html`<session-list .actionsFor=${target.sessionId} .machineId=${machineId}
+        .projectId=${target.projectId} .workspaceId=${target.workspaceId} .sessions=${sessions}
+        .pinnedRootIds=${[...this.navigationOrder.ids(scope)]} .statuses=${this.state.sessionStatuses}
+        .activities=${this.state.sessionActivities} .sessionFlags=${this.state.machineStatusSnapshots[machineId]?.sessions}
+        .unreadSessionIds=${unread}
+        .onPin=${(row: SessionInfo) => { this.changeSessionPinInScope(scope, sessions, row, "pin"); }}
+        .onUnpin=${(row: SessionInfo) => { this.changeSessionPinInScope(scope, sessions, row, "unpin"); }}
+        .onMovePin=${(row: SessionInfo, direction: -1 | 1) => { this.changeSessionPinInScope(scope, sessions, row, direction); }}
+        .onRename=${act(this.navigationActions.renameSession)} .onArchive=${change(this.navigationActions.archiveSession)}
+        .onArchiveWithDescendants=${change((row) => this.archiveNavigationSessionTree(row, sessions))}
+        .onRestore=${change((row) => this.sessions.restoreSession(row))}
+        .onDelete=${change(this.navigationActions.deleteCachedNewSession)} .onDeleteArchived=${change(this.navigationActions.deleteArchivedSession)}
+        .onDetachParent=${change(this.navigationActions.detachParentSession)} .onReload=${change(this.navigationActions.reloadSession)}
+        .onMarkRead=${act(this.navigationActions.markSessionRead)} .onMarkUnread=${act(this.navigationActions.markSessionUnread)}></session-list>`;
+    }
+    const missing = request.failed === true || (data !== undefined && name === undefined);
+    const title = name === undefined ? appShellText.t("actions") : appShellText.t("rowActions", { name });
+    return html`<div popover="auto" class="sidebar-row-actions ui-menu ui-popup-panel" data-ui-context=${`${target.kind}-actions`}
+      role="group" aria-label=${title} tabindex="-1" autofocus>
+      ${missing ? html`<p class="sidebar-row-actions-message" role="alert">${appShellText.t("rowActionsUnavailable")}</p>`
+        : body ?? html`<p class="sidebar-row-actions-message" role="status">${appShellText.t("loadingRowActions")}</p>`}
+    </div>`;
+  }
+
   private renderNavigationPanel() {
     const scopes = this.navigationOrderScopes();
     const projectScope = scopes.find((scope) => scope.kind === "projects");
@@ -2717,7 +2865,7 @@ export class PiWebApp extends LitElement {
         .machinesCollapsed=${this.navigationSections.isCollapsed("machines")}
         .onToggleMachines=${this.navigationActions.toggleMachines}
         .onSelectMachine=${this.navigationActions.selectMachine}
-        .onEditMachine=${(machine: Machine) => { this.machineNameEditTarget = machine; this.setState({ machineDialogOpen: true, error: "" }); }}
+        .onEditMachine=${this.navigationActions.editMachine}
         .onRemoveMachine=${this.navigationActions.removeMachine}
         .projects=${guard([this.state.projects, this.navigationOrderVersion, selectedMachineId(this.state)], () => orderItems(this.state.projects, projectScope ? this.navigationOrder.ids(projectScope) : []))}
         .selectedProject=${this.state.selectedProject}
@@ -5057,6 +5205,7 @@ export class PiWebApp extends LitElement {
           .onSelect=${this.selectNavigationTab}
           .onClose=${this.closeNavigation}
         ></navigation-dialog>` : null}
+        ${this.renderSidebarRowActions()}
         ${state.actionPaletteOpen ? html`<action-palette .actions=${this.getActions()} .onRun=${(action: AppAction) => { this.setState({ actionPaletteOpen: false }); this.runAction(action); }} .onCancel=${() => { this.setState({ actionPaletteOpen: false }); }}></action-palette>` : null}
         ${this.renderSessionTreeNavigator(state)}
         ${state.projectDialogOpen ? html`<project-dialog .machineId=${selectedMachineId(state)} .onSubmit=${(path: string, create: boolean, trust: ProjectTrustChoice | undefined) => this.projects.addProject(path, create, trust)} .onCancel=${() => { this.setState({ projectDialogOpen: false }); }}></project-dialog>` : null}
