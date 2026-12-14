@@ -2477,7 +2477,8 @@ export class PiWebApp extends LitElement {
     archiveSession: (session: SessionInfo) => this.sessions.archiveSession(session),
     archiveSessionWithDescendants: (session: SessionInfo) => {
       const count = unarchivedDescendantCounts(this.state.sessions).get(session.id) ?? 0;
-      if (count === 0 || !window.confirm(sessionNavigationMessages.t("confirmArchive", { label: sessionLabel(session), count }))) return;
+      if (count === 0) return this.sessions.archiveSession(session);
+      if (!window.confirm(sessionNavigationMessages.t("confirmArchive", { label: sessionLabel(session), count }))) return;
       return this.sessions.archiveSessionWithDescendants(session);
     },
     archiveSessions: (sessions: SessionInfo[]) => this.sessions.archiveSessions(sessions),

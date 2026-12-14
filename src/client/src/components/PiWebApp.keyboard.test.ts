@@ -64,7 +64,24 @@ describe("PiWebApp global shortcut modality boundary", () => {
     await vi.waitFor(() => { expect(restore).toHaveBeenCalledExactlyOnceWith(archived); });
   });
 
-  it("requires a persisted session with unarchived descendants and confirmation for the assigned archive shortcut", async () => {
+  it.each([false, true])("archives only the selected session without confirmation when it has no unarchived descendants (archived child: %s)", async (hasArchivedChild) => {
+    const app = new PiWebApp();
+    await waitForBuiltInPlugins(app);
+    Reflect.set(app, "shortcutConfig", { "core:session.archive-with-descendants": "mod+shift+a" });
+    const target = appendKeyTarget();
+    const parent: SessionInfo = { ...session("parent"), persisted: true };
+    const archivedChild: SessionInfo = { ...session("child"), parentSessionPath: parent.path, archived: true };
+    const archive = vi.spyOn(SessionController.prototype, "archiveSession").mockResolvedValue();
+    const confirmArchive = vi.fn(() => false);
+    vi.stubGlobal("confirm", confirmArchive);
+
+    setAppState(app, { selectedSession: parent, sessions: hasArchivedChild ? [parent, archivedChild] : [parent] });
+    expect(dispatchShortcutThroughApp(app, target, { key: "A", ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(true);
+    expect(archive).toHaveBeenCalledExactlyOnceWith(parent);
+    expect(confirmArchive).not.toHaveBeenCalled();
+  });
+
+  it("requires a persisted session and confirmation to archive unarchived descendants with the assigned shortcut", async () => {
     const app = new PiWebApp();
     await waitForBuiltInPlugins(app);
     Reflect.set(app, "shortcutConfig", { "core:session.archive-with-descendants": "mod+shift+a" });
@@ -78,8 +95,6 @@ describe("PiWebApp global shortcut modality boundary", () => {
     const confirmArchive = vi.fn(() => false);
     vi.stubGlobal("confirm", confirmArchive);
 
-    setAppState(app, { selectedSession: parent, sessions: [parent, archivedChild] });
-    expect(press().defaultPrevented).toBe(false);
     setAppState(app, { selectedSession: { ...parent, persisted: false }, sessions });
     expect(press().defaultPrevented).toBe(false);
     expect(confirmArchive).not.toHaveBeenCalled();
