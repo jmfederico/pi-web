@@ -381,6 +381,10 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
   send({ type: "machine.status", status: { ...baseStatus, revision: 1, sessions: { [second.id]: { "core:intervention-required": true } } } });
   const needsInput = renamed.getByRole("img", { name: "Needs input", exact: true });
   await expect(needsInput).toBeVisible();
+  const attentionSvg = needsInput.locator("svg");
+  await expect(attentionSvg).toHaveCSS("color", "rgb(176, 95, 0)");
+  await expect(attentionSvg).not.toHaveCSS("fill", "none");
+  const attentionFill = await attentionSvg.evaluate((icon) => getComputedStyle(icon).fill);
   const strokeWidth = (icon: Element) => Number.parseFloat(getComputedStyle(icon).strokeWidth);
   const readStrokeWidth = await needsInput.locator("svg").evaluate(strokeWidth);
   const unreadEvent = { type: "sessions.unread", catalogId: "fixture", sessionId: second.id, cwd: second.cwd };
@@ -389,7 +393,9 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
   await expect(combined).toBeVisible();
   expect(await combined.evaluate(animationEndTimes)).toEqual([]);
   await expect(combined).toHaveCSS("outline-style", "none");
-  expect(await combined.locator("svg").evaluate(strokeWidth)).toBeGreaterThan(readStrokeWidth);
+  const combinedSvg = combined.locator("svg");
+  await expect(combinedSvg).toHaveCSS("fill", attentionFill);
+  expect(await combinedSvg.evaluate(strokeWidth)).toBeGreaterThan(readStrokeWidth);
   await expect(combined).toBeInViewport({ ratio: 1 });
   await expect(tree.getByRole("img", { name: /Unread session activity/ })).toHaveCount(1);
   send({ type: "machine.status", status: { ...baseStatus, revision: 2, sessions: {} } });

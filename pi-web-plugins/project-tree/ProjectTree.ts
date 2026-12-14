@@ -405,12 +405,14 @@ export class ProjectTree extends LitElement {
     .row-line[data-current] .session, .row-line[data-unread] .session { font-weight: 650; }
     .row-line[data-unread] .session { color: var(--pi-text-bright); }
     .session-icon { color: var(--pi-muted); flex: none; order: -1; }
-    .row-line[data-current] .session-icon, .session-icon[data-unread] { color: var(--pi-accent); }
+    :where(.row-line[data-current]) .session-icon, .session-icon[data-unread] { color: var(--pi-accent); }
     .session-icon[data-activity="working"] { color: var(--pi-success); }
     .session-icon[data-activity="sending"] { color: var(--pi-accent); }
     .session-icon[data-activity="needs-input"] { color: var(--pi-warning); }
     .session-icon[data-unread] svg { stroke-width: 2.5; }
-    .session-icon[data-unread][data-activity="idle"] > svg { fill: color-mix(in srgb, currentColor 28%, transparent); }
+    .session-icon:is([data-unread][data-activity="idle"], [data-activity="needs-input"]) > svg {
+      fill: color-mix(in srgb, currentColor 28%, transparent);
+    }
     @media (prefers-reduced-motion: no-preference) {
       .session-icon:is([data-activity="working"], [data-activity="sending"]) > svg {
         animation: tree-session-work-pulse 1.15s ease-in-out infinite;
