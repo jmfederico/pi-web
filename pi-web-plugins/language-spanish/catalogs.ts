@@ -550,6 +550,7 @@ const catalogs: Record<string, Record<string, string>> = {
     "languageHelp": "Se usa inglés si falta una traducción. Instala plugins de idiomas para obtener más traducciones.",
     "languageOption": "{name} ({code})",
     "region": "Formato regional",
+    "savedInBrowser": "Guardado en este navegador",
     "regionHelp": "Déjalo en blanco para usar el valor predeterminado o introduce una etiqueta como es-ES o es-MX para fechas y números.",
     "useDefault": "Usar valor predeterminado",
     "gatewayDefault": "Predeterminado de la pasarela: <isolate>{value}</isolate>",

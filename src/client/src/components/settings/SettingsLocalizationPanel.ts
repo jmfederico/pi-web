@@ -55,8 +55,15 @@ export class SettingsLocalizationPanel extends LitElement {
 
   private fieldSource(field: Field): ReturnType<typeof settingSource> {
     const policy = localization.preferenceSettingPolicy(field);
-    return settingSource(enforcedSetting(this.configResponse, `/defaultLocalization/${field}`) ?? policy.enforcedBy,
-      this.configResponse?.configSources?.[`/defaultLocalization/${field}`] ?? policy.source);
+    const path = `/defaultLocalization/${field}`;
+    const enforcedBy = enforcedSetting(this.configResponse, path) ?? policy.enforcedBy;
+    if (!this.locked(field)) {
+      if (this.draft[field] !== this.baseline[field]) return nothing;
+      if (localization.preferenceOverrides[field] !== undefined) {
+        return html`<small class="ui-settings-field-note">${messages.t("savedInBrowser")}</small>`;
+      }
+    }
+    return settingSource(enforcedBy, this.configResponse?.configSources?.[path] ?? policy.source);
   }
 
   private displayedPreferences(): Partial<LocalizationPreferences> {

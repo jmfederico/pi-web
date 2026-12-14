@@ -21,6 +21,7 @@ export default {
   apply: message("Apply to this browser", "Apply localization form without changing server configuration"),
   applying: message("Applying…", "Localization catalogs are loading"),
   reset: message("Use defaults", "Remove all browser-local localization overrides and inherit server or browser defaults"),
+  savedInBrowser: message("Saved in this browser", "Source of the saved browser override for a localization field"),
   saved: message("Language and region applied.", "Localization preferences applied successfully"),
   preview: message("Current format", "Heading for applied regional formatting examples"),
   datePreviewLabel: message("Date and time", "Label for the applied date and time formatting example"),

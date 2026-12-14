@@ -1027,6 +1027,7 @@ const catalogs: Record<string, Record<string, string>> = {
     "languageHelp": "Engelska används som reservspråk. Installera språkpaketstillägg för fler översättningar.",
     "languageOption": "{name} ({code})",
     "region": "Regionalt format",
+    "savedInBrowser": "Sparat i den här webbläsaren",
     "regionHelp": "Lämna tomt för standardformatet eller ange en språktagg som sv-SE eller de-DE för datum och tal.",
     "useDefault": "Använd standard",
     "gatewayDefault": "Gatewayens standard: <isolate>{value}</isolate>",

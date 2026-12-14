@@ -5,7 +5,7 @@ import { SettingsLocalizationPanel, localizationSettingsMessages as messages } f
 import { configApi, piPackagesApi, pluginsApi } from "../../api";
 import * as themeCatalog from "../../themeCatalog";
 import { SettingsDialog } from "../SettingsDialog";
-import { pluginsResponse, remoteMachine } from "../SettingsDialog.testSupport";
+import { configResponse, pluginsResponse, remoteMachine } from "../SettingsDialog.testSupport";
 
 const releases: (() => void)[] = [];
 beforeEach(async () => {
@@ -87,6 +87,27 @@ it("discovers language packs lazily and applies independent preferences, live me
   expect(JSON.parse(localStorage.getItem("pi-web-localization") ?? "{}")).toEqual(localization.preferences);
   expect(load).toHaveBeenCalledOnce();
   expect(panel.renderRoot.querySelector('[role="status"]')?.textContent).toBe(messages.t("saved"));
+});
+
+it("distinguishes a browser region override from the gateway default’s source", async () => {
+  await localization.setPreferenceDefaults({ language: "en", formatLocale: "de-DE" });
+  const panel = await mount();
+  panel.configResponse = {
+    ...configResponse({ defaultLocalization: { formatLocale: "de-DE" } }),
+    configSources: { "/defaultLocalization/formatLocale": "config" },
+  };
+  await panel.updateComplete;
+  const region = control(panel, "formatLocale");
+  const field = required(region.closest(".ui-form-field"));
+  expect(region.value).toBe("en-US");
+  expect(field.textContent).toContain(messages.t("savedInBrowser"));
+  expect(field.textContent).not.toContain("Saved in the config file");
+
+  await localization.setPreferenceOverrides({});
+  await panel.updateComplete;
+  expect(region.value).toBe("");
+  expect(field.textContent).not.toContain(messages.t("savedInBrowser"));
+  expect(field.textContent).toContain("Saved in the config file");
 });
 
 it("shows only installed languages for an unavailable browser preference and applies the displayed fallback", async () => {
