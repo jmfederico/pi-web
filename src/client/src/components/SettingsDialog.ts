@@ -95,7 +95,6 @@ export class SettingsDialog extends LitElement {
   @state() private restartRequest: { machineId: string; services: RestartServices } | undefined;
   private get restarting(): boolean { return this.restartRequest !== undefined; }
   @state() private restartFailure: { machineId: string; services: RestartServices; error: string } | undefined;
-  @property({ attribute: false }) onMachineConfigSaved?: (machineId: string) => void;
   @property({ attribute: false }) onGatewayConfigLoaded?: (response: PiWebConfigResponse) => void;
   /** A completed write from a closed dialog requires an authoritative refresh. */
   @property({ attribute: false }) onGatewayConfigInvalidated?: () => void;
@@ -821,12 +820,9 @@ export class SettingsDialog extends LitElement {
     this.savedMessage = "";
     try {
       const response = await configApi.updateConfig({ ...explicitConfigUpdate(this.accessConfigResponse, config), ...resetConfigUpdate(this.accessConfigResponse, unset) }, target.id);
-      // The save belongs to its captured target even if the dialog has moved on.
-      // Notify the owner, but never install that response into another target's draft.
-      this.onMachineConfigSaved?.(target.id);
       if (target.kind === "local") {
         // The gateway snapshot is not owned by the current settings target.
-        // Retire older loads so a later gateway save cannot restore the old name.
+        // Retire older loads so they cannot restore stale file settings.
         this.loadRequestSeq += 1;
         this.loading = false;
         if (this.configResponse !== undefined) {

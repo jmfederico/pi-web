@@ -38,14 +38,11 @@ describe("selected-machine access config helpers", () => {
     expect(merged.effectiveConfig.basePaths).toEqual([]);
   });
 
-  it("replaces and clears the installation name so later gateway saves cannot restore it", () => {
-    const gateway = configResponse({ host: "gateway.local", installationName: "Old name" });
-    const renamed = mergeSelectedMachineAccessConfig(gateway, configResponse({ installationName: "New name" }));
-    expect(renamed.config.installationName).toBe("New name");
-    const cleared = mergeSelectedMachineAccessConfig(renamed, configResponse({}));
-    expect(cleared.config).not.toHaveProperty("installationName");
-    expect(cleared.effectiveConfig).not.toHaveProperty("installationName");
-    expect(cleared.config.host).toBe("gateway.local");
+  it("leaves the installation name outside file settings ownership", () => {
+    const gateway = configResponse({ installationName: "Gateway" });
+    const merged = mergeSelectedMachineAccessConfig(gateway, configResponse({ installationName: "Another name", basePaths: ["/new"] }));
+    expect(merged.config).toEqual({ installationName: "Gateway", basePaths: ["/new"] });
+    expect(merged.effectiveConfig).toEqual(merged.config);
   });
 
   it("merges local selected-machine file/upload config into gateway config without dropping gateway-only values", () => {

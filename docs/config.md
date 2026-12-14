@@ -34,7 +34,7 @@ Pi package settings are separate from PI WEB config. They live in Pi's package-m
 
 ## Machine name
 
-Set `installationName` in the machine's config, enforce it with `PI_WEB_INSTALLATION_NAME`, or edit **Settings → Files and folders → Machine name** for the selected machine:
+Set `installationName` in the machine's config, enforce it with `PI_WEB_INSTALLATION_NAME`, or choose **Details** in the machine’s actions menu and edit **Machine name**. If only one machine is configured, select its name to open Details directly:
 
 ```json
 { "installationName": "Build lab" }
@@ -321,7 +321,7 @@ Use an executable `.pi-web/hooks/worktree-pre-remove` script to stop containers 
 
 ## Configuration matrix
 
-Rows with JSON key `—` are runtime-only environment variables, not config-file keys. `Global` means machine-global. Machine name, file access/defaults, session-daemon settings, and plugins target the selected machine where exposed in Settings; UI preferences and gateway networking stay on the gateway. Environment overrides remain highest priority even where the table lists project or browser participation.
+Rows with JSON key `—` are runtime-only environment variables, not config-file keys. `Global` means machine-global. Machine name targets the machine whose Details are open. File access/defaults, session-daemon settings, and plugins target the machine selected in Settings; UI preferences and gateway networking stay on the gateway. Environment overrides remain highest priority even where the table lists project or browser participation.
 
 | Config | JSON key | Env var | Scope | Project-local behavior | Applies / restart |
 | --- | --- | --- | --- | --- | --- |

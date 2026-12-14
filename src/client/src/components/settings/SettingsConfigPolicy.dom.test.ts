@@ -20,7 +20,7 @@ describe("Settings source, enforcement and reset controls", () => {
     const panel = new SettingsGeneralPanel();
     panel.page = "files";
     panel.configResponse = configResponse({ host: "gateway" });
-    panel.machineConfigResponse = { ...configResponse({ installationName: "Saved", uploads: { defaultFolder: "hidden" } }), effectiveConfig: { installationName: "Saved", uploads: { defaultFolder: "enforced" }, attachments: { defaultFolder: "deployed" } }, enforcedSettings: { "/uploads/defaultFolder": "PI_WEB_UPLOADS" }, configSources: { "/attachments/defaultFolder": "defaults" } };
+    panel.machineConfigResponse = { ...configResponse({ installationName: "Outside file settings", defaultWorktreeFolder: "/saved", uploads: { defaultFolder: "hidden" } }), effectiveConfig: { installationName: "Outside file settings", defaultWorktreeFolder: "/saved", uploads: { defaultFolder: "enforced" }, attachments: { defaultFolder: "deployed" } }, enforcedSettings: { "/uploads/defaultFolder": "PI_WEB_UPLOADS" }, configSources: { "/attachments/defaultFolder": "defaults" } };
     panel.targetId = "remote";
     panel.onSaveMachineConfig = vi.fn();
     panel.onResetMachine = vi.fn();
@@ -32,14 +32,14 @@ describe("Settings source, enforcement and reset controls", () => {
     expect(upload?.disabled).toBe(true);
     expect(panel.shadowRoot?.textContent).toContain("PI_WEB_UPLOADS");
     expect(resetButton(panel, "/uploads/defaultFolder").disabled).toBe(true);
-    const name = panel.shadowRoot?.querySelector<HTMLInputElement>('[name="installationName"]');
-    if (!name) throw new Error("Missing name input");
-    name.value = "Changed";
-    name.dispatchEvent(new Event("input"));
-    name.form?.dispatchEvent(new Event("submit", { cancelable: true }));
-    expect(panel.onSaveMachineConfig).toHaveBeenCalledExactlyOnceWith({ installationName: "Changed" });
-    resetButton(panel, "/installationName").click();
-    expect(panel.onResetMachine).toHaveBeenCalledExactlyOnceWith(["/installationName"]);
+    const folder = panel.shadowRoot?.querySelector<HTMLInputElement>('[name="defaultWorktreeFolder"]');
+    if (!folder) throw new Error("Missing worktree folder input");
+    folder.value = "/changed";
+    folder.dispatchEvent(new Event("input"));
+    folder.form?.dispatchEvent(new Event("submit", { cancelable: true }));
+    expect(panel.onSaveMachineConfig).toHaveBeenCalledExactlyOnceWith({ defaultWorktreeFolder: "/changed" });
+    resetButton(panel, "/defaultWorktreeFolder").click();
+    expect(panel.onResetMachine).toHaveBeenCalledExactlyOnceWith(["/defaultWorktreeFolder"]);
     expect(panel.onReset).not.toHaveBeenCalled();
   });
 

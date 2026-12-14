@@ -436,10 +436,10 @@ it.each(["closed Settings read", "app refresh read", "closed Settings machine sa
   } else if (source === "closed Settings machine save") {
     vi.mocked(configApi.updateConfig).mockImplementationOnce(async () => {
       await gate;
-      return configResponse({ installationName: "Updated machine" });
+      return configResponse({ defaultWorktreeFolder: "/updated" });
     });
     if (!originalPanel.onSaveMachineConfig) throw new Error("Expected machine save callback");
-    olderOperation = Promise.resolve(originalPanel.onSaveMachineConfig({ installationName: "Updated machine" }));
+    olderOperation = Promise.resolve(originalPanel.onSaveMachineConfig({ defaultWorktreeFolder: "/updated" }));
   } else {
     const oldResponse = gatewayResponse();
     vi.mocked(configApi.config).mockImplementationOnce(async () => {

@@ -122,7 +122,7 @@ function general(dialog: SettingsDialog): SettingsGeneralPanel {
 }
 
 function uploadInput(panel: SettingsGeneralPanel): HTMLInputElement {
-  return query(root(panel), 'input:not([name="installationName"])');
+  return query(root(panel), 'input[placeholder=".pi-web/uploads"]');
 }
 
 function hostInput(panel: SettingsGeneralPanel): HTMLInputElement {

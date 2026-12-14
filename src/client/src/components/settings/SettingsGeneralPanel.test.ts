@@ -187,26 +187,6 @@ describe("General settings", () => {
     expect(save).toHaveBeenCalledExactlyOnceWith({ uploads: { defaultFolder: "manual/uploads" } });
   });
 
-  it("edits and clears the selected machine name through the machine config save", async () => {
-    const panel = await mountPanel("files");
-    panel.machineConfigResponse = configResponse({ installationName: "Studio" });
-    await settle(panel);
-    const selector = 'input[name="installationName"]';
-    expect(input(panel, selector).value).toBe("Studio");
-    expect(input(panel, selector).closest("label")?.textContent).toContain("Machine name");
-    expect(panel.shadowRoot?.textContent).toContain("Shown in the machine selector and installed app. Leave blank to use PI-WEB.");
-    const save = vi.fn();
-    panel.onSaveMachineConfig = save;
-    edit(panel, selector, " Lab ");
-    submit(panel);
-    await settle(panel);
-    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ installationName: "Lab" }));
-    edit(panel, selector, " ");
-    submit(panel);
-    await settle(panel);
-    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ installationName: "" }));
-  });
-
   it("labels hostname controls and associates their guidance", async () => {
     const panel = await mountPanel("network");
     await choosePolicy(panel, "restricted");

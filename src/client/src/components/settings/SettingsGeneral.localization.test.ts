@@ -60,7 +60,7 @@ async function language(panel: SettingsGeneralPanel, language: string): Promise<
 
 it.each([
   { page: "network", selector: 'input[placeholder="127.0.0.1"]', draft: "draft.local" },
-  { page: "files", selector: 'input[name="installationName"]', draft: "Draft <img>" },
+  { page: "files", selector: 'input[placeholder=".pi-web/uploads"]', draft: "Draft <img>" },
   { page: "chat", selector: "#quiet-mode", draft: undefined },
 ] as const)("updates $page without resetting controls, focus or invoking actions", async ({ page, selector, draft }) => {
   releases.push(localization.registerCatalog({ id: "general-test", namespace: "core.settingsGeneral", locale: "de", load: () => Promise.resolve({ network: "Netzwerk", files: "Dateien", chat: "Chat-Anzeige", host: "Adresse", refresh: "Aktualisieren" }) }));
@@ -97,7 +97,7 @@ it.each([
     expect(field.value).toBe(draft);
     submit(panel);
     await settle(panel);
-    expect(panel.onSaveMachineConfig).toHaveBeenCalledExactlyOnceWith({ installationName: draft, pathAccess: { allowedPaths: ["~/Draft"] } });
+    expect(panel.onSaveMachineConfig).toHaveBeenCalledExactlyOnceWith({ uploads: { defaultFolder: draft }, pathAccess: { allowedPaths: ["~/Draft"] } });
   }
 });
 
@@ -171,18 +171,19 @@ it("retains pending saves and reconnects without discarding edits or repeating e
   const panel = await mount("files");
   let resolve: () => void = () => { throw new Error("Save not started"); };
   panel.onSaveMachineConfig = vi.fn(() => new Promise<void>((done) => { resolve = done; }));
-  const name = edit(panel, 'input[name="installationName"]', "Submitted");
+  const selector = 'input[placeholder=".pi-web/uploads"]';
+  const folder = edit(panel, selector, "Submitted");
   submit(panel);
   panel.saving = true;
   await language(panel, "ar-XB");
   expect(panel.renderRoot.textContent).toContain(messages.t("saving"));
-  expect(name.value).toBe("Submitted");
+  expect(folder.value).toBe("Submitted");
   panel.remove();
   await language(panel, "en-XA");
   document.body.append(panel);
   await settle(panel);
-  expect(panel.renderRoot.querySelector('input[name="installationName"]')).toBe(name);
-  expect(name.value).toBe("Submitted");
+  expect(panel.renderRoot.querySelector(selector)).toBe(folder);
+  expect(folder.value).toBe("Submitted");
   expect(panel.onSaveMachineConfig).toHaveBeenCalledOnce();
   resolve();
   await settle(panel);

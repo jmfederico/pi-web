@@ -101,7 +101,7 @@ export class SettingsGeneralPanel extends LitElement {
       const submission = this.machineSubmission;
       const acknowledged = submission !== undefined && draftsEqual(incoming, submission.expected);
       this.machineDraft = reconcileConfigDraft(this.machineDraft, acknowledged ? submission.draft : this.machineBaseline, incoming);
-      for (const [field, setting] of [["installationName", "installationName"], ["allowedPathsText", "pathAccess/allowedPaths"], ["uploadDefaultFolder", "uploads/defaultFolder"], ["attachmentDefaultFolder", "attachments/defaultFolder"], ["defaultWorktreeFolder", "defaultWorktreeFolder"]] as const) {
+      for (const [field, setting] of [["allowedPathsText", "pathAccess/allowedPaths"], ["uploadDefaultFolder", "uploads/defaultFolder"], ["attachmentDefaultFolder", "attachments/defaultFolder"], ["defaultWorktreeFolder", "defaultWorktreeFolder"]] as const) {
         if (enforcedSetting(this.machineConfigResponse, `/${setting}`) !== undefined) Object.assign(this.machineDraft, { [field]: incoming[field] });
       }
       this.machineBaseline = incoming;
@@ -227,12 +227,6 @@ export class SettingsGeneralPanel extends LitElement {
         ${this.renderMachineMessages()}
         ${config === undefined ? html`<div class="loading-card">${this.machineLoading ? messages.t("loadingMachine") : messages.t("machineUnavailable")}</div>` : html`
           <form class="config-form ui-settings-fields" @submit=${(event: Event) => { void this.saveMachineAccessConfig(event); }}>
-            ${this.renderConfigField(html`<label class="field ui-form-field">
-              <span>${messages.t("name")}</span>
-              <input class="ui-input" ?disabled=${enforcedSetting(config, "/installationName") !== undefined} dir="auto" name="installationName" maxlength="120" .value=${this.machineDraft.installationName} placeholder="PI-WEB" autocomplete="off" @input=${(event: Event) => { this.updateMachineDraft({ installationName: inputValue(event) }); }}>
-              <small>${messages.t("nameHelp")}</small>
-            </label>`, "/installationName")}
-
             ${this.renderConfigField(html`<label class="field ui-form-field">
               <span class="field-heading">
                 <span>${messages.t("roots")}</span>
@@ -446,7 +440,7 @@ export class SettingsGeneralPanel extends LitElement {
     code { border: 1px solid var(--pi-border-muted); border-radius: 5px; background: var(--pi-bg); padding: 1px 4px; color: var(--pi-text); font: 12px var(--pi-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); overflow-wrap: anywhere; }
     .field small { color: var(--pi-muted); }
     .field-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-    input:not([name="installationName"]), textarea { direction: ltr; text-align: start; }
+    input, textarea { direction: ltr; text-align: start; }
     .override-badge { overflow-wrap: anywhere; }
     textarea { resize: vertical; min-height: 94px; --ui-input-font-family: var(--pi-control-monospace-font-family, var(--pi-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace)); }
     textarea:disabled { opacity: .55; }

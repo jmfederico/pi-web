@@ -341,8 +341,9 @@ test("section navigation keeps machine, UI server, browser, and session scopes s
 
   await selectSection(settings, "files", isMobile);
   await machinePicker.selectOption("remote");
-  const machineName = settings.getByRole("textbox", { name: /^Machine name\b/ });
-  await expect(machineName).toHaveValue("Remote installation");
+  const uploadFolder = settings.getByRole("textbox", { name: /^Default upload folder\b/ });
+  await expect(uploadFolder).toHaveValue("remote/uploads");
+  await expect(settings.getByRole("textbox", { name: "Machine name", exact: true })).toHaveCount(0);
   for (const section of ["sessiond", "packages", "plugins"] as const) {
     await selectSection(settings, section, isMobile);
     await expect(machinePicker).toHaveValue("remote");
@@ -361,8 +362,8 @@ test("section navigation keeps machine, UI server, browser, and session scopes s
   await expect.poll(() => content.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
   await selectSection(settings, "files", isMobile);
   await expect.poll(() => content.evaluate((element) => element.scrollTop)).toBe(0);
-  await expect(machineName).toBeInViewport({ ratio: 1 });
-  await expect(machineName).toHaveValue("Remote installation");
+  await expect(uploadFolder).toBeInViewport({ ratio: 1 });
+  await expect(uploadFolder).toHaveValue("remote/uploads");
   await expect(machinePicker).toHaveValue("remote");
   await selectSection(settings, "network", isMobile);
   await expect(hosts).toHaveValue("draft.example.test");
@@ -376,6 +377,63 @@ test("section navigation keeps machine, UI server, browser, and session scopes s
   await expect(settings.locator("settings-localization-panel")).toBeVisible();
   await expect(theme).toHaveCount(0);
   expect(await page.evaluate(() => window.settingsNavigationFixture.configUpdates())).toEqual([]);
+});
+
+test("renames the remote installation from its machine menu without changing the alias or selection", async ({ page, isMobile }) => {
+  await isolateRequests(page);
+  await page.goto("/settings-navigation.html?machineDetails=remote");
+  await expect(page.locator("body")).toHaveAttribute("data-ready", "true");
+  const switcher = page.getByRole("button", { name: /Machine: Fixture Gateway.*Switch machine/ });
+  const menu = page.locator(isMobile ? "machine-list" : "machine-switcher");
+  const actions = menu.getByRole("button", { name: "Actions for Fixture Remote", exact: true });
+  const openDetails = async () => {
+    if (!isMobile) await switcher.click();
+    else if (!await actions.isVisible()) await page.getByRole("button", { name: /Machine: Fixture Gateway.*Open machine selection/ }).click();
+    await actions.click();
+    await expect(menu.getByRole("button", { name: "Edit display name", exact: true })).toBeVisible();
+    await menu.getByRole("button", { name: "Details", exact: true }).click();
+  };
+  await openDetails();
+  const details = page.locator("machine-details-dialog");
+  await expect(page.getByRole("dialog", { name: "Machine details: Fixture Remote" })).toBeVisible();
+  await expect(details.getByText("Fixture Remote", { exact: true })).toBeVisible();
+  const name = details.getByRole("textbox", { name: "Machine name", exact: true });
+  await expect(name).toHaveValue("Remote installation");
+  await expect(name).toBeInViewport({ ratio: 1 });
+  await name.fill(" Build lab ");
+  await details.getByRole("button", { name: "Save name", exact: true }).click();
+  await expect(details).toHaveCount(0);
+  await expect(isMobile ? actions : switcher).toBeFocused();
+  expect(await page.evaluate(() => window.settingsNavigationFixture.configUpdates())).toEqual([{ set: { installationName: "Build lab" } }]);
+  expect(await page.evaluate(() => window.settingsNavigationFixture.machineIdentityReads())).toEqual(["remote"]);
+  await openDetails();
+  await expect(name).toHaveValue("Build lab");
+  await details.getByRole("button", { name: "Reset saved override for /installationName" }).click();
+  await expect(details).toHaveCount(0);
+  expect(await page.evaluate(() => window.settingsNavigationFixture.configUpdates().at(-1))).toEqual({ unset: ["/installationName"] });
+  await openDetails();
+  await expect(name).toHaveValue("");
+});
+
+test("opens details directly for one machine and prevents edits to an enforced name", async ({ page }) => {
+  await isolateRequests(page);
+  await page.goto("/settings-navigation.html?machineDetails=locked");
+  const opener = page.getByRole("button", { name: "Machine details: Fixture Gateway" });
+  await opener.click();
+  const details = page.locator("machine-details-dialog");
+  const name = details.getByRole("textbox", { name: "Machine name", exact: true });
+  await expect(name).toHaveValue("Enforced name");
+  await expect(name).toBeDisabled();
+  await expect(details.getByText(/PI_WEB_INSTALLATION_NAME/)).toBeVisible();
+  await expect(details.getByRole("button", { name: "Reset saved override for /installationName" })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(opener).toBeFocused();
+  expect(await page.evaluate(() => window.settingsNavigationFixture.configUpdates())).toEqual([]);
+
+  await page.getByRole("button", { name: "Show Actions", exact: true }).click();
+  await page.locator("action-palette input").fill("Machine Details");
+  await page.keyboard.press("Enter");
+  await expect(name).toHaveValue("Enforced name");
 });
 
 test("keeps shortcut config provenance aligned with the configuration details", async ({ page }) => {

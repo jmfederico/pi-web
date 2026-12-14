@@ -89,16 +89,13 @@ describe("settings-dialog gateway and machine config targeting", () => {
 
   it("saves selected-machine file access and upload config through the selected-machine endpoint", async () => {
     stubWindowTimers();
-    const patch = { installationName: "Lab", pathAccess: { allowedPaths: ["/mnt/share", "~/SDKs"] }, uploads: { defaultFolder: "manual/uploads" } };
+    const patch = { pathAccess: { allowedPaths: ["/mnt/share", "~/SDKs"] }, uploads: { defaultFolder: "manual/uploads" } };
     const savedConfig = configResponse(patch);
     const saveSpy = vi.spyOn(configApi, "updateConfig").mockResolvedValue(savedConfig);
     const dialog = new SettingsDialog();
     dialog.machine = remoteMachine;
-    const onMachineConfigSaved = vi.fn();
-    dialog.onMachineConfigSaved = onMachineConfigSaved;
 
     await callDialogPromise(dialog, "saveMachineAccessConfig", patch);
-    expect(onMachineConfigSaved).toHaveBeenCalledExactlyOnceWith(remoteMachine.id);
 
     expect(saveSpy.mock.calls).toEqual([[{ set: patch, unset: [] }, "remote-a"]]);
     expect(getDialogProperty(dialog, "accessConfigResponse")).toBe(savedConfig);
@@ -188,15 +185,13 @@ describe("settings-dialog gateway and machine config targeting", () => {
     expect(getDialogProperty(dialog, "accessLoading")).toBe(false);
   });
 
-  it("notifies the identity owner after a save even when the settings target has changed", async () => {
+  it("does not install a file settings response after the target has changed", async () => {
     const save = deferred<PiWebConfigResponse>();
     vi.spyOn(configApi, "updateConfig").mockReturnValue(save.promise);
     const dialog = new SettingsDialog();
     dialog.machine = remoteMachine;
 
-    const onMachineConfigSaved = vi.fn();
-    dialog.onMachineConfigSaved = onMachineConfigSaved;
-    const savePromise = callDialogPromise(dialog, "saveMachineAccessConfig", { installationName: "Studio", pathAccess: { allowedPaths: ["/mnt/share"] }, uploads: { defaultFolder: "manual" } });
+    const savePromise = callDialogPromise(dialog, "saveMachineAccessConfig", { pathAccess: { allowedPaths: ["/mnt/share"] }, uploads: { defaultFolder: "manual" } });
     expect(getDialogProperty(dialog, "saving")).toBe(true);
 
     dialog.machine = secondRemoteMachine;
@@ -204,13 +199,12 @@ describe("settings-dialog gateway and machine config targeting", () => {
     save.resolve(configResponse({ pathAccess: { allowedPaths: ["/mnt/share"] }, uploads: { defaultFolder: "manual" } }));
     await savePromise;
 
-    expect(onMachineConfigSaved).toHaveBeenCalledExactlyOnceWith(remoteMachine.id);
     expect(getDialogProperty(dialog, "accessConfigResponse")).toBeUndefined();
     expect(getDialogProperty(dialog, "savedMessage")).toBe("");
     expect(getDialogProperty(dialog, "saving")).toBe(false);
   });
 
-  it("keeps a local name save in the gateway snapshot after changing targets and rejects older gateway loads", async () => {
+  it("keeps a local file settings save in the gateway snapshot after changing targets and rejects older gateway loads", async () => {
     const load = deferred<PiWebConfigResponse>();
     const save = deferred<PiWebConfigResponse>();
     vi.spyOn(configApi, "config").mockReturnValue(load.promise);
@@ -219,31 +213,31 @@ describe("settings-dialog gateway and machine config targeting", () => {
     const dialog = new SettingsDialog();
     const onConfigSaved = vi.fn();
     dialog.onConfigSaved = onConfigSaved;
-    setDialogProperty(dialog, "configResponse", configResponse({ installationName: "Old", host: "gateway.local" }));
+    setDialogProperty(dialog, "configResponse", configResponse({ defaultWorktreeFolder: "/old", host: "gateway.local" }));
     const loading = callDialogPromise(dialog, "loadConfig");
-    const saving = callDialogPromise(dialog, "saveMachineAccessConfig", { installationName: "Studio" });
+    const saving = callDialogPromise(dialog, "saveMachineAccessConfig", { defaultWorktreeFolder: "/new" });
     dialog.machine = remoteMachine;
-    save.resolve(configResponse({ installationName: "Studio" }));
+    save.resolve(configResponse({ defaultWorktreeFolder: "/new" }));
     await saving;
-    load.resolve(configResponse({ installationName: "Old" }));
+    load.resolve(configResponse({ defaultWorktreeFolder: "/old" }));
     await loading;
-    expect(getDialogProperty(dialog, "configResponse")).toMatchObject({ config: { installationName: "Studio", host: "gateway.local" } });
-    expect(onConfigSaved).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ installationName: "Studio" }));
+    expect(getDialogProperty(dialog, "configResponse")).toMatchObject({ config: { defaultWorktreeFolder: "/new", host: "gateway.local" } });
+    expect(onConfigSaved).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ defaultWorktreeFolder: "/new" }));
     expect(getDialogProperty(dialog, "accessConfigResponse")).toBeUndefined();
     expect(getDialogProperty(dialog, "savedMessage")).toBe("");
   });
 
-  it("does not let an outstanding settings load restore a name replaced by a save", async () => {
+  it("does not let an outstanding settings load restore file settings replaced by a save", async () => {
     stubWindowTimers();
     const load = deferred<PiWebConfigResponse>();
     vi.spyOn(configApi, "config").mockReturnValue(load.promise);
-    const saved = configResponse({ installationName: "Studio" });
+    const saved = configResponse({ defaultWorktreeFolder: "/new" });
     vi.spyOn(configApi, "updateConfig").mockResolvedValue(saved);
     const dialog = new SettingsDialog();
     dialog.machine = remoteMachine;
     const loading = callDialogPromise(dialog, "loadAccessConfigForTarget");
-    await callDialogPromise(dialog, "saveMachineAccessConfig", { installationName: "Studio" });
-    load.resolve(configResponse({ installationName: "Old" }));
+    await callDialogPromise(dialog, "saveMachineAccessConfig", { defaultWorktreeFolder: "/new" });
+    load.resolve(configResponse({ defaultWorktreeFolder: "/old" }));
     await loading;
     expect(getDialogProperty(dialog, "accessConfigResponse")).toBe(saved);
     expect(getDialogProperty(dialog, "accessLoading")).toBe(false);

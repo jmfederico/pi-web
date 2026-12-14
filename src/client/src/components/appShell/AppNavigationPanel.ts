@@ -105,6 +105,7 @@ export class AppNavigationPanel extends LitElement {
   @property({ attribute: false }) onCleanupSessions?: () => void | Promise<void>;
   @property({ attribute: false }) onArchivedCollapsed?: () => void | Promise<void>;
   @property({ attribute: false }) onSelectMachine?: (machine: Machine) => void | Promise<void>;
+  @property({ attribute: false }) onMachineDetails?: (machine: Machine) => void;
   @property({ attribute: false }) onEditMachine?: (machine: Machine) => void;
   @property({ attribute: false }) onRemoveMachine?: (machine: Machine) => void | Promise<void>;
   @property({ attribute: false }) onFocusNavigationTarget?: (target: NavigationFocusTarget) => void | Promise<void>;
@@ -223,6 +224,7 @@ export class AppNavigationPanel extends LitElement {
         <machine-switcher
           .machines=${this.machines}
           .selected=${this.selectedMachine}
+          .onDetails=${this.onMachineDetails}
           .onEdit=${this.onEditMachine}
           .statuses=${this.machineStatuses}
           .statusSnapshots=${this.machineStatusSnapshots}
@@ -251,6 +253,7 @@ export class AppNavigationPanel extends LitElement {
           .statusSnapshots=${this.machineStatusSnapshots}
           .collapsible=${this.collapsible}
           .collapsed=${this.machinesCollapsed}
+          .onDetails=${this.onMachineDetails}
           .onEdit=${this.onEditMachine}
           .onToggleCollapsed=${() => { this.onToggleMachines?.(); }}
           .onSelect=${(machine: Machine) => this.onSelectMachine?.(machine)}
@@ -455,7 +458,7 @@ function nextVisibleNavigationTarget(section: NavigationSection, machines: reado
 }
 
 // Only a machine choice makes the machines section navigable: with a single
-// machine the switcher is a static identity, and compact mode has no list.
+// machine there is no selection step and compact mode has no machine list.
 function visibleNavigationSections(machines: readonly Machine[], workspaceSelectionVisible: boolean): NavigationSection[] {
   return NAVIGATION_SECTION_ORDER.filter((section) => (section !== "machines" || shouldShowMachinesSection(machines))
     && (section !== "workspaces" || workspaceSelectionVisible));
