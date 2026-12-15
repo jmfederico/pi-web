@@ -412,7 +412,7 @@ export class ProjectTree extends LitElement {
           <button type="button" class="ui-button tree-row session" title=${name} aria-current=${current ? "page" : nothing} @click=${open}>
             <span class="row-name">${name}</span>${icon}
           </button>
-          ${canPin ? html`<button type="button" class="ui-button ui-button--icon tool" aria-label=${pinLabel}
+          ${canPin ? html`<button type="button" class="ui-button ui-button--icon tool pin-toggle" aria-label=${pinLabel}
             title=${pinned ? text.t("unpinSession", { session: name }) : pinLabel} aria-pressed=${String(pinned)}
             aria-disabled=${branch.savingPins.has(session.id) ? "true" : nothing}
             @click=${() => { void this.setPin(branch, session.id, !pinned); }}>${treeIcon("pin")}</button>` : nothing}
@@ -473,7 +473,8 @@ export class ProjectTree extends LitElement {
     .session-icon[data-activity="sending"] { color: var(--pi-accent); }
     .session-icon[data-activity="needs-input"] { color: var(--pi-warning); }
     .session-icon[data-unread] svg { stroke-width: 2.5; }
-    .session-icon:is([data-unread][data-activity="idle"], [data-activity="needs-input"]) > svg {
+    .session-icon:is([data-unread][data-activity="idle"], [data-activity="needs-input"]) > svg,
+    .pin-toggle[aria-pressed="true"] > svg {
       fill: color-mix(in srgb, currentColor 28%, transparent);
     }
     @media (prefers-reduced-motion: no-preference) {
@@ -497,7 +498,8 @@ export class ProjectTree extends LitElement {
       .workspace-line > .workspace-actions { grid-column: 2 / -1; }
     }
     .tool.ui-button { flex: none; min-inline-size: 40px; min-block-size: 40px; border: 0; border-radius: 0; background: transparent; color: var(--pi-muted); }
-    .tool.ui-button[aria-pressed="true"] { background: var(--pi-selection-bg); color: var(--pi-accent); }
+    .tool.ui-button[aria-pressed="true"] { color: var(--pi-accent); }
+    .tool.ui-button[aria-pressed="true"]:not(.pin-toggle) { background: var(--pi-selection-bg); }
     .workspace-tools.ui-toolbar { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 8px; background: var(--pi-surface); }
     .selection-count { margin-inline-end: auto; font-size: .875em; font-variant-numeric: tabular-nums; align-self: center; }
     .check-target { display: grid; place-items: center; flex: 0 0 40px; }

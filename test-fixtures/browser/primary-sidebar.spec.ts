@@ -448,6 +448,7 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
     else await pin.press("Enter");
   };
   await expect(pin).toHaveAttribute("aria-pressed", "false");
+  await expect(pin.locator("svg")).toHaveCSS("fill", "none");
   await expect(pin).toBeInViewport({ ratio: 1 });
   if (!hasTouch) {
     const row = tree.locator(".session-line").filter({ has: page.getByRole("button", { name: "Pin Renamed session", exact: true }) });
@@ -466,6 +467,8 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
   if (!hasTouch) await expect(pin).toBeFocused();
   await togglePin();
   await expect(pin).toHaveAttribute("aria-pressed", "true");
+  await expect(pin).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(pin.locator("svg")).not.toHaveCSS("fill", "none");
   await expect(rowOrder).toHaveText(["Renamed session", "New session", "First session"]);
   if (!hasTouch) await expect(pin).toBeFocused();
   await togglePin();
