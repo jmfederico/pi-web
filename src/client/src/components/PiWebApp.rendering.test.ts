@@ -597,6 +597,34 @@ describe("application rendering boundaries", () => {
     expect(Reflect.get(reloaded, "navigationPreferences")).toEqual(loadNavigationPreferences());
   });
 
+  it("runs custom chat jump shortcuts only while the transcript is visible", async () => {
+    const { app } = await mountMobileNavigationApp({ selectedWorkspace: workspace, selectedSession: session, sessions: [session], mainView: "chat" });
+    const transcript = app.shadowRoot?.querySelector("chat-view")?.shadowRoot?.querySelector<HTMLElement>(".chat");
+    if (!transcript) throw new Error("Expected transcript scroller");
+    Object.defineProperty(transcript, "scrollHeight", { value: 1000 });
+    transcript.scrollTop = 300;
+    Reflect.set(app, "shortcutConfig", { "app.chat.jump-to-top": "mod+up", "app.chat.jump-to-end": "mod+down" });
+    // The render-only fixture skips connection to the global keyboard listener.
+    const dispatch: unknown = Reflect.get(app, "onKeyDown");
+    if (typeof dispatch !== "function") throw new Error("Expected keyboard dispatcher");
+    const press = (key: string) => {
+      const event = new KeyboardEvent("keydown", { key, ctrlKey: true, cancelable: true });
+      Reflect.apply(dispatch, app, [event]);
+      return event.defaultPrevented;
+    };
+
+    expect(press("ArrowUp")).toBe(true);
+    expect(transcript.scrollTop).toBe(0);
+    expect(press("ArrowDown")).toBe(true);
+    expect(transcript.scrollTop).toBe(1000);
+
+    patchState(app, { mainView: "navigation" });
+    await settle(app);
+    expect(transcript.isConnected).toBe(true);
+    expect(press("ArrowUp")).toBe(false);
+    expect(transcript.scrollTop).toBe(1000);
+  });
+
   it("leaves the mobile composer for Sessions and focuses the active tab with w t", async () => {
     const { app } = await mountMobileNavigationApp({ selectedWorkspace: workspace, selectedSession: session, sessions: [session], mainView: "chat" });
     const editor = promptEditor(app);

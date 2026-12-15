@@ -64,13 +64,14 @@ it("keeps execution errors and cleanup action metadata live", async () => {
   const error = cleanupError(app);
   const method: unknown = Reflect.get(app, "sessionActions");
   if (!isActions(method)) throw new Error("Missing session actions");
-  const action = method.call(app)[0];
+  const action = method.call(app).find(({ id }) => id === "app.sessions.cleanup");
+  if (action === undefined) throw new Error("Missing cleanup action");
   for (const language of ["en-XA", "ar-XB", "en"]) {
     await localization.setPreferences({ language, formatLocale: "en" });
     expect(error()).toBe(messages.t("runFailed", { error: "Execution diagnostic" }));
-    expect(action?.title).toBe(messages.t("actionTitle"));
-    expect(action?.description).toBe(messages.t("actionDescription"));
-    expect(action?.group).toBe(messages.t("eyebrow"));
+    expect(action.title).toBe(messages.t("actionTitle"));
+    expect(action.description).toBe(messages.t("actionDescription"));
+    expect(action.group).toBe(messages.t("eyebrow"));
     expect(cleanup).toHaveBeenCalledOnce();
   }
 });
