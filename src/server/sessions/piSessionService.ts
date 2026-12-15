@@ -1243,7 +1243,7 @@ const IDLE_EVICTION_SWEEP_MS = 60_000;
 // Selected-session polling is every 30 seconds when realtime is unavailable.
 const PASSIVE_SESSION_READ_GRACE_MS = 60_000;
 
-type SessionOpenOptions = Pick<CreateSessionRuntimeOptions, "notificationGeneration" | "notifications"> & { writableOnly?: boolean; passiveRead?: boolean };
+type SessionOpenOptions = Pick<CreateSessionRuntimeOptions, "notificationGeneration" | "notifications"> & { writableOnly?: boolean; passiveRead?: boolean; expectedSessionFile?: string };
 
 export class PiSessionService implements SessionRouteService {
   private readonly active = new Map<string, ActiveSession<PiSessionRuntime>>();
@@ -2778,23 +2778,14 @@ export class PiSessionService implements SessionRouteService {
 
   private async getOrOpenTrackedSubsession(sessionId: string): Promise<PiAgentSession> {
     const link = this.subsessionLinks.get(sessionId);
-    if (link === undefined) throw new Error("Session not found");
+    const sessionFile = link?.childSessionFile;
+    if (link === undefined || sessionFile === undefined) throw new Error("Session not found");
 
     const active = this.activeChildForSubsessionLink(link);
-    if (active !== undefined) return this.recordRuntimeAccess(active, {}).runtime.session;
-
-    if (link.childSessionFile !== undefined) {
-      if (!(await sessionFileHeaderMatches(link.childSessionFile, { sessionId, parentSessionFile: link.parentSessionFile }))) throw new Error("Session not found");
-      const eviction = this.idleEvictions.get(sessionId);
-      if (eviction !== undefined) {
-        await eviction;
-        return this.getOrOpenTrackedSubsession(sessionId);
-      }
-      const sessionManager = this.sessionManager.open(link.childSessionFile);
-      return (await this.create(sessionManager, link.cwd ?? sessionManager.getCwd())).runtime.session;
+    if (active === undefined && !(await sessionFileHeaderMatches(sessionFile, { sessionId, parentSessionFile: link.parentSessionFile }))) {
+      throw new Error("Session not found");
     }
-
-    throw new Error("Session not found");
+    return this.openVerifiedSubsessionRuntime(sessionId, sessionFile, active?.runtime.cwd ?? link.cwd);
   }
 
   private async subsessionSummaryFields(childSessionId: string): Promise<{ cwd: string; status: SubsessionStatus }> {
@@ -2867,21 +2858,25 @@ export class PiSessionService implements SessionRouteService {
     const link = this.subsessionLinks.get(childSessionId);
     if (link?.parentSessionId !== parentSessionId) throw new Error(`Parent session ${parentSessionId} is not available for subsession notification`);
 
-    const active = this.activeParentForSubsessionLink(link);
-    if (active !== undefined) return this.recordRuntimeAccess(active, {}).runtime.session;
-
     const parentSessionFile = link.parentSessionFile;
     if (parentSessionFile === undefined) throw new Error(`Parent session ${parentSessionId} is not available for subsession notification`);
-    if ((await readSessionHeaderSummary(parentSessionFile))?.id !== parentSessionId) {
+    const active = this.activeParentForSubsessionLink(link);
+    if (active !== undefined) return this.openVerifiedSubsessionRuntime(parentSessionId, parentSessionFile, active.runtime.cwd);
+
+    const header = await readSessionHeaderSummary(parentSessionFile);
+    if (header?.id !== parentSessionId) {
       throw new Error(`Parent session ${parentSessionId} is not available for subsession notification`);
     }
-    const eviction = this.idleEvictions.get(parentSessionId);
-    if (eviction !== undefined) {
-      await eviction;
-      return this.getOrOpenParentForSubsession(parentSessionId, childSessionId);
-    }
-    const sessionManager = this.sessionManager.open(parentSessionFile);
-    return (await this.create(sessionManager, sessionManager.getCwd())).runtime.session;
+    return this.openVerifiedSubsessionRuntime(parentSessionId, parentSessionFile, header.cwd);
+  }
+
+  private async openVerifiedSubsessionRuntime(sessionId: string, sessionFile: string, cwd?: string): Promise<PiAgentSession> {
+    // Use the ordinary pending-open gate, but never substitute a copied
+    // session with the same ID and workspace for the file we just verified.
+    let manager: PiSessionManager | undefined;
+    const open = () => manager ??= this.sessionManager.open(sessionFile);
+    const active = await this.openExistingSession(sessionId, cwd ?? open().getCwd(), open, { expectedSessionFile: sessionFile });
+    return active.runtime.session;
   }
 
   private async wakeParentForSubsession(parentId: string, childId: string): Promise<void> {
@@ -4753,9 +4748,13 @@ export class PiSessionService implements SessionRouteService {
     }
     const key = JSON.stringify([canonicalizeStoredCwd(cwd), sessionId]);
     const existing = this.pendingSessionOpens.get(key);
-    if (existing !== undefined) return existing.promise.then((opened) => this.recordRuntimeAccess(opened, options));
+    const matchesFile = (entry: ActiveSession<PiSessionRuntime>): boolean => options.expectedSessionFile === undefined
+      || activeSessionFileMatches(entry, options.expectedSessionFile);
+    if (existing !== undefined) return existing.promise.then((opened) => matchesFile(opened)
+      ? this.recordRuntimeAccess(opened, options)
+      : this.openExistingSession(sessionId, cwd, openSessionManager, options));
     const active = this.activeForRef({ id: sessionId, cwd });
-    if (active !== undefined) return Promise.resolve(this.recordRuntimeAccess(active, options));
+    if (active !== undefined && matchesFile(active)) return Promise.resolve(this.recordRuntimeAccess(active, options));
 
     const pending: PendingSessionOpen = {
       sessionId,
@@ -5419,6 +5418,7 @@ export class PiSessionService implements SessionRouteService {
       this.updateSubsessionTracking(session, eventType === "agent_start", eventType === "agent_settled");
     });
     active.unsubscribe = () => {
+      this.commandService.clearPendingSelections(session);
       this.clearSubsessionDelivery(session);
       this.sessionEvents.close(session);
       unsubscribe();
@@ -5695,6 +5695,8 @@ export class PiSessionService implements SessionRouteService {
   private canEvictIdleRuntime(session: PiAgentSession): boolean {
     const id = session.sessionId;
     const lastRead = this.passiveSessionReadAt.get(session);
+    // Browser-local command pickers need no separate retention: viewing keeps
+    // them alive, and teardown invalidates abandoned requests.
     return !this.idleEvictionStopped && this.isCurrentActiveSession(session)
       && !this.startupSessions.has(id) && this.pendingSessionOpenPromises(id).length === 0
       && !this.archivingSessionIds.has(id) && !this.isTreeExclusiveSessionIdentityActive(id)
@@ -5703,7 +5705,6 @@ export class PiSessionService implements SessionRouteService {
       && !this.subsessionDeliveryTimers.has(session)
       && !this.mcpAuthFlows.hasSessionOperation(id)
       && this.pendingExtensionDialogStore.pendingDialogs(id).length === 0
-      && !this.commandService.hasPendingSelection(id)
       && !this.unpersistedTreeBranchLeaves.has(session) && !this.suggestedInputs.has(id)
       && !this.notificationStore.hasNotifications(id)
       && !this.events.hasSessionSubscribers(id)

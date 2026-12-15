@@ -142,6 +142,26 @@ describe("idle runtime eviction", () => {
     } finally { await f.service.dispose(); }
   });
 
+  it("lets an abandoned fork picker expire when the session is no longer viewed", async () => {
+    const f = fixture();
+    const socket = Object.assign(new EventEmitter(), { OPEN: 1, readyState: 1, send: vi.fn(), terminate: vi.fn() });
+    f.hub.add(ref.id, socket);
+    f.first.session.getUserMessagesForForking = () => [{ entryId: "entry-1", text: "An earlier prompt" }];
+    try {
+      const picker = await f.service.runCommand(ref, "/fork");
+      if (picker.type !== "select") throw new Error("Expected a fork picker");
+      await vi.advanceTimersByTimeAsync(2 * minute);
+      expect(f.first.calls.dispose).toBe(0);
+      socket.emit("close");
+      await vi.advanceTimersByTimeAsync(minute);
+      await f.evicted;
+      expect(f.first.calls.dispose).toBe(1);
+      await expect(f.service.respondToCommand(ref, picker.requestId, "entry-1")).resolves.toMatchObject({
+        type: "unsupported", presentation: { feedback: { code: "requestExpired" } },
+      });
+    } finally { await f.service.dispose(); }
+  });
+
   it("keeps a parked extension dialog until it is resolved", async () => {
     const f = fixture();
     const controller = new AbortController();
