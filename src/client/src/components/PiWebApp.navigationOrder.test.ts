@@ -87,9 +87,8 @@ it("uses one shortcut to pin and unpin the selected root without changing other 
   Reflect.set(app, "shortcutConfig", { [actionId]: "mod+shift+p" });
   const scope: NavigationOrderScope = { kind: "sessionPins", machineId: "local", projectId: "a", workspaceId: "ws" };
   const save = vi.fn<NavigationOrderPort["save"]>((_scope, ids, revision) => Promise.resolve({ ids: [...ids], revision: revision + 1 }));
-  const controller = new NavigationOrderController({ load: () => Promise.resolve({ ids: ["other-pin"], revision: 1 }), save });
+  const controller = new NavigationOrderController({ load: () => Promise.resolve({ ids: ["other-pin", "root"], revision: 1 }), save });
   Reflect.set(app, "navigationOrder", controller);
-  await controller.ensure(scope);
   const getActions: unknown = Reflect.get(app, "getActions");
   if (!isActionProvider(getActions)) throw new Error("Missing action provider");
   const pinAction = () => getActions.call(app).find(({ id }) => id === actionId);
@@ -102,21 +101,27 @@ it("uses one shortcut to pin and unpin the selected root without changing other 
     return event.defaultPrevented;
   };
 
+  // Before the saved pins load, the action must not claim it will add a pin.
+  expect(pinAction()?.title).toBe(sessionNavigationMessages.t("togglePin"));
+  expect(pressShortcut()).toBe(true);
+  await controller.mutate(scope, (ids) => ids);
+  expect(save).toHaveBeenLastCalledWith(scope, ["other-pin"], 1);
+
   expect(pinAction()?.title).toBe(sessionNavigationMessages.t("pin"));
   expect(pressShortcut()).toBe(true);
   await controller.mutate(scope, (ids) => ids);
-  expect(save).toHaveBeenLastCalledWith(scope, ["other-pin", "root"], 1);
+  expect(save).toHaveBeenLastCalledWith(scope, ["other-pin", "root"], 2);
   expect(pinAction()?.title).toBe(sessionNavigationMessages.t("unpin"));
   expect(pressShortcut()).toBe(true);
   await controller.mutate(scope, (ids) => ids);
-  expect(save).toHaveBeenLastCalledWith(scope, ["other-pin"], 2);
+  expect(save).toHaveBeenLastCalledWith(scope, ["other-pin"], 3);
 
   for (const selectedSession of [child, archived, undefined]) {
     Reflect.set(app, "state", { ...state, selectedSession });
     expect(pressShortcut()).toBe(false);
   }
   await controller.mutate(scope, (ids) => ids);
-  expect(save).toHaveBeenCalledTimes(2);
+  expect(save).toHaveBeenCalledTimes(3);
 });
 
 it("wires workspace and pinned-root drops to their durable scopes without pruning hidden entries", async () => {

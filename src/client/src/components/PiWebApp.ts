@@ -3258,16 +3258,20 @@ export class PiWebApp extends LitElement {
     const canTogglePin = pinScope !== undefined && session !== undefined && !isCreatingSessionId(session.id)
       && session.archived !== true && session.parentSessionPath === undefined
       && this.state.sessions.some((item) => item.id === session.id && item.archived !== true && item.parentSessionPath === undefined);
-    const pinned = pinScope !== undefined && session !== undefined && this.navigationOrder.ids(pinScope).includes(session.id);
+    const pinned = pinScope !== undefined && session !== undefined ? this.navigationOrder.loadedIds(pinScope)?.includes(session.id) : undefined;
     const chatIdentity = selectedChatIdentity(this.state);
     return [
       {
         id: "app.session.toggle-pin",
-        get title() { return sessionNavigationMessages.t(pinned ? "unpin" : "pin"); },
+        get title() { return sessionNavigationMessages.t(pinned === undefined ? "togglePin" : pinned ? "unpin" : "pin"); },
         get description() { return appActionMessages.t("toggleSessionPinDescription"); },
         get group() { return sessionNavigationMessages.t("sessions"); },
         enabled: canTogglePin,
-        run: () => { if (canTogglePin && selectedChatIdentity(this.state) === chatIdentity) this.changeSessionPin(session, "toggle"); },
+        run: () => {
+          if (canTogglePin && selectedChatIdentity(this.state) === chatIdentity) {
+            this.changeSessionPin(session, pinned === undefined ? "toggle" : pinned ? "unpin" : "pin");
+          }
+        },
       },
       {
         id: "app.sessions.cleanup",
