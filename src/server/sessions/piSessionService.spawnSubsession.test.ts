@@ -692,15 +692,19 @@ describe("PiSessionService", () => {
         await new Promise<void>((resolve) => setImmediate(resolve));
         expect(parent.calls.sendCustomMessage).toHaveLength(0);
 
-        await expect(service.checkSubsession("parent-1", "child-1", parentFile)).resolves.toMatchObject({
+        const [checked, read] = await Promise.all([
+          service.checkSubsession("parent-1", "child-1", parentFile),
+          service.readSubsession("parent-1", "child-1", { roles: ["assistant"] }, parentFile),
+        ]);
+        expect(checked).toMatchObject({
           sessionId: "child-1",
           cwd: "/workspace-feature",
           status: "idle",
           finalText: "original child result",
           messageCount: 1,
         });
-        const read = await service.readSubsession("parent-1", "child-1", { roles: ["assistant"] }, parentFile);
         expect(read.entries[0]?.parts[0]).toMatchObject({ kind: "text", text: "original child result" });
+        expect(originalChild.calls.bindExtensions).toHaveLength(1);
         expect(open).toHaveBeenCalledWith(originalChildFile);
         await service.dispose();
       } finally {

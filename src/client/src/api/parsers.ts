@@ -1598,6 +1598,7 @@ function parsePiWebConfigValues(value: unknown): PiWebConfigValues {
     ...optionalField("askUser", optionalBoolean(record, "askUser")),
     ...optionalField("environmentFacts", optionalBoolean(record, "environmentFacts")),
     ...optionalField("extensionDialogsTimeoutMs", optionalNumber(record, "extensionDialogsTimeoutMs")),
+    ...optionalField("sessionIdleEvictionMs", optionalNumber(record, "sessionIdleEvictionMs")),
     ...optionalField("defaultWorktreeFolder", record["defaultWorktreeFolder"] === undefined ? undefined : requireWorktreeFolder(record["defaultWorktreeFolder"], "Default worktree folder")),
     ...optionalField("sessionArchive", optionalSessionArchive(record["sessionArchive"])),
   };

@@ -9,7 +9,7 @@ export const PI_WEB_CONFIG_DEFINITIONS = {
   basePaths: "json", pathAccess: "json", uploads: "json", attachments: "json",
   maxUploadBytes: "number", sessionArchive: "json", defaultWorktreeFolder: "string",
   spawnSessions: "boolean", sessionMessages: "boolean", crossProjectSessionMessages: "boolean", subsessions: "boolean", askUser: "boolean",
-  environmentFacts: "boolean", extensionDialogsTimeoutMs: "number",
+  environmentFacts: "boolean", extensionDialogsTimeoutMs: "number", sessionIdleEvictionMs: "number",
 } as const satisfies Record<Exclude<keyof PiWebConfigValues, "agent">, string>;
 
 /** Add fields here when container schemas grow: resolution, enforcement and resets share this list. */

@@ -254,6 +254,8 @@ export interface PiWebConfigValues {
    * Tuning knob only — extension dialogs are always enabled.
    */
   extensionDialogsTimeoutMs?: number;
+  /** Minimum idle time in milliseconds before a saved session runtime can be released. Zero disables eviction. */
+  sessionIdleEvictionMs?: number;
   /** Deprecated agent-configuration keys, still honored as aliases during the deprecation window and detected for the deprecation warning (see PiWebAgentConfig). */
   agent?: PiWebAgentConfig;
 }

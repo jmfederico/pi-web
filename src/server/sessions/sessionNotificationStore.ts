@@ -307,6 +307,11 @@ export class SessionNotificationStore {
     };
   }
 
+  hasNotifications(sessionId: string): boolean {
+    const projection = this.statesBySessionId.get(sessionId)?.activeProjection;
+    return projection?.buckets.some((bucket) => bucket.entries.length > 0 || bucket.discardedCount > 0) ?? false;
+  }
+
   inboxSnapshot(sessionId: string, cwd: string): SessionNotificationInboxSnapshot {
     return this.snapshot(this.requireProjection(sessionId, cwd));
   }

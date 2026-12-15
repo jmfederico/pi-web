@@ -360,6 +360,10 @@ async function createSessionDaemonRuntime() {
       if (companionOptions === undefined) throw new Error("PI WEB companion backends are not ready during daemon startup");
       return companionOptions;
     }));
+    const notifySessionCatalogChanged = async (cwd: string): Promise<void> => {
+      const owner = (await statusAttribution.attribute([cwd])).get(cwd);
+      if (owner !== undefined) workspaceChanges.notify(owner.projectId);
+    };
     const sessions = new PiSessionService(eventHub, sessionServiceDependencies({
       modelRuntime: auth.runtime,
       sessionEvents,
@@ -392,6 +396,7 @@ async function createSessionDaemonRuntime() {
         }),
       ],
       extensionDialogsTimeoutMs: config.extensionDialogsTimeoutMs,
+      sessionIdleEvictionMs: config.sessionIdleEvictionMs,
       notificationStore,
       unreadStore,
       onUnreadChanged: (hasNewCompletion) => {
@@ -399,10 +404,8 @@ async function createSessionDaemonRuntime() {
         if (hasNewCompletion) projectLifecycle.scheduleCleanup();
       },
       catalogRefreshStatus: catalogRefresher,
-      onSessionArchived: async (cwd) => {
-        const owner = (await statusAttribution.attribute([cwd])).get(cwd);
-        if (owner !== undefined) workspaceChanges.notify(owner.projectId);
-      },
+      onSessionArchived: notifySessionCatalogChanged,
+      onSessionRuntimeEvicted: notifySessionCatalogChanged,
       sessionManager: createPiSessionManagerGateway({
         agentDir: activeAgentProfile.dir,
         env: daemonEnvironment,

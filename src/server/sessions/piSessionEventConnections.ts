@@ -56,6 +56,16 @@ export class PiSessionEventConnections {
     return connection;
   }
 
+  vetoesIdleEviction(session: object, idleMs: number): boolean {
+    let vetoed = false;
+    // Pi invokes listeners synchronously up to their first await. Only objections
+    // raised during this dispatch count; the host never waits for extension I/O.
+    this.sessions.get(session)?.bus.emit("pi-web:session-before-idle-eviction", Object.freeze({
+      idleMs, veto: () => { vetoed = true; },
+    }));
+    return vetoed;
+  }
+
   close(session: object): void {
     const hosted = this.sessions.get(session);
     if (hosted === undefined) return;
