@@ -9,7 +9,8 @@ import { PiWebApp } from "./PiWebApp";
 import { RealtimeSocket } from "../sessionSocket";
 import { AppNavigationPanel } from "./appShell/AppNavigationPanel";
 import { WorkspaceList } from "./WorkspaceList";
-import { SessionList } from "./SessionList";
+import { SessionList, sessionNavigationMessages } from "./SessionList";
+import type { AppAction } from "../actions";
 
 class NavigationOrderApp extends PiWebApp {
   override connectedCallback(): void { LitElement.prototype.connectedCallback.call(this); }
@@ -71,6 +72,50 @@ it("renders saved scoped orders and saves menu moves and root pins without order
 
   panel.onPinSession?.({ ...session("child"), parentSessionPath: root.path });
   await controller.mutate(pinScope, (ids) => ids);
+  expect(save).toHaveBeenCalledTimes(2);
+});
+
+it("uses one shortcut to pin and unpin the selected root without changing other pins", async () => {
+  const app = new NavigationOrderApp();
+  const workspace: Workspace = { id: "ws", projectId: "a", label: "main", path: "/repo", isMain: true, effectiveConfig: {} };
+  const root = session("root");
+  const child = { ...session("child"), parentSessionPath: root.path };
+  const archived = { ...session("archived"), archived: true };
+  const state = { ...initialAppState(), selectedWorkspace: workspace, sessions: [root, child, archived] };
+  Reflect.set(app, "state", { ...state, selectedSession: root });
+  const actionId = "app.session.toggle-pin";
+  Reflect.set(app, "shortcutConfig", { [actionId]: "mod+shift+p" });
+  const scope: NavigationOrderScope = { kind: "sessionPins", machineId: "local", projectId: "a", workspaceId: "ws" };
+  const save = vi.fn<NavigationOrderPort["save"]>((_scope, ids, revision) => Promise.resolve({ ids: [...ids], revision: revision + 1 }));
+  const controller = new NavigationOrderController({ load: () => Promise.resolve({ ids: ["other-pin"], revision: 1 }), save });
+  Reflect.set(app, "navigationOrder", controller);
+  await controller.ensure(scope);
+  const getActions: unknown = Reflect.get(app, "getActions");
+  if (!isActionProvider(getActions)) throw new Error("Missing action provider");
+  const pinAction = () => getActions.call(app).find(({ id }) => id === actionId);
+  // The render-only fixture does not connect the app's window listener.
+  const dispatch: unknown = Reflect.get(app, "onKeyDown");
+  if (typeof dispatch !== "function") throw new Error("Missing keyboard dispatcher");
+  const pressShortcut = () => {
+    const event = new KeyboardEvent("keydown", { key: "P", ctrlKey: true, shiftKey: true, cancelable: true });
+    Reflect.apply(dispatch, app, [event]);
+    return event.defaultPrevented;
+  };
+
+  expect(pinAction()?.title).toBe(sessionNavigationMessages.t("pin"));
+  expect(pressShortcut()).toBe(true);
+  await controller.mutate(scope, (ids) => ids);
+  expect(save).toHaveBeenLastCalledWith(scope, ["other-pin", "root"], 1);
+  expect(pinAction()?.title).toBe(sessionNavigationMessages.t("unpin"));
+  expect(pressShortcut()).toBe(true);
+  await controller.mutate(scope, (ids) => ids);
+  expect(save).toHaveBeenLastCalledWith(scope, ["other-pin"], 2);
+
+  for (const selectedSession of [child, archived, undefined]) {
+    Reflect.set(app, "state", { ...state, selectedSession });
+    expect(pressShortcut()).toBe(false);
+  }
+  await controller.mutate(scope, (ids) => ids);
   expect(save).toHaveBeenCalledTimes(2);
 });
 
@@ -166,6 +211,10 @@ it("reloads cached pins for the captured machine on socket opens without followi
   onOpen();
   expect(refreshPins.mock.calls).toEqual([["local"], ["local"]]);
 });
+
+function isActionProvider(value: unknown): value is (this: PiWebApp) => AppAction[] {
+  return typeof value === "function";
+}
 
 function project(id: string): Project {
   return { id, name: id, path: `/repo/${id}`, createdAt: "2026-10-01T00:00:00Z" };
