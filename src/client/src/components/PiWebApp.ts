@@ -338,6 +338,7 @@ export class PiWebApp extends LitElement {
       onSelectedSessionReady: ({ machineId, session }) => {
         void this.commitReadyChatAfterRender(machineId, session);
       },
+      onSessionCatalogChanged: (machineId, sessionId) => { this.invalidateSidebarSessionCatalog(machineId, sessionId); },
       onModelScopeChanged: () => {
         this.modelDialogScopeInvalidation += 1;
         void this.refreshOpenModelDialog();
@@ -2859,7 +2860,7 @@ export class PiWebApp extends LitElement {
         .onRename=${act(this.navigationActions.renameSession)} .onArchive=${change(this.navigationActions.archiveSession)}
         .onArchiveWithDescendants=${change((row) => this.archiveNavigationSessionTree(row, sessions))}
         .onRestore=${change((row) => this.sessions.restoreSession(row))}
-        .onDelete=${change(this.navigationActions.deleteCachedNewSession)} .onDeleteArchived=${change(this.navigationActions.deleteArchivedSession)}
+        .onDelete=${act(this.navigationActions.deleteCachedNewSession)} .onDeleteArchived=${change(this.navigationActions.deleteArchivedSession)}
         .onDetachParent=${change(this.navigationActions.detachParentSession)} .onReload=${change(this.navigationActions.reloadSession)}
         .onMarkRead=${act(this.navigationActions.markSessionRead)} .onMarkUnread=${act(this.navigationActions.markSessionUnread)}></session-list>`;
     }

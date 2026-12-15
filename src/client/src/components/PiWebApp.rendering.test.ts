@@ -7,7 +7,7 @@ import { useDeferredContent, settleDeferredContent } from "../formatting/deferre
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initialAppState, type AppState } from "../appState";
 import type { SessionInfo, SessionStatus, SessionWarning, Workspace } from "../api";
-import { configApi } from "../api";
+import { api, configApi } from "../api";
 import { SessionController } from "../controllers/sessionController";
 import { reportBrowserError, sessionBrowserErrorScope, workspaceBrowserErrorScope, type BrowserErrorRecovery } from "../browserErrors";
 import { machineSessionKey } from "../machineKeys";
@@ -37,7 +37,7 @@ import { NavigationDialog } from "./appShell/NavigationDialog";
 import type { AppMobileMainTabs } from "./appShell/AppMobileMainTabs";
 import { deepActiveElement } from "./modalLayerRegistry";
 import { AppShellController } from "../appShell/appShellController";
-import { configResponse } from "./SettingsDialog.testSupport";
+import { configResponse, deferred } from "./SettingsDialog.testSupport";
 import { localization } from "../localization/browser";
 import { appFeedbackMessages } from "../appFeedbackMessages";
 
@@ -141,6 +141,37 @@ describe("primary sidebar", () => {
     expect(window.location.pathname + window.location.search).toBe(url);
     expect(push).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("invalidates a cached sidebar row after the delete shortcut stops its transient session", async () => {
+    const transient = { ...session, persisted: false, messageCount: 0 };
+    const stop = deferred<{ stopped: true }>();
+    const stopSession = vi.spyOn(api, "stop").mockReturnValue(stop.promise);
+    const app = await mountApp({ selectedWorkspace: workspace, selectedSession: transient, sessions: [transient] });
+    Reflect.set(app, "shortcutConfig", { "core:session.delete": "mod+shift+d" });
+    const invalidate = vi.fn<(sessionId?: string) => void>();
+    const sidebar = vi.fn<SidebarPanelContribution["render"]>(() => html`<p>Cached sidebar</p>`);
+    await registerSidebar(app, { id: "cached", title: "Cached", render: sidebar });
+    sidebarButton(app, "Cached").click();
+    await settle(app);
+    const unsubscribe = sidebar.mock.lastCall?.[0].subscribeSessionCatalogChanges?.(invalidate);
+    expect(unsubscribe).toBeDefined();
+
+    try {
+      const dispatch: unknown = Reflect.get(app, "onKeyDown");
+      if (typeof dispatch !== "function") throw new Error("Expected keyboard dispatcher");
+      const event = new KeyboardEvent("keydown", { key: "D", ctrlKey: true, shiftKey: true, cancelable: true });
+      Reflect.apply(dispatch, app, [event]);
+      expect(event.defaultPrevented).toBe(true);
+      expect(stopSession).toHaveBeenCalledExactlyOnceWith(transient, "local");
+      await settle(app);
+      expect(invalidate).not.toHaveBeenCalled();
+
+      stop.resolve({ stopped: true });
+      await vi.waitFor(() => { expect(invalidate).toHaveBeenCalledExactlyOnceWith(transient.id); });
+    } finally {
+      unsubscribe?.();
+    }
   });
 
   it("lets a panel reorder a stock widget without changing the host order", async () => {
