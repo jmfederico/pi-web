@@ -48,7 +48,7 @@ it("keeps command details and complete output while updating live status and err
 it("strips terminal formatting from live, final and error output without changing the execution", async () => {
   const view = new ToolExecutionView();
   const command = "printf '\\033[31mred\\033[0m'";
-  const output = "\x1b[31mred\x1b[0m\n<img src=x>";
+  const output = "\x1b7\x1b[31mred\x1b[0m\x1b8\n<img src=x>";
   view.execution = { type: "toolExecution", toolName: "bash", summary: command, args: { command }, status: "running", resultText: output };
   document.body.append(view);
   await view.updateComplete;
