@@ -1,4 +1,5 @@
-import { appendFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import * as fsPromises from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rename, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +10,11 @@ import type { PiSessionManager } from "./piSessionService.js";
 import { readSessionHeaderSummary } from "./sessionFileHeader.js";
 import { isRecord } from "./sessionFileFormat.js";
 import { rewriteHeaderWithoutParentSession } from "./sessionFileRewrite.testSupport.js";
+import { appendOversizedEntries, writeOversizedSessionFile } from "./oversizedSessionFile.testSupport.js";
 import { sep } from "node:path";
+
+// Use a mutable copy of the builtin exports to intercept the first open.
+vi.mock("node:fs/promises", async (importOriginal) => ({ ...(await importOriginal<typeof fsPromises>()) }));
 
 let tempDir: string;
 let agentDir: string;
@@ -225,6 +230,95 @@ describe("Pi session manager gateway", () => {
     expect(await gateway.readBranch(path)).toEqual([appended?.[0], appended?.[1], appended?.[3]]);
   });
 
+  it("does not duplicate an entry appended during the first snapshot read", async () => {
+    const store = join(tempDir, "append-during-snapshot");
+    const path = await writeNamedSessionFile(store, "growing.jsonl", { id: "growing-session", cwd });
+    await appendFile(path, `${snapshotMessage("m1", "root", "before")}\n`);
+    const gateway = createPiSessionManagerGateway(piProfileOptions({ PI_CODING_AGENT_SESSION_DIR: store }));
+    if (gateway.readEntries === undefined) throw new Error("Expected transcript entry reader");
+
+    const open = fsPromises.open;
+    const spy = vi.spyOn(fsPromises, "open").mockImplementationOnce(async (...args) => {
+      const handle = await open(...args);
+      const read = handle.read.bind(handle);
+      vi.spyOn(handle, "read").mockImplementationOnce(async (...readArgs) => {
+        const result = await read(...readArgs);
+        await appendFile(path, `${snapshotMessage("m2", "m1", "during the read")}\n`);
+        return result;
+      });
+      return handle;
+    });
+    try {
+      expect(branchIds(await gateway.readEntries(path))).toEqual(["m1"]);
+      expect(branchIds(await gateway.readEntries(path))).toEqual(["m1", "m2"]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("uses the opened file's size and identity when the path is replaced before the scan", async () => {
+    const store = join(tempDir, "replace-before-snapshot");
+    const path = await writeNamedSessionFile(store, "session.jsonl", { id: "replaced-session", cwd });
+    const replacement = await writeNamedSessionFile(store, "replacement.jsonl", { id: "replaced-session", cwd });
+    await appendFile(replacement, `${snapshotMessage("m1", "root", "in the replacement")}\n`);
+    const gateway = createPiSessionManagerGateway(piProfileOptions({ PI_CODING_AGENT_SESSION_DIR: store }));
+    if (gateway.readEntries === undefined) throw new Error("Expected transcript entry reader");
+
+    const open = fsPromises.open;
+    const spy = vi.spyOn(fsPromises, "open").mockImplementationOnce(async (...args) => {
+      await rename(replacement, path);
+      return open(...args);
+    });
+    try {
+      const entries = await gateway.readEntries(path);
+      expect(branchIds(entries)).toEqual(["m1"]);
+      expect(await gateway.readEntries(path)).toBe(entries);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("does not return a partial snapshot if the file is truncated during a scan", async () => {
+    const store = join(tempDir, "truncate-during-snapshot");
+    const path = await writeNamedSessionFile(store, "truncated.jsonl", { id: "truncated-session", cwd });
+    const firstEntry = `${snapshotMessage("m1", "root", "kept")}\n`;
+    await appendFile(path, firstEntry);
+    const retainedBytes = (await readFile(path)).length;
+    await appendFile(path, `${snapshotMessage("m2", "m1", "removed")}\n`);
+    const gateway = createPiSessionManagerGateway(piProfileOptions({ PI_CODING_AGENT_SESSION_DIR: store }));
+    if (gateway.readEntries === undefined) throw new Error("Expected transcript entry reader");
+
+    const open = fsPromises.open;
+    const spy = vi.spyOn(fsPromises, "open").mockImplementationOnce(async (...args) => {
+      const handle = await open(...args);
+      const read = handle.read.bind(handle);
+      vi.spyOn(handle, "read").mockImplementationOnce(async (...readArgs) => {
+        await truncate(path, retainedBytes);
+        return read(...readArgs);
+      });
+      return handle;
+    });
+    try {
+      await expect(gateway.readEntries(path)).rejects.toThrow("Session transcript was truncated while reading");
+      expect(branchIds(await gateway.readEntries(path))).toEqual(["m1"]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("preserves a UTF-8 character split across transcript read chunks", async () => {
+    const store = join(tempDir, "split-utf8-snapshot");
+    const path = await writeNamedSessionFile(store, "utf8.jsonl", { id: "utf8-session", cwd });
+    const entry = snapshotMessage("m1", "root", "🌱");
+    const prefixBytes = (await readFile(path)).length + Buffer.byteLength(entry.slice(0, entry.indexOf("🌱")));
+    // Put the first byte of the character at the end of the 1 MiB read chunk.
+    await appendFile(path, `${" ".repeat(1024 * 1024 - prefixBytes - 1)}${entry}\n`);
+    const gateway = createPiSessionManagerGateway(piProfileOptions({ PI_CODING_AGENT_SESSION_DIR: store }));
+    if (gateway.readEntries === undefined) throw new Error("Expected transcript entry reader");
+
+    expect(await gateway.readEntries(path)).toMatchObject([{ id: "m1", message: { content: [{ text: "🌱" }] } }]);
+  });
+
   it("serves repeated snapshots of an unchanged file from the memo", async () => {
     const sharedSessionDir = join(tempDir, "memoized-snapshots");
     const path = await writeNamedSessionFile(sharedSessionDir, "memoized.jsonl", { id: "memoized-session", cwd });
@@ -235,6 +329,31 @@ describe("Pi session manager gateway", () => {
     // Identity, not just equality: an unchanged file must not be re-parsed.
     expect(await gateway.readBranch(path)).toBe(first);
   });
+
+  it("reads a transcript longer than the longest string V8 can build", async () => {
+    // Nothing memoized, as on a freshly started daemon: the whole file is read.
+    const sharedSessionDir = join(tempDir, "oversized-snapshots");
+    await mkdir(sharedSessionDir, { recursive: true });
+    const path = join(sharedSessionDir, "oversized.jsonl");
+    const ids = await writeOversizedSessionFile(path, { type: "session", version: 3, id: "oversized-session", timestamp: "2026-01-01T00:00:00.000Z", cwd });
+    const gateway = createPiSessionManagerGateway(piProfileOptions({ PI_CODING_AGENT_SESSION_DIR: sharedSessionDir }));
+    if (gateway.readBranch === undefined) throw new Error("Expected transcript snapshot reader");
+
+    expect(branchIds(await gateway.readBranch(path))).toEqual(ids);
+  }, 60_000);
+
+  it("reads an append longer than the longest string V8 can build onto a memoized transcript", async () => {
+    const store = join(tempDir, "oversized-append");
+    const path = await writeNamedSessionFile(store, "growing.jsonl", { id: "growing-session", cwd });
+    await appendFile(path, `${snapshotMessage("before", "root", "before")}\n`);
+    const gateway = createPiSessionManagerGateway(piProfileOptions({ PI_CODING_AGENT_SESSION_DIR: store }));
+    if (gateway.readEntries === undefined) throw new Error("Expected transcript entry reader");
+    expect(branchIds(await gateway.readEntries(path))).toEqual(["before"]);
+
+    const ids = await appendOversizedEntries(path);
+
+    expect(branchIds(await gateway.readEntries(path))).toEqual(["before", ...ids]);
+  }, 60_000);
 
   it("resolves no snapshot for a transcript path with no file on disk, without memoizing the miss", async () => {
     // A session created in memory and never persisted knows its future path,
@@ -640,7 +759,7 @@ function snapshotMessage(id: string, parentId: string, text: string): string {
 }
 
 /** The entry ids of a transcript snapshot branch, for content assertions. */
-function branchIds(branch: unknown[] | undefined): unknown[] {
+function branchIds(branch: readonly unknown[] | undefined): unknown[] {
   return (branch ?? []).map((entry) => (isRecord(entry) ? entry["id"] : undefined));
 }
 
