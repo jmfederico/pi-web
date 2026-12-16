@@ -1,5 +1,5 @@
 import * as fsPromises from "node:fs/promises";
-import { appendFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rename, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -254,6 +254,69 @@ describe("Pi session manager gateway", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+
+  it("uses the opened file's size and identity when the path is replaced before the scan", async () => {
+    const store = join(tempDir, "replace-before-snapshot");
+    const path = await writeNamedSessionFile(store, "session.jsonl", { id: "replaced-session", cwd });
+    const replacement = await writeNamedSessionFile(store, "replacement.jsonl", { id: "replaced-session", cwd });
+    await appendFile(replacement, `${snapshotMessage("m1", "root", "in the replacement")}\n`);
+    const gateway = createPiSessionManagerGateway(piProfileOptions({ PI_CODING_AGENT_SESSION_DIR: store }));
+    if (gateway.readEntries === undefined) throw new Error("Expected transcript entry reader");
+
+    const open = fsPromises.open;
+    const spy = vi.spyOn(fsPromises, "open").mockImplementationOnce(async (...args) => {
+      await rename(replacement, path);
+      return open(...args);
+    });
+    try {
+      const entries = await gateway.readEntries(path);
+      expect(branchIds(entries)).toEqual(["m1"]);
+      expect(await gateway.readEntries(path)).toBe(entries);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("does not return a partial snapshot if the file is truncated during a scan", async () => {
+    const store = join(tempDir, "truncate-during-snapshot");
+    const path = await writeNamedSessionFile(store, "truncated.jsonl", { id: "truncated-session", cwd });
+    const firstEntry = `${snapshotMessage("m1", "root", "kept")}\n`;
+    await appendFile(path, firstEntry);
+    const retainedBytes = (await readFile(path)).length;
+    await appendFile(path, `${snapshotMessage("m2", "m1", "removed")}\n`);
+    const gateway = createPiSessionManagerGateway(piProfileOptions({ PI_CODING_AGENT_SESSION_DIR: store }));
+    if (gateway.readEntries === undefined) throw new Error("Expected transcript entry reader");
+
+    const open = fsPromises.open;
+    const spy = vi.spyOn(fsPromises, "open").mockImplementationOnce(async (...args) => {
+      const handle = await open(...args);
+      const read = handle.read.bind(handle);
+      vi.spyOn(handle, "read").mockImplementationOnce(async (...readArgs) => {
+        await truncate(path, retainedBytes);
+        return read(...readArgs);
+      });
+      return handle;
+    });
+    try {
+      await expect(gateway.readEntries(path)).rejects.toThrow("Session transcript was truncated while reading");
+      expect(branchIds(await gateway.readEntries(path))).toEqual(["m1"]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("preserves a UTF-8 character split across transcript read chunks", async () => {
+    const store = join(tempDir, "split-utf8-snapshot");
+    const path = await writeNamedSessionFile(store, "utf8.jsonl", { id: "utf8-session", cwd });
+    const entry = snapshotMessage("m1", "root", "🌱");
+    const prefixBytes = (await readFile(path)).length + Buffer.byteLength(entry.slice(0, entry.indexOf("🌱")));
+    // Put the first byte of the character at the end of the 1 MiB read chunk.
+    await appendFile(path, `${" ".repeat(1024 * 1024 - prefixBytes - 1)}${entry}\n`);
+    const gateway = createPiSessionManagerGateway(piProfileOptions({ PI_CODING_AGENT_SESSION_DIR: store }));
+    if (gateway.readEntries === undefined) throw new Error("Expected transcript entry reader");
+
+    expect(await gateway.readEntries(path)).toMatchObject([{ id: "m1", message: { content: [{ text: "🌱" }] } }]);
   });
 
   it("serves repeated snapshots of an unchanged file from the memo", async () => {

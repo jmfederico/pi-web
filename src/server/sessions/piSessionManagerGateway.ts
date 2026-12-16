@@ -187,9 +187,14 @@ class SettingsAwarePiSessionManagerGateway implements PiSessionManagerGateway {
         return { signature, identity, size: file.size, entries, branch: deriveTranscriptBranch(entries) };
       }
     }
-    // Do not read past the cached append offset if the file grows during the scan.
-    const entries = await readTranscriptEntries(path, file.size);
-    return { signature, identity, size: file.size, entries, branch: deriveTranscriptBranch(entries) };
+    const { file: scanned, entries } = await readTranscriptEntries(path);
+    return {
+      signature: transcriptFileSignature(scanned),
+      identity: transcriptFileIdentity(scanned),
+      size: scanned.size,
+      entries,
+      branch: deriveTranscriptBranch(entries),
+    };
   }
 
   async listAll(): Promise<PiSessionListEntry[]> {
@@ -282,7 +287,7 @@ const TRANSCRIPT_READ_CHUNK_BYTES = 1024 * 1024;
  * lines and session headers. Reads in chunks because a transcript can be
  * longer than the longest string V8 can build (about 512 MiB).
  */
-async function readTranscriptEntries(path: string, size: number): Promise<Record<string, unknown>[]> {
+async function readTranscriptEntries(path: string): Promise<{ file: Stats; entries: Record<string, unknown>[] }> {
   const entries: Record<string, unknown>[] = [];
   const addLine = (line: string): void => {
     const entry = tryParseEntry(line);
@@ -293,10 +298,13 @@ async function readTranscriptEntries(path: string, size: number): Promise<Record
     const decoder = new StringDecoder("utf8");
     const buffer = Buffer.allocUnsafe(TRANSCRIPT_READ_CHUNK_BYTES);
     let pending = "";
-    let remaining = size;
+    // Use the opened file's identity and size: the path may have been replaced
+    // since the cache lookup. Bytes appended beyond this offset belong to the next read.
+    const file = await handle.stat();
+    let remaining = file.size;
     while (remaining > 0) {
       const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, remaining), null);
-      if (bytesRead === 0) break;
+      if (bytesRead === 0) throw new Error("Session transcript was truncated while reading");
       remaining -= bytesRead;
       const text = decoder.write(buffer.subarray(0, bytesRead));
       // Scan only the new text, so a line spanning many chunks is not rescanned per chunk.
@@ -311,10 +319,10 @@ async function readTranscriptEntries(path: string, size: number): Promise<Record
       pending += text.slice(lineStart);
     }
     addLine(pending + decoder.end());
+    return { file, entries };
   } finally {
     await handle.close();
   }
-  return entries;
 }
 
 /**
