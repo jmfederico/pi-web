@@ -29,6 +29,7 @@ export class MachineSwitcher extends LitElement implements KeyboardNavigableSect
   /** Per-machine status trees, keyed by machine id; a machine without one shows no indicator. */
   @property({ attribute: false }) statusSnapshots: Record<string, MachineStatusSnapshot> = {};
   @property({ attribute: false }) onSelect?: (machine: Machine) => void | Promise<void>;
+  @property({ attribute: false }) onDetails?: (machine: Machine) => void;
   @property({ attribute: false }) onEdit?: (machine: Machine) => void;
   @property({ attribute: false }) onRemove?: (machine: Machine) => void | Promise<void>;
   @property({ attribute: false }) onFocusNextSection?: () => void | Promise<void>;
@@ -59,6 +60,10 @@ export class MachineSwitcher extends LitElement implements KeyboardNavigableSect
   async focusSelectedOrFirst(): Promise<boolean> {
     const button = this.switcherButton();
     if (button === null) return false;
+    if (this.machines.length === 1) {
+      button.focus();
+      return true;
+    }
     return await this.openMenuAndFocusOption();
   }
 
@@ -101,8 +106,8 @@ export class MachineSwitcher extends LitElement implements KeyboardNavigableSect
   private renderMachineOption(machine: Machine): TemplateResult {
     const selected = this.selectedMachine()?.id === machine.id;
     const status = machineStatus(machine, this.statuses);
-    const manageable = canRemoveMachine(machine);
-    const hasManagement = manageable && (this.onRemove !== undefined || this.onEdit !== undefined);
+    const canEditRegistry = canRemoveMachine(machine);
+    const hasManagement = canEditRegistry && (this.onRemove !== undefined || this.onEdit !== undefined);
     const actionsOpen = this.openActionsMachineId === machine.id;
     const actionsId = `machine-option-actions-${encodeURIComponent(machine.id)}`;
     return html`
@@ -132,9 +137,15 @@ export class MachineSwitcher extends LitElement implements KeyboardNavigableSect
             >⋯</button>
             ${actionsOpen ? html`
               <div popover="auto" id=${actionsId} class="machine-option-actions-panel ui-menu ui-menu--grouped ui-popup-panel" data-ui-context="machine-actions" @click=${(event: MouseEvent) => { event.stopPropagation(); }}>
-                ${hasManagement ? html`<div class="ui-menu-group" data-menu-group="actions">
-                  ${this.onEdit === undefined ? null : html`<button class="ui-button ui-menu-item" @click=${() => { this.open = false; this.openActionsMachineId = undefined; this.onEdit?.(machine); }}>${messages.t("edit")}</button>`}
-                  ${this.onRemove === undefined ? null : html`<button class="danger ui-button ui-menu-item" title=${messages.t("removeNamed", { name: machine.name })} @click=${() => { this.removeMachine(machine); }}>${messages.t("remove")}</button>`}
+                ${this.onDetails !== undefined || hasManagement ? html`<div class="ui-menu-group" data-menu-group="actions">
+                  ${this.onDetails === undefined ? null : html`<button type="button" class="ui-button ui-menu-item" @click=${() => {
+                    this.switcherButton()?.focus();
+                    this.open = false;
+                    this.openActionsMachineId = undefined;
+                    this.onDetails?.(machine);
+                  }}>${messages.t("details")}</button>`}
+                  ${!canEditRegistry || this.onEdit === undefined ? null : html`<button class="ui-button ui-menu-item" @click=${() => { this.open = false; this.openActionsMachineId = undefined; this.onEdit?.(machine); }}>${messages.t("edit")}</button>`}
+                  ${!canEditRegistry || this.onRemove === undefined ? null : html`<button class="danger ui-button ui-menu-item" title=${messages.t("removeNamed", { name: machine.name })} @click=${() => { this.removeMachine(machine); }}>${messages.t("remove")}</button>`}
                 </div>` : nothing}
                 <div class="ui-menu-group" data-menu-group="details">${renderCopyIdAction("machine", machine.id, this.detailCopy)}</div>
               </div>
@@ -146,15 +157,20 @@ export class MachineSwitcher extends LitElement implements KeyboardNavigableSect
 
   private renderMachineInfo(machine: Machine): TemplateResult {
     const status = machineStatus(machine, this.statuses);
-    return html`
-      <div class=${`machine-info ${status === "offline" || status === "error" ? "disconnected" : ""}`} title=${messages.t("identity", { name: machine.name, location: machineSubtitle(machine), status: machineStatusLabel(status) })}>
-        ${this.renderMachineIcon(machine)}
-        ${this.renderActivity(machine)}
-        <span class="machine-switcher-text">
-          <span class="machine-switcher-label"><bdi>${machine.name}</bdi></span>
-        </span>
-      </div>
+    const content = html`
+      ${this.renderMachineIcon(machine)}
+      ${this.renderActivity(machine)}
+      <span class="machine-switcher-text">
+        <span class="machine-switcher-label"><bdi>${machine.name}</bdi></span>
+      </span>
     `;
+    const disconnected = status === "offline" || status === "error" ? "disconnected" : "";
+    if (this.onDetails !== undefined && this.machines.length === 1) {
+      const label = messages.t("detailsFor", { name: machine.name });
+      return html`<button type="button" class=${`machine-switcher-button ${disconnected}`} title=${label} aria-label=${label} aria-haspopup="dialog"
+        @click=${() => this.onDetails?.(machine)}>${content}<span class="machine-chevron" aria-hidden="true">⋯</span></button>`;
+    }
+    return html`<div class=${`machine-info ${disconnected}`} title=${messages.t("identity", { name: machine.name, location: machineSubtitle(machine), status: machineStatusLabel(status) })}>${content}</div>`;
   }
 
   private renderMachineIcon(machine: Machine): TemplateResult {

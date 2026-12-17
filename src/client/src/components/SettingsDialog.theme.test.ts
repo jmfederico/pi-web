@@ -25,7 +25,7 @@ afterEach(async () => {
 });
 
 describe("saving a theme default", () => {
-  it("loads inventory on first General visit and retries failures only explicitly", async () => {
+  it("loads inventory on first Appearance visit and retries failures only explicitly", async () => {
     const pending = deferred<themeCatalog.BrowserThemeCatalog>();
     vi.mocked(themeCatalog.loadThemeCatalog).mockReturnValueOnce(pending.promise);
     const loaded = vi.fn();
@@ -88,7 +88,7 @@ describe("saving a theme default", () => {
     vi.mocked(configApi.config).mockResolvedValue(configResponse(current));
     const save = vi.spyOn(configApi, "updateConfig").mockResolvedValue(configResponse({ ...current, defaultTheme }));
     vi.mocked(configApi.config).mockClear();
-    button(themePanel(dialog), "Set gateway default").click();
+    await saveServerTheme(themePanel(dialog));
     await vi.waitFor(() => { expect(save).toHaveBeenCalledWith({ set: { defaultTheme } }); });
     await vi.waitFor(() => { expect(onSaved).toHaveBeenCalledWith({ ...current, defaultTheme }); });
     expect(vi.mocked(configApi.config).mock.calls).not.toContainEqual([]);
@@ -100,7 +100,7 @@ describe("saving a theme default", () => {
     const onSaved = vi.fn();
     dialog.onConfigSaved = onSaved;
     vi.spyOn(configApi, "updateConfig").mockRejectedValue(new Error("Disk is read-only"));
-    button(themePanel(dialog), "Set gateway default").click();
+    await saveServerTheme(themePanel(dialog));
     await vi.waitFor(() => { expect(generalPanel(dialog).error).toContain("Couldn't save the default theme: Disk is read-only"); });
     expect(onSaved).not.toHaveBeenCalled();
     expect(themePanel(dialog).defaultPreference).toEqual({ themeId: "themes:pi-web-dark", auto: true });
@@ -139,6 +139,14 @@ function requiredSelect(panel: SettingsThemePanel): HTMLSelectElement {
   const select = panel.shadowRoot?.querySelector("select");
   if (select == null) throw new Error("Expected theme selector");
   return select;
+}
+
+async function saveServerTheme(panel: SettingsThemePanel): Promise<void> {
+  const scope = panel.shadowRoot?.querySelector<HTMLInputElement>('input[name="theme-scope"][value="server"]');
+  if (scope == null) throw new Error("Expected server theme scope");
+  scope.click();
+  await panel.updateComplete;
+  button(panel, "Save server default").click();
 }
 
 function button(panel: SettingsThemePanel, label: string): HTMLButtonElement {

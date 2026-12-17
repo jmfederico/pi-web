@@ -97,6 +97,10 @@ export class McpAuthFlowService {
     }
   }
 
+  hasSessionOperation(sessionId: string): boolean {
+    return this.sessions.has(sessionId);
+  }
+
   assertSessionAvailable(sessionId: string): void {
     const active = this.sessions.get(sessionId);
     const scope = execution.getStore();

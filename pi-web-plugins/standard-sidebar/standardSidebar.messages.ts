@@ -1,12 +1,17 @@
-import type { PluginLocalization } from "@jmfederico/pi-web/plugin-api";
+import type { MessageDefinition, PluginLocalization } from "@jmfederico/pi-web/plugin-api";
+
+type SidebarMessageKey = "standardSidebar" | "projects" | "workspaces";
+
+const definitions: Record<SidebarMessageKey, MessageDefinition<Record<string, never>>> = {
+  standardSidebar: { message: "Standard", description: "Name of the sidebar panel with projects, workspaces, and sessions" },
+  projects: { message: "Projects", description: "Navigation section name for resizing" },
+  workspaces: { message: "Workspaces", description: "Navigation section name for resizing" },
+};
+
+export default definitions;
 
 export function standardSidebarMessages(localization: PluginLocalization) {
-  const { message } = localization;
-  return localization.registerMessages("sidebar", {
-    standardSidebar: message("Standard", "Name of the sidebar panel with projects, workspaces, and sessions"),
-    projects: message("Projects", "Navigation section name for resizing"),
-    workspaces: message("Workspaces", "Navigation section name for resizing"),
-  });
+  return localization.registerMessages("sidebar", definitions);
 }
 
 export type StandardSidebarMessages = ReturnType<typeof standardSidebarMessages>;

@@ -11,6 +11,7 @@ import { uiButtonStyles } from "../ui/controlStyles";
 import { uiSettingsStyles } from "../ui/settingsStyles";
 import "./SettingsPanelFrame";
 import type { SettingsNotice } from "./SettingsPanelFrame";
+import { renderSettingsConfigFile, settingsConfigDetailsMessages } from "./settingsConfigDetails";
 import { enforcedSetting, settingControls, type ResetSettings } from "./settingsConfigUpdate";
 import { askUserConfigPatch, sessionMessagesConfigPatch, spawnSessionsConfigPatch, subsessionsConfigPatch } from "./settingsSessiondConfig";
 
@@ -38,6 +39,7 @@ export class SettingsSessiondPanel extends LitElement {
 
   override render(): TemplateResult {
     const config = this.configResponse;
+    const busy = this.loading || this.saving;
     const spawnOverridden = enforcedSetting(config, "/spawnSessions") !== undefined;
     // On by default: use saved effective values, not running daemon state.
     const effectiveSpawn = config?.effectiveConfig.spawnSessions !== false;
@@ -52,70 +54,71 @@ export class SettingsSessiondPanel extends LitElement {
         .heading=${sessiondMessages.t("heading")}
         .description=${sessiondMessages.t("description", { target: this.targetLabel || sessiondMessages.t("selectedMachine") })}
         .actionLabel=${sessiondMessages.t("refresh")}
-        .actionDisabled=${this.loading || this.saving}
+        .actionDisabled=${busy}
         .notices=${sessiondPanelNotices({ error: this.error, savedMessage: this.savedMessage })}
         .onAction=${this.onReload}
       >
         <section class="ui-settings-section">
         ${config === undefined ? html`<div class="loading-card">${sessiondMessages.t(this.loading ? "loading" : "unavailable")}</div>` : html`
-          <div class="config-path-card ui-settings-path">
-            <span>${sessiondMessages.t("configFile")}</span>
-            <code dir="ltr">${config.path}</code>
-          </div>
-          <div class="field ui-form-field">
+          <div class="ui-form-field">
             <label class="toggle ui-checkbox-field">
               <input type="checkbox" id="spawn-sessions" aria-describedby="spawn-sessions-help"
-                .checked=${live(effectiveSpawn)} ?disabled=${this.loading || this.saving || spawnOverridden}
+                .checked=${live(effectiveSpawn)} ?disabled=${busy || spawnOverridden}
                 @change=${(event: Event) => { void this.toggleSpawnSessions(event); }}>
               <span>${sessiondMessages.t("spawn")}</span>
             </label>
-            <small id="spawn-sessions-help">
+            <small id="spawn-sessions-help" class="ui-settings-field-note">
               ${sessiondMessages.rich("spawnHelp", { code: codeTag, tool: "spawn_session" })}
               ${spawnOverridden ? sessiondMessages.rich("envOverride", { variable: "PI_WEB_SPAWN_SESSIONS", code: codeTag }) : null}
             </small>
+            ${settingControls(config, "/spawnSessions", busy, this.onReset)}
           </div>
-          <div class="field ui-form-field">
+          <div class="ui-form-field">
             <label class="toggle ui-checkbox-field">
               <input type="checkbox" id="subsessions" aria-describedby="subsessions-help"
-                .checked=${live(effectiveSubsessions)} ?disabled=${this.loading || this.saving || subsessionsOverridden || !effectiveSpawn}
+                .checked=${live(effectiveSubsessions)} ?disabled=${busy || subsessionsOverridden || !effectiveSpawn}
                 @change=${(event: Event) => { void this.toggleSubsessions(event); }}>
               <span>${sessiondMessages.t("subsessions")}</span>
             </label>
-            <small id="subsessions-help">
+            <small id="subsessions-help" class="ui-settings-field-note">
               ${sessiondMessages.rich("subsessionsHelp", { code: codeTag, spawn: "spawn_subsession", list: "list_subsessions", check: "check_subsession", read: "read_subsession" })}
               ${sessiondMessages.t(!effectiveSpawn ? "enableSpawn" : "spawnRequired")}
               ${subsessionsOverridden ? sessiondMessages.rich("envOverride", { variable: "PI_WEB_SUBSESSIONS", code: codeTag }) : null}
             </small>
+            ${settingControls(config, "/subsessions", busy, this.onReset)}
           </div>
-          <div class="field ui-form-field">
+          <div class="ui-form-field">
             <label class="toggle ui-checkbox-field">
               <input type="checkbox" id="session-messages" aria-describedby="session-messages-help"
-                .checked=${live(effectiveSessionMessages)} ?disabled=${this.loading || this.saving || sessionMessagesOverridden}
+                .checked=${live(effectiveSessionMessages)} ?disabled=${busy || sessionMessagesOverridden}
                 @change=${(event: Event) => { void this.toggleSessionMessages(event); }}>
               <span>${sessiondMessages.t("sessionMessages")}</span>
             </label>
-            <small id="session-messages-help">
+            <small id="session-messages-help" class="ui-settings-field-note">
               ${sessiondMessages.rich("sessionMessagesHelp", { code: codeTag, tool: "send_session_message" })}
               ${sessionMessagesOverridden ? sessiondMessages.rich("envOverride", { variable: "PI_WEB_SESSION_MESSAGES", code: codeTag }) : null}
             </small>
+            ${settingControls(config, "/sessionMessages", busy, this.onReset)}
           </div>
-          <div class="field ui-form-field">
+          <div class="ui-form-field">
             <label class="toggle ui-checkbox-field">
               <input type="checkbox" id="ask-user" aria-describedby="ask-user-help"
-                .checked=${live(effectiveAskUser)} ?disabled=${this.loading || this.saving || askUserOverridden}
+                .checked=${live(effectiveAskUser)} ?disabled=${busy || askUserOverridden}
                 @change=${(event: Event) => { void this.toggleAskUser(event); }}>
               <span>${sessiondMessages.t("askUser")}</span>
             </label>
-            <small id="ask-user-help">
+            <small id="ask-user-help" class="ui-settings-field-note">
               ${sessiondMessages.rich("askUserHelp", { code: codeTag, tool: "ask_user" })}
               ${askUserOverridden ? sessiondMessages.rich("envOverride", { variable: "PI_WEB_ASK_USER", code: codeTag }) : null}
             </small>
+            ${settingControls(config, "/askUser", busy, this.onReset)}
           </div>
-          ${["spawnSessions", "subsessions", "sessionMessages", "askUser"].map((key) => settingControls(config, `/${key}`, this.loading || this.saving, this.onReset))}
-          <section class="effective-card ui-settings-summary" aria-labelledby="restart-summary-heading" aria-describedby="restart-summary-help">
-            <h3 id="restart-summary-heading">${sessiondMessages.t("restartHeading")}</h3>
-            <small id="restart-summary-help">${sessiondMessages.t("restartHelp")}</small>
-            <dl>
+          <section class="ui-settings-detail-section" aria-labelledby="restart-summary-heading" aria-describedby="restart-summary-help">
+            <div class="ui-settings-heading">
+              <h3 id="restart-summary-heading">${sessiondMessages.t("restartHeading")}</h3>
+              <p id="restart-summary-help">${sessiondMessages.t("restartHelp")}</p>
+            </div>
+            <dl class="ui-settings-details">
               <div><dt>${sessiondMessages.t("spawnSummary")}</dt><dd>${effectiveSpawn ? sessiondMessages.t("enabled") : html`<span class="muted">${sessiondMessages.t("disabled")}</span>`}</dd></div>
               <div><dt>${sessiondMessages.t("subsessionsSummary")}</dt><dd>${effectiveSubsessions ? sessiondMessages.t("enabled") : html`<span class="muted">${sessiondMessages.t("disabled")}</span>`}</dd></div>
               <div><dt>${sessiondMessages.t("sessionMessagesSummary")}</dt><dd>${effectiveSessionMessages ? sessiondMessages.t("enabled") : html`<span class="muted">${sessiondMessages.t("disabled")}</span>`}</dd></div>
@@ -123,6 +126,12 @@ export class SettingsSessiondPanel extends LitElement {
             </dl>
           </section>
           ${this.restartAction}
+          <section class="ui-settings-detail-section" aria-labelledby="config-details-heading">
+            <div class="ui-settings-heading">
+              <h3 id="config-details-heading">${settingsConfigDetailsMessages.t("heading")}</h3>
+            </div>
+            <dl class="ui-settings-details">${renderSettingsConfigFile(config)}</dl>
+          </section>
         `}
         </section>
       </settings-panel-frame>
@@ -151,19 +160,9 @@ export class SettingsSessiondPanel extends LitElement {
 
   static override styles = [uiButtonStyles, uiFormStyles, uiSettingsStyles, css`
     :host { display: block; overflow-wrap: anywhere; }
-    h3 { margin: 0; font-size: 13px; line-height: 1.3; }
     .loading-card { color: var(--pi-muted); }
-    .config-path-card span, dt { color: var(--pi-muted); font-size: 12px; font-weight: 600; }
-    code { border: 1px solid var(--pi-border-muted); border-radius: 5px; background: var(--pi-bg); padding: 1px 4px; color: var(--pi-text); font: 12px var(--pi-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); overflow-wrap: anywhere; }
-    .field small, .effective-card small { color: var(--pi-muted); line-height: 1.45; }
-    .effective-card dl { display: grid; gap: 8px; margin: 0; }
-    .effective-card dl > div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px; align-items: baseline; }
-    dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+    .ui-settings-field-note code { border: 1px solid var(--pi-border-muted); border-radius: 5px; background: var(--pi-bg); padding: 1px 4px; color: var(--pi-text); font: 12px var(--pi-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); overflow-wrap: anywhere; }
     .muted { color: var(--pi-muted); }
-
-    @media (max-width: 760px) {
-      .effective-card dl > div { grid-template-columns: minmax(0, 1fr); gap: 3px; }
-    }
   `];
 }
 

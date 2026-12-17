@@ -52,6 +52,15 @@ export class SessionEventHub {
     if (joinFrame !== undefined) this.sendToSocket(this.globalSockets, socket, JSON.stringify(joinFrame));
   }
 
+  hasSessionSubscribers(sessionId: string): boolean {
+    const subscribers = this.socketsBySession.get(sessionId);
+    if (subscribers === undefined) return false;
+    for (const sockets of [subscribers.inline, subscribers.reference]) {
+      for (const socket of sockets) if (socket.readyState === socket.OPEN) return true;
+    }
+    return false;
+  }
+
   publish(sessionId: string, event: SessionUiEvent, mediaScope?: SessionMediaScope): void {
     const seq = (this.seqBySession.get(sessionId) ?? 0) + 1;
     this.seqBySession.set(sessionId, seq);

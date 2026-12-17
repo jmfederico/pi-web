@@ -46,6 +46,7 @@ async function settle(element: LitElement): Promise<void> {
 }
 async function mount(): Promise<SettingsDialog> {
   const dialog = new SettingsDialog();
+  dialog.section = "files";
   dialog.machine = remote;
   dialog.machines = [remote, secondRemoteMachine];
   dialog.onNavigate = (section) => { dialog.section = section; };
@@ -68,7 +69,7 @@ function switchRequest(dialog: SettingsDialog): HTMLSelectElement {
   return select;
 }
 
-it("keeps draft controls, focus, disclosure and machine-switch confirmation live without reloading", async () => {
+it("keeps draft controls, focus and machine-switch confirmation live without reloading", async () => {
   releases.push(localization.registerCatalog({ id: "settings-dialog-test", namespace: "core.settingsDialog", locale: "de", load: () => Promise.resolve({ heading: "Einstellungen", keepEditing: "Weiter bearbeiten" }) }));
   const dialog = await mount();
   const panel = general(dialog);
@@ -80,8 +81,6 @@ it("keeps draft controls, focus, disclosure and machine-switch confirmation live
   await settle(dialog);
   const confirmation = required(dialog.shadowRoot?.querySelector(".machine-switch-confirmation"));
   const keep = required(confirmation.querySelectorAll("button")[1]);
-  const details = required(dialog.shadowRoot?.querySelector("details"));
-  details.open = true;
   keep.focus();
   const calls = vi.mocked(configApi.config).mock.calls.length;
   for (const locale of ["de", "en-XA", "ar-XB", "en"]) {
@@ -92,7 +91,6 @@ it("keeps draft controls, focus, disclosure and machine-switch confirmation live
     expect(confirmation.querySelector("p")?.textContent).toBe(messages.t("switchPrompt", { current: raw, next: secondRemoteMachine.name }));
     expect(keep.textContent).toBe(messages.t("keepEditing"));
     expect(dialog.shadowRoot?.activeElement).toBe(keep);
-    expect(details.open).toBe(true);
     expect(select.value).toBe(remote.id);
     expect(general(dialog)).toBe(panel);
     expect(draft.value).toBe("uncommitted/raw");
@@ -143,9 +141,11 @@ it("localizes delayed and settled load failures in every settings owner without 
   const calls = vi.mocked(configApi.config).mock.calls.length;
   for (const locale of ["en-XA", "ar-XB", "en"]) {
     await language(dialog, locale);
-    dialog.section = "general";
+    dialog.section = "network";
     await settle(dialog);
     expect(general(dialog).error).toBe(messages.t("loadGateway", { errors: localization.list([messages.t("configDiagnostic", { error: raw }), messages.t("pluginsDiagnostic", { error: raw })]) }));
+    dialog.section = "files";
+    await settle(dialog);
     expect(general(dialog).machineError).toBe(messages.t("loadAccess", { target: settingsFeedbackTargetLabel(remote), error: raw }));
     dialog.section = "sessiond";
     await settle(dialog);

@@ -40,7 +40,7 @@ export class SettingsFileIconThemePanel extends LitElement {
         </header>
         <label class="ui-form-field">
           <span>${messages.t("heading")}</span>
-          <select class="ui-select" aria-describedby=${available ? "file-icons-scope" : "file-icons-scope file-icons-unavailable"} @change=${(event: Event) => {
+          <select class="ui-input" aria-describedby=${available ? "file-icons-scope" : "file-icons-scope file-icons-unavailable"} @change=${(event: Event) => {
             if (event.target instanceof HTMLSelectElement) this.onSelect?.(event.target.value);
           }}>
             ${!available ? html`<option value=${selected}>${messages.t("unavailable", { id: selected })}</option>` : null}

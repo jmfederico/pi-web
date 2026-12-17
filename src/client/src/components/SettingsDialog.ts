@@ -17,9 +17,10 @@ import type { ModalSurface } from "./ModalSurface";
 import "./ConfirmationDialog";
 import type { ConfirmationDialog } from "./ConfirmationDialog";
 import { hostAccessChangeBlocksHostname } from "./settings/settingsHostAccess";
-import { uiDialogStyles, uiSelectionStyles } from "./ui/dialogStyles";
+import { uiDialogStyles, uiFormStyles, uiSelectionStyles } from "./ui/dialogStyles";
 import "./settings/SettingsGeneralPanel";
 import type { SettingsGeneralPanel } from "./settings/SettingsGeneralPanel";
+import "./settings/SettingsLocalizationPanel";
 import "./settings/SettingsThemePanel";
 import type { QualifiedFileIconThemeContribution, QualifiedThemeContribution } from "../plugins/types";
 import "./settings/SettingsFileIconThemePanel";
@@ -42,6 +43,11 @@ import { settingsFeedbackTargetLabel, settingsFeedbackLifecycleUnavailable, sett
 export const settingsDialogMessages = localization.registerMessages("core.settingsDialog", source);
 type DisplayText = string | (() => string);
 const displayText = (value: DisplayText): string => typeof value === "function" ? value() : value;
+const sections: readonly SettingsSection[] = ["general", "language", "chat", "shortcuts", "files", "sessiond", "packages", "plugins", "network", "mcp"];
+
+function usesMachinePicker(section: SettingsSection): boolean {
+  return section === "files" || section === "sessiond" || section === "packages" || section === "plugins";
+}
 
 @customElement("settings-dialog")
 export class SettingsDialog extends LitElement {
@@ -89,7 +95,6 @@ export class SettingsDialog extends LitElement {
   @state() private restartRequest: { machineId: string; services: RestartServices } | undefined;
   private get restarting(): boolean { return this.restartRequest !== undefined; }
   @state() private restartFailure: { machineId: string; services: RestartServices; error: string } | undefined;
-  @property({ attribute: false }) onMachineConfigSaved?: (machineId: string) => void;
   @property({ attribute: false }) onGatewayConfigLoaded?: (response: PiWebConfigResponse) => void;
   /** A completed write from a closed dialog requires an authoritative refresh. */
   @property({ attribute: false }) onGatewayConfigInvalidated?: () => void;
@@ -161,17 +166,23 @@ export class SettingsDialog extends LitElement {
     super.disconnectedCallback();
   }
 
+  protected override willUpdate(changed: PropertyValues<this>): void {
+    if (changed.has("section") && !usesMachinePicker(this.section)) this.pendingMachineId = undefined;
+  }
+
   protected override updated(changed: PropertyValues<this>): void {
     if (changed.has("target") || changed.has("section")) this.revealedTarget = undefined;
-    void this.revealTarget();
     if (changed.has("section")) {
+      const content = this.renderRoot.querySelector<HTMLElement>(".settings-content");
+      if (content !== null) content.scrollTop = 0;
       this.loadThemeCatalogForGeneral();
-      // The surface must render its slot before the mobile tab row has layout.
       const surface = this.renderRoot.querySelector<ModalSurface>("modal-surface");
       void surface?.updateComplete.then(() => {
-        if (this.isConnected) this.renderRoot.querySelector(".settings-nav button.selected")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+        const selected = this.renderRoot.querySelector<HTMLElement>(".settings-nav button.selected");
+        if (this.isConnected && selected !== null && selected.offsetWidth > 0) selected.scrollIntoView({ block: "nearest" });
       });
     }
+    void this.revealTarget();
     if (this.isConnected) {
       const generalPanel = this.renderRoot.querySelector<SettingsGeneralPanel>("settings-general-panel");
       if (generalPanel !== null) this.generalPanel = generalPanel;
@@ -238,16 +249,20 @@ export class SettingsDialog extends LitElement {
         </header>
         <div class="settings-body">
           <nav class="settings-nav" aria-label=${settingsDialogMessages.t("sections")}>
-            ${this.renderNavButton("general", settingsDialogMessages.t("general"), settingsDialogMessages.t("generalDetail"))}
-            ${this.renderNavButton("sessiond", settingsDialogMessages.t("sessiond"), settingsDialogMessages.t("selectedMachine"))}
-            ${this.renderNavButton("packages", settingsDialogMessages.t("packages"), settingsDialogMessages.t("selectedMachine"))}
-            ${this.renderNavButton("plugins", settingsDialogMessages.t("plugins"), settingsDialogMessages.t("selectedMachine"))}
-            ${this.renderNavButton("mcp", settingsDialogMessages.t("mcp"), settingsDialogMessages.t("selectedSession"))}
-            ${this.renderNavButton("shortcuts", settingsDialogMessages.t("shortcuts"), settingsDialogMessages.t("gateway"))}
+            ${sections.map((section) => this.renderNavButton(section))}
           </nav>
+          <div class="settings-nav-mobile">
+            <label for="settings-section">${settingsDialogMessages.t("sections")}</label>
+            <select id="settings-section" class="ui-input" .value=${live(this.section)} @change=${(event: Event) => {
+              const value = event.currentTarget instanceof HTMLSelectElement ? event.currentTarget.value : undefined;
+              const section = sections.find((key) => key === value);
+              if (section !== undefined) this.navigate(section);
+            }}>
+              ${sections.map((section) => html`<option value=${section} ?selected=${section === this.section}>${settingsDialogMessages.t(section)}</option>`)}
+            </select>
+          </div>
           <main class="settings-main">
-            ${this.renderMachineSelector()}
-            ${this.renderMachineSwitchConfirmation()}
+            ${usesMachinePicker(this.section) ? html`${this.renderMachineSelector()}${this.renderMachineSwitchConfirmation()}` : null}
             <div class="settings-content">${cache(this.renderActiveSection())}</div>
           </main>
         </div>
@@ -269,16 +284,13 @@ export class SettingsDialog extends LitElement {
     return html`
       <div class="settings-machine">
         <label for="settings-machine">${settingsDialogMessages.t("configure")}</label>
-        <select class="ui-select" id="settings-machine" aria-describedby=${unavailable ? "settings-machine-help settings-machine-status settings-machine-error" : "settings-machine-help settings-machine-status"} .value=${live(target.id)} ?disabled=${this.saving || this.restarting} @change=${(event: Event) => {
+        <select class="ui-input" id="settings-machine" aria-describedby=${unavailable ? "settings-machine-help settings-machine-status settings-machine-error" : "settings-machine-help settings-machine-status"} .value=${live(target.id)} ?disabled=${this.saving || this.restarting} @change=${(event: Event) => {
           if (event.target instanceof HTMLSelectElement) this.requestMachineSwitch(event.target.value);
         }}>
-          ${this.machines.map((candidate) => html`<option value=${candidate.id}>${settingsDialogMessages.t("machineOption", { name: candidate.name, kind: candidate.kind })}</option>`)}
+          ${this.machines.map((candidate) => html`<option value=${candidate.id} ?selected=${candidate.id === target.id}>${settingsDialogMessages.t("machineOption", { name: candidate.name, kind: candidate.kind })}</option>`)}
         </select>
         <small id="settings-machine-status" class=${unavailable ? "machine-status unavailable" : "machine-status"} role="status">${statusLabel}</small>
-        <details class="machine-scope">
-          <summary>${settingsDialogMessages.t("scopeHeading")}</summary>
-          <p id="settings-machine-help">${settingsDialogMessages.t("scopeHelp")}</p>
-        </details>
+        <p id="settings-machine-help" class="scope-help">${settingsDialogMessages.t("scopeHelp")}</p>
         ${unavailable ? html`<p id="settings-machine-error" class="machine-connection-error" role="status"><span dir="auto">${statusMessage ?? settingsDialogMessages.t("machineUnavailable")}</span><br>${settingsDialogMessages.t("connectionHelp")}</p>` : null}
       </div>
     `;
@@ -327,13 +339,27 @@ export class SettingsDialog extends LitElement {
     `;
   }
 
+  private uiServerName(): string {
+    return this.machines.find((machine) => machine.kind === "local")?.name
+      ?? (this.machine?.kind === "local" ? this.machine.name : this.currentHostname);
+  }
+
+  private serverScope(): string | TemplateResult {
+    const name = this.uiServerName();
+    return name === "" ? settingsDialogMessages.t("uiServer") : html`${settingsDialogMessages.rich("serverScope", { name, isolate: (parts) => html`<bdi>${parts}</bdi>` })}`;
+  }
+
   private renderActiveSection(): TemplateResult {
+    if (this.section === "language") {
+      return html`<settings-localization-panel .configResponse=${this.configResponse}></settings-localization-panel>`;
+    }
     if (this.section === "mcp") {
-      const target = this.settingsTarget();
+      const machineId = this.mcpContext?.machineId;
+      const machine = this.machines.find((candidate) => candidate.id === machineId) ?? (this.machine?.id === machineId ? this.machine : undefined);
       return html`
         <settings-mcp-panel
-          .context=${this.mcpContext?.machineId === target.id ? this.mcpContext : undefined}
-          .targetLabel=${settingsFeedbackTargetLabel(target)}
+          .context=${this.mcpContext}
+          .targetLabel=${machine?.name ?? machineId ?? ""}
           .onMcpAuth=${this.onMcpAuth}
         ></settings-mcp-panel>
       `;
@@ -357,6 +383,7 @@ export class SettingsDialog extends LitElement {
     if (this.section === "shortcuts") {
       return html`
         <settings-shortcuts-panel
+          .scope=${this.serverScope()}
           .actions=${this.actions}
           .configResponse=${this.configResponse}
           .loading=${this.loading}
@@ -405,6 +432,8 @@ export class SettingsDialog extends LitElement {
     }
     return html`
       <settings-general-panel
+        .page=${this.section}
+        .scope=${this.section === "network" || this.section === "chat" ? this.serverScope() : ""}
         .configResponse=${this.configResponse}
         .machineConfigResponse=${this.accessConfigResponse}
         .loading=${this.loading}
@@ -412,8 +441,8 @@ export class SettingsDialog extends LitElement {
         .saving=${this.saving}
         .error=${this.error}
         .machineError=${this.accessError}
-        .savedMessage=${this.savedSection === "general" ? this.savedMessage : ""}
-        .restartAction=${this.gatewayRestartAvailable() ? this.renderRestartAction(settingsMachineTarget(this.machines.find((machine) => machine.kind === "local")), "web", this.loading) : undefined}
+        .savedMessage=${this.savedSection === this.section ? this.savedMessage : ""}
+        .restartAction=${this.section === "network" && this.gatewayRestartAvailable() ? this.renderRestartAction(settingsMachineTarget(this.machines.find((machine) => machine.kind === "local")), "web", this.loading) : undefined}
         .targetLabel=${settingsFeedbackTargetLabel(this.settingsTarget())}
         .targetId=${this.settingsTarget().id}
         .onReload=${() => this.loadConfig()}
@@ -424,32 +453,39 @@ export class SettingsDialog extends LitElement {
         .onSetQuietMode=${(quietMode: boolean) => this.saveQuietMode(quietMode)}
         .onSaveMachineConfig=${(config: PiWebConfigValues, unset?: string[]) => this.saveMachineAccessConfig(config, unset)}
       >
-        <settings-theme-panel
-          slot="appearance"
-          .themes=${this.themes}
-          .catalogLoading=${this.themeCatalogLoading}
-          .catalogError=${this.themeCatalogError}
-          .onRetryCatalog=${() => this.loadThemeInventory()}
-          .configResponse=${this.configResponse}
-          .onReset=${(paths: string[]) => this.saveConfig({}, paths)}
-          .preference=${this.themePreference}
-          .defaultPreference=${this.configResponse?.effectiveConfig.defaultTheme ?? DEFAULT_THEME_PREFERENCE}
-          .activeThemeId=${this.activeThemeId}
-          .hasLocalOverride=${this.hasLocalThemeOverride}
-          .loading=${this.loading || this.configResponse === undefined}
-          .saving=${this.saving}
-          .onUseLocal=${this.onUseLocalTheme}
-          .onUseDefault=${this.onUseDefaultTheme}
-          .onSetDefault=${(preference: ThemePreference) => this.saveDefaultTheme(preference)}
-        ></settings-theme-panel>
-        <settings-file-icon-theme-panel
-          slot="appearance"
-          .themes=${this.fileIconThemes}
-          .preference=${this.fileIconPreference}
-          .onSelect=${this.onSelectFileIconTheme}
-          .onReset=${this.onResetFileIconTheme}
-        ></settings-file-icon-theme-panel>
+        ${cache(this.section === "general" ? this.renderAppearance() : null)}
       </settings-general-panel>
+    `;
+  }
+
+  private renderAppearance(): TemplateResult {
+    return html`
+      <settings-theme-panel
+        slot="appearance"
+        .serverLabel=${this.uiServerName()}
+        .themes=${this.themes}
+        .catalogLoading=${this.themeCatalogLoading}
+        .catalogError=${this.themeCatalogError}
+        .onRetryCatalog=${() => this.loadThemeInventory()}
+        .configResponse=${this.configResponse}
+        .onReset=${(paths: string[]) => this.saveConfig({}, paths)}
+        .preference=${this.themePreference}
+        .defaultPreference=${this.configResponse?.effectiveConfig.defaultTheme ?? DEFAULT_THEME_PREFERENCE}
+        .activeThemeId=${this.activeThemeId}
+        .hasLocalOverride=${this.hasLocalThemeOverride}
+        .loading=${this.loading || this.configResponse === undefined}
+        .saving=${this.saving}
+        .onUseLocal=${this.onUseLocalTheme}
+        .onUseDefault=${this.onUseDefaultTheme}
+        .onSetDefault=${(preference: ThemePreference) => this.saveDefaultTheme(preference)}
+      ></settings-theme-panel>
+      <settings-file-icon-theme-panel
+        slot="appearance"
+        .themes=${this.fileIconThemes}
+        .preference=${this.fileIconPreference}
+        .onSelect=${this.onSelectFileIconTheme}
+        .onReset=${this.onResetFileIconTheme}
+      ></settings-file-icon-theme-panel>
     `;
   }
 
@@ -490,12 +526,11 @@ export class SettingsDialog extends LitElement {
     }
   }
 
-  private renderNavButton(section: SettingsSection, label: string, detail: string): TemplateResult {
+  private renderNavButton(section: SettingsSection): TemplateResult {
     const selected = this.section === section;
     return html`
       <button class=${`ui-button ui-selection-option${selected ? " selected" : ""}`} aria-current=${selected ? "page" : "false"} @click=${() => { this.navigate(section); }}>
-        <strong>${label}</strong>
-        <small>${detail}</small>
+        ${settingsDialogMessages.t(section)}
       </button>
     `;
   }
@@ -700,7 +735,7 @@ export class SettingsDialog extends LitElement {
 
   private async saveConfig(config: PiWebConfigValues, unset: string[] = []): Promise<void> {
     if (this.saving || this.gatewayConfirmationPending) return;
-    const section = this.section === "shortcuts" ? "shortcuts" : "general";
+    const section = this.section;
     this.loadRequestSeq += 1;
     this.loading = false;
     this.error = "";
@@ -743,15 +778,15 @@ export class SettingsDialog extends LitElement {
   }
 
   private async saveDefaultTheme(preference: ThemePreference): Promise<void> {
-    await this.saveFocusedGatewayConfig({ defaultTheme: preference }, () => settingsDialogMessages.t("themeSaved"), "themeFailure");
+    await this.saveFocusedGatewayConfig("general", { defaultTheme: preference }, () => settingsDialogMessages.t("themeSaved"), "themeFailure");
   }
 
   private async saveQuietMode(quietMode: boolean): Promise<void> {
-    await this.saveFocusedGatewayConfig({ quietMode }, () => settingsDialogMessages.t("quietSaved", { enabled: String(quietMode) }), "quietFailure");
+    await this.saveFocusedGatewayConfig("chat", { quietMode }, () => settingsDialogMessages.t("quietSaved", { enabled: String(quietMode) }), "quietFailure");
   }
 
   /** PATCH changes supplied settings only; retire older refreshes before saving. */
-  private async saveFocusedGatewayConfig(patch: PiWebConfigValues, savedMessage: DisplayText, failure: "themeFailure" | "quietFailure"): Promise<void> {
+  private async saveFocusedGatewayConfig(section: "general" | "chat", patch: PiWebConfigValues, savedMessage: DisplayText, failure: "themeFailure" | "quietFailure"): Promise<void> {
     if (this.saving) return;
     this.loadRequestSeq += 1;
     this.loading = false;
@@ -762,7 +797,7 @@ export class SettingsDialog extends LitElement {
       const response = await configApi.updateConfig(explicitConfigUpdate(this.configResponse, patch));
       this.configResponse = response;
       this.publishGatewayConfig(response);
-      this.showSavedMessage(savedMessage, "general");
+      this.showSavedMessage(savedMessage, section);
     } catch (error) {
       const diagnostic = errorMessage(error);
       this.error = () => settingsDialogMessages.t(failure, { error: diagnostic });
@@ -785,12 +820,9 @@ export class SettingsDialog extends LitElement {
     this.savedMessage = "";
     try {
       const response = await configApi.updateConfig({ ...explicitConfigUpdate(this.accessConfigResponse, config), ...resetConfigUpdate(this.accessConfigResponse, unset) }, target.id);
-      // The save belongs to its captured target even if the dialog has moved on.
-      // Notify the owner, but never install that response into another target's draft.
-      this.onMachineConfigSaved?.(target.id);
       if (target.kind === "local") {
         // The gateway snapshot is not owned by the current settings target.
-        // Retire older loads so a later gateway save cannot restore the old name.
+        // Retire older loads so they cannot restore stale file settings.
         this.loadRequestSeq += 1;
         this.loading = false;
         if (this.configResponse !== undefined) {
@@ -802,7 +834,7 @@ export class SettingsDialog extends LitElement {
       this.accessLoadRequestSeq += 1;
       this.accessLoading = false;
       this.accessConfigResponse = response;
-      this.showSavedMessage(() => settingsDialogMessages.t("machineSaved", { name: target.name }), "general");
+      this.showSavedMessage(() => settingsDialogMessages.t("machineSaved", { name: target.name }), "files");
     } catch (error) {
       if (this.isCurrentSettingsTarget(target)) {
         const diagnostic = errorMessage(error);
@@ -1013,31 +1045,25 @@ export class SettingsDialog extends LitElement {
     }, 3000);
   }
 
-  static override styles = [uiDialogStyles, uiSelectionStyles, css`
+  static override styles = [uiDialogStyles, uiSelectionStyles, uiFormStyles, css`
     @layer pi-web-base {
     :host { position: fixed; inset: 0; color: var(--pi-text); font: 14px var(--pi-font, system-ui, sans-serif); }
     modal-surface { --modal-surface-backdrop-padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(20px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); --modal-surface-width: min(980px, 100%); --modal-surface-max-height: min(760px, 100%); --modal-surface-min-height: min(620px, 100%); --modal-surface-radius: 14px; }
     .settings-machine { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 18px; border-bottom: 1px solid var(--pi-border); }
     .settings-machine label { font-size: 12px; font-weight: 700; }
-    .settings-machine select { flex: 1 1 160px; max-width: 280px; background: var(--pi-bg); }
+    .settings-machine select { flex: 1 1 160px; max-width: 280px; }
     .machine-status { color: var(--pi-muted); line-height: 1.35; }
     .machine-status.unavailable { color: var(--pi-warning); }
-    .machine-scope { color: var(--pi-muted); font-size: 12px; }
-    .machine-scope summary { cursor: pointer; }
-    .machine-scope[open] { flex-basis: 100%; }
-    .machine-scope p { margin: 8px 0 0; line-height: 1.45; }
+    .scope-help { flex-basis: 100%; margin: 0; color: var(--pi-muted); font-size: 12px; line-height: 1.45; }
     .machine-connection-error { flex-basis: 100%; margin: 0; font-size: 12px; line-height: 1.45; color: var(--pi-warning); overflow-wrap: anywhere; }
-    .machine-scope summary:focus-visible { outline: 2px solid var(--pi-accent); outline-offset: 2px; }
     .machine-switch-confirmation { flex: 0 0 auto; padding: 12px 16px; border-bottom: 1px solid var(--pi-warning-border); background: var(--pi-warning-surface); }
     .machine-switch-confirmation p { margin: 0 0 8px; }
     .machine-switch-confirmation button + button { margin-inline-start: 8px; }
     .settings-body { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 220px minmax(0, 1fr); }
     .settings-nav { min-height: 0; border-inline-end: 1px solid var(--pi-border); background: var(--pi-surface); overflow: auto; }
-    .settings-nav button { display: grid; justify-content: stretch; gap: 2px; }
+    .settings-nav-mobile { display: none; }
     .settings-machine, .machine-switch-confirmation, .settings-nav button { overflow-wrap: anywhere; }
     .settings-machine select { min-width: 0; }
-    .settings-nav strong, .settings-nav small { min-width: 0; }
-    .settings-nav small { color: var(--pi-muted); }
     .settings-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
     .settings-content { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; padding: 0; }
 
@@ -1047,11 +1073,11 @@ export class SettingsDialog extends LitElement {
       .settings-machine { padding: 10px 12px; }
       .settings-machine label { flex-basis: 100%; }
       .settings-machine select { max-width: none; }
-      .machine-scope { flex-basis: 100%; }
       .settings-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-      .settings-nav { display: flex; gap: 0; padding: 0; border-inline-end: 0; border-bottom: 1px solid var(--pi-border); overflow-x: auto; overflow-y: hidden; }
-      .settings-nav button { flex: 0 0 auto; width: auto; white-space: nowrap; border-inline-end: 1px solid var(--pi-border-muted); }
-      .settings-nav small { display: none; }
+      .settings-nav { display: none; }
+      .settings-nav-mobile { display: grid; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--pi-border); }
+      .settings-nav-mobile label { font-size: 12px; color: var(--pi-muted); }
+      .settings-nav-mobile select { min-width: 0; }
       .settings-content { padding-bottom: env(safe-area-inset-bottom); }
     }
     }

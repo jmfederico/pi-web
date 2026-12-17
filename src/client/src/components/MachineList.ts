@@ -30,6 +30,7 @@ export class MachineList extends LitElement implements KeyboardNavigableSection 
   @property({ type: Boolean, reflect: true }) collapsible = false;
   @property({ type: Boolean, reflect: true }) collapsed = false;
   @property({ attribute: false }) onSelect?: (machine: Machine) => void;
+  @property({ attribute: false }) onDetails?: (machine: Machine) => void;
   @property({ attribute: false }) onEdit?: (machine: Machine) => void;
   @property({ attribute: false }) onRemove?: (machine: Machine) => void | Promise<void>;
   @property({ attribute: false }) onToggleCollapsed?: () => void;
@@ -119,6 +120,11 @@ export class MachineList extends LitElement implements KeyboardNavigableSection 
               </div>
             ` : null}
             <div class="ui-menu-group" data-menu-group="details">
+              ${this.onDetails === undefined ? null : html`<button type="button" class="ui-button ui-menu-item" @click=${(event: Event) => {
+                if (event.currentTarget instanceof HTMLElement) event.currentTarget.closest(".action-menu")?.querySelector<HTMLElement>(".action-menu-toggle")?.focus();
+                this.openMenuMachineId = undefined;
+                this.onDetails?.(machine);
+              }}>${messages.t("details")}</button>`}
               ${renderCopyIdAction("machine", machine.id, this.detailCopy)}
             </div>
           </div>

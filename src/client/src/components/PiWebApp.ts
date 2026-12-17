@@ -131,6 +131,7 @@ import "./ActionPalette";
 import "./AuthDialog";
 import "./ProjectDialog";
 import "./ProjectSettingsDialog";
+import "./MachineDetailsDialog";
 import "./MachineDialog";
 import type { MachineDialogSubmit } from "./MachineDialog";
 import { deepActiveElement, focusElement, hasRenderedModal } from "./modalLayerRegistry";
@@ -226,6 +227,7 @@ export class PiWebApp extends LitElement {
   private legacyErrorRevision = 0;
   @query("chat-view") private chatView?: ChatView;
   @state() private machineNameEditTarget: Machine | undefined;
+  @state() private machineDetailsTarget: Machine | undefined;
   /** Bound to the machine that listed the project, so a later machine switch cannot redirect the rename. */
   @state() private projectSettingsTarget: { projectId: string; machineId: string } | undefined;
   /** Captured at open time for the same reason: the dialog must rename the session it listed. */
@@ -487,7 +489,7 @@ export class PiWebApp extends LitElement {
   });
   private readonly builtInPluginsReady = this.plugins.registerBatch([
     { id: "core", plugin: createCorePlugin(
-      () => hostAccessNotices(this.gatewayConfig, () => { this.openSettings("general", "host-access"); }, () => { void this.requestRestart("local", { services: "web" }).catch(() => { /* The host reports launch failures. */ }); }),
+      () => hostAccessNotices(this.gatewayConfig, () => { this.openSettings("network", "host-access"); }, () => { void this.requestRestart("local", { services: "web" }).catch(() => { /* The host reports launch failures. */ }); }),
     ) },
     // Basic navigation must work before network plugin discovery and in recovery.
     { id: STANDARD_SIDEBAR_PLUGIN_ID, plugin: adaptPublicPlugin(standardSidebarPlugin) },
@@ -2571,7 +2573,8 @@ export class PiWebApp extends LitElement {
 
   private archiveNavigationSessionTree(session: SessionInfo, sessions: readonly SessionInfo[]) {
     const count = unarchivedDescendantCounts(sessions).get(session.id) ?? 0;
-    if (count === 0 || !window.confirm(sessionNavigationMessages.t("confirmArchive", { label: sessionLabel(session), count }))) return;
+    if (count === 0) return this.sessions.archiveSession(session);
+    if (!window.confirm(sessionNavigationMessages.t("confirmArchive", { label: sessionLabel(session), count }))) return;
     return this.sessions.archiveSessionWithDescendants(session);
   }
 
@@ -2755,6 +2758,7 @@ export class PiWebApp extends LitElement {
         .machineStatuses=${this.state.machineStatuses} .machineStatusSnapshots=${this.state.machineStatusSnapshots}
         .onEditMachine=${this.navigationActions.editMachine} .onRemoveMachine=${this.navigationActions.removeMachine}
         .onSelectMachine=${this.navigationActions.selectMachine}
+        .onMachineDetails=${this.openMachineDetails}
         .onShowActions=${this.navigationActions.showActions}
         .onTogglePanel=${this.appShell.isMobileNavigationLayout ? undefined : this.navigationPanelActions.toggle}
         .onFocusNextSection=${() => { void this.focusNavigationSection("projects"); }}
@@ -3686,6 +3690,17 @@ export class PiWebApp extends LitElement {
   private navigationFocusActions(): AppAction[] {
     return [
       {
+        id: "app.machine.details",
+        get title() { return appActionMessages.t("machineDetailsTitle"); },
+        get description() { return appActionMessages.t("machineDetailsDescription"); },
+        get group() { return appActionMessages.t("groupNavigation"); },
+        enabled: this.state.selectedMachine !== undefined,
+        run: () => {
+          const machine = this.state.selectedMachine;
+          if (machine !== undefined) this.openMachineDetails(machine);
+        },
+      },
+      {
         id: "app.shortcuts.open",
         get title() { return settingsDialogMessages.t("shortcuts"); },
         shortcut: "w ?",
@@ -4407,6 +4422,8 @@ export class PiWebApp extends LitElement {
     `)}`;
   }
 
+  private readonly openMachineDetails = (machine: Machine) => { this.machineDetailsTarget = machine; };
+
   private openMachineDialog(): void {
     this.machineNameEditTarget = undefined;
     this.setState({ machineDialogOpen: true, error: "" });
@@ -5029,6 +5046,7 @@ export class PiWebApp extends LitElement {
         .session=${this.state.selectedSession}
         .refreshControl=${this.appShell.shouldShowAppRefreshInContextBar() ? this.renderAppRefresh() : undefined}
         .onOpenSection=${this.handleOpenNavigationSection}
+        .onMachineDetails=${this.openMachineDetails}
         .onShowNavigation=${this.navigationPreferences.mobileCollapsed ? this.showNavigation : undefined}
         .hiddenActiveDestination=${this.availableNavigationTabs().some((tab) => tab.id === this.selectedNavigationTab())}
         .onShowActions=${this.navigationActions.showActions}
@@ -5310,6 +5328,14 @@ export class PiWebApp extends LitElement {
         ${state.projectDialogOpen ? html`<project-dialog .machineId=${selectedMachineId(state)} .onSubmit=${(path: string, create: boolean, trust: ProjectTrustChoice | undefined) => this.projects.addProject(path, create, trust)} .onCancel=${() => { this.setState({ projectDialogOpen: false }); }}></project-dialog>` : null}
         ${this.renderProjectSettings()}
         ${this.renderSessionRename()}
+        ${this.machineDetailsTarget === undefined ? null : html`<machine-details-dialog
+          .machine=${this.machineDetailsTarget}
+          .onClose=${() => { this.machineDetailsTarget = undefined; }}
+          .onSaved=${(machineId: string) => {
+            void this.machines.refreshMachineIdentity(machineId);
+            if (machineId === "local") this.refreshGatewayConfig();
+          }}
+        ></machine-details-dialog>`}
         ${state.machineDialogOpen ? html`<machine-dialog .machine=${this.machineNameEditTarget} .error=${state.error} .onSubmit=${(input: MachineDialogSubmit) => this.submitMachineDialog(input)} .onCancel=${() => { this.setState({ machineDialogOpen: false }); }}></machine-dialog>` : null}
         <restart-dialog .activityForMachine=${(machineId: string) => {
           const snapshot = state.machineStatusSnapshots[machineId];
@@ -5319,7 +5345,7 @@ export class PiWebApp extends LitElement {
         ${this.settingsSection !== undefined ? html`<settings-dialog .onRestart=${async (machineId: string, services: RestartServices) => {
           await this.requestRestart(machineId, { services, confirm: false });
           this.closeSettings();
-        }} .section=${this.settingsSection} .target=${this.settingsTarget} .mcpContext=${state.selectedSession !== undefined && state.selectedSession.archived !== true ? { session: { id: state.selectedSession.id, cwd: state.selectedSession.cwd }, machineId: selectedMachineId(state) } : undefined} .onMcpAuth=${(mode: "login" | "logout", serverName: string, context: { session: { id: string; cwd: string }; machineId: string }) => { this.closeSettings(); void this.auth.openMcpAuth(mode, serverName, context); }} .machine=${state.selectedMachine} .machineRuntime=${this.selectedMachineRuntime()} .machines=${state.machines} .machineStatuses=${state.machineStatuses} .machineRuntimes=${state.machineRuntimes} .actions=${this.getDefaultActions()} .themes=${this.plugins.getThemes()} .onThemeCatalogLoaded=${(catalog: BrowserThemeCatalog) => { this.registerThemeCatalog(catalog); }} .fileIconThemes=${this.plugins.getFileIconThemes()} .fileIconPreference=${this.fileIconPreference} .onSelectFileIconTheme=${(id: string) => { this.selectFileIconTheme(id); }} .onResetFileIconTheme=${() => { this.selectFileIconTheme(undefined); }} .themePreference=${this.themePreference} .activeThemeId=${this.activeThemeId} .hasLocalThemeOverride=${this.localThemePreference !== undefined} .onUseLocalTheme=${(preference: ThemePreference) => { this.pickTheme(preference); }} .onUseDefaultTheme=${() => { this.useDefaultTheme(); }} .onNavigate=${(section: SettingsSection) => { this.navigateSettings(section); }} .onClose=${() => { this.closeSettings(); }} .onMachineConfigSaved=${(machineId: string) => { void this.machines.refreshMachineIdentity(machineId); }} .onGatewayConfigLoaded=${(response: PiWebConfigResponse) => { this.acceptSettingsGatewayConfig(response); }} .onGatewayConfigInvalidated=${() => { this.refreshGatewayConfig(); }} .onConfigSaved=${(config: PiWebConfigValues) => { this.applyClientConfig(config); }} .onRefreshMachineRuntime=${async (machineId: string) => { await this.machines.refreshMachineRuntime(machineId); }}></settings-dialog>` : null}
+        }} .section=${this.settingsSection} .target=${this.settingsTarget} .mcpContext=${state.selectedSession !== undefined && state.selectedSession.archived !== true ? { session: { id: state.selectedSession.id, cwd: state.selectedSession.cwd }, machineId: selectedMachineId(state) } : undefined} .onMcpAuth=${(mode: "login" | "logout", serverName: string, context: { session: { id: string; cwd: string }; machineId: string }) => { this.closeSettings(); void this.auth.openMcpAuth(mode, serverName, context); }} .machine=${state.selectedMachine} .machineRuntime=${this.selectedMachineRuntime()} .machines=${state.machines} .machineStatuses=${state.machineStatuses} .machineRuntimes=${state.machineRuntimes} .actions=${this.getDefaultActions()} .themes=${this.plugins.getThemes()} .onThemeCatalogLoaded=${(catalog: BrowserThemeCatalog) => { this.registerThemeCatalog(catalog); }} .fileIconThemes=${this.plugins.getFileIconThemes()} .fileIconPreference=${this.fileIconPreference} .onSelectFileIconTheme=${(id: string) => { this.selectFileIconTheme(id); }} .onResetFileIconTheme=${() => { this.selectFileIconTheme(undefined); }} .themePreference=${this.themePreference} .activeThemeId=${this.activeThemeId} .hasLocalThemeOverride=${this.localThemePreference !== undefined} .onUseLocalTheme=${(preference: ThemePreference) => { this.pickTheme(preference); }} .onUseDefaultTheme=${() => { this.useDefaultTheme(); }} .onNavigate=${(section: SettingsSection) => { this.navigateSettings(section); }} .onClose=${() => { this.closeSettings(); }} .onGatewayConfigLoaded=${(response: PiWebConfigResponse) => { this.acceptSettingsGatewayConfig(response); }} .onGatewayConfigInvalidated=${() => { this.refreshGatewayConfig(); }} .onConfigSaved=${(config: PiWebConfigValues) => { this.applyClientConfig(config); }} .onRefreshMachineRuntime=${async (machineId: string) => { await this.machines.refreshMachineRuntime(machineId); }}></settings-dialog>` : null}
       </div>
       <shortcut-hints .hints=${this.shortcutHints}></shortcut-hints>
       ${this.shellViewport.reserve === undefined ? null : html`<shortcuts-bar-reserve class="shortcuts-bar-reserve" .onRemove=${this.removeShortcutsBarReserve}></shortcuts-bar-reserve>`}

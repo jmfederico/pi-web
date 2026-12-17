@@ -5,7 +5,8 @@ import { appShellMessages as messages } from "../../appShellMessages";
 import { LocalizationController } from "../../localization/browser";
 import { stylesheetIntegrationCapability } from "../../plugins/styles";
 import type { MachineStatusSnapshot } from "../../../../shared/machineStatus";
-import { MachineSwitcher } from "../MachineSwitcher";
+import "../MachineSwitcher";
+import type { MachineSwitcher } from "../MachineSwitcher";
 import { uiButtonStyles } from "../ui/controlStyles";
 import { renderPanelToggleButton } from "./panelToggleButton";
 
@@ -18,6 +19,7 @@ interface SidebarHeaderInputs {
   onShowActions?: (() => void) | undefined;
   onTogglePanel?: (() => void) | undefined;
   onSelectMachine?: ((machine: Machine) => void | Promise<void>) | undefined;
+  onMachineDetails?: ((machine: Machine) => void) | undefined;
   onEditMachine?: ((machine: Machine) => void) | undefined;
   onRemoveMachine?: ((machine: Machine) => void | Promise<void>) | undefined;
   onFocusNextSection?: (() => void) | undefined;
@@ -30,7 +32,8 @@ function renderSidebarHeader(inputs: SidebarHeaderInputs) {
     <machine-switcher
       .machines=${inputs.machines} .selected=${inputs.selectedMachine}
       .statuses=${inputs.machineStatuses} .statusSnapshots=${inputs.machineStatusSnapshots}
-      .onSelect=${inputs.onSelectMachine} .onEdit=${inputs.onEditMachine} .onRemove=${inputs.onRemoveMachine}
+      .onSelect=${inputs.onSelectMachine} .onDetails=${inputs.onMachineDetails}
+      .onEdit=${inputs.onEditMachine} .onRemove=${inputs.onRemoveMachine}
       .onFocusNextSection=${inputs.onFocusNextSection} .onCancelKeyboardNavigation=${inputs.onCancelKeyboardNavigation}
     ></machine-switcher>
     <div class="header-actions">
@@ -69,6 +72,7 @@ export class SidebarHeader extends LitElement implements SidebarHeaderInputs {
   @property({ attribute: false }) onShowActions?: () => void;
   @property({ attribute: false }) onTogglePanel?: () => void;
   @property({ attribute: false }) onSelectMachine?: (machine: Machine) => void | Promise<void>;
+  @property({ attribute: false }) onMachineDetails?: (machine: Machine) => void;
   @property({ attribute: false }) onEditMachine?: (machine: Machine) => void;
   @property({ attribute: false }) onRemoveMachine?: (machine: Machine) => void | Promise<void>;
   @property({ attribute: false }) onFocusNextSection?: () => void;

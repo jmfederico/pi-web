@@ -1,6 +1,6 @@
 import { html, render, svg } from "lit";
 import { initializeLocalization, localization } from "../../src/client/src/localization/browser";
-import { SettingsGeneralPanel } from "../../src/client/src/components/settings/SettingsGeneralPanel";
+import { SettingsLocalizationPanel } from "../../src/client/src/components/settings/SettingsLocalizationPanel";
 import { ModalSurface } from "../../src/client/src/components/ModalSurface";
 import { createPluginLocalization } from "../../src/client/src/plugins/localization";
 import spanish from "../../pi-web-plugins/language-spanish/pi-web-plugin";
@@ -31,10 +31,10 @@ style.textContent = `
 `;
 document.head.append(style);
 const modal = new ModalSurface();
-modal.label = "General settings fixture";
-const general = new SettingsGeneralPanel();
-render(html`${general}`, modal);
+modal.label = "Language settings fixture";
+const panel = new SettingsLocalizationPanel();
+render(html`${panel}`, modal);
 document.body.append(modal);
 await modal.updateComplete;
-await general.updateComplete;
+await panel.updateComplete;
 document.body.dataset["ready"] = "true";

@@ -66,12 +66,14 @@ it("updates all MCP controls live, preserving nodes, focus, raw server content a
     expect(login.getAttribute("aria-label")).toBe(messages.t("loginAria", { name: server.name }));
     expect(button(panel, 1).getAttribute("aria-label")).toBe(messages.t("logoutAria", { name: server.name }));
     expect(button(panel, 1).textContent).toBe(messages.t("logout"));
+    const helpId = required(button(panel, 1).getAttribute("aria-describedby"));
+    expect(panel.shadowRoot?.getElementById(helpId)?.textContent).toBe(messages.t("logoutHelp"));
     expect(frame(panel).heading).toBe(messages.t("heading"));
     expect(frame(panel).description).toBe(messages.t("description"));
     expect(frame(panel).actionLabel).toBe(messages.t("refresh"));
     expect(panel.renderRoot.querySelector(".session-context")?.getAttribute("aria-label")).toBe(messages.t("contextAria"));
     expect(panel.renderRoot.querySelector("ul")?.getAttribute("aria-label")).toBe(messages.t("serversAria"));
-    for (const key of ["context", "machine", "session", "workspace", "logoutHelp"] as const) expect(panel.renderRoot.textContent).toContain(messages.t(key));
+    for (const key of ["context", "machine", "session", "workspace"] as const) expect(panel.renderRoot.textContent).toContain(messages.t(key));
     for (const raw of [context.session.id, context.session.cwd, panel.targetLabel, server.name, server.description]) expect(panel.renderRoot.textContent).toContain(raw);
     expect(panel.renderRoot.querySelector("img")).toBeNull();
     expect(api.mcpAuthServers).toHaveBeenCalledOnce();
@@ -129,12 +131,14 @@ it("localizes empty, no-session and fallback target guidance without making inel
   const panel = await mount();
   await language(panel, "ar-XB");
   expect(panel.renderRoot.textContent).toContain(messages.t("empty"));
-  panel.context = undefined;
-  await settle(panel);
-  expect(panel.renderRoot.textContent).toContain(messages.t("selectSession", { target: panel.targetLabel }));
   panel.targetLabel = "";
   await language(panel, "en-XA");
-  expect(panel.renderRoot.textContent).toContain(messages.t("selectSession", { target: messages.t("thisMachine") }));
+  expect(panel.renderRoot.querySelector(".session-context")?.textContent).toContain(messages.t("thisMachine"));
+  panel.context = undefined;
+  for (const locale of ["en-XA", "ar-XB"]) {
+    await language(panel, locale);
+    expect(panel.renderRoot.querySelector('[role="status"]')?.textContent).toBe(messages.t("selectSession"));
+  }
   expect(frame(panel).actionDisabled).toBe(true);
   expect(api.mcpAuthServers).toHaveBeenCalledOnce();
 });

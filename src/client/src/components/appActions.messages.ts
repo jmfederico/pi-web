@@ -15,6 +15,8 @@ export default {
   groupNavigation: message("Navigation", "Group for navigation and keyboard focus commands."),
   focusSidebarTitle: message("Focus Sidebar", "Command to move keyboard focus to the active primary sidebar."),
   focusSidebarDescription: message("Move keyboard focus to the active sidebar", "Description of the sidebar focus command."),
+  machineDetailsTitle: message("Machine Details", "Command to open details for the selected machine."),
+  machineDetailsDescription: message("View or change the selected machine’s installation name.", "Description of the machine details command."),
   focusMachinesTitle: message("Focus Machines", "Command to move keyboard focus to the machine selector."),
   focusMachinesDescription: message("Move keyboard focus to the machine selector", "Description of the machine focus command."),
   focusProjectsTitle: message("Focus Projects", "Command to move keyboard focus to the projects list."),

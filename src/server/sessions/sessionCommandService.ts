@@ -74,13 +74,13 @@ export interface ForkEntryOptions<TSession extends CommandSession = CommandSessi
 
 type RelatedSessionKind = "fork" | "copy";
 
-interface PendingCommandSelect {
+interface PendingCommandSelect<TSession> {
   sessionId: string;
-  command: "fork";
+  session: TSession;
 }
 
 export class SessionCommandService<TSession extends CommandSession = CommandSession> {
-  private readonly pendingSelects = new Map<string, PendingCommandSelect>();
+  private readonly pendingSelects = new Map<string, PendingCommandSelect<TSession>>();
 
   constructor(
     private readonly getActive: GetCommandActiveSession<TSession>,
@@ -89,6 +89,12 @@ export class SessionCommandService<TSession extends CommandSession = CommandSess
     private readonly lifecycle: SessionCommandLifecycle<TSession> = {},
     private readonly naming: SessionCommandNaming = {},
   ) {}
+
+  clearPendingSelections(session: TSession): void {
+    for (const [requestId, selection] of this.pendingSelects) {
+      if (selection.session === session) this.pendingSelects.delete(requestId);
+    }
+  }
 
   async run(sessionId: string, text: string): Promise<ClientCommandResult> {
     const active = await this.getActive(sessionId);
@@ -228,7 +234,7 @@ export class SessionCommandService<TSession extends CommandSession = CommandSess
     const messages = active.runtime.session.getUserMessagesForForking();
     if (!messages.length) return { type: "unsupported", message: "No user messages to fork from", presentation: { kind: "commandResult", feedback: { code: "forkEmpty" } } };
     const requestId = crypto.randomUUID();
-    this.pendingSelects.set(requestId, { sessionId: active.runtime.session.sessionId, command: "fork" });
+    this.pendingSelects.set(requestId, { sessionId: active.runtime.session.sessionId, session: active.runtime.session });
     return {
       type: "select",
       requestId,
