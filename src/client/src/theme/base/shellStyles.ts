@@ -252,10 +252,23 @@ export const promptEditorLayoutStyles = css`
   footer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0; border-top: 1px solid var(--pi-border); }
   footer.shell-mode { border-top-color: var(--pi-success); background: var(--pi-success-bg); }
   .editor-wrap, .editor-input { position: relative; min-width: 0; }
-  .actions { justify-content: flex-end; flex-wrap: nowrap; white-space: nowrap; border-top: 1px solid var(--pi-border-muted); }
+  .actions { container-type: inline-size; justify-content: flex-end; flex-wrap: nowrap; white-space: nowrap; border-top: 1px solid var(--pi-border-muted); }
   .compact-status { display: flex; min-width: 0; align-items: stretch; flex: 1 1 0; }
   .compact-status > .ui-toolbar-group { flex: 0 1 auto; }
-  .select-model { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: start; }
+  .composer-model-controls { flex: 0 0 auto; max-width: calc(100% - 5.5rem); overflow-x: auto; }
+  .composer-model-controls:not(:has(> :not([hidden]))) { display: none; }
+  /* Wrap only when the controls themselves cannot share the row. */
+  .actions:has(.composer-model-controls > :not([hidden])) { flex-wrap: wrap; }
+  .compact-status:has(.composer-model-controls > :not([hidden])) { flex-basis: min-content; }
+  /* Clip from the left, but keep the identifier itself in its original reading order. */
+  .select-model { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
+  @container (max-width: 440px) {
+    .select-model { max-inline-size: 10rem; padding-block: 4px; line-height: 15px; }
+    .select-model :is(.model-provider, .model-id) { display: block; overflow: hidden; text-overflow: ellipsis; }
+    .select-model .model-provider { direction: ltr; color: var(--pi-muted); font-size: 10px; line-height: 13px; }
+    .select-model .model-id { direction: rtl; }
+    .select-model .model-separator { display: none; }
+  }
   .icon-button { flex: 0 0 auto; display: inline-grid; place-items: center; }
   .icon-button .prompt-action-icon, .icon-button .prompt-thinking-gauge { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
   .icon-button .prompt-action-icon-filled { fill: currentColor; stroke: none; }

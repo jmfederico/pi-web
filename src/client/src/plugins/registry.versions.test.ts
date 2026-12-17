@@ -47,6 +47,7 @@ describe("browser entrypoint version boundaries", () => {
   it.each<PluginContributions>([
     { stylesheets: [] },
     { syntaxHighlighters: [] },
+    { composerModelControls: [] },
     { contentRenderers: [{ id: "preview", languages: ["test"], title: "Preview", render: () => html`` }] },
     { contentRenderers: [{ id: "preview", supports: () => true, render: () => html`` }] },
     { themes: [{ id: "theme", name: "Theme", colorScheme: "dark", stylesheets: [] }] },

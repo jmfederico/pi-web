@@ -89,7 +89,27 @@ export interface PluginContributionsV5 extends Omit<PluginContributions, "action
     workspacePanels?: WorkspacePanelContributionV5[];
     workspaceLabels?: WorkspaceLabelContributionV5[];
     sessionLabels?: SessionLabelContributionV5[];
+    composerModelControls?: ComposerModelControlContribution[];
     messageActions?: MessageActionContributionV5[];
+}
+export interface ComposerModelControlContext {
+    readonly machineId: string;
+    readonly projectId: string;
+    readonly workspaceId: string;
+    readonly sessionId: string;
+    readonly model: {
+        readonly provider: string;
+        readonly id: string;
+    };
+    /** This plugin's paired backend on the session's machine, if available. */
+    readonly backend?: PluginBackend;
+    /** Aborted when the composer unmounts, the target changes, or the contribution is removed. */
+    readonly signal: AbortSignal;
+}
+export interface ComposerModelControlContribution {
+    readonly id: LocalContributionId;
+    /** Return a fresh, detached control for the active model, or omit it with undefined. */
+    readonly create: (context: ComposerModelControlContext) => HTMLElement | undefined;
 }
 export type PluginActionV5 = Omit<PluginAction, "enabled" | "disabledReason" | "run"> & {
     enabled?: (context: PluginRuntimeContextV5) => boolean;

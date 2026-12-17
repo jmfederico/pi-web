@@ -201,7 +201,7 @@ Inside `:host(prompt-editor)`, the existing footer carries `[data-ui-context="co
 | Hook | Meaning |
 | --- | --- |
 | `.ui-composer-toolbar` | Existing toolbar belonging to the composer context |
-| `.ui-composer-settings` | Existing bounded model/thinking group inside the toolbar; absent until session status is available |
+| `.ui-composer-settings` | Bounded group for model, reasoning, and contributed model controls inside the toolbar; absent until session status is available |
 | `.ui-composer-actions` | Existing direct toolbar child containing submission and Stop controls |
 | `[data-composer-action]` | Purpose of a native button; independent of its label, icon, and visual treatment |
 | `[data-ui-context="composer-attachment-sources"]` | Existing native attachment-source popover inside the composer context |
