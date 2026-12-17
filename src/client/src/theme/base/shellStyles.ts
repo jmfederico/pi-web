@@ -264,6 +264,11 @@ export const promptEditorLayoutStyles = css`
   .select-model { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
   @container (max-width: 440px) {
     .select-model { max-inline-size: 10rem; padding-block: 4px; line-height: 15px; }
+    /* Leave room for effort, one compact contribution, and up to three submission controls.
+       Wider contributions may still wrap rather than clip the actions. */
+    .ui-composer-settings:has(.composer-model-controls > :not([hidden])) .select-model {
+      max-inline-size: clamp(var(--ui-control-size), 100cqi - 5 * var(--ui-control-size) - 2px, 10rem);
+    }
     .select-model :is(.model-provider, .model-id) { display: block; overflow: hidden; text-overflow: ellipsis; }
     .select-model .model-provider { direction: ltr; color: var(--pi-muted); font-size: 10px; line-height: 13px; }
     .select-model .model-id { direction: rtl; }

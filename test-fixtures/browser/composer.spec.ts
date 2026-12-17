@@ -119,7 +119,7 @@ test("a compact contributed button fits beside the stacked model label and strea
   const editor = page.locator("prompt-editor");
   await editor.evaluate(async (element: PromptEditor) => {
     if (element.status === undefined) throw new Error("Missing fixture status");
-    element.status = { ...element.status, model: { provider: "example-provider", id: "model-v2" } };
+    element.status = { ...element.status, model: { provider: "a-provider-with-a-long-name", id: "model-v2" } };
     element.canSteer = true;
     element.modelControls = [{
       id: "details",
@@ -134,7 +134,7 @@ test("a compact contributed button fits beside the stacked model label and strea
     await element.updateComplete;
   });
   const toolbar = editor.locator(".ui-composer-toolbar");
-  const modelButton = toolbar.getByRole("button", { name: "example-provider/model-v2" });
+  const modelButton = toolbar.getByRole("button", { name: "a-provider-with-a-long-name/model-v2" });
   const provider = await modelButton.locator(".model-provider").boundingBox();
   const modelId = await modelButton.locator(".model-id").boundingBox();
   if (!provider || !modelId) throw new Error("Missing stacked model label");
