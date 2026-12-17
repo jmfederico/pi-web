@@ -193,6 +193,12 @@ For navigation within a panel, read `context.navigation?.query` and use `context
 
 Older hosts ignore the options argument and still treat the destination as a complete replacement; upgrade PI WEB before relying on patch behavior or history replacement. Hosts without destination-query support also ignore `query`; upgrade before relying on exact item selection.
 
+### Composer model controls
+
+Browser API v5 plugins can add a compact control beside the model and reasoning controls with `activate().contributions.composerModelControls`. Each contribution has an `id` and `create(context)`. Return a fresh, detached `HTMLElement` synchronously, or `undefined` if the control does not apply. For asynchronous eligibility checks, return an element you can update or hide when the check finishes; returning `undefined` does not schedule another check for the same target. Native buttons and selects can use `ui-button` and `ui-select` in the composer toolbar. Keep the control short enough to use in a narrow pane. Older v5 hosts may ignore this contribution.
+
+The context captures the machine, project, workspace, session, and active model’s `provider` and `id`. When available, `context.backend` is the same [paired backend](#read-only-catalogs-and-scoped-backends-v5) used by other plugin surfaces, bound to the plugin and the session’s machine. Use `forScope` to target the appropriate workspace; passing session IDs does not replace backend validation. Use `context.signal` to cancel requests, close subscriptions, and release resources when the composer unmounts, the target changes, or the plugin is unloaded. The host keeps the same element mounted during draft and status updates for the same target. The plugin owns the setting, including which models and accounts support it, what it costs, how it is saved, and how it affects requests. PI WEB does not maintain a provider capability list, and contributing a control does not grant access to model requests.
+
 ### Workspace creation action
 
 An action contribution can set `placement: "workspace-create"`. The first enabled action with that placement also appears as **+** in the visible Workspaces heading for the selected project. Use it to open a creation flow, not to run an operation immediately. The action remains in the action palette on hosts that do not support the placement.

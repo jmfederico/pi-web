@@ -103,6 +103,7 @@ export interface PluginContributions {
   workspacePanels?: WorkspacePanelContribution[];
   workspaceLabels?: WorkspaceLabelContribution[];
   sessionLabels?: SessionLabelContribution[];
+  composerModelControls?: import("../../../plugin-api").ComposerModelControlContribution[];
   themes?: ThemeContribution[];
   fileIconThemes?: FileIconThemeContribution[];
   themePairs?: ThemePairContribution[];

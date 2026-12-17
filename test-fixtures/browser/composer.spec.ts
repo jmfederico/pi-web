@@ -41,7 +41,7 @@ test("purpose hooks preserve compact geometry and independently operable setting
   const commands = toolbar.locator(".ui-composer-actions");
   const send = commands.locator('[data-composer-action="send"]');
   const stop = commands.locator('[data-composer-action="stop"]');
-  expect(await model.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  expect(await model.locator(".model-id").evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
   const settingsBox = await toolbar.locator(".ui-composer-settings").boundingBox();
   const actionsBox = await commands.boundingBox();
   if (!settingsBox || !actionsBox) throw new Error("Missing toolbar geometry");
@@ -55,6 +55,114 @@ test("purpose hooks preserve compact geometry and independently operable setting
   await expect(stop).toBeFocused();
   await stop.press("Enter");
   await expect(page.locator("body")).toHaveAttribute("data-last-stop", "stopped");
+});
+
+test("model controls follow the active model without hiding composer actions", async ({ page }) => {
+  const editor = page.locator("prompt-editor");
+  await page.setViewportSize({ width: 320, height: 760 });
+  await editor.evaluate(async (element: PromptEditor) => {
+    element.projectId = "project";
+    element.workspaceId = "workspace";
+    element.canSteer = true;
+    element.modelControls = [{
+      id: "format",
+      create({ model, sessionId, signal }) {
+        if (model.id !== "configurable-long-model-name") return undefined;
+        const select = document.createElement("select");
+        select.className = "ui-select";
+        select.setAttribute("aria-label", "Response format");
+        select.append(new Option("Format: Text", "text"), new Option("Format: JSON (structured)", "json"));
+        select.addEventListener("change", () => { document.body.dataset["format"] = `${sessionId}/${select.value}`; });
+        signal.addEventListener("abort", () => { document.body.dataset["controlAborted"] = "true"; }, { once: true });
+        return select;
+      },
+    }];
+    await element.updateComplete;
+  });
+  const format = editor.getByRole("combobox", { name: "Response format" });
+  await expect(format).toHaveCount(0);
+  async function selectModel(id: string): Promise<void> {
+    await editor.evaluate(async (element: PromptEditor, id) => {
+      if (element.status === undefined) throw new Error("Missing fixture status");
+      element.status = { ...element.status, model: { provider: "example", id } };
+      await element.updateComplete;
+    }, id);
+  }
+  await selectModel("configurable-long-model-name");
+  const settings = editor.locator(".ui-composer-settings");
+  const actions = editor.locator(".ui-composer-actions");
+  await expect(settings.getByRole("combobox", { name: "Response format" })).toBeVisible();
+  await format.click({ trial: true });
+  await format.selectOption("json");
+  await expect(page.locator("body")).toHaveAttribute("data-format", "browser-fixture/json");
+  expect(await format.evaluate((select) => {
+    const bounds = select.getBoundingClientRect();
+    const slot = select.parentElement?.getBoundingClientRect();
+    return slot !== undefined && bounds.left >= slot.left && bounds.right <= slot.right;
+  })).toBe(true);
+  for (const action of ["queue", "steer", "stop"]) {
+    await actions.locator(`[data-composer-action="${action}"]`).click({ trial: true });
+  }
+  const settingsBox = await settings.boundingBox();
+  const actionsBox = await actions.boundingBox();
+  if (!settingsBox || !actionsBox) throw new Error("Missing toolbar geometry");
+  expect(settingsBox.y + settingsBox.height).toBeLessThanOrEqual(actionsBox.y + 1);
+  await page.setViewportSize({ width: 1100, height: 760 });
+  await expect(format).toHaveValue("json");
+  await selectModel("ordinary");
+  await expect(format).toHaveCount(0);
+  await expect(page.locator("body")).toHaveAttribute("data-control-aborted", "true");
+});
+
+test("a compact contributed button fits beside the stacked model label and streaming actions", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  const editor = page.locator("prompt-editor");
+  await editor.evaluate(async (element: PromptEditor) => {
+    if (element.status === undefined) throw new Error("Missing fixture status");
+    element.status = { ...element.status, model: { provider: "a-provider-with-a-long-name", id: "model-v2" } };
+    element.canSteer = true;
+    element.modelControls = [{
+      id: "details",
+      create() {
+        const button = document.createElement("button");
+        button.className = "ui-button ui-button--icon";
+        button.setAttribute("aria-label", "Model details");
+        button.textContent = "ⓘ";
+        return button;
+      },
+    }, {
+      id: "options",
+      create() {
+        const button = document.createElement("button");
+        button.className = "ui-button";
+        button.style.display = "inline-flex";
+        button.textContent = "Model options";
+        button.hidden = true;
+        return button;
+      },
+    }];
+    await element.updateComplete;
+  });
+  const toolbar = editor.locator(".ui-composer-toolbar");
+  const modelButton = toolbar.getByRole("button", { name: "a-provider-with-a-long-name/model-v2" });
+  const provider = await modelButton.locator(".model-provider").boundingBox();
+  const modelId = await modelButton.locator(".model-id").boundingBox();
+  if (!provider || !modelId) throw new Error("Missing stacked model label");
+  expect(provider.y + provider.height).toBeLessThanOrEqual(modelId.y);
+  const options = toolbar.locator("button").filter({ hasText: "Model options" });
+  await expect(options).toBeHidden();
+  const buttons = toolbar.getByRole("button");
+  await expect(buttons).toHaveCount(6);
+  const bounds = await buttons.evaluateAll((elements) => elements.map((button) => {
+    const { top, left, right } = button.getBoundingClientRect();
+    return { top, left, right };
+  }));
+  expect(new Set(bounds.map(({ top }) => top)).size).toBe(1);
+  expect(bounds.every(({ left, right }) => left >= 0 && right <= 320)).toBe(true);
+  await toolbar.getByRole("button", { name: "Model details" }).click({ trial: true });
+  await page.setViewportSize({ width: 900, height: 760 });
+  await options.evaluate((button: HTMLButtonElement) => { button.hidden = false; });
+  await expect(options).toBeVisible();
 });
 
 test("configured defaults follow live queue/steer changes without losing editor focus or keyboard ownership", async ({ page }) => {
