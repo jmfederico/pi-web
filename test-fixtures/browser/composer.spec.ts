@@ -130,6 +130,16 @@ test("a compact contributed button fits beside the stacked model label and strea
         button.textContent = "ⓘ";
         return button;
       },
+    }, {
+      id: "options",
+      create() {
+        const button = document.createElement("button");
+        button.className = "ui-button";
+        button.style.display = "inline-flex";
+        button.textContent = "Model options";
+        button.hidden = true;
+        return button;
+      },
     }];
     await element.updateComplete;
   });
@@ -139,6 +149,8 @@ test("a compact contributed button fits beside the stacked model label and strea
   const modelId = await modelButton.locator(".model-id").boundingBox();
   if (!provider || !modelId) throw new Error("Missing stacked model label");
   expect(provider.y + provider.height).toBeLessThanOrEqual(modelId.y);
+  const options = toolbar.locator("button").filter({ hasText: "Model options" });
+  await expect(options).toBeHidden();
   const buttons = toolbar.getByRole("button");
   await expect(buttons).toHaveCount(6);
   const bounds = await buttons.evaluateAll((elements) => elements.map((button) => {
@@ -148,6 +160,9 @@ test("a compact contributed button fits beside the stacked model label and strea
   expect(new Set(bounds.map(({ top }) => top)).size).toBe(1);
   expect(bounds.every(({ left, right }) => left >= 0 && right <= 320)).toBe(true);
   await toolbar.getByRole("button", { name: "Model details" }).click({ trial: true });
+  await page.setViewportSize({ width: 900, height: 760 });
+  await options.evaluate((button: HTMLButtonElement) => { button.hidden = false; });
+  await expect(options).toBeVisible();
 });
 
 test("configured defaults follow live queue/steer changes without losing editor focus or keyboard ownership", async ({ page }) => {

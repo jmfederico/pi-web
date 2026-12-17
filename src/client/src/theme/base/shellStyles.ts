@@ -256,6 +256,8 @@ export const promptEditorLayoutStyles = css`
   .compact-status { display: flex; min-width: 0; align-items: stretch; flex: 1 1 0; }
   .compact-status > .ui-toolbar-group { flex: 0 1 auto; }
   .composer-model-controls { flex: 0 0 auto; max-width: calc(100% - 5.5rem); overflow-x: auto; }
+  /* A plugin can set its own display mode; hidden still removes the control from the toolbar. */
+  .composer-model-controls > [hidden] { display: none !important; }
   .composer-model-controls:not(:has(> :not([hidden]))) { display: none; }
   /* Wrap only when the controls themselves cannot share the row. */
   .actions:has(.composer-model-controls > :not([hidden])) { flex-wrap: wrap; }
