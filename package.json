@@ -109,7 +109,7 @@
     "material-icon-theme": "5.41.0",
     "pi-web-typebox": "npm:typebox@1.4.8",
     "undici": "^8.14.0",
-    "ws": "^8.23.0"
+    "ws": "^8.23.2"
   },
   "optionalDependencies": {
     "node-pty": "^1.1.0"
@@ -134,7 +134,7 @@
     "dompurify": "^3.5.0",
     "happy-dom": "^21.0.4",
     "highlight.js": "^11.12.0",
-    "knip": "^6.54.0",
+    "knip": "^6.55.0",
     "mermaid": "^12.4.0",
     "oxlint": "^1.97.0",
     "oxlint-tsgolint": "^7.0.2009",
