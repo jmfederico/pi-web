@@ -876,6 +876,12 @@ describe("API parsers", () => {
     }
   });
 
+  it("preserves the observed agent progress time and accepts statuses without one", () => {
+    const lastAgentProgressAt = "2026-12-12T17:51:39.000Z";
+    expect(parseSessionStatus(statusWire())).not.toHaveProperty("lastAgentProgressAt");
+    expect(parseSessionStatus({ ...statusWire(), lastAgentProgressAt })).toHaveProperty("lastAgentProgressAt", lastAgentProgressAt);
+  });
+
   it("preserves the optional queue compatibility reason and accepts older statuses", () => {
     expect(parseSessionStatus(statusWire())).not.toHaveProperty("queueMessageActionsUnavailable");
     for (const queueMessageActionsUnavailable of ["SDK queue layout is incompatible", ""]) {
