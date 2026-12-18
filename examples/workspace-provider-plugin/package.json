@@ -8,7 +8,7 @@
   },
   "devDependencies": {
     "@jmfederico/pi-web": "^1.202609.1",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "typescript": "^7.0.2"
   },
   "piWeb": {
