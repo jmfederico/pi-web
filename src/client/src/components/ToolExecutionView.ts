@@ -13,7 +13,7 @@ import { uiTranscriptStyles } from "./ui/transcriptStyles";
 const MAX_COLLAPSED_DIFF_LINES = 180;
 
 interface ToolTarget {
-  kind: "command" | "file" | "input";
+  kind: "command" | "file" | "input" | "script";
   text: string;
   generated?: boolean;
 }
@@ -56,6 +56,8 @@ export class ToolExecutionView extends LitElement {
     const errorText = execution.status === "error" ? execution.resultText : preview?.error;
     const bodyText = visibleDiff === undefined ? localizedResultText(execution) : undefined;
     const target = toolTarget(execution, path);
+    const script = execution.toolName === "codemode" ? getString(execution.args, "code") : undefined;
+    const expandedTarget: ToolTarget | undefined = script === undefined ? target : { kind: "script", text: script };
     const edits = editCount(execution);
 
     return html`
@@ -75,7 +77,7 @@ export class ToolExecutionView extends LitElement {
 
         ${previewMismatch ? html`<p class="notice">${messages.t("mismatch")}</p>` : null}
         ${errorText === undefined || errorText === "" ? null : html`<pre class="error-text">${stripTerminalFormatting(errorText)}</pre>`}
-        ${visibleDiff === undefined ? this.renderTextBody(bodyText, execution.status === "error", target) : this.renderDiffBody(visibleDiff, messages.t(actualDiff === undefined ? "previewDiff" : "appliedDiff"), target)}
+        ${visibleDiff === undefined ? this.renderTextBody(bodyText, execution.status === "error", expandedTarget) : this.renderDiffBody(visibleDiff, messages.t(actualDiff === undefined ? "previewDiff" : "appliedDiff"), expandedTarget)}
       </section>
     `;
   }

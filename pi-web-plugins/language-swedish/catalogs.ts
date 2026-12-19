@@ -1372,7 +1372,7 @@ const catalogs: Record<string, Record<string, string>> = {
   // src/client/src/components/toolExecution.messages.ts
   "core.toolExecution": {
     "status": "{status, select, success {klart} error {misslyckades} running {körs} other {väntar}}",
-    "targetLabel": "{kind, select, file {Fil} command {Kommando} other {Indata}}",
+    "targetLabel": "{kind, select, file {Fil} command {Kommando} script {Skript} other {Indata}}",
     "targetDescription": "{kind, select, file {Fil: {text}} command {Kommando: {text}} other {Indata: {text}}}",
     "edits": "{count, plural, one {# ändring} other {# ändringar}}",
     "mismatch": "Den tillämpade diffen skiljer sig från förhandsvisningen.",
