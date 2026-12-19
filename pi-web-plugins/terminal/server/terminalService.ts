@@ -180,7 +180,7 @@ export class TerminalService {
 
   create(options: CreateTerminalOptions): TerminalInfo {
     validateScope(options);
-    const shell = this.executionEnvironment(options)["SHELL"] ?? "/bin/bash";
+    const shell = defaultShell(this.executionEnvironment(options));
     return this.createTerminal({ ...options, shellArgs: interactiveShellArgs(shell) });
   }
 
@@ -349,7 +349,7 @@ export class TerminalService {
     delete record.commandRunId;
     delete record.failureNotice;
     record.exited = false;
-    const shell = this.executionEnvironment(record)["SHELL"] ?? "/bin/bash";
+    const shell = defaultShell(this.executionEnvironment(record));
     try {
       this.spawnPty(record, interactiveShellArgs(shell), 100, 30, "\r\n[continued in interactive shell]\r\n");
     } catch (error) {
@@ -438,7 +438,8 @@ export class TerminalService {
       && record.generation === generation && !record.exited;
     const env = this.executionEnvironment(record);
     const handle = this.provider.spawn({
-      shell: env["SHELL"] ?? "/bin/bash", args, cwd: record.cwd, cols, rows, env,
+      // Command runs pass POSIX `-lc` arguments, so they keep the POSIX fallback; only interactive shells use the Windows one.
+      shell: defaultShell(env, record.commandRunId === undefined ? process.platform : "linux"), args, cwd: record.cwd, cols, rows, env,
     }, {
       output: (data) => { deliver(() => {
         if (!current()) return;
@@ -563,6 +564,13 @@ function toInfo(record: TerminalRecord): TerminalInfo {
 function trimReplayBuffer(buffer: string): string {
   if (buffer.length <= MAX_REPLAY_BUFFER) return buffer;
   return buffer.slice(buffer.length - MAX_REPLAY_BUFFER);
+}
+
+export function defaultShell(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): string {
+  if (platform !== "win32") return env["SHELL"] ?? "/bin/bash";
+  // Env copies are case-sensitive; Git Bash upper-cases ComSpec.
+  const comSpec = Object.entries(env).find(([key]) => key.toLowerCase() === "comspec")?.[1];
+  return env["SHELL"] ?? comSpec ?? "cmd.exe";
 }
 
 export function interactiveShellArgs(shell: string): string[] {
