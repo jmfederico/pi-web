@@ -2,7 +2,7 @@ import { message } from "../localization/service";
 
 export default {
   status: message<{ status: string }>("{status, select, success {done} error {failed} running {running} other {pending}}", "Tool execution status; status is success, error, running or pending"),
-  targetLabel: message<{ kind: string }>("{kind, select, file {File} command {Command} other {Input}}", "Expanded tool target field label; kind is file, command or input"),
+  targetLabel: message<{ kind: string }>("{kind, select, file {File} command {Command} script {Script} other {Input}}", "Expanded tool target field label; kind is file, command, script or input"),
   targetDescription: message<{ kind: string; text: string }>("{kind, select, file {File: {text}} command {Command: {text}} other {Input: {text}}}", "Accessible tool target description; preserve raw path, command or input text"),
   edits: message<{ count: number }>("{count, plural, one {# edit} other {# edits}}", "Number of edit operations in a tool call"),
   mismatch: message("Applied diff differs from the preview.", "Notice when the applied tool diff differs from its proposed preview"),
