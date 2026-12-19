@@ -50,6 +50,7 @@ export default {
   pin: message("Pin session", "Pin session action"),
   rename: message("Rename session…", "Session menu action that opens the rename dialog"),
   unpin: message("Unpin session", "Unpin session action"),
+  togglePin: message("Toggle session pin", "Action to pin or unpin the selected session before its saved pin state is known."),
   moveUp: message("Move up", "Move pinned session earlier"),
   moveDown: message("Move down", "Move pinned session later"),
   missingParent: message("parent unavailable", "Orphan session marker accessible name"),

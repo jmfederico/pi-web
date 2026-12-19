@@ -1297,6 +1297,11 @@ export interface SessionStatus {
   model?: SessionModel;
   thinkingLevel?: string;
   isStreaming: boolean;
+  /**
+   * ISO timestamp of the latest agent progress observed in this runtime, if any.
+   * Heartbeats do not advance it. Silence does not mean the runtime is stuck.
+   */
+  lastAgentProgressAt?: string;
   isCompacting: boolean;
   isBashRunning: boolean;
   pendingMessageCount: number;

@@ -9,7 +9,7 @@ afterEach(() => { document.body.replaceChildren(); localStorage.clear(); });
 
 it("strips terminal formatting before rendering legacy tool results without changing history", async () => {
   const view = new ChatView();
-  const text = "\x1b[31mfailed\x1b[0m";
+  const text = "\x1b=\x1b[31mfailed\x1b[0m\x1b>";
   view.messages = [{ role: "tool", parts: [{ type: "toolResult", toolName: "bash", text, isError: true }] }];
   document.body.append(view);
   await view.updateComplete;

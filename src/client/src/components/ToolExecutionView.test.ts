@@ -2,6 +2,10 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { ToolExecutionView } from "./ToolExecutionView";
 import { writeClipboardText } from "../clipboard";
+import { parseSessionStreamEvent } from "../api/parsers";
+import { normalizeMessages } from "../chatMessages";
+import { applyTranscriptEvent } from "../chatTranscript";
+import { toolExecutionMessages as messages } from "../toolExecutionMessages";
 
 vi.mock("../clipboard", () => ({ writeClipboardText: vi.fn(() => Promise.resolve(true)) }));
 
@@ -45,10 +49,43 @@ it("keeps command details and complete output while updating live status and err
   expect(details.open).toBe(true);
 });
 
+it.each(["live", "history"] as const)("shows the full Codemode script in %s tool details", async (source) => {
+  const code = `const labels = [\n  ${JSON.stringify("long label ".repeat(12))},\n  "<img src=x>",\n];\nreturn labels;`;
+  const args = { code };
+  const output = "Script completed";
+  const toolName = "codemode";
+  const toolCallId = "script-1";
+  const lines = source === "live"
+    ? applyTranscriptEvent([], parseSessionStreamEvent({ type: "tool.start", toolName, toolCallId, summary: "Short preview", args }))
+    : normalizeMessages([
+      { role: "assistant", content: [{ type: "toolCall", id: toolCallId, name: toolName, arguments: args }] },
+      { role: "toolResult", toolName, toolCallId, content: [{ type: "text", text: output }], isError: false },
+    ]);
+  const execution = lines?.find((line) => line.role === "tool")?.parts[0];
+  if (execution?.type !== "toolExecution") throw new Error("Expected Codemode execution");
+  const view = new ToolExecutionView();
+  view.execution = execution;
+  document.body.append(view);
+  await view.updateComplete;
+
+  const details = view.renderRoot.querySelector<HTMLDetailsElement>(".text-body");
+  if (details === null) throw new Error("Expected script disclosure");
+  expect(details.open).toBe(false);
+  expect(details.textContent).not.toContain(code);
+  details.open = true;
+  details.dispatchEvent(new Event("toggle"));
+  await view.updateComplete;
+
+  expect(details.querySelector(".detail-target .detail-label")?.textContent).toBe(messages.t("targetLabel", { kind: "script" }));
+  expect(details.querySelector(".detail-target-value")?.textContent).toBe(code);
+  expect(details.querySelector("img")).toBeNull();
+  expect(details.querySelector(".detail-result pre")?.textContent).toBe(source === "history" ? output : undefined);
+});
+
 it("strips terminal formatting from live, final and error output without changing the execution", async () => {
   const view = new ToolExecutionView();
   const command = "printf '\\033[31mred\\033[0m'";
-  const output = "\x1b[31mred\x1b[0m\n<img src=x>";
+  const output = "\x1b7\x1b[31mred\x1b[0m\x1b8\n<img src=x>";
   view.execution = { type: "toolExecution", toolName: "bash", summary: command, args: { command }, status: "running", resultText: output };
   document.body.append(view);
   await view.updateComplete;

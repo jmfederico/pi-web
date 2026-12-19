@@ -4,6 +4,7 @@ import { loadSidebarRowActionData, type SidebarRowActionData } from "./appShell/
 import { createSidebarWorkspaceLabelResolver } from "./sidebarWorkspaceLabels";
 import { appActionMessages } from "../appActionMessages";
 import { chatActionMessages, HistoryActionError } from "../chatActionMessages";
+import { chatChromeMessages } from "../chatChromeMessages";
 import { configureLocalizationPolicy, localization, LocalizationController } from "../localization/browser";
 import { pickerMessages } from "../pickerMessages";
 import { LitElement, html, type TemplateResult } from "lit";
@@ -2582,9 +2583,9 @@ export class PiWebApp extends LitElement {
     const machineId = selectedMachineId(this.state);
     const scopes: NavigationOrderScope[] = [{ kind: "projects", machineId }];
     const project = this.state.selectedProject;
-    const workspace = this.state.selectedWorkspace;
+    const pinScope = this.sessionPinScope();
     if (project) scopes.push({ kind: "workspaces", machineId, projectId: project.id });
-    if (workspace) scopes.push({ kind: "sessionPins", machineId, projectId: workspace.projectId, workspaceId: workspace.id });
+    if (pinScope) scopes.push(pinScope);
     return scopes;
   }
 
@@ -2616,19 +2617,28 @@ export class PiWebApp extends LitElement {
     }).catch(() => undefined);
   }
 
-  private changeSessionPin(session: SessionInfo, action: "pin" | "unpin" | -1 | 1): void {
+  private sessionPinScope(): NavigationOrderScope | undefined {
     const workspace = this.state.selectedWorkspace;
-    if (!workspace || session.parentSessionPath !== undefined) return;
-    const scope: NavigationOrderScope = { kind: "sessionPins", machineId: selectedMachineId(this.state), projectId: workspace.projectId, workspaceId: workspace.id };
+    if (workspace === undefined) return undefined;
+    return { kind: "sessionPins", machineId: selectedMachineId(this.state), projectId: workspace.projectId, workspaceId: workspace.id };
+  }
+
+  private changeSessionPin(session: SessionInfo, action: "pin" | "unpin" | "toggle" | -1 | 1): void {
+    const scope = this.sessionPinScope();
+    if (scope === undefined) return;
     this.changeSessionPinInScope(scope, this.state.sessions, session, action);
   }
 
-  private changeSessionPinInScope(scope: NavigationOrderScope, sessions: readonly SessionInfo[], session: SessionInfo, action: "pin" | "unpin" | -1 | 1): void {
+  private changeSessionPinInScope(scope: NavigationOrderScope, sessions: readonly SessionInfo[], session: SessionInfo, action: "pin" | "unpin" | "toggle" | -1 | 1): void {
     if (session.parentSessionPath !== undefined) return;
     const rootIds = new Set(sessions.filter((item) => item.parentSessionPath === undefined && item.archived !== true).map((item) => item.id));
     void this.navigationOrder.mutate(scope, (ids) => {
       if (action === "unpin") return ids.filter((id) => id !== session.id);
-      if (action === "pin") return rootIds.has(session.id) && !ids.includes(session.id) ? [...ids, session.id] : ids;
+      if (action === "pin" || action === "toggle") {
+        if (!rootIds.has(session.id)) return ids;
+        if (!ids.includes(session.id)) return [...ids, session.id];
+        return action === "toggle" ? ids.filter((id) => id !== session.id) : ids;
+      }
       const visible = ids.filter((id) => rootIds.has(id));
       const neighbor = visible[visible.indexOf(session.id) + action];
       return neighbor === undefined ? ids : moveOrderedId(ids, visible, session.id, neighbor, action < 0 ? "before" : "after");
@@ -3629,7 +3639,8 @@ export class PiWebApp extends LitElement {
   private getDefaultActions(): AppAction[] {
     const pluginActions = this.plugins.getActions(this.createPluginRuntimeContext());
     return [...pluginActions, ...navigationCopyActions(this.state, (target) => this.navigationCopy.copy(target)),
-      ...this.workspaceSurfaceActions(), ...this.sessionActions(), ...this.navigationFocusActions(), ...this.panelLayoutActions()];
+      ...this.workspaceSurfaceActions(), ...this.sessionActions(), ...this.chatNavigationActions(),
+      ...this.navigationFocusActions(), ...this.panelLayoutActions()];
   }
 
   private workspaceCreationAction(): Pick<AppAction, "title" | "run"> | undefined {
@@ -3650,13 +3661,54 @@ export class PiWebApp extends LitElement {
   }
 
   private sessionActions(): AppAction[] {
+    const session = this.state.selectedSession;
+    const pinScope = this.sessionPinScope();
+    const canTogglePin = pinScope !== undefined && session !== undefined && !isCreatingSessionId(session.id)
+      && session.archived !== true && session.parentSessionPath === undefined
+      && this.state.sessions.some((item) => item.id === session.id && item.archived !== true && item.parentSessionPath === undefined);
+    const pinned = pinScope !== undefined && session !== undefined ? this.navigationOrder.loadedIds(pinScope)?.includes(session.id) : undefined;
+    const chatIdentity = selectedChatIdentity(this.state);
     return [
+      {
+        id: "app.session.toggle-pin",
+        get title() { return sessionNavigationMessages.t(pinned === undefined ? "togglePin" : pinned ? "unpin" : "pin"); },
+        get description() { return appActionMessages.t("toggleSessionPinDescription"); },
+        get group() { return sessionNavigationMessages.t("sessions"); },
+        enabled: canTogglePin,
+        run: () => {
+          if (canTogglePin && selectedChatIdentity(this.state) === chatIdentity) {
+            this.changeSessionPin(session, pinned === undefined ? "toggle" : pinned ? "unpin" : "pin");
+          }
+        },
+      },
       {
         id: "app.sessions.cleanup",
         get title() { return sessionCleanupMessages.t("actionTitle"); },
         get description() { return sessionCleanupMessages.t("actionDescription"); },
         get group() { return sessionCleanupMessages.t("eyebrow"); },
         run: () => { this.openSessionCleanupDialog(); },
+      },
+    ];
+  }
+
+  private chatNavigationActions(): AppAction[] {
+    const enabled = this.state.selectedSession !== undefined && !this.sessions.isChatLoadDeferred && this.isChatVisible();
+    return [
+      {
+        id: "app.chat.jump-to-top",
+        get title() { return chatChromeMessages.t("jumpTop"); },
+        get description() { return appActionMessages.t("jumpTopDescription"); },
+        get group() { return appActionMessages.t("groupNavigation"); },
+        enabled,
+        run: () => { this.chatView?.jumpToTop(); },
+      },
+      {
+        id: "app.chat.jump-to-end",
+        get title() { return chatChromeMessages.t("jumpEnd"); },
+        get description() { return appActionMessages.t("jumpEndDescription"); },
+        get group() { return appActionMessages.t("groupNavigation"); },
+        enabled,
+        run: () => { this.chatView?.jumpToEnd(); },
       },
     ];
   }
@@ -5297,7 +5349,9 @@ export class PiWebApp extends LitElement {
             <conversation-layout .questionActions=${questionActions} .onChatMode=${this.handleChatMode} .status=${state.status} .activity=${state.activity} .sending=${state.sendingPrompts[state.selectedSession.id] === true} .visualEffects=${this.chatBehaviors.visualEffects}>
             ${this.renderChatView(state, state.selectedSession)}
             <div class="composer-area" slot="composer">
-              <prompt-editor .chatNavigation=${this.chatNavigation} ?inert=${activityNoticeVisible || this.isRevertingMessage(state)} .promptChips=${this.selectedPromptChips()} .onRemoveChip=${this.handleRemovePromptChip} .shortcuts=${this.shortcutConfig} .defaultStreamingBehavior=${this.defaultStreamingBehavior} .sessionId=${state.selectedSession.id} .cwd=${state.selectedWorkspace?.path} .machineId=${selectedMachineId(state)} .projectId=${state.selectedWorkspace?.projectId} .workspaceId=${state.selectedWorkspace?.id} .attachmentsFolder=${workspaceEffectiveAttachmentsFolder(state.selectedWorkspace?.effectiveConfig, this.workspaceAttachmentsDefaultFolder)} .disabled=${state.selectedSession.archived === true || activityNoticeVisible || this.isRevertingMessage(state)} .canSteer=${state.status?.isStreaming === true} .isCompacting=${state.status?.isCompacting === true} .canStop=${state.status?.isStreaming === true || state.status?.isBashRunning === true || state.status?.isCompacting === true || (state.status?.pendingMessageCount ?? 0) > 0} .status=${state.status} .availableThinkingLevels=${state.availableThinkingLevels} .sending=${state.sendingPrompts[state.selectedSession.id] === true} .onFocusSessions=${this.focusSessions} .onSend=${this.handleSendPrompt} .onStop=${this.handleStopActiveWork} .onSelectModel=${this.handleSelectModel} .onSelectThinking=${this.handleSelectThinking}></prompt-editor>
+              <prompt-editor
+                .modelControls=${this.plugins.getComposerModelControls(selectedMachineId(state))}
+                .chatNavigation=${this.chatNavigation} ?inert=${activityNoticeVisible || this.isRevertingMessage(state)} .promptChips=${this.selectedPromptChips()} .onRemoveChip=${this.handleRemovePromptChip} .shortcuts=${this.shortcutConfig} .defaultStreamingBehavior=${this.defaultStreamingBehavior} .sessionId=${state.selectedSession.id} .cwd=${state.selectedWorkspace?.path} .machineId=${selectedMachineId(state)} .projectId=${state.selectedWorkspace?.projectId} .workspaceId=${state.selectedWorkspace?.id} .attachmentsFolder=${workspaceEffectiveAttachmentsFolder(state.selectedWorkspace?.effectiveConfig, this.workspaceAttachmentsDefaultFolder)} .disabled=${state.selectedSession.archived === true || activityNoticeVisible || this.isRevertingMessage(state)} .canSteer=${state.status?.isStreaming === true} .isCompacting=${state.status?.isCompacting === true} .canStop=${state.status?.isStreaming === true || state.status?.isBashRunning === true || state.status?.isCompacting === true || (state.status?.pendingMessageCount ?? 0) > 0} .status=${state.status} .availableThinkingLevels=${state.availableThinkingLevels} .sending=${state.sendingPrompts[state.selectedSession.id] === true} .onFocusSessions=${this.focusSessions} .onSend=${this.handleSendPrompt} .onStop=${this.handleStopActiveWork} .onSelectModel=${this.handleSelectModel} .onSelectThinking=${this.handleSelectThinking}></prompt-editor>
               ${this.renderSessionActivityNotice()}
             </div>
             ${this.renderStatusBar(state)}

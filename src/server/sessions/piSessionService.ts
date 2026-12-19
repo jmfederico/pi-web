@@ -1288,6 +1288,7 @@ export class PiSessionService implements SessionRouteService {
   private readonly extensionCommandExecution = new AsyncLocalStorage<ExtensionCommandExecution>();
   readonly mcpAuthFlows = new McpAuthFlowService();
   private readonly runtimeMessageCounts = new WeakMap<PiAgentSession, number>();
+  private readonly lastAgentProgressTimes = new WeakMap<PiAgentSession, string>();
   private readonly interventionStates = new WeakMap<PiAgentSession, boolean>();
   /** Fresh tool intent only: reopening a transcript never replays archival. */
   private readonly selfArchiveRequests = new WeakMap<PiAgentSession, { sessionId: string; toolCallId: string; persisted: boolean; settled: boolean }>();
@@ -5357,6 +5358,12 @@ export class PiSessionService implements SessionRouteService {
       // Regular message_end precedes persistence; boundary drafts instead emit
       // entry_appended. Only message entries contribute to the transcript count.
       const role = getString(message, "role");
+      if (eventType === "agent_start" || eventType === "agent_end" || eventType === "agent_settled" || eventType === "turn_end"
+        || eventType === "tool_execution_start" || eventType === "tool_execution_update" || eventType === "tool_execution_end"
+        || (role === "assistant" && (eventType === "message_start" || eventType === "message_update" || eventType === "message_end"))
+        || (role === "toolResult" && eventType === "message_end")) {
+        this.lastAgentProgressTimes.set(session, this.now().toISOString());
+      }
       this.observeSelfArchiveRequest(session, eventType, message, event);
       if (eventType === "message_end") {
         if (requestsHumanIntervention(message)) this.setInterventionRequired(session, true);
@@ -5411,7 +5418,7 @@ export class PiSessionService implements SessionRouteService {
       }
       if (eventType === "compaction_end" || eventType === "bash_execution_end") this.scheduleSubsessionDelivery(session);
       if (eventType === "agent_start" || eventType === "agent_end") this.scheduleCompactionQueueDrain(session.sessionId);
-      // Content progress is delivered above; it does not change operational status.
+      // Avoid publishing status for each content update; heartbeats carry the latest progress time.
       if (eventType !== "message_update" && eventType !== "tool_execution_update" && eventType !== "bash_execution_update") {
         this.publishStatus(session);
       }
@@ -6068,6 +6075,7 @@ export class PiSessionService implements SessionRouteService {
     const suggestedInput = this.suggestedInputs.get(session.sessionId);
     const queuedMessages = this.queuedMessages(session);
     const queueMessageActionsUnavailable = this.queueCompatibility.reason(session);
+    const lastAgentProgressAt = this.lastAgentProgressTimes.get(session);
     return {
       sessionId: session.sessionId,
       persisted: sessionFileExists(session.sessionFile),
@@ -6076,6 +6084,7 @@ export class PiSessionService implements SessionRouteService {
       ...(model === undefined ? {} : { model }),
       thinkingLevel: session.thinkingLevel,
       isStreaming: session.isStreaming,
+      ...(lastAgentProgressAt === undefined ? {} : { lastAgentProgressAt }),
       isCompacting: session.isCompacting,
       isBashRunning: session.isBashRunning,
       pendingMessageCount: this.pendingMessageCount(session),

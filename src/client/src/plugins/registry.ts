@@ -18,7 +18,7 @@ import type { ContentRenderRequest, DisplayedMessageActionAvailabilityContext, D
 import { availableDisplayedMessageActions, availableMessageActions, type RegisteredMessageAction } from "./messageActions";
 import { PluginSelectionHost } from "./selection";
 import { PromptChipStore, type PromptChipTarget } from "../promptChips";
-import type { PluginPromptEditor } from "../../../plugin-api";
+import type { ComposerModelControlContribution, PluginPromptEditor } from "../../../plugin-api";
 import { selectTranscriptRenderers, snapshotTranscriptRenderer, transcriptRenderingCapability, transcriptRenderingCapabilityToken, type RegisteredTranscriptRenderer } from "./transcriptRenderers";
 import { contentRendererMatches, snapshotContentRenderer, type ContentRendererChoice, type RegisteredContentRenderer } from "./contentRenderers";
 import { createContentRenderingCapability, createContentRenderingService, contentRenderingCapabilityToken, type ChatContentRendering } from "../formatting/contentRendering";
@@ -108,7 +108,15 @@ interface NormalizedPluginDeclaration {
   readonly machineSpecific: boolean;
 }
 
+interface RegisteredComposerModelControl extends ComposerModelControlContribution {
+  readonly pluginId: string;
+  readonly machineId: string | undefined;
+  readonly sourcePluginId: string | undefined;
+  readonly lifetime: AbortSignal;
+}
+
 interface PreparedPluginContributions {
+  readonly composerModelControls: readonly RegisteredComposerModelControl[];
   readonly stylesheets: readonly QualifiedStylesheetContribution[];
   readonly filePreviewers: readonly RegisteredFilePreviewer[];
   readonly contentRenderers: readonly RegisteredContentRenderer[];
@@ -304,6 +312,7 @@ export class PluginRegistry {
   private readonly sidebarPanels: RegisteredSidebarPanel[] = [];
   private readonly workspaceLabels: QualifiedWorkspaceLabelContribution[] = [];
   private readonly sessionLabels: QualifiedSessionLabelContribution[] = [];
+  private readonly composerModelControls: RegisteredComposerModelControl[] = [];
   private readonly stylesheets: QualifiedStylesheetContribution[] = [];
   private readonly themes: QualifiedThemeContribution[] = [];
   private declarativeThemes: readonly QualifiedThemeContribution[] = [];
@@ -426,6 +435,7 @@ export class PluginRegistry {
     this.sidebarPanels.splice(0);
     this.workspaceLabels.splice(0);
     this.sessionLabels.splice(0);
+    this.composerModelControls.splice(0);
     this.stylesheets.splice(0);
     this.themes.splice(0);
     this.fileIconThemes.splice(0);
@@ -728,6 +738,26 @@ export class PluginRegistry {
     const workspacePanels = (contributions.workspacePanels ?? []).map((panel) => this.qualifyWorkspacePanel(runtimePluginId, panel, registration.machineId, registration.sourcePluginId, backendRevision, pairedRequestVersion, pairedChannelVersion, pairedResourceVersion, contributionIds));
     const workspaceLabels = (contributions.workspaceLabels ?? []).map((contribution) => this.qualifyWorkspaceLabelContribution(runtimePluginId, contribution, registration.machineId, registration.sourcePluginId, backendRevision, pairedRequestVersion, pairedChannelVersion, pairedResourceVersion, contributionIds));
     const sessionLabels = (contributions.sessionLabels ?? []).map((contribution) => this.qualifySessionLabelContribution(runtimePluginId, contribution, registration.machineId, registration.sourcePluginId, backendRevision, pairedRequestVersion, pairedChannelVersion, pairedResourceVersion, contributionIds));
+    const composerModelControls = (contributions.composerModelControls ?? []).map((control): RegisteredComposerModelControl => {
+      const id = this.qualify(runtimePluginId, control.id, contributionIds);
+      const create = control.create;
+      if (typeof create !== "function") throw new Error(`Composer model control ${id} must provide create()`);
+      const ownerMachineId = registration.machineId ?? (registration.machineSpecific === true ? "local" : undefined);
+      const binding = workspacePluginBinding(runtimePluginId, registration.sourcePluginId, backendRevision, pairedRequestVersion, pairedChannelVersion, pairedResourceVersion);
+      return Object.freeze<RegisteredComposerModelControl>({
+        id, pluginId: runtimePluginId, machineId: registration.machineId, sourcePluginId: registration.sourcePluginId, lifetime: lifetimeSignal,
+        create: ({ machineId, projectId, workspaceId, sessionId, model, signal: mountSignal }) => {
+          const signal = AbortSignal.any([mountSignal, lifetimeSignal]);
+          if (signal.aborted || !this.isContributionActive(runtimePluginId, registration.machineId, machineId, registration.sourcePluginId)) return undefined;
+          const backend = ownerMachineId === machineId ? createPluginBackend(binding, machineId, signal) : undefined;
+          const element = create(Object.freeze({ machineId, projectId, workspaceId, sessionId, model: Object.freeze({ ...model }), signal, ...(backend === undefined ? {} : { backend }) }));
+          if (element !== undefined && (!(element instanceof HTMLElement) || element.parentNode !== null)) {
+            throw new Error(`Composer model control ${id} must return a detached HTMLElement`);
+          }
+          return element;
+        },
+      });
+    });
     const stylesheets = (contributions.stylesheets ?? []).map((style) => ({
       ...this.qualifyStylesheet(runtimePluginId, style, contributionIds),
       ...(registration.machineId === undefined ? {} : { machineId: registration.machineId }),
@@ -746,7 +776,7 @@ export class PluginRegistry {
     const themePairs = registration.machineId === undefined
       ? (contributions.themePairs ?? []).map((pair) => this.qualifyThemePair(runtimePluginId, pair, contributionIds))
       : [];
-    return Object.freeze({ ids: contributionIds, filePreviewers, contentRenderers, transcriptRenderers, syntaxHighlighters, markdownExtensions, actions, messageActions, applicationPanels, sidebarPanels, workspacePanels, workspaceLabels, sessionLabels, stylesheets, themes, fileIconThemes, themePairs });
+    return Object.freeze({ ids: contributionIds, filePreviewers, contentRenderers, transcriptRenderers, syntaxHighlighters, markdownExtensions, actions, messageActions, applicationPanels, sidebarPanels, workspacePanels, workspaceLabels, sessionLabels, composerModelControls, stylesheets, themes, fileIconThemes, themePairs });
   }
 
   private dependencyFailure(
@@ -862,6 +892,7 @@ export class PluginRegistry {
     this.sidebarPanels.push(...staged.contributions.sidebarPanels);
     this.workspaceLabels.push(...staged.contributions.workspaceLabels);
     this.sessionLabels.push(...staged.contributions.sessionLabels);
+    this.composerModelControls.push(...staged.contributions.composerModelControls);
     this.stylesheets.push(...staged.contributions.stylesheets);
     this.themes.push(...staged.contributions.themes);
     this.fileIconThemes.push(...staged.contributions.fileIconThemes);
@@ -1091,6 +1122,11 @@ export class PluginRegistry {
         console.warn(`Failed to invalidate PI WEB plugin panel ${panel.id}`, error);
       }
     }));
+  }
+
+  getComposerModelControls(machineId: string): readonly ComposerModelControlContribution[] {
+    return this.composerModelControls.filter((control) => !control.lifetime.aborted
+      && this.isContributionActive(control.pluginId, control.machineId, machineId, control.sourcePluginId));
   }
 
   getStylesheets(selectedMachineId: string): QualifiedStylesheetContribution[] {
@@ -1616,6 +1652,9 @@ function contributionsForVersion(contributions: PluginContributions, apiVersion:
   if (contributions.transcriptRenderers !== undefined) {
     throw new BrowserPluginIncompatibleError("Transcript renderer contributions require browser API v5");
   }
+  if (contributions.composerModelControls !== undefined) {
+    throw new BrowserPluginIncompatibleError("Composer model control contributions require browser API v5");
+  }
   if (contributions.markdownExtensions !== undefined) {
     throw new BrowserPluginIncompatibleError("Markdown extension contributions require browser API v5");
   }
@@ -1995,7 +2034,7 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-const contributionNames: readonly string[] = ["actions", "applicationPanels", "sidebarPanels", "workspacePanels", "workspaceLabels", "sessionLabels", "stylesheets", "themes", "fileIconThemes", "themePairs", "contentRenderers", "transcriptRenderers", "syntaxHighlighters", "markdownExtensions", "filePreviewers", "messageActions"];
+const contributionNames: readonly string[] = ["actions", "applicationPanels", "sidebarPanels", "workspacePanels", "workspaceLabels", "sessionLabels", "stylesheets", "themes", "fileIconThemes", "themePairs", "contentRenderers", "transcriptRenderers", "syntaxHighlighters", "markdownExtensions", "filePreviewers", "messageActions", "composerModelControls"];
 
 function isPluginContributions(value: unknown): value is PluginContributions {
   if (!isRecord(value)) return false;

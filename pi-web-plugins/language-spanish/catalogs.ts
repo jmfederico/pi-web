@@ -1560,7 +1560,7 @@ const catalogs: Record<string, Record<string, string>> = {
   // src/client/src/components/toolExecution.messages.ts
   "core.toolExecution": {
     "status": "{status, select, success {terminado} error {falló} running {en ejecución} other {pendiente}}",
-    "targetLabel": "{kind, select, file {Archivo} command {Comando} other {Entrada}}",
+    "targetLabel": "{kind, select, file {Archivo} command {Comando} script {Script} other {Entrada}}",
     "targetDescription": "{kind, select, file {Archivo: {text}} command {Comando: {text}} other {Entrada: {text}}}",
     "edits": "{count, plural, one {# edición} other {# ediciones}}",
     "mismatch": "Las diferencias aplicadas no coinciden con la vista previa.",

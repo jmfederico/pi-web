@@ -46,9 +46,10 @@ export class NavigationOrderController {
     return this.loadedIds(scope) ?? [];
   }
 
+  /** Distinguish an unloaded scope from a loaded, empty order. */
   loadedIds(scope: NavigationOrderScope): readonly string[] | undefined {
-    const snapshot = this.states.get(scopeKey(scope))?.snapshot;
-    return snapshot === undefined ? undefined : [...snapshot.ids];
+    const ids = this.states.get(scopeKey(scope))?.snapshot?.ids;
+    return ids === undefined ? undefined : [...ids];
   }
 
   pending(scope: NavigationOrderScope): boolean {

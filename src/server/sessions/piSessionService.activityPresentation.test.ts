@@ -84,6 +84,31 @@ describe("runtime activity presentation", () => {
     } finally { await f.service.dispose(); vi.useRealTimers(); }
   });
 
+  it("reports observed agent progress without advancing it while the run is quiet", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], now: new Date("2026-12-12T17:51:38.000Z") });
+    const f = await fixture();
+    const ref = sessionRef("activity");
+    try {
+      expect(await f.service.status(ref)).not.toHaveProperty("lastAgentProgressAt");
+      f.fake.emit({ type: "agent_start" });
+      expect(await f.service.status(ref)).toMatchObject({ lastAgentProgressAt: "2026-12-12T17:51:38.000Z" });
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      f.fake.emit({ type: "message_end", message: { role: "toolResult", toolName: "bash", content: [{ type: "text", text: "done" }] } });
+      const afterTool = { isStreaming: true, lastAgentProgressAt: "2026-12-12T17:51:39.000Z" };
+      expect(await f.service.status(ref)).toMatchObject(afterTool);
+
+      const beforeHeartbeat = f.hub.globalEvents.length;
+      await vi.advanceTimersByTimeAsync(3_000);
+      const heartbeat = f.hub.globalEvents.slice(beforeHeartbeat).find((event) => event.type === "status.update");
+      expect(heartbeat?.status).toMatchObject(afterTool);
+      expect(await f.service.status(ref)).toMatchObject(afterTool);
+
+      f.fake.emit({ type: "message_update", message: { role: "assistant", content: [] }, assistantMessageEvent: { type: "text_delta", delta: "resumed" } });
+      expect(await f.service.status(ref)).toMatchObject({ isStreaming: true, lastAgentProgressAt: "2026-12-12T17:51:42.000Z" });
+    } finally { await f.service.dispose(); vi.useRealTimers(); }
+  });
+
   it("derives heartbeat presentation from status when no prior activity exists", async () => {
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     const f = await fixture();

@@ -6,6 +6,9 @@ import { EditorSelection, EditorState, Compartment } from "@codemirror/state";
 import { drawSelection, EditorView, keymap } from "@codemirror/view";
 import { defaultHighlightStyle, indentOnInput, indentUnit, syntaxHighlighting } from "@codemirror/language";
 import { stylesheetIntegrationCapability } from "../plugins/styles";
+import { ComposerModelControls, type ComposerModelControlTarget } from "../plugins/composerModelControls";
+import type { ComposerModelControlContribution } from "../../../plugin-api";
+import { isCreatingSessionId } from "../route";
 import { LitElement, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { api, DEFAULT_WORKSPACE_ATTACHMENTS_FOLDER, type FileSuggestion, type PromptAttachment, type SessionModel, type SessionStatus, type SlashCommand } from "../api";
@@ -91,6 +94,11 @@ export class PromptEditor extends LitElement {
   @property({ type: Boolean }) isCompacting = false;
   @property({ type: Boolean }) canStop = false;
   @property({ attribute: false }) status?: SessionStatus;
+  @property({
+    attribute: false,
+    hasChanged: (next: readonly ComposerModelControlContribution[], previous: readonly ComposerModelControlContribution[] | undefined) =>
+      previous === undefined || next.length !== previous.length || next.some((control, index) => previous[index] !== control),
+  }) modelControls: readonly ComposerModelControlContribution[] = [];
   @property({ type: Boolean }) sending = false;
   @property({ attribute: false }) promptChips: readonly StagedPromptChip[] = [];
   @property({ attribute: false }) onRemoveChip?: (chip: StagedPromptChip) => void;
@@ -148,8 +156,11 @@ export class PromptEditor extends LitElement {
   private readonly handleShortcutMediaChange = (): void => { this.requestUpdate(); };
   private explicitShiftKeyActive = false;
   private focusWhenReady = false;
+  private readonly modelControlMounts = new ComposerModelControls();
+  private mountedModelControls: HTMLElement[] = [];
 
   protected override willUpdate(changed: PropertyValues<this>) {
+    this.mountedModelControls = this.modelControlMounts.update(this.modelControlTarget(), this.modelControls);
     const conversationChanged = changed.has("sessionId") || changed.has("machineId");
     if (this.busy || conversationChanged) this.attachSourceOpen = false;
     const cwdChanged = changed.has("cwd");
@@ -220,6 +231,7 @@ export class PromptEditor extends LitElement {
   }
 
   override disconnectedCallback(): void {
+    this.modelControlMounts.clear();
     this.mobilePromptEnterMedia?.removeEventListener("change", this.handleShortcutMediaChange);
     this.attachSourceOpen = false;
     this.focusWhenReady = false;
@@ -311,16 +323,29 @@ export class PromptEditor extends LitElement {
     return this.editor;
   }
 
+  private modelControlTarget(): ComposerModelControlTarget | undefined {
+    const { sessionId, machineId, projectId, workspaceId, status } = this;
+    const model = status?.model;
+    if (!this.isConnected || this.disabled || sessionId === undefined || isCreatingSessionId(sessionId)
+      || projectId === undefined || workspaceId === undefined || status?.sessionId !== sessionId
+      || model?.provider === undefined || model.id === undefined) return undefined;
+    return { machineId, projectId, workspaceId, sessionId, model: { provider: model.provider, id: model.id } };
+  }
+
   private renderCompactStatus() {
     const status = this.status;
     if (status === undefined) return null;
     const model = status.model?.id ?? messages.t("noModel");
-    const provider = status.model?.provider !== undefined && status.model.provider !== "" ? `${status.model.provider}/` : "";
+    const provider = status.model?.provider ?? "";
+    const modelName = provider === "" ? model : `${provider}/${model}`;
     return html`
       <div class="compact-status" aria-label=${messages.t("status")}>
         <div class="ui-toolbar-group ui-toolbar-group--bounded ui-composer-settings">
-          <button class="ui-button select-model" data-composer-action="model" title=${messages.t("selectModel")} @click=${() => this.onSelectModel?.()}>${provider}${model}</button>
+          <button class="ui-button select-model" data-composer-action="model" aria-label=${modelName} title=${`${messages.t("selectModel")}: ${modelName}`} @click=${() => this.onSelectModel?.()}><bdi dir="ltr">${provider === "" ? nothing : html`<span class="model-provider">${provider}<span class="model-separator">/</span></span>`}<span class="model-id"><bdi dir="ltr">${model}</bdi></span></bdi></button>
           <button class="ui-button ui-button--icon select-thinking icon-button" data-composer-action="thinking" title=${messages.t("thinking", { level: thinkingLevelLabel(status.thinkingLevel) })} aria-label=${messages.t("thinking", { level: thinkingLevelLabel(status.thinkingLevel) })} @click=${() => this.onSelectThinking?.()}>${renderThinkingGauge(thinkingGauge(status.thinkingLevel, this.availableThinkingLevels))}</button>
+          ${this.mountedModelControls.length === 0 ? nothing : html`
+            <div class="ui-toolbar-group composer-model-controls">${this.mountedModelControls}</div>
+          `}
         </div>
       </div>
     `;
@@ -839,15 +864,16 @@ export class PromptEditor extends LitElement {
   static override styles = promptEditorStyles;
 }
 
-// The only `status` fields the template reads directly are the model identity
-// and thinking level (shown in renderCompactStatus). Everything else the editor
+// The status fields used here identify the session, model and thinking level.
+// Everything else the editor
 // cares about (canSteer/canStop/isCompacting/sending) is passed as a separate
 // property that Lit already diffs by value. Comparing just these fields lets us
 // ignore the per-token status churn that does not change anything on screen.
 function sessionStatusRenderEqual(a: SessionStatus | undefined, b: SessionStatus | undefined): boolean {
   if (a === b) return true;
   if (a === undefined || b === undefined) return false;
-  return a.model?.id === b.model?.id
+  return a.sessionId === b.sessionId
+    && a.model?.id === b.model?.id
     && a.model?.provider === b.model?.provider
     && a.thinkingLevel === b.thinkingLevel;
 }
