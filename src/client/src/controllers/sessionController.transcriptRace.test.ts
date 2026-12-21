@@ -19,7 +19,7 @@ function snapshot(overrides: Partial<SessionTranscriptSnapshot> = {}): SessionTr
   return { page: oldPage, status: status(oldSession.id), seq: 10, partial: null, ...overrides };
 }
 
-function harness() {
+function harness(overrides: Partial<typeof defaultApi> = {}) {
   const socket = new EmitSocket();
   let nextSnapshot = Promise.resolve(snapshot());
   let state: AppState = { ...initialAppState(), selectedWorkspace: workspace, sessions: [oldSession, replacementSession] };
@@ -29,7 +29,7 @@ function harness() {
     (patch) => { state = { ...state, ...patch }; },
     () => undefined,
     undefined,
-    { socket, api: { ...defaultApi, transcriptSnapshot, thinkingLevels: () => Promise.resolve({ levels: [] }) } },
+    { socket, api: { ...defaultApi, transcriptSnapshot, thinkingLevels: () => Promise.resolve({ levels: [] }), ...overrides } },
   );
   return {
     socket, controller, transcriptSnapshot,
@@ -250,6 +250,24 @@ describe("SessionController snapshot reconciliation", () => {
       await refresh;
       runPendingAnimationFrames();
       expect(h.state().messages).toEqual(twoTurns);
+    } finally {
+      h.controller.dispose();
+    }
+  });
+
+  it.each(["replace", "clear", "clear without global"])("keeps a direct model response's display after a queued status: %s", async (action) => {
+    const task = { key: "task", placement: "status" as const, text: "running" };
+    const current = status(oldSession.id);
+    const next = action === "replace" ? { ...current, extensionDisplay: [{ ...task, text: "checking" }] } : current;
+    const h = harness({ setModel: () => Promise.resolve(next) });
+    try {
+      await h.controller.selectSession(oldSession, { updateUrl: false });
+      h.socket.emit({ type: "status.update", status: { ...current, extensionDisplay: [task] }, seq: 11 });
+      if (action !== "clear without global") h.controller.applyGlobalEvent({ type: "status.update", status: streamingStatus });
+      await h.controller.setModel("provider", "model");
+      expect(h.state().status?.extensionDisplay).toEqual(next.extensionDisplay);
+      runPendingAnimationFrames();
+      expect(h.state().status?.extensionDisplay).toEqual(next.extensionDisplay);
     } finally {
       h.controller.dispose();
     }
