@@ -1,74 +1,43 @@
-import { stylesheetIntegrationCapability } from "../../plugins/styles";
-import { css, html, LitElement, nothing, type TemplateResult } from "lit";
-import { customElement, property } from "lit/decorators.js";
+import { css, html, nothing, type TemplateResult } from "lit";
 import { live } from "lit/directives/live.js";
-import { LocalizationController, localization } from "../../localization/browser";
+import { localization } from "../../localization/browser";
 import source from "./settingsPlugins.messages";
-import type { PiWebConfigResponse, PiWebPluginInfo, PiWebPluginsResponse } from "../../api";
+import type { PiPackageInfo, PiWebConfigResponse, PiWebPluginInfo, PiWebPluginsResponse } from "../../api";
 import { PI_WEB_PLUGIN_RECOVERY_COMMANDS } from "../../../../shared/pluginRecoveryCommands";
 import { REQUIRED_TERMINAL_PLUGIN_ID } from "../../../../shared/requiredTerminalPlugin";
-import { uiButtonStyles } from "../ui/controlStyles";
 import { enforcedSetting, settingControls, settingPath } from "./settingsConfigUpdate";
-import { uiFormStyles } from "../ui/formStyles";
-import { uiSettingsStyles } from "../ui/settingsStyles";
-import "./SettingsPanelFrame";
 import type { SettingsNotice } from "./SettingsPanelFrame";
 
 export const pluginsMessages = localization.registerMessages("core.settingsPlugins", source);
-const strong = (parts: unknown[]): TemplateResult => html`<strong>${parts}</strong>`;
 const code = (parts: unknown[]): TemplateResult => html`<code dir="ltr">${parts}</code>`;
 
 export type SettingsPluginRow = PiWebPluginInfo & { configOnly: boolean; editable: boolean };
 
-@customElement("settings-plugins-panel")
-export class SettingsPluginsPanel extends LitElement {
-  constructor() {
-    super();
-    new LocalizationController(this);
-    stylesheetIntegrationCapability.createController(this);
-  }
+interface PluginSettingsView {
+  pluginsResponse: PiWebPluginsResponse | undefined;
+  configResponse: PiWebConfigResponse | undefined;
+  pluginLoading: boolean;
+  saving: boolean;
+  recoveryCommandsSupported: boolean;
+  pluginError: string;
+  savedMessage: string;
+  restartAction: TemplateResult | undefined;
+  onResetPlugin?: (pluginId: string) => void | Promise<void>;
+  onTogglePlugin?: (pluginId: string, enabled: boolean) => void | Promise<void>;
+}
 
-  @property({ attribute: false }) pluginsResponse: PiWebPluginsResponse | undefined;
-  @property({ attribute: false }) configResponse: PiWebConfigResponse | undefined;
-  @property({ type: Boolean }) loading = false;
-  @property({ type: Boolean }) saving = false;
-  @property({ type: Boolean }) recoveryCommandsSupported = false;
-  @property() error = "";
-  @property() savedMessage = "";
-  @property({ attribute: false }) restartAction: TemplateResult | undefined;
-  @property() targetLabel = "";
-  private get target(): string { return this.targetLabel || pluginsMessages.t("localTarget"); }
-  @property({ attribute: false }) onReload?: () => void | Promise<void>;
-  @property({ attribute: false }) onResetPlugin?: (pluginId: string) => void | Promise<void>;
-  @property({ attribute: false }) onTogglePlugin?: (pluginId: string, enabled: boolean) => void | Promise<void>;
+export class SettingsPluginPresentation {
+  constructor(private readonly view: PluginSettingsView, private readonly target: string) {}
 
-  override render(): TemplateResult {
-    const plugins = settingsPluginRows(this.pluginsResponse, this.configResponse);
-    const hasPluginResponse = this.pluginsResponse !== undefined;
-    return html`
-      <settings-panel-frame
-        .heading=${pluginsMessages.t("heading")}
-        .description=${html`${pluginsMessages.rich("description", { target: this.target, strong })}`}
-        .actionLabel=${pluginsMessages.t("refresh")}
-        .actionTitle=${pluginsMessages.t("refreshTitle", { target: this.target })}
-        .actionDisabled=${this.loading || this.saving}
-        .notices=${this.panelNotices(plugins.length > 0)}
-        .onAction=${this.onReload}
-      >
-        ${this.renderPanelContent(plugins, hasPluginResponse)}
-      </settings-panel-frame>
-    `;
-  }
-
-  private panelNotices(showTrustedCodeWarning: boolean): readonly SettingsNotice[] {
+  notices(hasPlugins: boolean): readonly SettingsNotice[] {
     const notices: SettingsNotice[] = [];
-    if (this.error !== "") notices.push({ type: "error", content: this.error });
-    if (this.shouldShowConfigUnavailableNotice(showTrustedCodeWarning)) {
+    if (this.view.pluginError !== "") notices.push({ type: "error", content: this.view.pluginError });
+    if (hasPlugins && this.view.configResponse === undefined && !this.view.pluginLoading && this.view.pluginError === "") {
       notices.push({ type: "availability", content: pluginsMessages.t("unavailableConfig") });
     }
-    if (this.savedMessage !== "") notices.push({ type: "success", content: this.savedNotice() });
+    if (this.view.savedMessage !== "") notices.push({ type: "success", content: this.savedNotice() });
 
-    const runtime = this.pluginsResponse?.serverRuntime;
+    const runtime = this.view.pluginsResponse?.serverRuntime;
     if (runtime?.status === "unavailable") {
       notices.push({
         type: "availability",
@@ -102,61 +71,35 @@ export class SettingsPluginsPanel extends LitElement {
       notices.push({
         type: "warning",
         title: pluginsMessages.t("restartTitle"),
-        content: this.restartAction ?? pluginsMessages.t("restart", { target: this.target }),
+        content: this.view.restartAction ?? pluginsMessages.t("restart", { target: this.target }),
       });
     }
-    for (const diagnostic of this.pluginsResponse?.diagnostics ?? []) {
+    for (const diagnostic of this.view.pluginsResponse?.diagnostics ?? []) {
       notices.push({
         type: diagnostic.kind === "conflict" ? "error" : "warning",
         title: pluginsMessages.t(diagnostic.kind === "conflict" ? "conflictTitle" : "diagnosticTitle"),
         content: pluginsMessages.t("diagnostic", { snapshot: diagnostic.snapshot, detail: diagnostic.message }),
       });
     }
-    if (showTrustedCodeWarning) {
-      notices.push({
-        type: "security",
-        content: html`${pluginsMessages.rich("trusted", { strong })}`,
-      });
-    }
     return notices;
   }
 
   private savedNotice(): string {
-    if (this.pluginsResponse?.serverRuntime.status !== "available" || this.pluginsResponse.serverRuntime.restartRequired) {
-      return pluginsMessages.t("savedRestart", { saved: this.savedMessage });
-    }
-    return pluginsMessages.t("savedBrowser", { saved: this.savedMessage });
+    const runtime = this.view.pluginsResponse?.serverRuntime;
+    return pluginsMessages.t(runtime?.status !== "available" || runtime.restartRequired ? "savedRestart" : "savedBrowser", { saved: this.view.savedMessage });
   }
 
-  private shouldShowConfigUnavailableNotice(hasLoadedPlugins: boolean): boolean {
-    return hasLoadedPlugins && this.configResponse === undefined && !this.loading && this.error === "";
+  inventoryNote(hasPlugins: boolean): TemplateResult {
+    const message = hasPlugins ? pluginsMessages.t("automatic", { target: this.target })
+      : this.view.pluginLoading ? pluginsMessages.t("loading")
+      : pluginsMessages.t(this.view.pluginsResponse === undefined ? "unavailableList" : "empty", { target: this.target });
+    return html`<div class="plugin-note ui-settings-summary">${message}</div>`;
   }
 
-  private renderPanelContent(plugins: SettingsPluginRow[], hasPluginResponse: boolean): TemplateResult {
-    if (!hasPluginResponse && plugins.length === 0) {
-      return html`
-        <div class="loading-card ui-settings-summary">${this.loading ? pluginsMessages.t("loading") : pluginsMessages.t("unavailableList", { target: this.target })}</div>
-        ${this.renderRecoveryCommands()}
-      `;
-    }
-    if (plugins.length === 0) {
-      return html`
-        <div class="loading-card ui-settings-summary">${pluginsMessages.t("empty", { target: this.target })}</div>
-        ${this.renderRecoveryCommands()}
-      `;
-    }
-    return html`
-      <div class="plugin-note ui-settings-summary">${pluginsMessages.t("automatic", { target: this.target })}</div>
-      <div class="plugin-list ui-settings-list">
-        ${plugins.map((plugin) => this.renderPlugin(plugin))}
-      </div>
-      ${this.renderRecoveryCommands()}
-    `;
-  }
-
-  private renderPlugin(plugin: SettingsPluginRow): TemplateResult {
+  renderPlugin(plugin: SettingsPluginRow, grouped = false): TemplateResult {
+    const { configResponse, pluginLoading, saving, onResetPlugin } = this.view;
     const path = settingPath("plugins", plugin.id, "enabled");
-    const configured = this.configResponse?.config.plugins?.[plugin.id];
+    const configured = configResponse?.config.plugins?.[plugin.id];
     const configuredState = plugin.required === true
       ? pluginsMessages.t("requiredState")
       : !plugin.discovered && configured === undefined
@@ -166,16 +109,16 @@ export class SettingsPluginsPanel extends LitElement {
       <article class=${`plugin-card ui-settings-row${plugin.enabled ? "" : " disabled"}`}>
         <div class="plugin-main">
           <strong dir="auto">${plugin.id}</strong>
-          <small>${plugin.configOnly ? pluginsMessages.t("configOnly") : pluginsMessages.t("provenance", { source: plugin.source, scope: plugin.scope, machine: plugin.machineSpecific ? "yes" : "no", required: plugin.required === true ? "yes" : "no", discovered: plugin.discovered ? "yes" : "no" })}</small>
+          <small>${grouped ? pluginsMessages.t("packagedPlugin") : plugin.configOnly ? pluginsMessages.t("configOnly") : pluginsMessages.t("provenance", { source: plugin.source, scope: plugin.scope, machine: plugin.machineSpecific ? "yes" : "no", required: plugin.required === true ? "yes" : "no", discovered: plugin.discovered ? "yes" : "no" })}</small>
           <small>${configuredState}</small>
-          ${settingControls(this.configResponse, path, this.loading || this.saving || !plugin.editable, this.onResetPlugin ? () => this.onResetPlugin?.(plugin.id) : undefined)}
+          ${settingControls(configResponse, path, pluginLoading || saving || !plugin.editable, onResetPlugin ? () => onResetPlugin(plugin.id) : undefined)}
           ${this.renderPluginStatuses(plugin)}
           ${plugin.server?.message === undefined ? nothing : html`<small class="diagnostic" dir="auto">${plugin.server.message}</small>`}
           ${plugin.server?.health?.message === undefined ? nothing : html`<small class="diagnostic">${pluginsMessages.t("healthDetail", { detail: plugin.server.health.message })}</small>`}
           ${plugin.server === undefined || plugin.required === true ? nothing : html`<small class="command">${pluginsMessages.rich("offlineDisable", { command: plugin.server.disableCommand, code })}</small>`}
         </div>
         <label class="toggle ui-checkbox-field">
-          <input type="checkbox" aria-label=${pluginsMessages.t(plugin.required === true ? "requiredAria" : "enableAria", { id: plugin.id })} .checked=${live(plugin.required === true || (this.configResponse?.effectiveConfig.plugins?.[plugin.id]?.enabled ?? plugin.enabled))} ?disabled=${this.loading || this.saving || this.configResponse === undefined || !plugin.editable || enforcedSetting(this.configResponse, path) !== undefined} @change=${(event: Event) => { void this.togglePlugin(plugin, event); }}>
+          <input type="checkbox" aria-label=${pluginsMessages.t(plugin.required === true ? "requiredAria" : "enableAria", { id: plugin.id })} .checked=${live(plugin.required === true || (configResponse?.effectiveConfig.plugins?.[plugin.id]?.enabled ?? plugin.enabled))} ?disabled=${pluginLoading || saving || configResponse === undefined || !plugin.editable || enforcedSetting(configResponse, path) !== undefined} @change=${(event: Event) => { void this.togglePlugin(plugin, event); }}>
           <span>${pluginsMessages.t(plugin.required === true ? "required" : "enable")}</span>
         </label>
       </article>
@@ -195,10 +138,10 @@ export class SettingsPluginsPanel extends LitElement {
     `;
   }
 
-  private renderRecoveryCommands(): TemplateResult | typeof nothing {
-    const runtime = this.pluginsResponse?.serverRuntime;
-    const responseRecovery = runtime?.status === "incompatible" && !this.recoveryCommandsSupported ? undefined : runtime?.recovery;
-    const recovery = responseRecovery ?? (this.recoveryCommandsSupported ? PI_WEB_PLUGIN_RECOVERY_COMMANDS : undefined);
+  renderRecoveryCommands(): TemplateResult | typeof nothing {
+    const runtime = this.view.pluginsResponse?.serverRuntime;
+    const responseRecovery = runtime?.status === "incompatible" && !this.view.recoveryCommandsSupported ? undefined : runtime?.recovery;
+    const recovery = responseRecovery ?? (this.view.recoveryCommandsSupported ? PI_WEB_PLUGIN_RECOVERY_COMMANDS : undefined);
     if (recovery === undefined) return nothing;
     return html`
       <aside class="recovery ui-settings-summary" aria-label=${pluginsMessages.t("recoveryAria")}>
@@ -215,13 +158,12 @@ export class SettingsPluginsPanel extends LitElement {
 
   private async togglePlugin(plugin: SettingsPluginRow, event: Event): Promise<void> {
     const enabled = event.target instanceof HTMLInputElement ? event.target.checked : plugin.enabled;
-    await this.onTogglePlugin?.(plugin.id, enabled);
+    await this.view.onTogglePlugin?.(plugin.id, enabled);
   }
+}
 
-  static override styles = [uiButtonStyles, uiFormStyles, uiSettingsStyles, css`
-    :host { display: block; overflow-wrap: anywhere; }
-    .loading-card, .plugin-note { color: var(--pi-muted); }
-    code { color: var(--pi-text); font: 12px var(--pi-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace); overflow-wrap: anywhere; }
+export const settingsPluginStyles = css`
+    .plugin-note { color: var(--pi-muted); }
     .plugin-card { align-items: center; }
     .plugin-card.disabled { opacity: .8; }
     .plugin-main { flex: 1 1 280px; min-width: 0; display: grid; gap: 5px; }
@@ -241,7 +183,33 @@ export class SettingsPluginsPanel extends LitElement {
     @media (max-width: 760px) {
       .plugin-main { flex-basis: 100%; }
     }
-  `];
+`;
+
+export function groupSettingsPlugins(packages: readonly PiPackageInfo[], plugins: readonly SettingsPluginRow[]): {
+  byPackage: ReadonlyMap<PiPackageInfo, SettingsPluginRow[]>;
+  ungrouped: SettingsPluginRow[];
+} {
+  const packagesBySource = new Map<string, PiPackageInfo | undefined>();
+  const key = (scope: string, source: string) => `${scope}:${source}`;
+  for (const pkg of packages) {
+    const id = key(pkg.scope, pkg.source);
+    // Duplicate settings entries do not give us a unique package to attach to.
+    packagesBySource.set(id, packagesBySource.has(id) ? undefined : pkg);
+  }
+  const byPackage = new Map<PiPackageInfo, SettingsPluginRow[]>();
+  const ungrouped: SettingsPluginRow[] = [];
+  for (const plugin of plugins) {
+    const pkg = plugin.discovered && !plugin.configOnly && !plugin.conflict
+      ? packagesBySource.get(key(plugin.scope, plugin.source)) : undefined;
+    if (pkg === undefined) {
+      ungrouped.push(plugin);
+      continue;
+    }
+    const rows = byPackage.get(pkg);
+    if (rows === undefined) byPackage.set(pkg, [plugin]);
+    else rows.push(plugin);
+  }
+  return { byPackage, ungrouped };
 }
 
 export function settingsPluginRows(

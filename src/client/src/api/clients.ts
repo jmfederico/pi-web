@@ -32,6 +32,7 @@ import {
   parseOAuthFlowState,
   parsePiPackageMutationResponse,
   parsePiPackagesResponse,
+  parsePiPackageUpdatesResponse,
   parsePiWebConfigResponse,
   parsePiWebPluginsResponse,
   parsePiWebRuntimeResponse,
@@ -148,6 +149,7 @@ function piPackagePath(endpoint = "", machineId?: string): string {
 
 export const piPackagesApi = {
   packages: (machineId?: string) => request(piPackagePath("", machineId), parsePiPackagesResponse),
+  checkUpdates: (machineId?: string) => request(piPackagePath("check-updates", machineId), parsePiPackageUpdatesResponse, { method: "POST" }),
   install: (source: string, machineId?: string) => {
     const body: PiPackageInstallRequest = { source };
     return request(piPackagePath("install", machineId), parsePiPackageMutationResponse, { method: "POST", body: JSON.stringify(body) });

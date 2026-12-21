@@ -39,7 +39,7 @@ describe("settings-packages-panel installable known packages", () => {
     const panel = await mountPanel(
       { packages: [], installableKnownPackages: [{ id: "@jmfederico/pi-relay", label: "Relays", description: "Relay method prompts and skill.", source: "/pi-web/dist/pi-packages/relays" }] },
     );
-    panel.operation = { kind: "update-all" };
+    panel.operation = { kind: "update", source: "npm:tools" };
     await panel.updateComplete;
 
     expect(knownPackageInstallButton(panel, "Relays").disabled).toBe(true);

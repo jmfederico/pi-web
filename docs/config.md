@@ -16,7 +16,7 @@ For managed deployments, mount the defaults file read-only and set `PI_WEB_DEFAU
 
 Each PI WEB machine has its own config. When using Fleet/machine federation, Settings uses the selected machine for config that affects work running there: session daemon tools, desired PI WEB plugin enablement/settings, external path access, and upload defaults. Gateway/browser-only settings stay local to the gateway: the default theme, keyboard shortcuts, remote machine registry/tokens, and gateway bind address, port, and hostname policy.
 
-Pi package settings are separate from PI WEB config. They live in Pi's package-manager settings on the target machine and are managed by Pi (`pi install`, `pi remove`, `pi update`) or **Settings → Pi packages**. In a federated setup, **Settings → Pi packages** targets the currently selected machine. The PI WEB `plugins` config key controls desired enablement/settings for discovered browser-only, server-only, and dual-entry PI WEB plugins on that machine; it does not install, remove, or update Pi packages.
+Pi package settings are separate from PI WEB config. They live in Pi's package-manager settings on the target machine and are managed by Pi (`pi install`, `pi remove`, `pi update`) or **Settings → Packages & plugins**. In a federated setup, this page targets the selected machine. The PI WEB `plugins` config key controls desired enablement/settings for discovered browser-only, server-only, and dual-entry PI WEB plugins on that machine; it does not install, remove, or update Pi packages.
 
 ### Custom config paths in installed services
 
@@ -671,7 +671,7 @@ Restart the session daemon after changing `askUser` or after upgrading PI WEB to
 
 The bundled **Session naming** Pi extension (`@jmfederico/pi-session-naming`) names new conversations from their first prompt. PI WEB installs it in the active Pi profile. The TUI also loads it when using that profile.
 
-To use another naming extension, remove **Session naming** through **Settings → Pi packages**. Reinstall it from **Available packages** to restore automatic naming. Package changes apply to new conversations.
+To use another naming extension, remove **Session naming** through **Settings → Packages & plugins**. Reinstall it from **Available packages** to restore automatic naming. Package changes apply to new conversations.
 
 Configure naming in `<active-agent-profile>/session-naming/config.json` (normally `~/.pi/agent/session-naming/config.json`):
 
@@ -721,7 +721,7 @@ Restart the target session daemon to apply the setting. Do this outside its host
 
 ### PI WEB plugin config and recovery
 
-The `plugins` key controls desired enablement and JSON settings for PI WEB browser-only, server-only, and dual-entry plugins on the machine whose config you are editing. It does not install, remove, or update Pi packages; use **Settings → Pi packages** or Pi's package manager for package operations.
+The `plugins` key controls desired enablement and JSON settings for PI WEB browser-only, server-only, and dual-entry plugins on the machine whose config you are editing. It does not install, remove, or update Pi packages; use **Settings → Packages & plugins** or Pi's package manager for package operations.
 
 ```json
 {
@@ -778,7 +778,7 @@ Saving `plugins` config or replacing package files changes **desired** state, no
 
 The `npm run dev:web` launcher defaults the process-only `PI_WEB_DEV_PLUGIN_PAIRING` flag to `1`, allowing mixed builds for distributed packages too. Set it to `0` to use the normal distributed-package pairing rules. The flag accepts `1`/`true` and `0`/`false` (case-insensitive); invalid values fail web/API startup. It does not activate backend code or apply settings changes.
 
-**Settings → PI WEB plugins** distinguishes desired from active state and shows failures, compatibility problems, safe mode, and required restarts. If the daemon is unavailable, desired config may still be editable, but active state is unavailable.
+**Settings → Packages & plugins** distinguishes desired from active state and shows failures, compatibility problems, safe mode, and required restarts. If the daemon is unavailable, desired config may still be editable, but active state is unavailable.
 
 In Fleet, this panel targets the selected machine. Unsupported or incompatible remote plugin features report errors rather than using gateway config or code.
 

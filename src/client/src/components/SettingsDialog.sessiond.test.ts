@@ -21,7 +21,6 @@ describe("settings-dialog session daemon machine targeting", () => {
     expect(configSpy.mock.calls).toEqual([[]]);
     expect(pluginsSpy.mock.calls).toEqual([[]]);
     expect(getDialogProperty(dialog, "configResponse")).toBe(config);
-    expect(getDialogProperty(dialog, "pluginsResponse")).toBe(plugins);
     expect(getDialogProperty(dialog, "error")).toBe("");
     expect(getDialogProperty(dialog, "loading")).toBe(false);
   });

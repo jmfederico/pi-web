@@ -12,8 +12,8 @@ A session subscribes to a GitHub pull request. When CodeRabbit reviews, comments
    npm run build:internal
    ```
 
-2. Install `<checkout>/internal-packages/pr-watch` as a local package source in **Settings → Pi packages**.
-3. Enable the `pr-watch` plugin in **Settings → PI WEB plugins**. It is disabled by default.
+2. Install `<checkout>/internal-packages/pr-watch` as a local package source in **Settings → Packages & plugins**.
+3. Enable the `pr-watch` plugin under the package. It is disabled by default.
 4. Restart the session daemon, then reload the browser. **Restarting the daemon interrupts active sessions and terminals.**
 
 Rebuild and restart the daemon after pulling changes to this package.

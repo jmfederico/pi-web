@@ -493,10 +493,10 @@ describe("PiWebApp plugin host", () => {
       settingsAtCommit = Reflect.get(app, "settingsSection");
     });
 
-    callAppMethod(app, "openSettings", "plugins");
+    callAppMethod(app, "openSettings", "packages");
 
     expect(settingsAtCommit).toBeUndefined();
-    expect(Reflect.get(app, "settingsSection")).toBe("plugins");
+    expect(Reflect.get(app, "settingsSection")).toBe("packages");
   });
 
   it("publishes a project destination before asynchronous route reconciliation", async () => {
