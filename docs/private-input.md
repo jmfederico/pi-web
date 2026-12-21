@@ -8,7 +8,7 @@ This is a capture workflow, not a credential store or an access-control boundary
 
 Private input ships with PI WEB as `@jmfederico/pi-web-private-input`. The session daemon [installs it once per agent profile](plugins.md#one-time-package-provisioning) on startup, including after an upgrade. Its web plugin is enabled by default; an explicit disable still takes precedence.
 
-To turn off the form, select the conversation's machine and disable `private-input` in **Settings → PI WEB plugins**. To remove the agent tool too, remove **Private input** in **Settings → Pi packages**. Once provisioned, removal persists across daemon restarts. Reinstall it from **Available packages** if you change your mind, and enable the plugin if you previously disabled it.
+To turn off the form, select the conversation's machine and disable `private-input` in **Settings → Packages & plugins**. To remove the agent tool too, remove the **Private input** package from the same page. Once provisioned, removal persists across daemon restarts. Reinstall it from **Available packages** if you change your mind, and enable the plugin if you previously disabled it.
 
 After an upgrade or a change to the package or plugin settings, follow the [plugin activation guidance](plugins.md#activate-package-changes). **Restarting the session daemon interrupts active sessions and terminals.** Restart the target daemon when safe, then reload the browser. Start a new conversation or run `/reload` in an existing idle conversation to pick up extension changes. A browser refresh or `/reload` alone does not activate a backend change.
 

@@ -3,13 +3,14 @@ import source from "./settingsPackages.messages";
 import { stylesheetIntegrationCapability } from "../../plugins/styles";
 import { css, html, LitElement, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
-import type { PiPackageInfo, PiPackageInstallableSuggestion, PiPackageScope, PiPackagesResponse } from "../../api";
+import type { PiPackageInfo, PiPackageInstallableSuggestion, PiPackageScope, PiPackagesResponse, PiWebConfigResponse, PiWebPluginsResponse } from "../../api";
+import { groupSettingsPlugins, settingsPluginRows, SettingsPluginPresentation, settingsPluginStyles, type SettingsPluginRow } from "./settingsPluginPresentation";
 import { uiButtonStyles } from "../ui/controlStyles";
 import { uiFormStyles } from "../ui/formStyles";
 import { uiSettingsStyles } from "../ui/settingsStyles";
 import "./SettingsPanelFrame";
 import type { SettingsNotice } from "./SettingsPanelFrame";
-import { canUpdateAllPiPackages, canUpdatePiPackage, isPiPackageOperationPending, normalizePiPackageSource, piPackageSourceValidationMessage, piPackageTargetContext, type PiPackageOperationState, type PiPackageTargetContext } from "./piPackageSettings";
+import { canUpdatePiPackage, isPiPackageOperationPending, normalizePiPackageSource, piPackageSourceValidationMessage, piPackageTargetContext, type PiPackageOperationState, type PiPackageTargetContext, type PiPackageUpdateCheck } from "./piPackageSettings";
 
 export const packagesMessages = localization.registerMessages("core.settingsPackages", source);
 const strong = (chunks: readonly unknown[]) => html`<strong>${chunks}</strong>`;
@@ -38,10 +39,22 @@ export class SettingsPackagesPanel extends LitElement {
   @property({ attribute: false }) targetMachine: PiPackageTargetContext | undefined;
   @property() error = "";
   @property() operationMessage = "";
+  @property({ attribute: false }) pluginsResponse: PiWebPluginsResponse | undefined;
+  @property({ attribute: false }) configResponse: PiWebConfigResponse | undefined;
+  @property({ type: Boolean }) pluginLoading = false;
+  @property({ type: Boolean }) saving = false;
+  @property({ type: Boolean }) recoveryCommandsSupported = false;
+  @property() pluginError = "";
+  @property() savedMessage = "";
+  @property({ attribute: false }) restartAction: TemplateResult | undefined;
+  @property({ attribute: false }) onResetPlugin?: (pluginId: string) => void | Promise<void>;
+  @property({ attribute: false }) onTogglePlugin?: (pluginId: string, enabled: boolean) => void | Promise<void>;
   @property({ attribute: false }) onReload?: () => void | Promise<void>;
   @property({ attribute: false }) onInstallPackage?: (source: string) => void | Promise<void>;
   @property({ attribute: false }) onRemovePackage?: (source: string, scope: PiPackageScope) => void | Promise<void>;
-  @property({ attribute: false }) onUpdatePackage?: (source?: string) => void | Promise<void>;
+  @property({ attribute: false }) onUpdatePackage?: (source: string) => void | Promise<void>;
+  @property({ attribute: false }) updateCheck: PiPackageUpdateCheck | undefined;
+  @property({ attribute: false }) onCheckUpdates?: () => void | Promise<void>;
   @state() private installSource = "";
   @state() private validationFailed = false;
 
@@ -49,25 +62,41 @@ export class SettingsPackagesPanel extends LitElement {
     const packages = this.packagesResponse?.packages ?? [];
     const target = this.packageTarget;
     const targetLabel = packagesMessages.t("target", { name: target.name, kind: target.kind });
-    const showPackageControls = this.packagesResponse !== undefined;
+    const plugins = settingsPluginRows(this.pluginsResponse, this.configResponse);
+    const { byPackage, ungrouped } = groupSettingsPlugins(packages, plugins);
+    const pluginView = new SettingsPluginPresentation(this, targetLabel);
     return html`
       <settings-panel-frame
         heading=${packagesMessages.t("heading")}
         .description=${html`${packagesMessages.rich("description", { target: targetLabel, strong })}`}
         actionLabel=${packagesMessages.t("refresh")}
         actionTitle=${packagesMessages.t("refreshTitle", { target: targetLabel })}
-        .actionDisabled=${this.loading || this.isOperating}
-        .notices=${this.panelNotices(showPackageControls)}
+        .actionDisabled=${this.loading || this.pluginLoading || this.isOperating}
+        .notices=${this.panelNotices(pluginView.notices(plugins.length > 0), this.packagesResponse !== undefined || plugins.length > 0)}
         .onAction=${this.onReload}
       >
         <p><a href="https://pi-web.dev/community-plugins" target="_blank" rel="noopener noreferrer">${packagesMessages.t("community")}</a></p>
-        ${this.renderPanelContent(packages, target, targetLabel)}
+        ${pluginView.inventoryNote(plugins.length > 0)}
+        ${this.packagesResponse === undefined
+          ? html`<div class="loading-card ui-settings-summary">${packagesMessages.t(this.loading ? "loading" : "unavailable", { target: targetLabel })}</div>`
+          : this.renderPackageList(packages, targetLabel, byPackage, pluginView)}
+        ${ungrouped.length === 0 ? null : html`
+          <section class="other-plugins ui-settings-section" aria-labelledby="other-plugins-heading">
+            <div class="ui-settings-heading"><h3 id="other-plugins-heading">${packagesMessages.t("otherPlugins")}</h3></div>
+            <div class="plugin-list ui-settings-list">
+              ${ungrouped.map((plugin) => pluginView.renderPlugin(plugin))}
+            </div>
+          </section>
+        `}
+        ${this.packagesResponse === undefined ? null : this.renderInstallForm(targetLabel)}
+        ${this.renderInstallableKnownPackages(targetLabel)}
+        ${pluginView.renderRecoveryCommands()}
       </settings-panel-frame>
     `;
   }
 
-  private panelNotices(showTrustedCodeWarning: boolean): readonly SettingsNotice[] {
-    const notices: SettingsNotice[] = [];
+  private panelNotices(pluginNotices: readonly SettingsNotice[], showTrustedCodeWarning: boolean): readonly SettingsNotice[] {
+    const notices: SettingsNotice[] = [...pluginNotices];
     if (this.error !== "") {
       notices.push({ type: "error", content: this.error });
     }
@@ -79,17 +108,6 @@ export class SettingsPackagesPanel extends LitElement {
       });
     }
     return notices;
-  }
-
-  private renderPanelContent(packages: PiPackageInfo[], target: PiPackageTargetContext, targetLabel: string): TemplateResult | null {
-    if (this.packagesResponse === undefined) {
-      return html`<div class="loading-card ui-settings-summary">${packagesMessages.t(this.loading ? "loading" : "unavailable", { target: targetLabel })}</div>`;
-    }
-    return html`
-      ${this.renderInstallableKnownPackages(targetLabel)}
-      ${this.renderInstallForm(targetLabel)}
-      ${this.renderPackageList(packages, target)}
-    `;
   }
 
   private renderInstallableKnownPackages(targetLabel: string): TemplateResult | null {
@@ -136,11 +154,13 @@ export class SettingsPackagesPanel extends LitElement {
     `;
   }
 
-  private renderPackageList(packages: PiPackageInfo[], target: PiPackageTargetContext): TemplateResult {
-    const targetLabel = packagesMessages.t("target", { name: target.name, kind: target.kind });
-    const updateAllReason = canUpdateAllPiPackages(packages) ? undefined : packagesMessages.t(packages.length === 0 ? "noUpdates" : "mixedUpdates");
-    const showUpdateAllReason = updateAllReason !== undefined && packages.length > 0;
-    const updateAllTitle = updateAllReason ?? packagesMessages.t("updateAllTitle");
+  private renderPackageList(packages: PiPackageInfo[], targetLabel: string, byPackage: ReadonlyMap<PiPackageInfo, SettingsPluginRow[]>, pluginView: SettingsPluginPresentation): TemplateResult {
+    const updateCheck = this.updateCheck;
+    const checking = updateCheck?.kind === "checking";
+    const updatableSources = new Set(packages.filter(canUpdatePiPackage).map(({ source }) => source));
+    const availableUpdates = new Set(updateCheck?.kind === "checked" ? updateCheck.updates
+      .filter(({ source, scope }) => scope === "user" && updatableSources.has(source))
+      .map(({ source }) => source) : []);
     return html`
       <section class="package-section ui-settings-section" aria-label=${packagesMessages.t("configured")}>
         <div class="package-toolbar">
@@ -148,45 +168,71 @@ export class SettingsPackagesPanel extends LitElement {
             <h3>${packagesMessages.t("configured")}</h3>
             <p>${packagesMessages.t("configuredHelp", { target: targetLabel })}</p>
           </div>
-          <button class="secondary ui-button ui-button--action" title=${updateAllTitle} ?disabled=${this.isOperating || updateAllReason !== undefined} @click=${() => { void this.updatePackage(); }}>
-            ${packagesMessages.t(isPiPackageOperationPending(this.operation, "update-all") ? "updating" : "updateAll")}
-          </button>
+          ${updatableSources.size === 0 ? null : html`
+            <button type="button" class="secondary ui-button ui-button--action" ?disabled=${this.isOperating || this.loading || checking} @click=${() => { void this.onCheckUpdates?.(); }}>
+              ${packagesMessages.t(checking ? "checkingUpdates" : "checkUpdates")}
+            </button>
+          `}
         </div>
-        ${showUpdateAllReason ? html`<div class="action-note">${updateAllReason}</div>` : null}
+        <div class="action-note update-check-status" role="status">${updateCheck?.kind === "checked"
+          ? packagesMessages.t(availableUpdates.size > 0 ? "updatesFound" : "noUpdatesFound") : ""}</div>
+        ${updateCheck?.kind === "failed" ? html`<div class="action-note update-check-error" role="alert" dir="auto">${packagesMessages.t("checkUpdatesFailed", { detail: updateCheck.detail })}</div>` : null}
         ${this.loading && packages.length > 0 ? html`<div class="action-note">${packagesMessages.t("refreshing", { target: targetLabel })}</div>` : null}
-        ${this.renderPackageListContent(packages, targetLabel)}
+        ${this.renderPackageListContent(packages, targetLabel, byPackage, pluginView, availableUpdates)}
       </section>
     `;
   }
 
-  private renderPackageListContent(packages: PiPackageInfo[], targetLabel: string): TemplateResult {
+  private renderPackageListContent(packages: PiPackageInfo[], targetLabel: string, byPackage: ReadonlyMap<PiPackageInfo, SettingsPluginRow[]>, pluginView: SettingsPluginPresentation, availableUpdates: ReadonlySet<string>): TemplateResult {
     if (this.loading && packages.length === 0) return html`<div class="loading-card ui-settings-summary">${packagesMessages.t("loading", { target: targetLabel })}</div>`;
     if (packages.length === 0) return html`<div class="loading-card ui-settings-summary">${packagesMessages.t("empty", { target: targetLabel })}</div>`;
     return html`
       <div class="package-list ui-settings-list">
-        ${packages.map((packageInfo) => this.renderPackage(packageInfo))}
+        ${packages.map((packageInfo) => this.renderPackage(packageInfo, byPackage.get(packageInfo), pluginView, canUpdatePiPackage(packageInfo) && availableUpdates.has(packageInfo.source)))}
       </div>
     `;
   }
 
-  private renderPackage(packageInfo: PiPackageInfo): TemplateResult {
+  private renderPackage(packageInfo: PiPackageInfo, plugins: readonly SettingsPluginRow[] | undefined, pluginView: SettingsPluginPresentation, updateAvailable: boolean): TemplateResult {
     const updateReason = canUpdatePiPackage(packageInfo) ? undefined : packagesMessages.t("projectUpdate");
     const updating = isPiPackageOperationPending(this.operation, "update", packageInfo.source);
     const removing = isPiPackageOperationPending(this.operation, "remove", packageInfo.source);
     return html`
-      <article class=${`package-card ui-settings-row${packageInfo.filtered ? " filtered" : ""}`}>
-        <div class="package-main">
-          <strong dir="auto">${packageInfo.source}</strong>
-          <small>${packagesMessages.t("metadata", { scope: packageInfo.scope, filtered: packageInfo.filtered ? "yes" : "no" })}</small>
-          <small>${packagesMessages.rich("installedPath", { path: packageInfo.installedPath ?? packagesMessages.t("pathUnknown"), code })}</small>
-          ${updateReason === undefined ? null : html`<small class="action-note">${updateReason}</small>`}
+      <article class="package-entry">
+        <div class=${`package-card ui-settings-row${packageInfo.filtered ? " filtered" : ""}`}>
+          <div class="package-main">
+            <strong dir="auto">${packageInfo.source}</strong>
+            <small>${packagesMessages.t("metadata", { scope: packageInfo.scope, filtered: packageInfo.filtered ? "yes" : "no" })}</small>
+            <details class="package-management">
+              <summary aria-label=${packagesMessages.t("manageAria", { name: packageInfo.source })}>${packagesMessages.t("manage")}</summary>
+              <div class="package-details">
+                <small>${packagesMessages.rich("installedPath", { path: packageInfo.installedPath ?? packagesMessages.t("pathUnknown"), code })}</small>
+                ${updateReason === undefined ? null : html`<small class="action-note">${updateReason}</small>`}
+                <div class="package-actions ui-settings-actions">
+                  ${updateAvailable || updateReason !== undefined ? null : this.renderUpdateButton(packageInfo.source, updating)}
+                  <button type="button" class="danger ui-button ui-button--action" aria-label=${packagesMessages.t("removeAria", { name: packageInfo.source })} title=${packagesMessages.t("removeTitle")} ?disabled=${this.isOperating} @click=${() => { void this.removePackage(packageInfo); }}>${packagesMessages.t(removing ? "removing" : "remove")}</button>
+                </div>
+              </div>
+            </details>
+          </div>
+          ${updateAvailable ? html`
+            <div class="update-available">
+              <span>${packagesMessages.t("updateAvailable")}</span>
+              ${this.renderUpdateButton(packageInfo.source, updating)}
+            </div>
+          ` : null}
         </div>
-        <div class="package-actions ui-settings-actions">
-          <button class="secondary ui-button ui-button--action" aria-label=${packagesMessages.t("updateAria", { name: packageInfo.source })} title=${updateReason ?? packagesMessages.t("updateTitle")} ?disabled=${this.isOperating || updateReason !== undefined} @click=${() => { void this.updatePackage(packageInfo.source); }}>${packagesMessages.t(updating ? "updating" : "update")}</button>
-          <button class="danger ui-button ui-button--action" aria-label=${packagesMessages.t("removeAria", { name: packageInfo.source })} title=${packagesMessages.t("removeTitle")} ?disabled=${this.isOperating} @click=${() => { void this.removePackage(packageInfo); }}>${packagesMessages.t(removing ? "removing" : "remove")}</button>
-        </div>
+        ${plugins === undefined ? null : html`
+          <div class="packaged-plugins ui-settings-list" role="group" aria-label=${packagesMessages.t("packagedPlugins", { source: packageInfo.source })}>
+            ${plugins.map((plugin) => pluginView.renderPlugin(plugin, true))}
+          </div>
+        `}
       </article>
     `;
+  }
+
+  private renderUpdateButton(source: string, updating: boolean): TemplateResult {
+    return html`<button type="button" class="secondary ui-button ui-button--action" aria-label=${packagesMessages.t("updateAria", { name: source })} title=${packagesMessages.t("updateTitle")} ?disabled=${this.isOperating} @click=${() => { void this.updatePackage(source); }}>${packagesMessages.t(updating ? "updating" : "update")}</button>`;
   }
 
   private updateInstallSource(event: Event): void {
@@ -228,7 +274,7 @@ export class SettingsPackagesPanel extends LitElement {
     }
   }
 
-  private async updatePackage(source?: string): Promise<void> {
+  private async updatePackage(source: string): Promise<void> {
     try {
       await this.onUpdatePackage?.(source);
     } catch {
@@ -241,10 +287,10 @@ export class SettingsPackagesPanel extends LitElement {
   }
 
   private get isOperating(): boolean {
-    return this.operation !== undefined;
+    return this.saving || this.operation !== undefined;
   }
 
-  static override styles = [uiButtonStyles, uiFormStyles, uiSettingsStyles, css`
+  static override styles = [uiButtonStyles, uiFormStyles, uiSettingsStyles, settingsPluginStyles, css`
     :host { display: block; overflow-wrap: anywhere; }
     .package-toolbar { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 14px; }
     .package-toolbar > div { flex: 1 1 240px; min-width: 0; }
@@ -254,11 +300,19 @@ export class SettingsPackagesPanel extends LitElement {
     .field-error { color: var(--pi-danger); font-size: 12px; }
     .field-error:empty { display: none; }
     .install-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
-    .known-package-section, .package-section { padding: 0; gap: 0; }
-    .known-package-section > .ui-settings-heading, .package-toolbar { padding: 16px; }
+    .known-package-section, .package-section, .other-plugins { padding: 0; gap: 0; }
+    .known-package-section > .ui-settings-heading, .other-plugins > .ui-settings-heading, .package-toolbar { padding: 16px; }
+    .packaged-plugins { margin-inline-start: 16px; border-inline-start: 1px solid var(--pi-border-muted); }
     .loading-card, .action-note { color: var(--pi-muted); }
     .action-note { font-size: 12px; }
     .package-section > .action-note { padding: 0 16px 12px; }
+    .update-check-status:empty { padding: 0; }
+    .update-check-error { color: var(--pi-danger); }
+    .package-management > summary { cursor: pointer; width: fit-content; max-width: 100%; padding-block: 8px; }
+    .package-details { display: grid; gap: 8px; }
+    .package-details > .package-actions { justify-content: flex-start; }
+    .update-available { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .update-available > span { color: var(--pi-text); font-size: 12px; }
     .package-card, .known-package-card { align-items: center; }
     .package-card.filtered { opacity: .82; }
     .package-main strong, .package-main small { overflow-wrap: anywhere; }

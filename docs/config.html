@@ -502,7 +502,7 @@
 </tbody></table></div>
 <details class="config-details" id="session-naming"><summary>Session naming options</summary>
 <p><strong>Session naming</strong> is included with PI WEB and names new conversations from their first prompt. It also works in Pi’s terminal interface when using the same agent profile.</p>
-<p>To use another naming extension, remove <strong>Session naming</strong> through <strong>Settings → Pi packages</strong>. Reinstall it from <strong>Available packages</strong> to restore automatic naming. Package changes apply to new conversations.</p>
+<p>To use another naming extension, remove <strong>Session naming</strong> through <strong>Settings → Packages &amp; plugins</strong>. Reinstall it from <strong>Available packages</strong> to restore automatic naming. Package changes apply to new conversations.</p>
 <p>Configure naming in <code>&lt;active-agent-profile&gt;/session-naming/config.json</code> (normally <code>~/.pi/agent/session-naming/config.json</code>):</p>
 <pre><code>{ "model": "provider/model-id", "maxTokens": 2048, "thinkingLevel": "off", "timeoutMs": 90000 }</code></pre>
 <p>All fields are optional:</p>
@@ -547,7 +547,7 @@
 </details>
 </section>
 <section id="plugin-config"><h2>Plugins &amp; packages</h2>
-<p>Add capabilities through <strong>Settings → Pi packages</strong>. Then use <strong>Settings → PI WEB plugins</strong> to enable web integrations and check their status. Installation and enablement are separate operations.</p>
+<p>Use <strong>Settings → Packages &amp; plugins</strong> to install Pi packages, enable web integrations, and check their status. Installation and enablement are separate operations.</p>
 <p><strong>Saved does not always mean active.</strong> Browser-only plugins need a tab reload; server-backed plugin changes need a manual session-daemon restart, then a tab reload. That restart interrupts sessions and terminals. Server plugins run as trusted code, not in isolation.</p>
 <p>For package choices and setup, see the <a href="plugins">plugin guide</a>.</p>
 <details class="config-details"><summary>Technical reference: plugin settings, activation, and recovery commands</summary>

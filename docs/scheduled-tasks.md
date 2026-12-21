@@ -12,8 +12,8 @@ This is separate from [Workspace Tasks](plugins.md#workspace-tasks), which runs 
 
 Scheduled agent tasks ships with PI WEB as an optional package, `@jmfederico/pi-web-scheduled-tasks`. It is not installed automatically, and its web plugin is disabled by default.
 
-1. On the machine that will run the schedules, open **Settings → Pi packages → Available packages** and install **Scheduled agent tasks (beta)**. Use the shipped package offered there; no separate npm publication is required.
-2. Open **Settings → PI WEB plugins** and enable `scheduled-tasks`.
+1. On the machine that will run the schedules, open **Settings → Packages & plugins → Available packages** and install **Scheduled agent tasks (beta)**. Use the shipped package offered there; no separate npm publication is required.
+2. Under the installed package on the same page, enable `scheduled-tasks`.
 3. Optionally configure the default timezone below.
 4. When safe, manually restart that machine's session daemon, then reload the browser. For an existing idle conversation, run `/reload` to load the package's extension and discovery skill, or start a new conversation.
 

@@ -33,6 +33,14 @@ export function registerPiPackageRoutes(app: FastifyInstance, service: PiPackage
     }
   });
 
+  app.post(`${routePrefix}/pi-packages/check-updates`, async (_request, reply) => {
+    try {
+      return await service.checkUpdates();
+    } catch (error) {
+      return sendPiPackageError(reply, error);
+    }
+  });
+
   app.post<{ Body: unknown }>(`${routePrefix}/pi-packages/update`, async (request, reply) => {
     try {
       const source = parseOptionalUpdateSource(request.body);

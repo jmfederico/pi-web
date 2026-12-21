@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { SettingsPluginsPanel } from "./SettingsPluginsPanel";
 import { SettingsPackagesPanel } from "./SettingsPackagesPanel";
 import { SettingsSessiondPanel } from "./SettingsSessiondPanel";
 import { SettingsShortcutsPanel } from "./SettingsShortcutsPanel";
@@ -14,7 +13,7 @@ afterEach(() => {
 
 describe("configuration accessibility and activation guidance", () => {
   it("names each plugin toggle and distinguishes saved enablement from running state", async () => {
-    const panel = new SettingsPluginsPanel();
+    const panel = new SettingsPackagesPanel();
     const plugin = pluginInfo("example", false);
     plugin.server = { state: "disabled", staleRevision: false, restartRequired: true, disableCommand: "pi-web plugins disable example --restart" };
     panel.configResponse = configResponse({ plugins: { example: { enabled: true } } });
@@ -34,13 +33,13 @@ describe("configuration accessibility and activation guidance", () => {
   });
 
   it("restores the saved plugin toggle when saving fails", async () => {
-    const panel = new SettingsPluginsPanel();
+    const panel = new SettingsPackagesPanel();
     panel.configResponse = configResponse({ plugins: { example: { enabled: true } } });
     panel.pluginsResponse = pluginsResponse([pluginInfo("example", true)]);
     panel.onTogglePlugin = async () => {
       panel.saving = true;
       await panel.updateComplete;
-      panel.error = "Could not save plugin settings";
+      panel.pluginError = "Could not save plugin settings";
       panel.saving = false;
     };
     document.body.append(panel);
@@ -48,13 +47,13 @@ describe("configuration accessibility and activation guidance", () => {
     const toggle = panel.shadowRoot?.querySelector<HTMLInputElement>("input");
     if (toggle === null || toggle === undefined) throw new Error("Plugin toggle missing");
     toggle.click();
-    await vi.waitFor(() => { expect(panel.error).toBe("Could not save plugin settings"); });
+    await vi.waitFor(() => { expect(panel.pluginError).toBe("Could not save plugin settings"); });
     await panel.updateComplete;
     expect(toggle.checked).toBe(true);
   });
 
   it("keeps required and unavailable plugin toggles disabled", async () => {
-    const panel = new SettingsPluginsPanel();
+    const panel = new SettingsPackagesPanel();
     panel.pluginsResponse = pluginsResponse([{ ...pluginInfo("pi-web.terminal", true), required: true }, pluginInfo("example", true)]);
     panel.configResponse = configResponse({ plugins: { "pi-web.terminal": { enabled: false } } });
     document.body.append(panel);

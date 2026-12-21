@@ -344,6 +344,7 @@ function fakePiPackageService(): PiPackageService {
       piPackageRequests.push({ action: "list" });
       return Promise.resolve({ packages });
     },
+    checkUpdates: () => Promise.resolve({ updates: [] }),
     install: (source) => {
       piPackageRequests.push({ action: "install", source });
       return Promise.resolve({ action: "install", source, packages });

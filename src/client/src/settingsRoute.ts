@@ -1,4 +1,4 @@
-export type SettingsSection = "general" | "language" | "chat" | "shortcuts" | "files" | "sessiond" | "packages" | "plugins" | "network" | "mcp";
+export type SettingsSection = "general" | "language" | "chat" | "shortcuts" | "files" | "sessiond" | "packages" | "network" | "mcp";
 
 export function readSettingsSection(): SettingsSection | undefined {
   return parseSettingsSection(new URLSearchParams(window.location.search).get("settings"));
@@ -19,8 +19,7 @@ export function parseSettingsSection(value: string | null): SettingsSection | un
   if (value === "general" || value === "appearance") return "general";
   if (value === "language" || value === "chat" || value === "files" || value === "network") return value;
   if (value === "sessiond" || value === "sessions") return "sessiond";
-  if (value === "packages" || value === "pi-packages") return "packages";
-  if (value === "plugins") return "plugins";
+  if (value === "packages" || value === "pi-packages" || value === "plugins") return "packages";
   if (value === "mcp") return "mcp";
   if (value === "shortcuts" || value === "keyboard" || value === "keyboard-shortcuts") return "shortcuts";
   return undefined;

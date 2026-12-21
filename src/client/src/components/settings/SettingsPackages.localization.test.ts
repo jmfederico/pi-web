@@ -79,7 +79,7 @@ it("keeps draft, focus, rows and provider values while every panel-owned surface
     expect(field.placeholder).toBe(messages.t("placeholder"));
     expect(panel.renderRoot.querySelector("label")?.textContent).toBe(messages.t("source"));
     const text = panel.renderRoot.textContent;
-    for (const key of ["available", "configured", "community", "projectUpdate", "mixedUpdates", "pathUnknown", "relayDescription", "workflowsDescription"] as const) expect(text).toContain(messages.t(key));
+    for (const key of ["available", "configured", "community", "projectUpdate", "checkUpdates", "manage", "pathUnknown", "relayDescription", "workflowsDescription"] as const) expect(text).toContain(messages.t(key));
     expect(text).toContain(messages.t("metadata", { scope: "project", filtered: "yes" }));
     for (const value of [raw, required(packages[0]).installedPath, "pi install <source>"]) expect(text).toContain(value);
     expect(panel.renderRoot.querySelector("img")).toBeNull();
@@ -90,8 +90,10 @@ it("keeps draft, focus, rows and provider values while every panel-owned surface
   submit(panel);
   await settle(panel);
   expect(panel.onInstallPackage).toHaveBeenCalledExactlyOnceWith("draft source");
-  required(panel.renderRoot.querySelector<HTMLButtonElement>(".package-card button")).click();
-  required(panel.renderRoot.querySelector<HTMLButtonElement>(".package-card button.danger")).click();
+  const manage = required(panel.renderRoot.querySelector<HTMLDetailsElement>(".package-management"));
+  manage.open = true;
+  required(manage.querySelector<HTMLButtonElement>("button.secondary")).click();
+  required(manage.querySelector<HTMLButtonElement>("button.danger")).click();
   expect(panel.onUpdatePackage).toHaveBeenCalledExactlyOnceWith(raw);
   expect(panel.onRemovePackage).toHaveBeenCalledExactlyOnceWith(raw, "user");
 });
@@ -136,7 +138,7 @@ it("localizes absent, loading, empty and refreshing states and fallback machine 
     panel.loading = false;
     await settle(panel);
     expect(panel.renderRoot.textContent).toContain(messages.t("empty", { target }));
-    expect(panel.renderRoot.querySelector(".package-toolbar button")?.getAttribute("title")).toBe(messages.t("noUpdates"));
+    expect(panel.renderRoot.querySelector(".package-toolbar button")).toBeNull();
     panel.packagesResponse = { packages: [required(packages[0])] };
     panel.loading = true;
     await settle(panel);
@@ -148,7 +150,7 @@ it("localizes pending operations without replay and retains parent feedback on r
   const panel = await mount();
   panel.error = raw;
   panel.operationMessage = "raw saved";
-  for (const [kind, key] of [["install", "installing"], ["update", "updating"], ["update-all", "updating"], ["remove", "removing"]] as const) {
+  for (const [kind, key] of [["install", "installing"], ["update", "updating"], ["remove", "removing"]] as const) {
     panel.operation = { kind, source: raw };
     for (const locale of ["en-XA", "ar-XB"]) {
       await language(panel, locale);

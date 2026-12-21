@@ -67,6 +67,14 @@ describe("registerPiPackageRoutes", () => {
     expect(serviceMocks.remove).toHaveBeenCalledWith("../project-tools", "project");
   });
 
+  it("checks for updates without running a package mutation", async () => {
+    const response = await app.inject({ method: "POST", url: "/api/pi-packages/check-updates" });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ updates: [{ source: "npm:@acme/tools", scope: "user" }] });
+    expect(serviceMocks.checkUpdates).toHaveBeenCalledOnce();
+    expect(serviceMocks.update).not.toHaveBeenCalled();
+  });
+
   it("updates all packages when source is omitted and one package when source is provided", async () => {
     const allResponse = await app.inject({ method: "POST", url: "/api/pi-packages/update" });
     const oneResponse = await app.inject({ method: "POST", url: "/api/pi-packages/update", payload: { source: " npm:@acme/tools " } });
@@ -121,6 +129,7 @@ function fakePiPackageService() {
   const install = vi.fn<PiPackageService["install"]>((source) => Promise.resolve({ action: "install", source, packages: [...packages] }));
   const remove = vi.fn<PiPackageService["remove"]>((source, scope = "user") => Promise.resolve({ action: "remove", source, scope, removed: true, packages: [...packages] }));
   const update = vi.fn<PiPackageService["update"]>((source) => Promise.resolve({ action: "update", ...(source === undefined ? {} : { source }), packages: [...packages] }));
-  const service: PiPackageService = { list, install, remove, update };
-  return { service, list, install, remove, update };
+  const checkUpdates = vi.fn<PiPackageService["checkUpdates"]>(() => Promise.resolve({ updates: [{ source: "npm:@acme/tools", scope: "user" }] }));
+  const service: PiPackageService = { list, checkUpdates, install, remove, update };
+  return { service, list, checkUpdates, install, remove, update };
 }

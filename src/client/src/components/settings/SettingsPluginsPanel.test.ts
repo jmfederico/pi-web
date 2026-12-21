@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from "vitest";
 import type { PiWebConfigResponse, PiWebConfigValues, PiWebPluginInfo, PiWebPluginsResponse } from "../../api";
-import { SettingsPluginsPanel, settingsPluginRows } from "./SettingsPluginsPanel";
+import { SettingsPackagesPanel } from "./SettingsPackagesPanel";
+import { groupSettingsPlugins, settingsPluginRows } from "./settingsPluginPresentation";
 import { SettingsPanelFrame } from "./SettingsPanelFrame";
 
 afterEach(() => {
@@ -24,6 +25,26 @@ describe("settings plugin rows", () => {
     ]);
   });
 
+  it("groups only unambiguous discovered plugins by package source and scope", () => {
+    const user = { source: "npm:tools", scope: "user" as const, filtered: true };
+    const project = { ...user, scope: "project" as const };
+    const duplicates = { ...user, source: "npm:duplicates" };
+    const plugin = { ...pluginInfo("tools-one", true), source: user.source, scope: user.scope };
+    const rows = settingsPluginRows(pluginsResponse([
+      plugin,
+      { ...plugin, id: "tools-two" },
+      { ...plugin, id: "project-tools", scope: project.scope },
+      { ...plugin, id: "conflict", conflict: true },
+      { ...plugin, id: "runtime-only", discovered: false },
+      { ...plugin, id: "ambiguous", source: duplicates.source },
+      { ...plugin, id: "bundled", scope: "bundled" },
+    ]), configResponse({ plugins: { "configured-only": {} } }));
+    const { byPackage, ungrouped } = groupSettingsPlugins([user, project, duplicates, { ...duplicates }], rows);
+    expect(byPackage.get(user)?.map(({ id }) => id)).toEqual(["tools-one", "tools-two"]);
+    expect(byPackage.get(project)?.map(({ id }) => id)).toEqual(["project-tools"]);
+    expect(ungrouped.map(({ id }) => id)).toEqual(["ambiguous", "bundled", "configured-only", "conflict", "runtime-only"]);
+  });
+
   it("keeps required Terminal enabled and non-editable despite saved disablement", () => {
     const config = configResponse({ plugins: { "pi-web.terminal": { enabled: false } } });
     const terminal = { ...pluginInfo("pi-web.terminal", true), required: true as const };
@@ -36,7 +57,7 @@ describe("settings plugin rows", () => {
 });
 
 it("uses conservative restart guidance when a saved plugin's active lifecycle is unknown", async () => {
-  const panel = new SettingsPluginsPanel();
+  const panel = new SettingsPackagesPanel();
   panel.configResponse = configResponse({ plugins: { provider: { enabled: false } } });
   panel.savedMessage = "Config saved.";
   document.body.append(panel);

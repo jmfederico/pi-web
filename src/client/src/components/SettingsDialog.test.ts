@@ -9,7 +9,7 @@ import { SettingsDialog } from "./SettingsDialog";
 import * as themeCatalog from "../themeCatalog";
 import { builtInThemeCatalog } from "../themeCatalog.testSupport";
 import type { SettingsSessiondPanel } from "./settings/SettingsSessiondPanel";
-import type { SettingsPluginsPanel } from "./settings/SettingsPluginsPanel";
+import type { SettingsPackagesPanel } from "./settings/SettingsPackagesPanel";
 import type { SettingsGeneralPanel } from "./settings/SettingsGeneralPanel";
 import { configResponse, pluginsResponse } from "./SettingsDialog.testSupport";
 
@@ -40,9 +40,9 @@ describe("settings-dialog modal surface", () => {
     await dialog.updateComplete;
     const savedMessage = panel.savedMessage;
     expect(savedMessage).not.toBe("");
-    dialog.section = "plugins";
+    dialog.section = "packages";
     await dialog.updateComplete;
-    const plugins = dialog.shadowRoot?.querySelector<SettingsPluginsPanel>("settings-plugins-panel");
+    const plugins = dialog.shadowRoot?.querySelector<SettingsPackagesPanel>("settings-packages-panel");
     expect(plugins?.savedMessage).toBe("");
     dialog.section = "sessiond";
     await dialog.updateComplete;
@@ -65,7 +65,7 @@ describe("settings-dialog modal surface", () => {
     await dialog.updateComplete;
     await panel.updateComplete;
     expect(panel.shadowRoot?.querySelector('input[placeholder="127.0.0.1"]')).toBeNull();
-    dialog.section = "plugins";
+    dialog.section = "packages";
     await dialog.updateComplete;
     dialog.section = "network";
     await dialog.updateComplete;
