@@ -185,6 +185,8 @@ export function fakeRuntime(sessionId = "session-1", patch: Partial<TestSession>
     setScopedModels: () => undefined,
     extensionRunner: {
       getRegisteredCommands: () => [],
+      getCommand: () => undefined,
+      createCommandContext: () => { throw new Error("No extension command registered in the test session"); },
       getMarkdownTransformers: () => [],
       getUIContext: () => extensionUiContext,
       setUIContext: (uiContext) => { extensionUiContext = uiContext ?? testExtensionUiContext; },

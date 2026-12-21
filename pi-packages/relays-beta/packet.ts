@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { link, open, realpath, unlink } from "node:fs/promises";
+import { link, lstat, open, realpath, rename, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
 export const validName = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
@@ -13,7 +13,7 @@ export interface Snapshot {
   handoff?: string;
 }
 
-function digest(text: string): string {
+export function digest(text: string): string {
   return createHash("sha256").update(text).digest("hex");
 }
 
@@ -40,8 +40,8 @@ async function document(path: string, limit = documentLimit): Promise<string> {
   }
 }
 
-// Publish only complete files. Linking within the packet never replaces an existing claim.
-async function saveOnce(path: string, content: string, conflict: string, signal?: AbortSignal): Promise<void> {
+// Publish only complete files, including those read concurrently by the panel.
+async function saveDocument(path: string, content: string, publish: (temporary: string) => Promise<void>, signal?: AbortSignal): Promise<void> {
   const temporary = path + "." + randomUUID() + ".tmp";
   const file = await open(temporary, "wx", 0o600);
   try {
@@ -51,31 +51,99 @@ async function saveOnce(path: string, content: string, conflict: string, signal?
       await file.close();
     }
     signal?.throwIfAborted();
+    await publish(temporary);
+  } finally {
+    try {
+      await unlink(temporary);
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
+        console.warn("[relays-beta] Could not remove temporary packet file:", temporary, error);
+      }
+    }
+  }
+}
+
+// Linking within the packet never replaces an existing claim or handoff.
+async function saveOnce(path: string, content: string, conflict: string, signal?: AbortSignal): Promise<void> {
+  await saveDocument(path, content, async (temporary) => {
     try {
       await link(temporary, path);
     } catch (error) {
       if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
       if (await document(path, Buffer.byteLength(content)) !== content) throw new Error(conflict, { cause: error });
     }
-  } finally {
-    try {
-      await unlink(temporary);
-    } catch (error) {
-      console.warn("[relays-beta] Could not remove temporary packet file:", temporary, error);
-    }
-  }
+  }, signal);
 }
 
-/** Keep the packet with its session across pauses, restarts and context replacements. */
-export async function checkPacket(cwd: string, name: string, sessionId: string, options: { previous?: Snapshot; handoff?: boolean; signal?: AbortSignal | undefined } = {}): Promise<Snapshot> {
-  const { previous, handoff, signal } = options;
+async function readPacket(cwd: string, name: string) {
   if (!validName.test(name)) throw new Error("Use a short Relay name with letters, digits, underscores or hyphens.");
   const directory = join(await realpath(cwd), ".pi-web", "relays", name);
   const [status, log, charter] = await Promise.all([
     document(join(directory, "status.md")), document(join(directory, "log.md")), document(join(directory, "charter.md")),
   ]);
-  await saveOnce(join(directory, ".session"), digest(sessionId), "This packet belongs to another session. Resume there or choose a new Relay name.", signal);
-  const snapshot: Snapshot = { status: digest(status.trim()), logLength: log.length, logHash: digest(log) };
+  return { directory, status, log, charter };
+}
+
+export async function readDraft(cwd: string, name: string): Promise<{ directory: string; charter: string }> {
+  const { directory, charter } = await readPacket(cwd, name);
+  try {
+    await lstat(join(directory, ".session"));
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return { directory, charter };
+    throw error;
+  }
+  throw new Error("This packet already belongs to a session. Only an unclaimed draft can move to a new worktree.");
+}
+
+function claimPacket(directory: string, sessionId: string, signal?: AbortSignal): Promise<void> {
+  return saveOnce(join(directory, ".session"), digest(sessionId), "This packet belongs to another session or a dispatch is in progress. Resume there or choose a new Relay name.", signal);
+}
+
+/** Use the same exclusive claim as normal starts so neither can pass the other. */
+export async function moveDraftPacket(source: string, destination: string, signal?: AbortSignal): Promise<void> {
+  // Distinct from a session digest; the same length keeps conflict reads bounded.
+  const reservation = `!${digest(randomUUID()).slice(1)}`;
+  await saveOnce(join(source, ".session"), reservation, "The Relay draft is already claimed or being dispatched.", signal);
+  let location = source;
+  try {
+    signal?.throwIfAborted();
+    await rename(source, destination);
+    location = destination;
+  } finally {
+    try {
+      await unlink(join(location, ".session"));
+    } catch (error) {
+      // Do not hide the rename result, which determines the recovery path.
+      console.warn("[relays-beta] Could not release packet reservation:", location, error);
+    }
+  }
+}
+
+function snapshotOf(status: string, log: string): Snapshot {
+  return { status: digest(status.trim()), logLength: log.length, logHash: digest(log) };
+}
+
+export async function startDispatchedPacket(cwd: string, name: string, sessionId: string, approvedCharterHash: string, signal?: AbortSignal): Promise<Snapshot> {
+  const { directory, log, charter } = await readPacket(cwd, name);
+  if (digest(charter) !== approvedCharterHash) throw new Error("The Relay charter changed after approval.");
+  const nextLog = log + "\n\n- Leg 1: Worktree dispatch approved; packet assigned to session `" + sessionId + "`.\n";
+  if (Buffer.byteLength(nextLog) > documentLimit) throw new Error("Relay size limit exceeded: log.md has no room to record the approval.");
+  const status = "# Status\n\n**Active — Leg 1.** The Relay started in this worktree.\n";
+  await claimPacket(directory, sessionId, signal);
+  // Publish Active last; if the status save fails, the log still records only approval and assignment.
+  const logPath = join(directory, "log.md");
+  const statusPath = join(directory, "status.md");
+  await saveDocument(logPath, nextLog, (temporary) => rename(temporary, logPath), signal);
+  await saveDocument(statusPath, status, (temporary) => rename(temporary, statusPath), signal);
+  return snapshotOf(status, nextLog);
+}
+
+/** Keep the packet with its session across pauses, restarts and context replacements. */
+export async function checkPacket(cwd: string, name: string, sessionId: string, options: { previous?: Snapshot; handoff?: boolean; signal?: AbortSignal | undefined } = {}): Promise<Snapshot> {
+  const { previous, handoff, signal } = options;
+  const { directory, status, log, charter } = await readPacket(cwd, name);
+  await claimPacket(directory, sessionId, signal);
+  const snapshot = snapshotOf(status, log);
   if (previous) {
     if (previous.status === snapshot.status) throw new Error("Update status.md before ending the leg.");
     if (digest(log.slice(0, previous.logLength)) !== previous.logHash || !log.slice(previous.logLength).trim()) {

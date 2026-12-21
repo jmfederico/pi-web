@@ -109,6 +109,8 @@ Plugins can publish namespaced session metadata to identify workflows and link t
 
 Only deliberately published session metadata is exposed, not arbitrary Pi custom entries. Keep secrets and private extension state out of it. Namespaces organize data rather than enforce ownership or authorization, and plugins must validate their own schema and render values as untrusted input. Browser API v4 remains unchanged; older hosts omit the field.
 
+A hosted Pi extension can prepare a metadata update by emitting `pi-web:session-ui-metadata-draft:v1` with `{ namespace, value, accept }`. Use a JSON object for `value` to replace that namespace or `null` to remove it. The host synchronously calls `accept` with a validated custom-entry draft. Commit that draft with the relevant turn-end entries, or pass its `customType` and `data` to `pi.appendEntry` in a command. Updates apply in commit order and affect only the named namespace. The total metadata must stay within 16 KiB; updates that would exceed that limit when applied are ignored. An older host may not answer; treat the update as optional. Preparing the draft alone does not publish it.
+
 ### MCP manager
 
 The bundled `@jmfederico/pi-mcp-manager` package (`pi-packages/mcp-manager`) provides the **MCP** tab through plugin ID `mcp-manager`. It is enabled by default and follows the selected machine. Its thin Pi extension loads configured servers in standalone Pi TUI sessions and PI WEB without a web runtime dependency. Management controls exist only in the web plugin; the package adds no TUI management commands.
@@ -654,9 +656,18 @@ Keep gateways and targets compatible. During this plugin API transition, upgrade
 - **Info** displays machine and PI WEB status without requiring a workspace, adds workspace details when selected, and provides copyable diagnostics.
 - **Updates** shows update/restart guidance when relevant and offers a manual update check. Run uses the selected machine's maintenance terminal in `$PI_WEB_DATA_DIR/maintenance` (default `~/.pi-web/maintenance`), whether or not a workspace is selected. Restart buttons use the core machine-lifecycle capability and launch directly, without another dialog; the panel shows their machine, services, and interruption warnings. While preparing the command and opening its terminal, restart buttons on that machine are disabled. Pending feedback ends at terminal acceptance, without tracking the restart itself. Update commands retain the update CLI's confirmation. Execution requires an available Terminal provider on that machine; guidance and Copy remain available without one. See [restarting from PI WEB](config.md#restarting-from-pi-web).
 - **Workspace Tasks** turns project commands into runnable buttons.
+- **Single-session Relay (beta)** keeps all Relay legs in one conversation while giving each leg a fresh context. See [installation and worktree dispatch](#single-session-relay-beta).
 - **Scheduled agent tasks (beta)** is an optional, disabled-by-default package for agent-managed schedules and a read-only **Scheduled tasks** dashboard. See [installation, timezone settings, and execution behavior](scheduled-tasks.md).
 - **Private input** is enabled by default. It lets an agent request a secret through an inline form so you can save it to a new file without including its value in the conversation. See [settings, use, recovery, and privacy boundaries](private-input.md).
 - **Spanish / Español** and **Swedish / Svenska** are optional interface language packs, included but disabled by default. See [Language packs](#language-packs) to enable them.
+
+### Single-session Relay beta
+
+To try the beta, remove the older **Relays** package (it provides the same commands), then install **Single-session Relay (beta)** from **Available packages**. Enable its web plugin to browse packet files in the read-only **Relays (beta)** workspace panel. Relays are listed by packet modification date, newest first. The **Relay** link on an active session opens its packet directly, even if the session has been renamed.
+
+Use `/relay` to draft a Relay for the current conversation, or `/relay-worktree <goal>` in a registered Git project to draft one for a new conversation. The worktree command shows the charter, target path, branch, and starting commit before it does anything beyond saving the draft. It proposes `<main-checkout>-worktrees/<name>` and `relay/<name>` from the current checkout’s `HEAD`.
+
+Only **Approve and start** creates the worktree, moves the packet, and starts the Relay. The original conversation stays put, and all later legs stay in the new conversation. The packet move requires both checkouts to be on the same filesystem. If dispatch fails, check the reported packet path and destination for partial results before trying again.
 
 ### Language packs
 

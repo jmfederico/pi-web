@@ -20,6 +20,8 @@ export interface SpawnSessionInvocation {
   /** Id of the dispatching session; used to resolve {@link modelSpec} against its model runtime. */
   spawningSessionId: string;
   prompt: string;
+  /** Bridge-only: run a registered extension command and await its handler, not a model turn. */
+  awaitCommand?: true;
   cwd: string | undefined;
   /** Host/extension-supplied UI-safe state, installed before startup and the first prompt. */
   metadata?: SessionUiMetadata;

@@ -1,7 +1,9 @@
 import { defineTool, type ExtensionAPI, type ExtensionContext, type TurnEndEventResult } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
-import { checkPacket, validName } from "../packet.js";
+import { checkPacket, startDispatchedPacket, validName } from "../packet.js";
+import { relayMetadataDraft } from "../browser/sessionLink.js";
+import { dispatchRelayWorktree, planRelayWorktree, relayDispatchHost, relayGit } from "../worktreeDispatch.js";
 
 const marker = "relay-beta.v1";
 const start = "relay_start";
@@ -41,18 +43,24 @@ function bootstrap(relay: Relay): string {
   return `Relay ${relay.name} · Leg ${String(relay.leg)}. Load the relay skill. Read ${documents} in .pi-web/relays/${relay.name}/. The charter is approved. Re-anchor to the finish line and continue in this session. Choose your own approach; stop for completion or a blocker.`;
 }
 
-async function prepareStart(ctx: ExtensionContext, name: string): Promise<Relay> {
+async function prepareStart(ctx: ExtensionContext, name: string, expectedCharterHash?: string): Promise<Relay> {
   const prior = current(ctx, "session");
   if (running(prior)) throw new Error("A Relay is already active. Use /relay-stop to pause it first.");
   const signal = ctx.signal;
-  const snapshot = await checkPacket(ctx.cwd, name, ctx.sessionManager.getSessionId(), { signal });
+  const sessionId = ctx.sessionManager.getSessionId();
+  if (expectedCharterHash !== undefined) {
+    if (prior !== undefined) throw new Error("A dispatched Relay must start in a fresh session.");
+    const snapshot = await startDispatchedPacket(ctx.cwd, name, sessionId, expectedCharterHash, signal);
+    return { kind: marker, name, leg: 1, phase: "active", ...snapshot };
+  }
+  const snapshot = await checkPacket(ctx.cwd, name, sessionId, { signal });
   signal?.throwIfAborted();
   const leg = prior?.name === name ? prior.leg + 1 : 1;
   return { kind: marker, name, leg, phase: "active", ...snapshot };
 }
 
 // PI WEB acts on interventionRequired before turn_end can reject a mixed batch.
-function requireSoloCheckpoint(ctx: ExtensionContext, callId: string): void {
+function requireSoloTool(ctx: ExtensionContext, callId: string, failure: string): void {
   const branch = ctx.sessionManager.getBranch();
   for (let i = branch.length - 1; i >= 0; i--) {
     const entry = branch[i];
@@ -61,7 +69,7 @@ function requireSoloCheckpoint(ctx: ExtensionContext, callId: string): void {
     if (calls.length === 1 && calls[0]?.id === callId) return;
     break;
   }
-  throw new Error("Call relay_checkpoint alone after saving the Relay packet.");
+  throw new Error(failure);
 }
 
 function relayMessage(relay: Relay, content = bootstrap(relay)) {
@@ -78,11 +86,41 @@ const Params = Type.Object({
 });
 
 export default function relayBeta(pi: ExtensionAPI): void {
+  const git = relayGit((...args) => pi.exec(...args));
+  const dispatchHost = relayDispatchHost(pi.events);
+  pi.registerTool(defineTool({
+    name: "review_relay_worktree",
+    label: "Prepare Relay worktree review",
+    exposure: "model-only",
+    description: "Read the unclaimed draft and propose a new Git worktree. No files are changed. Pass the returned form unchanged to ask_user alone for approval.",
+    parameters: StartParams,
+    async execute(_id, { name }, signal, _update, ctx) {
+      const { form } = await planRelayWorktree(git, ctx.cwd, name, signal);
+      return { content: [{ type: "text", text: JSON.stringify(form) }], details: {} };
+    },
+  }));
+  pi.registerTool(defineTool({
+    name: "dispatch_relay_worktree",
+    label: "Start Relay in worktree",
+    exposure: "model-only",
+    description: "Call alone after the human selects Approve and start on the unchanged worktree review form. Create the worktree, move the draft, and start one independent Relay there.",
+    parameters: StartParams,
+    async execute(id, { name }, signal, _update, ctx) {
+      requireSoloTool(ctx, id, "Call dispatch_relay_worktree alone for the approved worktree.");
+      const started = await dispatchRelayWorktree(git, dispatchHost, ctx.cwd, name, () => ctx.sessionManager.getBranch(), signal);
+      return { content: [{ type: "text", text: `Started Relay ${name} in session ${started.sessionId} at ${started.cwd}. This conversation stayed in its original workspace.` }], details: started };
+    },
+  }));
   pi.registerCommand("relay-start", {
     description: "Approve and start or resume a Relay in this session: /relay-start <name>",
     async handler(args, ctx) {
-      const relay = await prepareStart(ctx, args.trim());
+      const [name = "", charterHash, ...extra] = args.trim().split(/\s+/u);
+      if (extra.length > 0 || (charterHash !== undefined && !/^[a-f0-9]{64}$/u.test(charterHash))) throw new Error("Use /relay-start <name>.");
+      if (charterHash !== undefined && ctx.model === undefined) throw new Error("No model is selected in the destination session.");
+      const relay = await prepareStart(ctx, name, charterHash);
       pi.appendEntry(marker, relay);
+      const metadata = relayMetadataDraft(pi.events, ctx.sessionManager.getSessionId(), relay.name);
+      if (metadata !== undefined) pi.appendEntry(metadata.customType, metadata.data);
       pi.sendMessage(relayMessage(relay), { triggerTurn: true });
     },
   });
@@ -92,6 +130,8 @@ export default function relayBeta(pi: ExtensionAPI): void {
       const relay = current(ctx, "session");
       if (!running(relay)) throw new Error("No active Relay in this session.");
       pi.appendEntry(marker, { ...relay, phase: "paused" });
+      const metadata = relayMetadataDraft(pi.events, ctx.sessionManager.getSessionId(), null);
+      if (metadata !== undefined) pi.appendEntry(metadata.customType, metadata.data);
       ctx.ui.notify("Relay paused. Use /relay-start " + relay.name + " to resume.", "info");
       return Promise.resolve();
     },
@@ -116,7 +156,7 @@ export default function relayBeta(pi: ExtensionAPI): void {
     description: "Active Relay beta only. After saving status.md and appending log.md, call alone to hand off, complete or request help. Ends this leg.",
     parameters: Params,
     async execute(callId, args, signal, _update, ctx) {
-      requireSoloCheckpoint(ctx, callId);
+      requireSoloTool(ctx, callId, "Call relay_checkpoint alone after saving the Relay packet.");
       const relay = current(ctx);
       if (!running(relay)) throw new Error("No active Relay. Obtain approval before starting a Relay.");
       try {
@@ -151,7 +191,8 @@ export default function relayBeta(pi: ExtensionAPI): void {
       }
       try {
         const data = await prepareStart(ctx, request.name);
-        return { entries: [...event.entries, { type: "custom", customType: marker, data },
+        const metadata = relayMetadataDraft(pi.events, ctx.sessionManager.getSessionId(), data.name);
+        return { entries: [...event.entries, { type: "custom", customType: marker, data }, ...(metadata === undefined ? [] : [metadata]),
           { type: "custom_message", ...relayMessage(data) }] };
       } catch (error) {
         if (ctx.signal?.aborted === true) return;
@@ -174,7 +215,8 @@ export default function relayBeta(pi: ExtensionAPI): void {
           { type: "custom_message", ...relayMessage(next) }], continue: true };
       }
       const report = result.content.find((part) => part.type === "text")?.text;
-      return { entries: [...event.entries, { type: "custom", customType: marker, data: next },
+      const metadata = relayMetadataDraft(pi.events, ctx.sessionManager.getSessionId(), null);
+      return { entries: [...event.entries, { type: "custom", customType: marker, data: next }, ...(metadata === undefined ? [] : [metadata]),
         { type: "custom_message", ...relayMessage(next, report ?? next.phase) }] };
     }
     if (relay.phase === "saving") return;

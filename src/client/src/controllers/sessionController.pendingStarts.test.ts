@@ -354,7 +354,7 @@ describe("SessionController pending starts", () => {
     expect(isCachedNewSessionInfo(state.sessions[0])).toBe(true);
   });
 
-  it("releases unrelated created-session broadcasts after pending starts settle", async () => {
+  it("releases unrelated created-session broadcasts with their latest metadata after pending starts settle", async () => {
     const started: SessionInfo = { ...oldSession, id: "started-session", path: "/tmp/started-session.jsonl" };
     const otherClientSession: SessionInfo = { ...oldSession, id: "other-client-session", path: "/tmp/other-client-session.jsonl" };
     const startRequest = deferred<SessionInfo>();
@@ -377,6 +377,9 @@ describe("SessionController pending starts", () => {
     const temporaryId = state.selectedSession?.id;
     controller.applyGlobalEvent({ type: "session.created", session: started });
     controller.applyGlobalEvent({ type: "session.created", session: otherClientSession });
+    const metadata = { example: { active: true } };
+    controller.applyGlobalEvent({ type: "session.metadata", sessionId: otherClientSession.id, metadata });
+    controller.applyGlobalEvent({ type: "session.metadata", sessionId: "unknown-session", metadata });
 
     expect(state.sessions.map((session) => session.id)).toEqual([temporaryId]);
 
@@ -387,6 +390,8 @@ describe("SessionController pending starts", () => {
     expect(sessionIds).not.toContain(temporaryId);
     expect(sessionIds.filter((id) => id === started.id)).toHaveLength(1);
     expect(sessionIds.filter((id) => id === otherClientSession.id)).toHaveLength(1);
+    expect(state.sessions.find((session) => session.id === otherClientSession.id)?.metadata).toEqual(metadata);
+    expect(sessionIds).not.toContain("unknown-session");
   });
 
   it("preserves temporary start rows across session-list refreshes before backend resolution", async () => {

@@ -8,6 +8,13 @@ const legacyActivityWarning = {
 };
 
 describe("API parsers", () => {
+  it("validates live updates to public session metadata, including a cleared snapshot", () => {
+    const event = { type: "session.metadata", sessionId: "s", metadata: { example: { active: true } } };
+    expect(parseRealtimeStreamEvent(event)).toEqual(event);
+    expect(parseRealtimeStreamEvent({ ...event, metadata: {} })).toEqual({ ...event, metadata: {} });
+    expect(() => parseRealtimeStreamEvent({ ...event, metadata: { example: [true] } })).toThrow();
+  });
+
   it("preserves optional intervention state and validates live transitions", () => {
     const info = { id: "s", path: "/s.jsonl", cwd: "/repo", created: "now", modified: "now", messageCount: 1, firstMessage: "hi" };
     for (const interventionRequired of [true, false]) {
