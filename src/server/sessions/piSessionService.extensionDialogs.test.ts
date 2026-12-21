@@ -63,6 +63,35 @@ function openDialog(events: CapturingSessionEventHub): PendingExtensionDialog {
   return opened.event.dialog;
 }
 
+it("publishes keyed extension text and restores the same display on reconnect", async () => {
+  const { service, events, fake } = dialogService();
+  try {
+    const ui = await boundUiContext(service, fake);
+    ui.setStatus("task", "planning");
+    ui.setWidget("task", ["old"]);
+    ui.setStatus("task", "\u001b[32mchecking\u001b[0m");
+    ui.setWidget("task", ["Checks", "one"], { placement: "belowEditor" });
+    await Promise.resolve();
+    const display = [
+      { key: "task", placement: "status", text: "checking" },
+      { key: "task", placement: "belowEditor", text: "Checks\none" },
+    ];
+    expect(events.sessionEvents.at(-1)?.event).toMatchObject({ type: "status.update", status: { extensionDisplay: display } });
+    expect((await service.status(sessionRef(ACTIVE_SESSION_ID))).extensionDisplay).toEqual(display);
+    ui.setWidget("task", () => { throw new Error("TUI component must not run"); });
+    expect((await service.status(sessionRef(ACTIVE_SESSION_ID))).extensionDisplay).toEqual([display[0]]);
+    ui.setStatus("task", undefined);
+    expect((await service.status(sessionRef(ACTIVE_SESSION_ID))).extensionDisplay).toBeUndefined();
+    ui.setStatus("task", "running");
+    fake.session.reload = async (options) => { await options?.beforeSessionStart?.(); };
+    await service.runCommand(sessionRef(ACTIVE_SESSION_ID), "/reload");
+    ui.setStatus("task", "late update");
+    expect((await service.status(sessionRef(ACTIVE_SESSION_ID))).extensionDisplay).toBeUndefined();
+  } finally {
+    await service.dispose();
+  }
+});
+
 describe("PiSessionService extension dialog UI context", () => {
   it("opens a confirm dialog for the extension and parks its answer", async () => {
     const { service, store, events, fake } = dialogService();

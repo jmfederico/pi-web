@@ -724,7 +724,9 @@ Pi extensions can ask for confirmation, a selection, or text input. PI WEB shows
 
 Dialogs use the extension's timeout and the host's configured [dialog timeout](https://pi-web.dev/config#extension-dialogs). Aborting work, replacing a runtime, or reloading extensions closes the relevant outstanding questions. Answered cards are browser-local and need not survive a reload. If you reload during startup, find the live conversation in Sessions and open it to answer its pending questions.
 
-These three dialog methods are supported; other Pi extension UI surfaces, such as custom editors and widgets, are not. An extension should not assume every UI feature works just because `hasUI` is true.
+Extensions can also show status text (`setStatus`) above the composer and plain-text widgets (`setWidget` with an array of lines) above or below it. Expand a multiline widget to see the remaining lines. These updates belong to the live conversation, not its transcript. Refreshing the browser restores them while the same runtime is active. Reloading extensions starts a new display.
+
+PI WEB supports up to 16 entries per conversation, with keys up to 256 characters and up to 2,048 characters of text per entry. Terminal styling is stripped. Component-based widgets and custom editors still require a terminal; `hasUI` alone does not imply support for them.
 
 ### Extension tree commands
 

@@ -876,6 +876,12 @@ describe("API parsers", () => {
     }
   });
 
+  it("preserves extension text and rejects unsupported placements", () => {
+    const entry = { placement: "aboveEditor", key: "checks", text: "one\ntwo" };
+    expect(parseSessionStatus({ ...statusWire(), extensionDisplay: [entry] }).extensionDisplay).toEqual([entry]);
+    expect(() => parseSessionStatus({ ...statusWire(), extensionDisplay: [{ ...entry, placement: "unknown" }] })).toThrow();
+  });
+
   it("preserves the observed agent progress time and accepts statuses without one", () => {
     const lastAgentProgressAt = "2026-12-12T17:51:39.000Z";
     expect(parseSessionStatus(statusWire())).not.toHaveProperty("lastAgentProgressAt");

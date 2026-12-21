@@ -111,6 +111,7 @@ import { createArchiveSelfToolDefinition, type CheckSelfArchive } from "./archiv
 import { continuesConversation, requestsHumanIntervention, SESSION_INTERVENTION_CUSTOM_TYPE, sessionInterventionRequired } from "./sessionIntervention.js";
 import { createAskUserOutcome, renderAskUserAnswersText, resolveAskUserRequest } from "./askUserDomain.js";
 import { PendingExtensionDialogStore, type ExtensionDialogCancelReason } from "./pendingExtensionDialogStore.js";
+import { ExtensionDisplay } from "./extensionDisplay.js";
 import { ExtensionDialogWaiters, effectiveExtensionDialogTimeoutMs, extensionDialogCancelValue } from "./extensionDialogWaiters.js";
 import { DEFAULT_EXTENSION_DIALOGS_TIMEOUT_MS } from "../../config.js";
 import { createSpawnSessionToolDefinition, type SpawnSessionInvocation, type SpawnSessionResult } from "./spawnSessionTool.js";
@@ -1355,6 +1356,7 @@ export class PiSessionService implements SessionRouteService {
   private readonly activityMarker: SessionActivityMarker;
   private readonly now: () => Date;
   private readonly notificationStore: SessionNotificationStore;
+  private readonly extensionDisplays = new WeakMap<PiAgentSession, ExtensionDisplay>();
   private readonly notificationGenerationBySession = new WeakMap<PiAgentSession, SessionNotificationGeneration>();
   /** Last idle-poll transcript file resolution per runtime, throttled; entries die with their runtime. */
   private readonly idleSessionFileResolutions = new WeakMap<PiAgentSession, { at: number; path: string | undefined }>();
@@ -5152,14 +5154,19 @@ export class PiSessionService implements SessionRouteService {
       const added = this.notificationStore.addNotification(generation, message, type);
       this.publishNotificationMutations(added.mutations);
     };
-    // PI WEB owns the browser-facing dialog, notification, and text-formatting
-    // boundaries: the three dialog primitives park daemon-held Promises that
-    // the browser answers, while every other UI method delegates to Pi's
-    // headless defaults so unsupported surfaces cancel safely instead of
-    // hanging.
+    // A replacement binding starts empty. Late callbacks from a retired
+    // runner cannot publish into a reloaded or reopened conversation.
+    const display = new ExtensionDisplay(() => {
+      if (this.extensionDisplays.get(session) === display && this.isCurrentActiveSession(session)) {
+        this.publishStatus(session);
+      }
+    });
+    this.extensionDisplays.set(session, display);
     return new Proxy(baseUiContext, {
       get: (target, property, receiver): unknown => {
         if (property === "notify") return notify;
+        if (property === "setStatus") return display.setStatus;
+        if (property === "setWidget") return display.setWidget;
         if (property === "theme") return plainTextTheme;
         if (property === "confirm") {
           return (title: string, message: string, opts?: ExtensionUIDialogOptions) =>
@@ -6096,6 +6103,7 @@ export class PiSessionService implements SessionRouteService {
       ...(contextUsage === undefined ? {} : { contextUsage }),
       ...(warnings.length === 0 ? {} : { warnings }),
       ...(pendingDialogs.length === 0 ? {} : { pendingDialogs }),
+      ...this.extensionDisplays.get(session)?.snapshot(),
       ...(suggestedInput === undefined ? {} : { suggestedInput }),
     };
   }

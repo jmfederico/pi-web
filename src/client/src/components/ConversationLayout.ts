@@ -1,4 +1,5 @@
 import { LitElement, html, nothing, type PropertyValues } from "lit";
+import { repeat } from "lit/directives/repeat.js";
 import { customElement, property, state } from "lit/decorators.js";
 import { questionActionStyles, type QuestionActions } from "./questionActions";
 import { uiButtonStyles } from "./ui/controlStyles";
@@ -77,6 +78,21 @@ export class ConversationLayout extends LitElement {
     else this.questionActions?.focus();
   }
 
+  private renderExtensionDisplay(side: "aboveEditor" | "belowEditor") {
+    const entries = this.status?.extensionDisplay?.filter(({ placement }) =>
+      placement === side || (side === "aboveEditor" && placement === "status"));
+    if (entries === undefined || entries.length === 0) return nothing;
+    const sessionId = this.status?.sessionId;
+    return html`<div class="extension-display">
+      ${repeat(entries, (entry) => JSON.stringify([sessionId, entry.placement, entry.key]), ({ text, placement }) => {
+        if (placement === "status") return html`<span role="status" dir="auto">${text}</span>`;
+        const [first, ...rest] = text.trim().split("\n");
+        return rest.length === 0 ? html`<div dir="auto">${first}</div>` : html`
+          <details><summary dir="auto">${first}</summary><div dir="auto">${rest.join("\n")}</div></details>`;
+      })}
+    </div>`;
+  }
+
   override render() {
     const activity = conversationActivityText(this.status, this.activity, this.sending);
     const answering = this.questionActions !== undefined && !this.chatMode;
@@ -92,7 +108,11 @@ export class ConversationLayout extends LitElement {
           </div>
         `}
         <div class="question-actions" ?hidden=${!answering}>${this.questionActions?.content ?? nothing}</div>
-        <div class="chat-composer" ?hidden=${answering} ?inert=${answering}><slot name="composer"></slot></div>
+        <div class="chat-composer" ?hidden=${answering} ?inert=${answering}>
+          ${this.renderExtensionDisplay("aboveEditor")}
+          <slot name="composer"></slot>
+          ${this.renderExtensionDisplay("belowEditor")}
+        </div>
         <div class=${this.visualEffects ? "activity-region" : "activity-region plain"} aria-live="polite">${activity === undefined ? nothing : html`
           <div class="activity-dock"><span class="dot"></span><span class="activity-text">${activity}</span></div>
         `}</div>

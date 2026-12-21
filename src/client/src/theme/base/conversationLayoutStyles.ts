@@ -9,6 +9,12 @@ export const conversationLayoutStyles = css`
     .composer-boundary { position: relative; flex: 0 0 auto; min-width: 0; container-type: inline-size; }
     .chat-composer[hidden], .question-actions[hidden] { display: none; }
     .question-mode { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 8px 12px; border-top: 1px solid var(--pi-border); background: var(--pi-surface); color: var(--pi-text); font: 13px var(--pi-font, system-ui, sans-serif); }
+    .extension-display { display: flex; flex-wrap: wrap; gap: 4px 16px; max-height: min(20dvh, 12rem); overflow: auto; box-sizing: border-box; padding: 6px 12px; border-top: 1px solid var(--pi-border); background: var(--pi-surface); color: var(--pi-text); font: 12px/1.5 var(--pi-font, system-ui, sans-serif); white-space: pre-wrap; overflow-wrap: anywhere; }
+    .extension-display:first-child { padding-top: 11px; }
+    .extension-display > * { min-width: 0; }
+    .extension-display [role="status"] { color: var(--pi-accent); font-weight: 600; }
+    .extension-display details { flex-basis: 100%; }
+    .extension-display summary { cursor: pointer; }
     .question-mode span { min-width: 0; overflow-wrap: anywhere; }
     .question-actions { color: var(--pi-text); font: 14px var(--pi-font, system-ui, sans-serif); }
     ::slotted([slot="composer"]) { isolation: isolate; }

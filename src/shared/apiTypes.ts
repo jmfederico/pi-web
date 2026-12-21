@@ -1325,6 +1325,8 @@ export interface SessionStatus {
    * restarts. Several may be open at once; the UI presents them as a queue.
    */
   pendingDialogs?: PendingExtensionDialog[];
+  /** Live plain text only; absent when cleared or on older daemons. */
+  extensionDisplay?: { key: string; placement: "status" | "aboveEditor" | "belowEditor"; text: string }[];
   /** Latest tree-generated input, retained while hosted by this daemon. Applying it is a client choice. */
   suggestedInput?: string;
 }

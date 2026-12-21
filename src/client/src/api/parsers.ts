@@ -524,6 +524,15 @@ function parsePendingExtensionDialog(value: unknown): PendingExtensionDialog {
   };
 }
 
+function parseExtensionDisplayEntry(value: unknown): NonNullable<SessionStatus["extensionDisplay"]>[number] {
+  const record = requireRecord(value);
+  const placement = record["placement"];
+  if (placement !== "status" && placement !== "aboveEditor" && placement !== "belowEditor") {
+    throw new Error("Invalid extension display placement");
+  }
+  return { key: requireString(record, "key"), placement, text: requireString(record, "text") };
+}
+
 function optionalPendingDialogs(value: unknown): Pick<SessionStatus, "pendingDialogs"> | object {
   if (value === undefined) return {};
   const dialogs = arrayOf(parsePendingExtensionDialog)(value);
@@ -598,6 +607,7 @@ export function parseSessionStatus(value: unknown): SessionStatus {
     ...optionalField("thinkingLevel", optionalString(record, "thinkingLevel")),
     ...optionalField("warnings", warnings?.filter((warning) => !isLegacyOtherInstanceActivityWarning(warning))),
     ...optionalPendingDialogs(record["pendingDialogs"]),
+    ...(record["extensionDisplay"] === undefined ? {} : { extensionDisplay: arrayOf(parseExtensionDisplayEntry)(record["extensionDisplay"]) }),
     ...optionalField("suggestedInput", optionalString(record, "suggestedInput")),
   };
 }
