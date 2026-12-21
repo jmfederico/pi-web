@@ -1576,6 +1576,7 @@ export interface SessionPinsChangedEvent {
 
 export type GlobalSessionEvent =
   | Extract<SessionUiEventBody, { type: "status.update" | "activity.update" | "session.name" | "session.created" }>
+  | { type: "session.metadata"; sessionId: string; metadata: NonNullable<SessionInfo["metadata"]> }
   | SessionNotificationSummaryEvent
   | SessionUnreadEvent
   | SessionStartupProgressEvent

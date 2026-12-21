@@ -35,6 +35,7 @@ export default defineConfig({
         managedMcp: fileURLToPath(new URL("managed-mcp.html", import.meta.url)),
         filePreviews: fileURLToPath(new URL("file-previews.html", import.meta.url)),
         scheduledTasks: fileURLToPath(new URL("scheduled-tasks.html", import.meta.url)),
+        relayBeta: fileURLToPath(new URL("relay-beta.html", import.meta.url)),
         transcriptRenderers: fileURLToPath(new URL("transcript-renderers.html", import.meta.url)),
         privateInput: fileURLToPath(new URL("private-input.html", import.meta.url)),
         markdownExtensions: fileURLToPath(new URL("markdown-extensions.html", import.meta.url)),

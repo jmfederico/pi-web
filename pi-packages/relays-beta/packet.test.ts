@@ -2,7 +2,7 @@ import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { checkPacket } from "./packet.js";
+import { checkPacket, digest, startDispatchedPacket } from "./packet.js";
 
 let cwd: string;
 let directory: string;
@@ -33,6 +33,15 @@ it("cleans up an interrupted claim so another session can start", async () => {
   await expect(checkPacket(cwd, "test", "cancelled", { signal: AbortSignal.abort() })).rejects.toThrow();
   expect(await readdir(directory)).toEqual(before);
   await checkPacket(cwd, "test", "owner");
+});
+
+it("leaves a dispatched draft unclaimed when there is no room to record approval", async () => {
+  const fullLog = "x".repeat(256 * 1024);
+  await writeFile(join(directory, "log.md"), fullLog);
+  await expect(startDispatchedPacket(cwd, "test", "owner", digest("Original"))).rejects.toThrow("no room to record the approval");
+  await expect(readFile(join(directory, ".session"))).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await readFile(join(directory, "status.md"), "utf8")).toBe("Original");
+  expect(await readFile(join(directory, "log.md"), "utf8")).toBe(fullLog);
 });
 
 it("rejects an oversized log before activation", async () => {

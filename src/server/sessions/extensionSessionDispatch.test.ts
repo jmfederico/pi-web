@@ -297,6 +297,8 @@ describe("extension session dispatch input schema", () => {
     { label: "null prompt", input: { prompt: null } },
     { label: "numeric prompt", input: { prompt: 1 } },
     { label: "empty prompt", input: { prompt: "" } },
+    { label: "non-command prompt in command mode", input: { prompt: "Work", awaitCommand: true } },
+    { label: "non-boolean command mode flag", input: { prompt: "/work", awaitCommand: "true" } },
     { label: "blank prompt", input: { prompt: " \t\n" } },
     { label: "prompt over the character limit", input: { prompt: "x".repeat(64 * 1024 + 1) } },
     { label: "prompt over the UTF-8 byte limit", input: { prompt: "é".repeat(32 * 1024 + 1) } },

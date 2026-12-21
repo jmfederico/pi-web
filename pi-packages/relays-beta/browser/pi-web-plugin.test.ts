@@ -1,7 +1,32 @@
 // @vitest-environment happy-dom
 import { html, render } from "lit";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { LocalizationService } from "../../../src/client/src/localization/service.js";
+import { loadExternalPlugins } from "../../../src/client/src/plugins/external.js";
+import { PluginRegistry } from "../../../src/client/src/plugins/registry.js";
 import plugin from "./pi-web-plugin.js";
+
+it("registers the Relay panel with host localization enabled", async () => {
+  const registry = new PluginRegistry({ localization: new LocalizationService() });
+  vi.stubGlobal("fetch", () => Promise.resolve(Response.json({
+    lifecycleVersion: 2, terminalMode: "recovery-disabled",
+    plugins: [{ id: "relays-beta", module: "./relay.js" }],
+  })));
+  try {
+    const { registrations: [registration], failures } = await loadExternalPlugins("https://pi.example.test/manifest.json", {
+      moduleLoader: () => Promise.resolve({ default: plugin }),
+    });
+    expect(failures).toEqual([]);
+    if (registration === undefined) throw new Error("Missing Relay registration");
+    await registry.register(registration);
+    expect(registry.getWorkspacePanels()).toContainEqual(expect.objectContaining({
+      id: "relays-beta:workspace.relays", title: "Relays (beta)",
+    }));
+  } finally {
+    vi.unstubAllGlobals();
+    await registry.dispose();
+  }
+});
 
 it("marks legs and terminal checkpoints outside collapsed activity without replacing the report", () => {
   const signal = new AbortController().signal;

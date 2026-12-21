@@ -9,7 +9,7 @@ export const KNOWN_PI_PACKAGES: readonly KnownPiPackage[] = [
   {
     id: "@jmfederico/pi-relay-beta",
     label: "Single-session Relay (beta)",
-    description: "Continue a Relay across fresh contexts in one conversation. Remove Relays before installing: both provide /relay.",
+    description: "Browse Relay charters and status, and continue across fresh contexts in one conversation. Remove the older Relays package before installing: both provide /relay and /relay-worktree.",
     shippedPathSegments: ["dist", "pi-packages", "relays-beta"],
   },
   {
