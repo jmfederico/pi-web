@@ -72,11 +72,13 @@ export function isPiPackageOperationPending(operation: PiPackageOperationState |
 }
 
 export function piPackageMutationFollowUpMessage(action: PiPackageMutationAction, target = piPackageTargetContext(undefined)): string {
-  const verb = action === "install" ? "installed" : action === "remove" ? "removed" : "updated";
   const targetSuffix = target.kind === "local" ? "" : ` on ${target.name}`;
+  const outcome = action === "update"
+    ? `Pi finished the update request${targetSuffix}. Check for updates again to verify the result.`
+    : `Pi package ${action === "install" ? "installed" : "removed"}${targetSuffix}.`;
   const sessionScope = target.kind === "local" ? "each idle PI WEB session" : `each idle PI WEB session on ${target.name}`;
   const pluginScope = target.kind === "local" ? "PI WEB browser plugin changes" : `PI WEB browser plugin changes served by ${target.name}`;
-  return `Pi package ${verb}${targetSuffix}. Type /reload in ${sessionScope} to refresh extensions, skills, prompts, and themes. Reload this browser tab for ${pluginScope}. Server-plugin changes may also need a session daemon restart; restarting interrupts active sessions.`;
+  return `${outcome} Type /reload in ${sessionScope} to refresh extensions, skills, prompts, and themes. Reload this browser tab for ${pluginScope}. Server-plugin changes may also need a session daemon restart; restarting interrupts active sessions.`;
 }
 
 export function friendlyPiPackageErrorMessage(message: string, target: PiPackageTargetContext): string {

@@ -79,15 +79,24 @@ describe("settings-dialog Pi package orchestration", () => {
     expect(getDialogProperty(dialog, "saving")).toBe(false);
   });
 
-  it("refreshes displayed plugins after a local package mutation", async () => {
+  it("refreshes plugins without treating a completed update request as a verified result", async () => {
     const updatedPackages = [packageInfo("npm:@acme/tools")];
     const refreshedPlugins = pluginsResponse([pluginInfo("browser-helper", true)]);
     const updateSpy = vi.spyOn(piPackagesApi, "update").mockResolvedValue(packageMutationResponse("update", updatedPackages));
     const pluginsSpy = vi.spyOn(pluginsApi, "plugins").mockResolvedValue(refreshedPlugins);
     vi.spyOn(configApi, "config").mockResolvedValue(configResponse({}));
+    vi.spyOn(piPackagesApi, "packages").mockResolvedValue({ packages: updatedPackages });
+    const check = vi.spyOn(piPackagesApi, "checkUpdates").mockResolvedValue({ updates: [{ source: "npm:@acme/tools", scope: "user" }] });
     const dialog = new SettingsDialog();
+    await callDialogPromise(dialog, "loadPackagesForTarget");
+    await callDialogPromise(dialog, "checkPiPackageUpdates");
+    expect(getDialogProperty(dialog, "packageUpdateCheck")).toMatchObject({ kind: "checked" });
 
     await callDialogPromise(dialog, "updatePiPackage", "npm:@acme/tools");
+
+    expect(check).toHaveBeenCalledOnce();
+    expect(getDialogProperty(dialog, "packageUpdateCheck")).toBeUndefined();
+    expect(getDialogProperty(dialog, "packageMessage")).toContain("Check for updates again to verify the result.");
 
     expect(updateSpy.mock.calls).toEqual([["npm:@acme/tools", "local"]]);
     expect(pluginsSpy.mock.calls).toEqual([["local"]]);

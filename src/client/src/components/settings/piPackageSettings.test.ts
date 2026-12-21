@@ -51,7 +51,7 @@ describe("Pi package settings helpers", () => {
   it("scopes remote package mutation follow-up copy to the selected machine", () => {
     const message = piPackageMutationFollowUpMessage("update", remoteTarget);
 
-    expect(message).toContain("Pi package updated on Lab Mac");
+    expect(message).toContain("Pi finished the update request on Lab Mac. Check for updates again to verify the result.");
     expect(message).toContain("each idle PI WEB session on Lab Mac");
     expect(message).toContain("PI WEB browser plugin changes served by Lab Mac");
   });

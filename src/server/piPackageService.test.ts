@@ -24,6 +24,31 @@ function deferred<T = void>() {
 }
 
 describe("ActiveProfilePiPackageService", () => {
+  it("shares concurrent update checks for one profile and allows retries after a failure", async () => {
+    const pending = deferred<{ updates: [] }>();
+    const started = deferred();
+    const checkUpdates = vi.fn(() => {
+      started.resolve();
+      return pending.promise;
+    });
+    const service = new ActiveProfilePiPackageService(
+      { getActiveAgentProfile: () => Promise.resolve(availableProfile("/active-agent")) },
+      () => ({ ...fakePiPackageService("npm:tools"), checkUpdates }),
+    );
+    const first = service.checkUpdates();
+    const second = service.checkUpdates();
+    const firstFailure = expect(first).rejects.toThrow("check failed");
+    const secondFailure = expect(second).rejects.toThrow("check failed");
+    await started.promise;
+    expect(checkUpdates).toHaveBeenCalledOnce();
+    pending.reject(new Error("check failed"));
+    await Promise.all([firstFailure, secondFailure]);
+
+    checkUpdates.mockResolvedValueOnce({ updates: [] });
+    await expect(service.checkUpdates()).resolves.toEqual({ updates: [] });
+    expect(checkUpdates).toHaveBeenCalledTimes(2);
+  });
+
   it("uses the daemon profile active when each package operation begins", async () => {
     const getActiveAgentProfile = vi.fn<ActiveAgentProfileProvider["getActiveAgentProfile"]>()
       .mockResolvedValueOnce(availableProfile("/state/first"))

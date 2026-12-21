@@ -913,7 +913,9 @@ export class SettingsDialog extends LitElement {
       this.packagesResponse = piPackagesResponseAfterMutation(response);
       if (this.packageUpdateCheck?.kind === "checked") {
         const updates = this.packageUpdateCheck.updates.filter((entry) => entry.source !== operation.source || entry.scope !== (response.scope ?? "user"));
-        this.packageUpdateCheck = { kind: "checked", updates };
+        // Pi may finish an update request without changing the installed package.
+        this.packageUpdateCheck = operation.kind === "update" && updates.length === 0
+          ? undefined : { kind: "checked", updates };
       }
       await this.loadPluginsForTarget();
       if (!this.isCurrentPackageMutation(requestSeq, target)) return;

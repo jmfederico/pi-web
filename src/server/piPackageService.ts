@@ -49,6 +49,7 @@ const defaultIdentityResolver: PiPackageIdentityResolver = {
 
 export class ActiveProfilePiPackageService implements PiPackageService {
   private mutationQueue: Promise<void> = Promise.resolve();
+  private readonly inFlightUpdateChecks = new Map<string, Promise<PiPackageUpdatesResponse>>();
 
   constructor(
     private readonly activeAgentProfile: ActiveAgentProfileProvider,
@@ -63,8 +64,19 @@ export class ActiveProfilePiPackageService implements PiPackageService {
     return await this.withActiveService(async (service) => this.withInstallableKnownPackages(await service.list()));
   }
 
-  checkUpdates(): Promise<PiPackageUpdatesResponse> {
-    return this.withActiveService((service) => service.checkUpdates());
+  async checkUpdates(): Promise<PiPackageUpdatesResponse> {
+    const { dir } = await requireActiveAgentProfile(this.activeAgentProfile);
+    const existing = this.inFlightUpdateChecks.get(dir);
+    if (existing !== undefined) return await existing;
+
+    // Share Pi's network work across callers, even if a proxy stops waiting.
+    const check = this.serviceForAgentDir(dir).checkUpdates();
+    this.inFlightUpdateChecks.set(dir, check);
+    try {
+      return await check;
+    } finally {
+      this.inFlightUpdateChecks.delete(dir);
+    }
   }
 
   install(source: string): Promise<PiPackageMutationResponse> {
