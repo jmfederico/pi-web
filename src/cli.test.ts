@@ -12,9 +12,9 @@ import {
   managedServiceProbeEnvironment,
   nodeVersionCheck,
   nativeServiceEnvironment,
-  noArgumentCommandRequest,
   parseVersionOptions,
   regularFileExists,
+  runCli,
   runReadinessCliCommand,
   serviceBackendForPlatform,
   sessionDaemonRestartPlan,
@@ -78,21 +78,64 @@ describe("version arguments", () => {
   });
 });
 
-describe("arguments of commands without options", () => {
-  it("runs the command without arguments and shows help for --help or -h", () => {
-    expect(noArgumentCommandRequest("restart", [])).toBe("run");
-    expect(noArgumentCommandRequest("restart", ["--help"])).toBe("help");
-    expect(noArgumentCommandRequest("stop", ["-h"])).toBe("help");
-    expect(noArgumentCommandRequest("install", ["--dev"])).toBe("run");
+describe("CLI dispatch", () => {
+  function fakeCli() {
+    const help = vi.fn();
+    const action = vi.fn<(...args: unknown[]) => Promise<void>>().mockResolvedValue(undefined);
+    const actions = {
+      help,
+      install: action,
+      uninstall: action,
+      update: action,
+      readiness: action,
+      serviceAction: action,
+      logs: action,
+      plugins: action,
+      workspaces: action,
+      packageVersion: action,
+    };
+    return { help, action, run: (argv: readonly string[]) => runCli(argv, actions) };
+  }
+
+  it.each([
+    ["restart", "--help"],
+    ["stop", "-h"],
+    ["install", "--help"],
+    ["version", "-h"],
+  ])("shows usage for %s %s without running the action", async (command, flag) => {
+    const { run, help, action } = fakeCli();
+    await run([command, flag]);
+    expect(help).toHaveBeenCalledOnce();
+    expect(action).not.toHaveBeenCalled();
   });
 
   it.each([
-    ["restart", ["--dry-run"]],
-    ["start", ["now"]],
-    ["uninstall", ["--help", "extra"]],
-    ["logs", ["--follow"]],
-  ] as const)("rejects %s with arguments %j", (command, args) => {
-    expect(() => noArgumentCommandRequest(command, args)).toThrow(`Unexpected argument for pi-web ${command}: ${args[0]}`);
+    { argv: ["restart", "--dry-run"], error: 'Unexpected argument for pi-web restart: "--dry-run"' },
+    { argv: ["start", "now"], error: 'Unexpected argument for pi-web start: "now"' },
+    { argv: ["uninstall", "--help", "extra"], error: 'Unexpected argument for pi-web uninstall: "extra"' },
+    { argv: ["logs", "--follow"], error: 'Unexpected argument for pi-web logs: "--follow"' },
+    { argv: ["install", "--config", "--help"], error: "--config requires a value" },
+    { argv: ["install", "--host", "--dev"], error: "--host requires a value" },
+    { argv: ["install", "--port"], error: "--port requires a value" },
+    { argv: ["install", "--config="], error: "--config requires a value" },
+  ])("rejects $argv before running the action", async ({ argv, error }) => {
+    const { run, help, action } = fakeCli();
+    await expect(run(argv)).rejects.toThrow(error);
+    expect(help).not.toHaveBeenCalled();
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("dispatches a bare restart", async () => {
+    const { run, help, action } = fakeCli();
+    await run(["restart"]);
+    expect(action).toHaveBeenCalledExactlyOnceWith("restart", {});
+    expect(help).not.toHaveBeenCalled();
+  });
+
+  it("passes valid install arguments including both value forms", async () => {
+    const { run, action } = fakeCli();
+    await run(["install", "--user-systemd", "--dev", "--host", "0.0.0.0", "--port=8505", "--config=--help"]);
+    expect(action).toHaveBeenCalledExactlyOnceWith({ host: "0.0.0.0", port: "8505", mode: "dev", config: "--help" });
   });
 });
 
