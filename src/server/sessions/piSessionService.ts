@@ -5156,12 +5156,16 @@ export class PiSessionService implements SessionRouteService {
       const added = this.notificationStore.addNotification(generation, message, type);
       this.publishNotificationMutations(added.mutations);
     };
-    // Ignore updates from retired bindings after reload or runtime replacement.
     const displays = this.extensionDisplays;
     const display = displays === undefined ? undefined : createExtensionDisplay(() => {
       if (displays.get(session) === display && this.isCurrentActiveSession(session)) this.publishStatus(session);
     });
     if (display !== undefined) displays?.set(session, display);
+    // PI WEB owns the browser-facing dialog, notification, and text-formatting
+    // boundaries: the three dialog primitives park daemon-held Promises that
+    // the browser answers, while each unhandled UI method delegates to Pi's
+    // headless defaults so unsupported surfaces cancel safely instead of
+    // hanging.
     return new Proxy(baseUiContext, {
       get: (target, property, receiver): unknown => {
         if (property === "notify") return notify;

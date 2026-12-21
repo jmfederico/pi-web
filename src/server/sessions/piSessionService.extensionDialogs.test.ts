@@ -71,7 +71,6 @@ it("does not publish or retain extension text by default", async () => {
     const before = events.sessionEvents.length;
     ui.setStatus("task", "running");
     ui.setWidget("checks", ["one"]);
-    await Promise.resolve();
     expect(events.sessionEvents).toHaveLength(before);
     expect((await service.status(sessionRef(ACTIVE_SESSION_ID))).extensionDisplay).toBeUndefined();
   } finally {
@@ -87,12 +86,15 @@ it("publishes keyed extension text and restores the same display on reconnect", 
     ui.setWidget("task", ["old"]);
     ui.setStatus("task", "\u001b[32mchecking\u001b[0m");
     ui.setWidget("task", ["Checks", "one"], { placement: "belowEditor" });
-    await Promise.resolve();
     const display = [
       { key: "task", placement: "status", text: "checking" },
       { key: "task", placement: "belowEditor", text: "Checks\none" },
     ];
     expect(events.sessionEvents.at(-1)?.event).toMatchObject({ type: "status.update", status: { extensionDisplay: display } });
+    const before = events.sessionEvents.length;
+    ui.setStatus("task", "checking");
+    ui.setStatus("x".repeat(257), "too long");
+    expect(events.sessionEvents).toHaveLength(before);
     expect((await service.status(sessionRef(ACTIVE_SESSION_ID))).extensionDisplay).toEqual(display);
     ui.setWidget("task", () => { throw new Error("TUI component must not run"); });
     expect((await service.status(sessionRef(ACTIVE_SESSION_ID))).extensionDisplay).toEqual([display[0]]);

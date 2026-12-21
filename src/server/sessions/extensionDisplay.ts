@@ -7,9 +7,9 @@ type Entry = NonNullable<SessionStatus["extensionDisplay"]>[number];
 /** Bound the live display because it travels with every session status. */
 export function createExtensionDisplay(changed: () => void) {
   const entries = new Map<string, Entry>();
-  let scheduled = false;
 
   function update(key: string, placement: Entry["placement"], value = ""): void {
+    // Keys are sent in every snapshot too. Truncating could merge distinct entries.
     if (key.length > 256) return;
     const id = `${placement === "status" ? "status" : "widget"}:${key}`;
     const text = stripVTControlCharacters(value).slice(0, 2048);
@@ -21,12 +21,7 @@ export function createExtensionDisplay(changed: () => void) {
       if (previous === undefined && entries.size >= 16) return;
       entries.set(id, { key, placement, text });
     }
-    if (scheduled) return;
-    scheduled = true;
-    queueMicrotask(() => {
-      scheduled = false;
-      changed();
-    });
+    changed();
   }
 
   const setStatus: ExtensionUIContext["setStatus"] = (key, text) => { update(key, "status", text); };
