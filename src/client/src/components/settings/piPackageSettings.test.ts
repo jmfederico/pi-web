@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PiPackageInfo } from "../../api";
-import { canUpdateAllPiPackages, friendlyPiPackageErrorMessage, isPiPackageOperationPending, normalizePiPackageSource, piPackageFilteredLabel, piPackageMutationFollowUpMessage, piPackagesResponseAfterMutation, piPackageScopeLabel, piPackageSourceValidationMessage, piPackageTargetContext, piPackageTargetLabel, piPackageUpdateDisabledReason, shouldRefreshGatewayPluginsAfterPiPackageMutation, updateAllPiPackagesDisabledReason, type PiPackageTargetContext } from "./piPackageSettings";
+import { friendlyPiPackageErrorMessage, isPiPackageOperationPending, normalizePiPackageSource, piPackageFilteredLabel, piPackageMutationFollowUpMessage, piPackagesResponseAfterMutation, piPackageScopeLabel, piPackageSourceValidationMessage, piPackageTargetContext, piPackageTargetLabel, piPackageUpdateDisabledReason, type PiPackageTargetContext } from "./piPackageSettings";
 
 const userPackage: PiPackageInfo = { source: "npm:@acme/tools", scope: "user", filtered: false, installedPath: "/home/test/.pi/packages/tools" };
 const projectPackage: PiPackageInfo = { source: "../project-tools", scope: "project", filtered: true };
@@ -24,24 +24,18 @@ describe("Pi package settings helpers", () => {
   it("allows updates for user-scope packages and explains project-scope limits", () => {
     expect(piPackageUpdateDisabledReason(userPackage)).toBeUndefined();
     expect(piPackageUpdateDisabledReason(projectPackage)).toContain("This view updates user packages only");
-    expect(canUpdateAllPiPackages([userPackage])).toBe(true);
-    expect(canUpdateAllPiPackages([userPackage, projectPackage])).toBe(false);
-    expect(updateAllPiPackagesDisabledReason([])).toBe("No Pi packages are configured yet.");
-    expect(updateAllPiPackagesDisabledReason([userPackage, projectPackage])).toContain("project-scope Pi packages");
   });
 
   it("matches pending operations by action and source", () => {
     expect(isPiPackageOperationPending({ kind: "remove", source: "npm:@acme/tools" }, "remove", "npm:@acme/tools")).toBe(true);
     expect(isPiPackageOperationPending({ kind: "remove", source: "npm:@acme/tools" }, "remove", "npm:@acme/other")).toBe(false);
-    expect(isPiPackageOperationPending({ kind: "update-all" }, "update-all")).toBe(true);
+    expect(isPiPackageOperationPending({ kind: "update", source: "npm:@acme/tools" }, "update")).toBe(true);
   });
 
-  it("labels package targets and gateway plugin refresh scope", () => {
+  it("labels package targets", () => {
     expect(piPackageTargetContext(undefined)).toEqual(localTarget);
     expect(piPackageTargetLabel(localTarget)).toBe("local (local gateway)");
     expect(piPackageTargetLabel(remoteTarget)).toBe("Lab Mac (remote machine)");
-    expect(shouldRefreshGatewayPluginsAfterPiPackageMutation(localTarget)).toBe(true);
-    expect(shouldRefreshGatewayPluginsAfterPiPackageMutation(remoteTarget)).toBe(false);
   });
 
   it("distinguishes session and browser reloads from possible server-plugin restarts", () => {

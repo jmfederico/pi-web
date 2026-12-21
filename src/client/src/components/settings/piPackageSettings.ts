@@ -1,6 +1,11 @@
-import type { Machine, MachineKind, PiPackageInfo, PiPackageMutationAction, PiPackageMutationResponse, PiPackagesResponse } from "../../api";
+import type { Machine, MachineKind, PiPackageInfo, PiPackageMutationAction, PiPackageMutationResponse, PiPackagesResponse, PiPackageUpdatesResponse } from "../../api";
 
-export type PiPackageOperationKind = PiPackageMutationAction | "update-all";
+export type PiPackageOperationKind = PiPackageMutationAction;
+
+export type PiPackageUpdateCheck =
+  | { kind: "checking" }
+  | { kind: "checked"; updates: PiPackageUpdatesResponse["updates"] }
+  | { kind: "failed"; detail: string };
 
 export interface PiPackageOperationState {
   kind: PiPackageOperationKind;
@@ -20,10 +25,6 @@ export function piPackageTargetContext(machine: Pick<Machine, "id" | "name" | "k
 
 export function piPackageTargetLabel(target: PiPackageTargetContext): string {
   return target.kind === "local" ? `${target.name} (local gateway)` : `${target.name} (remote machine)`;
-}
-
-export function shouldRefreshGatewayPluginsAfterPiPackageMutation(target: PiPackageTargetContext): boolean {
-  return target.kind === "local";
 }
 
 export function normalizePiPackageSource(source: string): string {
@@ -63,16 +64,6 @@ export function canUpdatePiPackage(packageInfo: Pick<PiPackageInfo, "scope">): b
 export function piPackageUpdateDisabledReason(packageInfo: Pick<PiPackageInfo, "scope">): string | undefined {
   if (canUpdatePiPackage(packageInfo)) return undefined;
   return "Update this project package from its project folder using Pi’s package manager. This view updates user packages only.";
-}
-
-export function canUpdateAllPiPackages(packages: readonly Pick<PiPackageInfo, "scope">[]): boolean {
-  return packages.length > 0 && packages.every(canUpdatePiPackage);
-}
-
-export function updateAllPiPackagesDisabledReason(packages: readonly Pick<PiPackageInfo, "scope">[]): string | undefined {
-  if (packages.length === 0) return "No Pi packages are configured yet.";
-  if (canUpdateAllPiPackages(packages)) return undefined;
-  return "Update all is disabled while project-scope Pi packages are listed; update user-scope packages individually.";
 }
 
 export function isPiPackageOperationPending(operation: PiPackageOperationState | undefined, kind: PiPackageOperationKind, source?: string): boolean {

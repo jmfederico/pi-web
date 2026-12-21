@@ -8,8 +8,7 @@ const labels: Record<SettingsSection, string> = {
   shortcuts: "Keyboard shortcuts",
   files: "Files and folders",
   sessiond: "Agent permissions",
-  packages: "Pi packages",
-  plugins: "PI WEB plugins",
+  packages: "Packages & plugins",
   network: "Network",
   mcp: "MCP",
 };
@@ -73,6 +72,40 @@ async function expectRevealed(content: Locator, group: Locator, control: Locator
   expect(selector.x).toBeGreaterThanOrEqual(viewport.x - 1);
   expect(selector.x + selector.width).toBeLessThanOrEqual(viewport.x + viewport.width + 1);
 }
+
+test("manage a Pi package and its plugin on the same settings page", async ({ page }) => {
+  // The old plugin URL still opens the merged page.
+  const { content, settings } = await openSettings(page, "?settings=plugins&packageInventory");
+  await page.evaluate(() => window.settingsNavigationFixture.releaseConfig());
+  await expect(settings.getByRole("heading", { name: "Packages & plugins" })).toBeVisible();
+  const update = settings.getByRole("button", { name: "Update npm:@fixture/tools", exact: true });
+  const manual = settings.getByRole("button", { name: "Update npm:@fixture/pi-only", exact: true });
+  await expect(update).toBeHidden();
+  await expect(page.locator("body")).not.toHaveAttribute("data-checked-packages");
+  await settings.getByRole("button", { name: "Check for updates" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-checked-packages", "local");
+  await expect(update).toBeVisible();
+  await expect(update).toBeEnabled();
+  await expect(manual).toBeHidden();
+  await settings.locator('summary[aria-label="Manage package npm:@fixture/pi-only"]').click();
+  await expect(manual).toBeVisible();
+  await expect(manual).toBeEnabled();
+  const packaged = settings.getByRole("group", { name: "PI WEB plugins provided by npm:@fixture/tools" });
+  const toggle = packaged.getByRole("checkbox", { name: "Enable fixture-tools-web" });
+  await expect(toggle).toBeChecked();
+  await expect(settings.getByRole("region", { name: "Other PI WEB plugins" }).getByRole("checkbox", { name: "Enable fixture-standalone" })).toBeEnabled();
+  await toggle.click();
+  await expect(page.locator("body")).toHaveAttribute("data-save", "pending");
+  await expect(toggle).toBeDisabled();
+  await page.evaluate(() => window.settingsNavigationFixture.releaseSave());
+  await expect(toggle).not.toBeChecked();
+  await expect(toggle).toBeEnabled();
+  expect(await page.evaluate(() => window.settingsNavigationFixture.configUpdates())).toEqual([
+    { set: { plugins: { "fixture-tools-web": { enabled: false } } } },
+  ]);
+  // Long package paths and nested plugin rows must not force horizontal scrolling.
+  expect(await content.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(await content.evaluate((element) => element.clientWidth));
+});
 
 test("the key that focuses chat cannot type into the draft before release", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -344,7 +377,7 @@ test("section navigation keeps machine, UI server, browser, and session scopes s
   const uploadFolder = settings.getByRole("textbox", { name: /^Default upload folder\b/ });
   await expect(uploadFolder).toHaveValue("remote/uploads");
   await expect(settings.getByRole("textbox", { name: "Machine name", exact: true })).toHaveCount(0);
-  for (const section of ["sessiond", "packages", "plugins"] as const) {
+  for (const section of ["sessiond", "packages"] as const) {
     await selectSection(settings, section, isMobile);
     await expect(machinePicker).toHaveValue("remote");
   }

@@ -359,6 +359,11 @@ export interface PiPackagesResponse {
   installableKnownPackages?: PiPackageInstallableSuggestion[];
 }
 
+export interface PiPackageUpdatesResponse {
+  /** Updates confirmed by Pi. Missing entries may have been skipped or could not be checked. */
+  updates: Pick<PiPackageInfo, "source" | "scope">[];
+}
+
 export interface PiPackageInstallableSuggestion {
   /** The package's own declared `name` (e.g. `@jmfederico/pi-relay`). */
   id: string;

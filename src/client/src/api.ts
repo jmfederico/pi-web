@@ -1,4 +1,5 @@
 export { api, configApi, filesApi, machinesApi, machineStatusApi, noticesApi, piPackagesApi, piWebApi, pluginsApi, projectsApi, SessionTreeForkUnavailableError, sessionsApi, trustApi, workspacesApi } from "./api/clients";
+export type { PiPackageUpdatesResponse } from "../../shared/apiTypes";
 export {
   openPairedPluginBackendChannel,
   pairedPluginBackendChannelPath,

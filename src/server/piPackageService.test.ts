@@ -65,6 +65,7 @@ describe("ActiveProfilePiPackageService", () => {
     const packages = [{ source: "/opt/pi-packages/relays", scope: "user" as const, filtered: false, installedPath: "/opt/pi-packages/relays" }];
     const underlyingService = {
       list: vi.fn(() => Promise.resolve({ packages })),
+      checkUpdates: vi.fn(() => Promise.resolve({ updates: [] })),
       install: vi.fn(),
       remove: vi.fn(() => Promise.resolve({ action: "remove" as const, source: "/opt/pi-packages/relays", scope: "user" as const, removed: true, packages: [] })),
       update: vi.fn(),
@@ -90,6 +91,7 @@ describe("ActiveProfilePiPackageService", () => {
     const packages = [{ source: "npm:@acme/tools", scope: "user" as const, filtered: false, installedPath: "/home/test/.pi/packages/tools" }];
     const underlyingService = {
       list: vi.fn(() => Promise.resolve({ packages })),
+      checkUpdates: vi.fn(() => Promise.resolve({ updates: [] })),
       install: vi.fn(),
       remove: vi.fn(() => Promise.resolve({ action: "remove" as const, source: "npm:@acme/tools", scope: "user" as const, removed: true, packages: [] })),
       update: vi.fn(),
@@ -113,6 +115,7 @@ describe("ActiveProfilePiPackageService", () => {
     const packages = [{ source: "/opt/pi-packages/relays", scope: "user" as const, filtered: false, installedPath: "/opt/pi-packages/relays" }];
     const underlyingService = {
       list: vi.fn(() => Promise.resolve({ packages })),
+      checkUpdates: vi.fn(() => Promise.resolve({ updates: [] })),
       install: vi.fn(),
       remove: vi.fn(() => Promise.resolve({ action: "remove" as const, source: "/opt/pi-packages/relays", scope: "user" as const, removed: false, packages })),
       update: vi.fn(),
@@ -135,6 +138,7 @@ describe("ActiveProfilePiPackageService", () => {
     const getActiveAgentProfile = vi.fn<ActiveAgentProfileProvider["getActiveAgentProfile"]>(() => Promise.resolve(availableProfile("/state/profile")));
     const underlyingService = {
       list: vi.fn(() => Promise.resolve({ packages: [] })),
+      checkUpdates: vi.fn(() => Promise.resolve({ updates: [] })),
       install: vi.fn(),
       remove: vi.fn(() => Promise.resolve({ action: "remove" as const, source: "npm:@acme/gone", scope: "user" as const, removed: false, packages: [] })),
       update: vi.fn(),
@@ -186,6 +190,7 @@ describe("ActiveProfilePiPackageService", () => {
     const packages = [{ source: "/opt/pi-packages/known", scope: "user" as const, filtered: false, installedPath: "/opt/pi-packages/known" }];
     const underlyingService = {
       list: vi.fn(() => Promise.resolve({ packages })),
+      checkUpdates: vi.fn(() => Promise.resolve({ updates: [] })),
       install: vi.fn(),
       remove: vi.fn(),
       update: vi.fn(),
@@ -212,6 +217,7 @@ describe("ActiveProfilePiPackageService", () => {
     const installedPackage = { source: "/pi-web/dist/pi-packages/known", scope: "user" as const, filtered: false, installedPath: "/pi-web/dist/pi-packages/known" };
     const underlyingService = {
       list: vi.fn(),
+      checkUpdates: vi.fn(() => Promise.resolve({ updates: [] })),
       install: vi.fn(() => Promise.resolve({ action: "install" as const, source: installedPackage.source, packages: [installedPackage] })),
       remove: vi.fn(),
       update: vi.fn(),
@@ -246,6 +252,22 @@ describe("DefaultPiPackageService", () => {
         { source: "../project-tools", scope: "project", filtered: true },
       ],
     });
+  });
+
+  it("returns only confirmed update identities from Pi without updating packages", async () => {
+    const fake = fakeManager();
+    const checkForAvailableUpdates = vi.fn(() => Promise.resolve([
+      { source: "npm:@acme/tools", scope: "user" as const, type: "npm", displayName: "tools" },
+    ]));
+    const service = new DefaultPiPackageService({ ...fake.manager, checkForAvailableUpdates });
+    await expect(service.checkUpdates()).resolves.toEqual({ updates: [{ source: "npm:@acme/tools", scope: "user" }] });
+    expect(checkForAvailableUpdates).toHaveBeenCalledOnce();
+    expect(fake.update).not.toHaveBeenCalled();
+  });
+
+  it("reports a missing Pi update checker rather than showing an empty result", async () => {
+    const service = new DefaultPiPackageService(fakeManager().manager);
+    await expect(service.checkUpdates()).rejects.toThrow("does not support checking");
   });
 
   it("installs through the default Pi package-manager behavior without a local option", async () => {
@@ -427,6 +449,7 @@ function fakePiPackageService(source: string) {
   const packages = [{ source, scope: "user" as const, filtered: false }];
   return {
     list: vi.fn(() => Promise.resolve({ packages })),
+    checkUpdates: vi.fn(() => Promise.resolve({ updates: [] })),
     install: vi.fn((installedSource: string) => Promise.resolve({ action: "install" as const, source: installedSource, packages })),
     remove: vi.fn((removedSource: string, scope: "user" | "project" = "user") => Promise.resolve({ action: "remove" as const, source: removedSource, scope, removed: true, packages })),
     update: vi.fn((updatedSource?: string) => Promise.resolve({ action: "update" as const, ...(updatedSource === undefined ? {} : { source: updatedSource }), packages })),

@@ -11,7 +11,6 @@ import type { ModalSurface } from "./ModalSurface";
 import type { SettingsGeneralPanel } from "./settings/SettingsGeneralPanel";
 import type { SettingsSessiondPanel } from "./settings/SettingsSessiondPanel";
 import type { SettingsPackagesPanel } from "./settings/SettingsPackagesPanel";
-import type { SettingsPluginsPanel } from "./settings/SettingsPluginsPanel";
 import { settingsFeedbackPackageFollowUp, settingsFeedbackTargetLabel } from "./settings/settingsFeedback";
 
 const raw = "Raw <img> العربية";
@@ -151,9 +150,9 @@ it("localizes delayed and settled load failures in every settings owner without 
     await settle(dialog);
     const daemon = required(dialog.shadowRoot?.querySelector<SettingsSessiondPanel>("settings-sessiond-panel"));
     expect(daemon.error).toBe(messages.t("loadSessiond", { target: settingsFeedbackTargetLabel(remote), error: raw }));
-    dialog.section = "plugins";
+    dialog.section = "packages";
     await settle(dialog);
-    expect(required(dialog.shadowRoot?.querySelector<SettingsPluginsPanel>("settings-plugins-panel")).error).toBe(messages.t("loadPluginSettings", { target: settingsFeedbackTargetLabel(remote), errors: localization.list([messages.t("configDiagnostic", { error: raw }), messages.t("pluginsDiagnostic", { error: raw })]) }));
+    expect(required(dialog.shadowRoot?.querySelector<SettingsPackagesPanel>("settings-packages-panel")).pluginError).toBe(messages.t("loadPluginSettings", { target: settingsFeedbackTargetLabel(remote), errors: localization.list([messages.t("configDiagnostic", { error: raw }), messages.t("pluginsDiagnostic", { error: raw })]) }));
     dialog.section = "packages";
     await settle(dialog);
     expect(required(dialog.shadowRoot?.querySelector<SettingsPackagesPanel>("settings-packages-panel")).error).toBe(messages.t("loadPackages", { target: settingsFeedbackTargetLabel(remote), error: raw }));

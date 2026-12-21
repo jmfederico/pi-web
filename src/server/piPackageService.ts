@@ -1,5 +1,5 @@
 import { DefaultPackageManager, SettingsManager } from "../piSdk.js";
-import type { PiPackageInfo, PiPackageInstallableSuggestion, PiPackageMutationAction, PiPackageMutationResponse, PiPackageScope, PiPackagesResponse } from "../shared/apiTypes.js";
+import type { PiPackageInfo, PiPackageInstallableSuggestion, PiPackageMutationAction, PiPackageMutationResponse, PiPackageScope, PiPackagesResponse, PiPackageUpdatesResponse } from "../shared/apiTypes.js";
 import { requireActiveAgentProfile, type ActiveAgentProfileProvider } from "./activeAgentProfileProvider.js";
 import {
   defaultPiWebPackageRoot,
@@ -15,11 +15,13 @@ export interface PiPackageManagerPort {
   installAndPersist(source: string, options?: { local?: boolean }): Promise<void>;
   removeAndPersist(source: string, options?: { local?: boolean }): Promise<boolean>;
   update(source?: string): Promise<void>;
+  checkForAvailableUpdates?(): Promise<PiPackageUpdatesResponse["updates"]>;
   flush?(): Promise<void>;
 }
 
 export interface PiPackageService {
   list(): Promise<PiPackagesResponse>;
+  checkUpdates(): Promise<PiPackageUpdatesResponse>;
   install(source: string): Promise<PiPackageMutationResponse>;
   remove(source: string, scope?: PiPackageScope): Promise<PiPackageMutationResponse>;
   update(source?: string): Promise<PiPackageMutationResponse>;
@@ -59,6 +61,10 @@ export class ActiveProfilePiPackageService implements PiPackageService {
 
   async list(): Promise<PiPackagesResponse> {
     return await this.withActiveService(async (service) => this.withInstallableKnownPackages(await service.list()));
+  }
+
+  checkUpdates(): Promise<PiPackageUpdatesResponse> {
+    return this.withActiveService((service) => service.checkUpdates());
   }
 
   install(source: string): Promise<PiPackageMutationResponse> {
@@ -150,6 +156,14 @@ export class DefaultPiPackageService implements PiPackageService {
     return Promise.resolve({ packages: this.listPackages() });
   }
 
+  async checkUpdates(): Promise<PiPackageUpdatesResponse> {
+    if (this.manager.checkForAvailableUpdates === undefined) {
+      throw new Error("This Pi version does not support checking for package updates");
+    }
+    const updates = await this.manager.checkForAvailableUpdates();
+    return { updates: updates.map(({ source, scope }) => ({ source, scope })) };
+  }
+
   install(source: string): Promise<PiPackageMutationResponse> {
     return this.enqueueMutation(async () => {
       await this.manager.installAndPersist(source);
@@ -237,6 +251,8 @@ export function createDefaultPiPackageService(cwd: string, agentDir: string): Pi
       return true;
     },
     update: (source) => manager.update(source),
+    // Older Pi versions may lack the read-only check, while manual update still works.
+    ...(typeof manager.checkForAvailableUpdates === "function" ? { checkForAvailableUpdates: () => manager.checkForAvailableUpdates() } : {}),
     flush: () => settingsManager.flush(),
   });
 }

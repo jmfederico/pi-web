@@ -27,9 +27,8 @@ import "./settings/SettingsFileIconThemePanel";
 import { configureThemePolicy, DEFAULT_THEME_PREFERENCE, type ThemePreference } from "../theme";
 import "./settings/SettingsSessiondPanel";
 import "./settings/SettingsPackagesPanel";
-import "./settings/SettingsPluginsPanel";
 import "./settings/SettingsShortcutsPanel";
-import { piPackagesResponseAfterMutation, shouldRefreshGatewayPluginsAfterPiPackageMutation, type PiPackageOperationState, type PiPackageTargetContext } from "./settings/piPackageSettings";
+import { piPackagesResponseAfterMutation, type PiPackageOperationState, type PiPackageTargetContext, type PiPackageUpdateCheck } from "./settings/piPackageSettings";
 import { loadGatewaySettingsData, loadPiPackagesData } from "./settings/settingsDataLoading";
 import { mergeSelectedMachineAccessConfig } from "./settings/settingsMachineAccessConfig";
 import { isSelectedMachineSettingsUnsupported, pluginLifecycleSupport, selectedMachineSettingsSupportKey, settingsMachineTarget, type PluginLifecycleSupport, type SettingsMachineTarget } from "./settings/settingsMachineTarget";
@@ -43,10 +42,10 @@ import { settingsFeedbackTargetLabel, settingsFeedbackLifecycleUnavailable, sett
 export const settingsDialogMessages = localization.registerMessages("core.settingsDialog", source);
 type DisplayText = string | (() => string);
 const displayText = (value: DisplayText): string => typeof value === "function" ? value() : value;
-const sections: readonly SettingsSection[] = ["general", "language", "chat", "shortcuts", "files", "sessiond", "packages", "plugins", "network", "mcp"];
+const sections: readonly SettingsSection[] = ["general", "language", "chat", "shortcuts", "files", "sessiond", "packages", "network", "mcp"];
 
 function usesMachinePicker(section: SettingsSection): boolean {
-  return section === "files" || section === "sessiond" || section === "packages" || section === "plugins";
+  return section === "files" || section === "sessiond" || section === "packages";
 }
 
 @customElement("settings-dialog")
@@ -104,7 +103,6 @@ export class SettingsDialog extends LitElement {
   @state() private configResponse: PiWebConfigResponse | undefined;
   @state() private accessConfigResponse: PiWebConfigResponse | undefined;
   @state() private sessiondConfigResponse: PiWebConfigResponse | undefined;
-  @state() private pluginsResponse: PiWebPluginsResponse | undefined;
   @state() private selectedPluginConfigResponse: PiWebConfigResponse | undefined;
   @state() private selectedPluginsResponse: PiWebPluginsResponse | undefined;
   @state() private packagesResponse: PiPackagesResponse | undefined;
@@ -116,6 +114,7 @@ export class SettingsDialog extends LitElement {
   @state() private saving = false;
   private gatewayConfirmationPending = false;
   @state() private packageOperation: PiPackageOperationState | undefined;
+  @state() private packageUpdateCheck: PiPackageUpdateCheck | undefined;
   @state() private errorPresentation: DisplayText = "";
   private get error(): string { return displayText(this.errorPresentation); }
   private set error(value: DisplayText) { this.errorPresentation = value; }
@@ -145,6 +144,7 @@ export class SettingsDialog extends LitElement {
   private pluginLoadRequestSeq = 0;
   private packageLoadRequestSeq = 0;
   private packageMutationSeq = 0;
+  private packageUpdateCheckSeq = 0;
 
   override connectedCallback(): void {
     this.gatewayPublisherRetired = false;
@@ -405,29 +405,23 @@ export class SettingsDialog extends LitElement {
           .operation=${this.packageOperation}
           .error=${this.packageError}
           .operationMessage=${this.packageMessage}
-          .onReload=${() => this.loadPackagesForTarget()}
+          .onReload=${() => Promise.all([this.loadPackagesForTarget(), this.loadPluginsForTarget()]).then(() => undefined)}
           .onInstallPackage=${(source: string) => this.installPiPackage(source)}
           .onRemovePackage=${(source: string, scope: PiPackageScope) => this.removePiPackage(source, scope)}
-          .onUpdatePackage=${(source?: string) => this.updatePiPackage(source)}
-        ></settings-packages-panel>
-      `;
-    }
-    if (this.section === "plugins") {
-      return html`
-        <settings-plugins-panel
+          .onUpdatePackage=${(source: string) => this.updatePiPackage(source)}
+          .updateCheck=${this.packageUpdateCheck}
+          .onCheckUpdates=${() => this.checkPiPackageUpdates()}
           .configResponse=${this.selectedPluginConfigResponse}
           .pluginsResponse=${this.selectedPluginsResponse}
-          .loading=${this.pluginLoading}
+          .pluginLoading=${this.pluginLoading}
           .saving=${this.saving}
           .recoveryCommandsSupported=${this.pluginLifecycleSupport().state === "supported"}
-          .error=${this.pluginError}
-          .savedMessage=${this.savedSection === "plugins" ? this.savedMessage : ""}
-          .restartAction=${this.renderRestartAction(this.settingsTarget(), "sessiond", this.pluginLoading)}
-          .targetLabel=${settingsFeedbackTargetLabel(this.settingsTarget())}
-          .onReload=${() => this.loadPluginsForTarget()}
+          .pluginError=${this.pluginError}
+          .savedMessage=${this.savedSection === "packages" ? this.savedMessage : ""}
+          .restartAction=${this.renderRestartAction(this.settingsTarget(), "sessiond", this.pluginLoading || this.saving)}
           .onTogglePlugin=${(pluginId: string, enabled: boolean) => this.togglePlugin(pluginId, enabled)}
           .onResetPlugin=${(pluginId: string) => this.togglePlugin(pluginId)}
-        ></settings-plugins-panel>
+        ></settings-packages-panel>
       `;
     }
     return html`
@@ -576,7 +570,6 @@ export class SettingsDialog extends LitElement {
         this.configResponse = result.config;
         this.publishGatewayConfig(result.config);
       }
-      if (result.plugins !== undefined) this.pluginsResponse = result.plugins;
       const failure = result.failure;
       this.error = failure === undefined ? "" : () => settingsDialogMessages.t("loadGateway", {
         errors: localization.list([
@@ -663,8 +656,8 @@ export class SettingsDialog extends LitElement {
       if (config.status === "fulfilled") this.selectedPluginConfigResponse = config.value;
       else errors.push(() => settingsDialogMessages.t("configDiagnostic", { error: settingsFeedbackSelectedError(errorMessage(config.reason), target) }));
 
-      if (plugins.status === "fulfilled") this.selectedPluginsResponse = plugins.value;
-      else errors.push(() => settingsDialogMessages.t("pluginsDiagnostic", { error: settingsFeedbackSelectedError(errorMessage(plugins.reason), target) }));
+      this.selectedPluginsResponse = plugins.status === "fulfilled" ? plugins.value : undefined;
+      if (plugins.status === "rejected") errors.push(() => settingsDialogMessages.t("pluginsDiagnostic", { error: settingsFeedbackSelectedError(errorMessage(plugins.reason), target) }));
 
       this.pluginError = errors.length === 0 ? "" : () => settingsDialogMessages.t("loadPluginSettings", { target: settingsFeedbackTargetLabel(target), errors: localization.list(errors.map((error) => error())) });
     } finally {
@@ -673,6 +666,7 @@ export class SettingsDialog extends LitElement {
   }
 
   private async loadPackagesForTarget(target = this.packageTarget()): Promise<void> {
+    this.clearPackageUpdateCheck();
     const requestSeq = ++this.packageLoadRequestSeq;
     this.packageLoading = true;
     this.packageError = "";
@@ -722,7 +716,7 @@ export class SettingsDialog extends LitElement {
       }
       if (!this.isCurrentSettingsTarget(target)) return;
       if (pluginRefreshError !== undefined) this.pluginError = pluginRefreshError;
-      this.showSavedMessage(() => settingsDialogMessages.t("pluginsSaved", { name: target.name }), "plugins");
+      this.showSavedMessage(() => settingsDialogMessages.t("pluginsSaved", { name: target.name }), "packages");
     } catch (error) {
       if (this.isCurrentSettingsTarget(target)) {
         const diagnostic = errorMessage(error);
@@ -879,13 +873,33 @@ export class SettingsDialog extends LitElement {
     await this.runPiPackageMutation({ kind: "remove", source }, target, () => piPackagesApi.remove(source, scope, target.id));
   }
 
-  private async updatePiPackage(source?: string): Promise<void> {
+  private async updatePiPackage(source: string): Promise<void> {
     const target = this.packageTarget();
-    await this.runPiPackageMutation(source === undefined ? { kind: "update-all" } : { kind: "update", source }, target, () => piPackagesApi.update(source, target.id));
+    await this.runPiPackageMutation({ kind: "update", source }, target, () => piPackagesApi.update(source, target.id));
+  }
+
+  private async checkPiPackageUpdates(): Promise<void> {
+    if (this.saving || this.packageLoading || this.packageUpdateCheck?.kind === "checking") return;
+    const target = this.packageTarget();
+    const requestSeq = ++this.packageUpdateCheckSeq;
+    const isCurrent = () => requestSeq === this.packageUpdateCheckSeq && this.isCurrentPackageTarget(target);
+    this.packageUpdateCheck = { kind: "checking" };
+    try {
+      const { updates } = await piPackagesApi.checkUpdates(target.id);
+      if (isCurrent()) this.packageUpdateCheck = { kind: "checked", updates };
+    } catch (error) {
+      if (isCurrent()) this.packageUpdateCheck = { kind: "failed", detail: errorMessage(error) };
+    }
+  }
+
+  private clearPackageUpdateCheck(): void {
+    this.packageUpdateCheckSeq += 1;
+    this.packageUpdateCheck = undefined;
   }
 
   private async runPiPackageMutation(operation: PiPackageOperationState, target: PiPackageTargetContext, mutate: () => Promise<PiPackageMutationResponse>): Promise<void> {
     if (this.saving) throw new Error(settingsDialogMessages.t("operationRunning"));
+    if (this.packageUpdateCheck?.kind === "checking") this.clearPackageUpdateCheck();
     const requestSeq = ++this.packageMutationSeq;
     this.packageLoadRequestSeq += 1;
     this.packageLoading = false;
@@ -897,9 +911,12 @@ export class SettingsDialog extends LitElement {
       const response = await mutate();
       if (!this.isCurrentPackageMutation(requestSeq, target)) return;
       this.packagesResponse = piPackagesResponseAfterMutation(response);
-      const pluginRefreshError = shouldRefreshGatewayPluginsAfterPiPackageMutation(target) ? await this.refreshGatewayPlugins() : undefined;
+      if (this.packageUpdateCheck?.kind === "checked") {
+        const updates = this.packageUpdateCheck.updates.filter((entry) => entry.source !== operation.source || entry.scope !== (response.scope ?? "user"));
+        this.packageUpdateCheck = { kind: "checked", updates };
+      }
+      await this.loadPluginsForTarget();
       if (!this.isCurrentPackageMutation(requestSeq, target)) return;
-      if (pluginRefreshError !== undefined) this.packageError = pluginRefreshError;
       this.packageMessage = () => settingsFeedbackPackageFollowUp(response.action, target);
     } catch (error) {
       if (this.isCurrentPackageMutation(requestSeq, target)) {
@@ -912,16 +929,6 @@ export class SettingsDialog extends LitElement {
         this.packageOperation = undefined;
         this.saving = false;
       }
-    }
-  }
-
-  private async refreshGatewayPlugins(): Promise<DisplayText | undefined> {
-    try {
-      this.pluginsResponse = await pluginsApi.plugins();
-      return undefined;
-    } catch (error) {
-      const diagnostic = errorMessage(error);
-      return () => settingsDialogMessages.t("refreshGatewayFailure", { error: diagnostic });
     }
   }
 
@@ -1024,6 +1031,7 @@ export class SettingsDialog extends LitElement {
   }
 
   private resetPackageStateForTargetChange(): void {
+    this.clearPackageUpdateCheck();
     const hadPackageOperation = this.packageOperation !== undefined;
     this.packageLoadRequestSeq += 1;
     this.packageMutationSeq += 1;
