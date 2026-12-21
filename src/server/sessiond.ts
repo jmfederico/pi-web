@@ -396,6 +396,7 @@ async function createSessionDaemonRuntime() {
         }),
       ],
       extensionDialogsTimeoutMs: config.extensionDialogsTimeoutMs,
+      extensionDisplayEnabled: config.extensionDisplay,
       sessionIdleEvictionMs: config.sessionIdleEvictionMs,
       notificationStore,
       unreadStore,

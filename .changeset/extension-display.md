@@ -2,4 +2,4 @@
 "@jmfederico/pi-web": patch
 ---
 
-Show live Pi extension status text and expandable text widgets alongside the conversation composer.
+Opt in to live Pi extension status text and expandable widgets around the composer by setting `extensionDisplay` to `true` and restarting the session daemon.

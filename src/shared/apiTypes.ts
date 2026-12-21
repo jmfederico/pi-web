@@ -247,6 +247,8 @@ export interface PiWebConfigValues {
    * Docker deployments. On by default.
    */
   environmentFacts?: boolean;
+  /** Allow the daemon to share live extension statuses and text widgets with browsers. */
+  extensionDisplay?: boolean;
   /**
    * How long an extension dialog may wait for an answer before the daemon
    * auto-cancels it, in milliseconds. Applies only when the extension set no

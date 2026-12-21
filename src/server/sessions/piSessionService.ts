@@ -1165,6 +1165,7 @@ export interface PiSessionServiceDependencies {
   heartbeatIntervalMs?: number;
   /** Minimum idle age for runtime eviction. Zero disables eviction. */
   sessionIdleEvictionMs?: number;
+  extensionDisplayEnabled?: boolean;
   /** Monotonic time for runtime idleness, independent of persisted timestamps. */
   idleNow?: () => number;
   onSessionRuntimeEvicted?: (cwd: string) => void | Promise<void>;
@@ -1356,7 +1357,7 @@ export class PiSessionService implements SessionRouteService {
   private readonly activityMarker: SessionActivityMarker;
   private readonly now: () => Date;
   private readonly notificationStore: SessionNotificationStore;
-  private readonly extensionDisplays = new WeakMap<PiAgentSession, ReturnType<typeof createExtensionDisplay>>();
+  private readonly extensionDisplays?: WeakMap<PiAgentSession, ReturnType<typeof createExtensionDisplay>>;
   private readonly notificationGenerationBySession = new WeakMap<PiAgentSession, SessionNotificationGeneration>();
   /** Last idle-poll transcript file resolution per runtime, throttled; entries die with their runtime. */
   private readonly idleSessionFileResolutions = new WeakMap<PiAgentSession, { at: number; path: string | undefined }>();
@@ -1395,6 +1396,7 @@ export class PiSessionService implements SessionRouteService {
       now: () => this.now().getTime(),
       onError: (error) => { this.logger.info({ err: error }, "Could not update advisory session activity marker"); },
     });
+    if (deps.extensionDisplayEnabled === true) this.extensionDisplays = new WeakMap();
     this.notificationStore = deps.notificationStore ?? new SessionNotificationStore();
     this.unreadStore = deps.unreadStore ?? new SessionUnreadStore();
     this.onUnreadChanged = deps.onUnreadChanged;
@@ -5155,15 +5157,15 @@ export class PiSessionService implements SessionRouteService {
       this.publishNotificationMutations(added.mutations);
     };
     // Ignore updates from retired bindings after reload or runtime replacement.
-    const display = createExtensionDisplay(() => {
-      if (this.extensionDisplays.get(session) === display && this.isCurrentActiveSession(session)) this.publishStatus(session);
+    const displays = this.extensionDisplays;
+    const display = displays === undefined ? undefined : createExtensionDisplay(() => {
+      if (displays.get(session) === display && this.isCurrentActiveSession(session)) this.publishStatus(session);
     });
-    this.extensionDisplays.set(session, display);
+    if (display !== undefined) displays?.set(session, display);
     return new Proxy(baseUiContext, {
       get: (target, property, receiver): unknown => {
         if (property === "notify") return notify;
-        if (property === "setStatus") return display.setStatus;
-        if (property === "setWidget") return display.setWidget;
+        if (display !== undefined && (property === "setStatus" || property === "setWidget")) return display[property];
         if (property === "theme") return plainTextTheme;
         if (property === "confirm") {
           return (title: string, message: string, opts?: ExtensionUIDialogOptions) =>
@@ -6100,7 +6102,7 @@ export class PiSessionService implements SessionRouteService {
       ...(contextUsage === undefined ? {} : { contextUsage }),
       ...(warnings.length === 0 ? {} : { warnings }),
       ...(pendingDialogs.length === 0 ? {} : { pendingDialogs }),
-      ...this.extensionDisplays.get(session)?.snapshot(),
+      ...this.extensionDisplays?.get(session)?.snapshot(),
       ...(suggestedInput === undefined ? {} : { suggestedInput }),
     };
   }

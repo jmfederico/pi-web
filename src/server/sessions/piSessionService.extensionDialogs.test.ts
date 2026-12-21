@@ -14,7 +14,7 @@ const ACTIVE_SESSION_ID = "session-1";
  * timeout is `0` (wait forever) unless a test says otherwise, so parked waits
  * arm no real timers.
  */
-function dialogService(options: { extensionDialogsTimeoutMs?: number } = {}) {
+function dialogService(options: { extensionDialogsTimeoutMs?: number; extensionDisplayEnabled?: boolean } = {}) {
   const store = new PendingExtensionDialogStore({
     now: () => new Date("2026-02-01T10:00:00.000Z"),
     createDialogId: (() => {
@@ -31,6 +31,7 @@ function dialogService(options: { extensionDialogsTimeoutMs?: number } = {}) {
     archiveStore: emptyArchiveStore(),
     createAgentRuntime: runtimeCreator(fake.runtime),
     pendingExtensionDialogStore: store,
+    ...options,
     extensionDialogsTimeoutMs: options.extensionDialogsTimeoutMs ?? 0,
     heartbeatIntervalMs: 60_000,
   });
@@ -63,8 +64,23 @@ function openDialog(events: CapturingSessionEventHub): PendingExtensionDialog {
   return opened.event.dialog;
 }
 
-it("publishes keyed extension text and restores the same display on reconnect", async () => {
+it("does not publish or retain extension text by default", async () => {
   const { service, events, fake } = dialogService();
+  try {
+    const ui = await boundUiContext(service, fake);
+    const before = events.sessionEvents.length;
+    ui.setStatus("task", "running");
+    ui.setWidget("checks", ["one"]);
+    await Promise.resolve();
+    expect(events.sessionEvents).toHaveLength(before);
+    expect((await service.status(sessionRef(ACTIVE_SESSION_ID))).extensionDisplay).toBeUndefined();
+  } finally {
+    await service.dispose();
+  }
+});
+
+it("publishes keyed extension text and restores the same display on reconnect", async () => {
+  const { service, events, fake } = dialogService({ extensionDisplayEnabled: true });
   try {
     const ui = await boundUiContext(service, fake);
     ui.setStatus("task", "planning");
