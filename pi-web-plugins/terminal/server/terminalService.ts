@@ -93,6 +93,8 @@ type TerminalRecord = TerminalInfo & {
   pty?: PtyHandle;
   generation: number;
   buffer: string;
+  /** Length of the buffer's tail that arrived while no view was attached. */
+  unseenLength: number;
   events: EventEmitter;
   commandRunId?: string;
   failureNotice?: TerminalCommandFailureNotice;
@@ -307,7 +309,14 @@ export class TerminalService {
     handlers: { output(data: string, replay: boolean): void; exit(exitCode: number | undefined): void; closed?(): void },
   ): () => void {
     const terminal = this.requireScoped(scope, id);
-    if (terminal.buffer !== "") handlers.output(terminal.buffer, true);
+    // Views drop terminal query replies during replay, so output no view has
+    // received yet goes out as live: a running program may be waiting for one.
+    const replayLength = terminal.exited ? terminal.buffer.length : terminal.buffer.length - terminal.unseenLength;
+    const replayed = terminal.buffer.slice(0, replayLength);
+    const unseen = terminal.buffer.slice(replayLength);
+    terminal.unseenLength = 0;
+    if (replayed !== "") handlers.output(replayed, true);
+    if (unseen !== "") handlers.output(unseen, false);
     if (terminal.exited) handlers.exit(terminal.exitCode);
     const onOutput = (data: string): void => { handlers.output(data, false); };
     const onExit = (exitCode: number | undefined): void => { handlers.exit(exitCode); };
@@ -409,6 +418,7 @@ export class TerminalService {
       exited: false,
       generation: 0,
       buffer: "",
+      unseenLength: 0,
       events: new EventEmitter(),
       ...(options.commandRunId === undefined ? {} : { commandRunId: options.commandRunId }),
       ...(options.failureNotice === undefined ? {} : { failureNotice: options.failureNotice }),
@@ -427,6 +437,8 @@ export class TerminalService {
 
   private spawnPty(record: TerminalRecord, args: string[], cols: number, rows: number, marker = ""): void {
     const generation = ++record.generation;
+    // Queries from a previous process must not be answered to the new one.
+    record.unseenLength = 0;
     // Stage synchronous spawn callbacks until the handle and continuation marker are installed.
     const pending: (() => void)[] = [];
     let ready = false;
@@ -443,6 +455,9 @@ export class TerminalService {
       output: (data) => { deliver(() => {
         if (!current()) return;
         record.buffer = trimReplayBuffer(record.buffer + data);
+        if (record.events.listenerCount("output") === 0) {
+          record.unseenLength = Math.min(record.unseenLength + data.length, record.buffer.length);
+        }
         record.events.emit("output", data);
       }); },
       exit: (exitCode) => { deliver(() => {

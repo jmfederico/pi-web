@@ -86,6 +86,67 @@ describe("TerminalService with an injected PTY provider", () => {
     } finally { service.dispose(); }
   });
 
+  it("sends output no view has received as live and replays only what a view already received", () => {
+    const fake = fakeProvider();
+    const service = new TerminalService(fake.provider);
+    const attach = (id: string) => {
+      const events: string[] = [];
+      const detach = service.attach(scope, id, {
+        output(data, replay) { events.push(`${replay ? "replay" : "live"}:${data}`); },
+        exit: vi.fn(),
+      });
+      return { events, detach };
+    };
+    try {
+      const { id } = service.create(scope);
+      const shell = fake.processes[0];
+      if (shell === undefined) throw new Error("Expected spawned shell");
+      shell.handlers.output("\x1b[c");
+      const first = attach(id);
+      expect(first.events).toEqual(["live:\x1b[c"]);
+      const second = attach(id);
+      expect(second.events).toEqual(["replay:\x1b[c"]);
+      shell.handlers.output("prompt");
+      first.detach();
+      second.detach();
+      shell.handlers.output("while ");
+      shell.handlers.output("detached");
+      expect(attach(id).events).toEqual(["replay:\x1b[cprompt", "live:while detached"]);
+    } finally { service.dispose(); }
+  });
+
+  it("keeps unseen output live when the replay buffer is trimmed", () => {
+    const fake = fakeProvider();
+    const service = new TerminalService(fake.provider);
+    try {
+      const { id } = service.create(scope);
+      const shell = fake.processes[0];
+      if (shell === undefined) throw new Error("Expected spawned shell");
+      shell.handlers.output("a".repeat(150_000));
+      shell.handlers.output("b".repeat(150_000));
+      const chunks: { length: number; replay: boolean }[] = [];
+      service.attach(scope, id, { output(data, replay) { chunks.push({ length: data.length, replay }); }, exit: vi.fn() });
+      expect(chunks).toEqual([{ length: 200_000, replay: false }]);
+    } finally { service.dispose(); }
+  });
+
+  it("replays unseen output of an exited process after its terminal continues", () => {
+    const fake = fakeProvider();
+    const service = new TerminalService(fake.provider);
+    try {
+      const run = service.runCommand(command);
+      fake.processes[0]?.handlers.output("\x1b[c");
+      fake.processes[0]?.handlers.exit(0);
+      service.continue(scope, run.terminalId);
+      const events: string[] = [];
+      service.attach(scope, run.terminalId, {
+        output(data, replay) { events.push(`${replay ? "replay" : "live"}:${data}`); },
+        exit: vi.fn(),
+      });
+      expect(events).toEqual(["replay:\x1b[c\r\n[continued in interactive shell]\r\n"]);
+    } finally { service.dispose(); }
+  });
+
   it.each(["close", "dispose"] as const)("%s finalizes running commands even without a provider exit and suppresses late notices", (action) => {
     const fake = fakeProvider();
     const notice = vi.fn();
