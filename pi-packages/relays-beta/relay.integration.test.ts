@@ -7,13 +7,15 @@ import { Type } from "typebox";
 import { expect, it, vi } from "vitest";
 import { createAskUserToolDefinition } from "../../src/server/sessions/askUserTool.js";
 import { createTestModelRuntime, testModel } from "../../src/server/sessions/piSessionService.testSupport.js";
+import { requestsHumanIntervention } from "../../src/server/sessions/sessionIntervention.js";
 import relayBeta from "./extensions/index.js";
 
 it.each([
   { form: true, saved: true },
   { form: false, saved: true },
   { form: false, saved: false },
-])("continues only from a saved baton (form=$form, saved=$saved)", async ({ form, saved }) => {
+  { form: false, saved: true, blocked: true },
+])("continues only from a saved baton (form=$form, saved=$saved, blocked=$blocked)", async ({ form, saved, blocked = false }) => {
   const cwd = await mkdtemp(join(tmpdir(), "relay-beta-"));
   const packet = join(cwd, ".pi-web", "relays", "demo");
   let session: Awaited<ReturnType<typeof createAgentSession>>["session"] | undefined;
@@ -48,9 +50,10 @@ it.each([
         { name: "relay_start", arguments: { name: "demo" } },
       ] : [undefined]),
       { name: "work", arguments: {} },
+      ...(form ? [{ name: "relay_checkpoint", arguments: { action: "complete", report: "Premature completion" } }] : []),
       { name: "relay_checkpoint", arguments: { action: "handoff" } },
       { name: "relay_checkpoint", arguments: { action: "handoff" } },
-      { name: "relay_checkpoint", arguments: { action: "complete", report: "Verified result" } },
+      { name: "relay_checkpoint", arguments: { action: blocked ? "blocked" : "complete", report: "Verified result" } },
     ];
     session.agent.streamFunction = async (_model, context) => {
       const turn = requests.push(JSON.stringify(context.messages));
@@ -61,12 +64,14 @@ it.each([
         await appendFile(join(packet, "log.md"), "\nEntry " + String(turn));
       }
       const input = turn <= (form ? 2 : 1) ? 10 : Math.floor(testModel().contextWindow * 0.9);
+      const mixed = step?.name === "relay_checkpoint" && "report" in step.arguments && step.arguments.report === "Premature completion";
       const message: AssistantMessage = {
         role: "assistant", api: "anthropic-messages", provider: "anthropic", model: testModel().id,
         content: step ? [{ type: "toolCall", id: "call-" + String(turn), ...step }] : [{ type: "text", text: "Original discussion" }],
         usage: { input, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: input, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
         stopReason: call ? "toolUse" : "stop", timestamp: Date.now(),
       };
+      if (mixed) message.content.push({ type: "toolCall", id: "extra", name: "work", arguments: {} });
       const stream = createAssistantMessageEventStream();
       stream.push({ type: "done", reason: call ? "toolUse" : "stop", message });
       stream.end(message);
@@ -93,8 +98,21 @@ it.each([
       customType: "relay-beta.v1", details: { kind: "relay-beta.v1", name: "demo", phase: "active", leg: 1 },
     });
     expect(history.filter((entry) => entry.type === "compaction")).toHaveLength(saved ? 2 : 0);
+    const markers = history.flatMap((entry) => entry.type === "custom_message" && entry.details !== undefined ? [entry.details] : []);
+    expect(markers).toMatchObject([
+      { phase: "active", leg: 1 },
+      ...(saved ? [{ phase: "active", leg: 2 }, { phase: "active", leg: 3 }] : []),
+      { phase: blocked || !saved ? "blocked" : "complete" },
+    ]);
+    const checkpoints = history.flatMap((entry) => entry.type === "message" && entry.message.role === "toolResult"
+      && entry.message.toolName === "relay_checkpoint" ? [entry.message] : []);
+    expect(checkpoints.filter(requestsHumanIntervention)).toHaveLength(blocked || !saved ? 1 : 0);
     expect(JSON.stringify(history)).toContain("Original discussion");
-    if (form) requests.shift(); // Compare the same work turns for both activation paths.
+    if (form) {
+      requests.shift(); // Approval form
+      expect(requests[3]).toContain("Relay did not reset");
+      requests.splice(3, 1); // Retry after the rejected mixed batch
+    }
     expect(requests).toHaveLength(saved ? 5 : 3);
     expect(requests[1]).toContain("Leg 1");
     expect(requests[2]).toContain("Relay context nearly full");

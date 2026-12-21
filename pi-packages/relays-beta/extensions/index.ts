@@ -11,6 +11,7 @@ const State = Type.Object({
   name: Type.String({ pattern: validName.source }),
   leg: Type.Integer({ minimum: 1 }),
   phase: Type.Enum(["active", "saving", "blocked", "complete", "paused"]),
+  handoff: Type.Optional(Type.String({ pattern: "^[.]handoff-[a-f0-9]{64}[.]md$" })),
   status: Type.String(), logLength: Type.Integer({ minimum: 1 }), logHash: Type.String(),
 });
 type Relay = Static<typeof State>;
@@ -32,20 +33,21 @@ function running(relay: Relay | undefined): relay is Relay & { phase: "active" |
 }
 
 function bootstrap(relay: Relay): string {
-  return `Relay ${relay.name} · Leg ${String(relay.leg)}. Load the relay skill. Read charter.md and status.md in .pi-web/relays/${relay.name}/. The charter is approved. Re-anchor to the finish line and continue in this session. Choose your own approach; stop for completion or a blocker.`;
+  const documents = relay.handoff ?? "charter.md and status.md";
+  return `Relay ${relay.name} · Leg ${String(relay.leg)}. Load the relay skill. Read ${documents} in .pi-web/relays/${relay.name}/. The charter is approved. Re-anchor to the finish line and continue in this session. Choose your own approach; stop for completion or a blocker.`;
 }
 
 async function prepareStart(ctx: ExtensionContext, name: string): Promise<Relay> {
   const prior = current(ctx);
   if (running(prior)) throw new Error("A Relay is already active. Use /relay-stop to pause it first.");
-  const snapshot = await checkPacket(ctx.cwd, name);
+  const snapshot = await checkPacket(ctx.cwd, name, ctx.sessionManager.getSessionId());
   const leg = prior?.name === name ? prior.leg + 1 : 1;
   return { kind: marker, name, leg, phase: "active", ...snapshot };
 }
 
-function startMessage(relay: Relay) {
+function relayMessage(relay: Relay, content = bootstrap(relay)) {
   return {
-    customType: marker, content: bootstrap(relay), display: true,
+    customType: marker, content, display: true,
     details: { kind: marker, phase: relay.phase, name: relay.name, leg: relay.leg },
   };
 }
@@ -61,7 +63,7 @@ export default function relayBeta(pi: ExtensionAPI): void {
     async handler(args, ctx) {
       const relay = await prepareStart(ctx, args.trim());
       pi.appendEntry(marker, relay);
-      pi.sendMessage(startMessage(relay), { triggerTurn: true });
+      pi.sendMessage(relayMessage(relay), { triggerTurn: true });
     },
   });
   pi.registerCommand("relay-stop", {
@@ -98,16 +100,16 @@ export default function relayBeta(pi: ExtensionAPI): void {
       const relay = current(ctx);
       if (!running(relay)) throw new Error("No active Relay. Obtain approval before starting a Relay.");
       try {
-        const snapshot = await checkPacket(ctx.cwd, relay.name, relay);
+        const snapshot = await checkPacket(ctx.cwd, relay.name, ctx.sessionManager.getSessionId(), relay, args.action === "handoff");
         signal?.throwIfAborted();
         const handoff = args.action === "handoff";
         const report = args.report?.trim() ?? "";
         if (!handoff && !report) throw new Error("Include a report for the human.");
         const next: Relay = { ...relay, ...snapshot, leg: relay.leg + Number(handoff), phase: args.action === "handoff" ? "active" : args.action };
-        return { terminate: true, content: [{ type: "text", text: handoff ? "Baton saved." : report }], details: next };
+        return { terminate: true, content: [{ type: "text", text: handoff ? "Baton saved." : report }], details: next.phase === "blocked" ? { ...next, interventionRequired: true } : next };
       } catch (error) {
         signal?.throwIfAborted();
-        return { terminate: true, content: [{ type: "text", text: "Relay checkpoint failed. Context retained. " + String(error) }], details: { ...relay, phase: "blocked" } };
+        return { terminate: true, content: [{ type: "text", text: "Relay checkpoint failed. Context retained. " + String(error) }], details: { ...relay, phase: "blocked", interventionRequired: true } };
       }
     },
   }));
@@ -128,7 +130,7 @@ export default function relayBeta(pi: ExtensionAPI): void {
           content: "Relay did not start. Call relay_start alone for the approved charter." }] };
       }
       return { entries: [...event.entries, { type: "custom", customType: marker, data },
-        { type: "custom_message", ...startMessage(data) }] };
+        { type: "custom_message", ...relayMessage(data) }] };
     }
     const relay = current(ctx);
     if (!running(relay)) return;
@@ -140,11 +142,13 @@ export default function relayBeta(pi: ExtensionAPI): void {
           content: "Relay did not reset. Check the saved record and call relay_checkpoint alone." }] };
       }
       if (next.phase === "active") {
-        return { entries: [...event.entries, { type: "compaction", firstKeptEntryId: null, summary: bootstrap(next), details: next }], continue: true };
+        return { entries: [...event.entries,
+          { type: "compaction", firstKeptEntryId: null, summary: "Relay baton saved.", details: next },
+          { type: "custom_message", ...relayMessage(next) }], continue: true };
       }
       const report = result.content.find((part) => part.type === "text")?.text;
       return { entries: [...event.entries, { type: "custom", customType: marker, data: next },
-        { type: "custom_message", customType: marker, display: true, content: report ?? next.phase }] };
+        { type: "custom_message", ...relayMessage(next, report ?? next.phase) }] };
     }
     if (relay.phase === "saving") return;
     const usage = ctx.getContextUsage();

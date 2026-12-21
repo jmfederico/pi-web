@@ -1,0 +1,34 @@
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { checkPacket } from "./packet.js";
+
+let cwd: string;
+let directory: string;
+beforeEach(async () => {
+  cwd = await mkdtemp(join(tmpdir(), "relay-packet-"));
+  directory = join(cwd, ".pi-web", "relays", "test");
+  await mkdir(directory, { recursive: true });
+  await Promise.all(["status.md", "log.md", "charter.md"].map((name) => writeFile(join(directory, name), "Original")));
+});
+afterEach(() => rm(cwd, { recursive: true, force: true }));
+
+it("keeps starts and checkpoints in one session and preserves the accepted baton", async () => {
+  const prior = await checkPacket(cwd, "test", "owner");
+  await expect(checkPacket(cwd, "test", "other")).rejects.toThrow("another session");
+  await writeFile(join(directory, "status.md"), "Ready for review");
+  await appendFile(join(directory, "log.md"), "\nLeg one");
+  await expect(checkPacket(cwd, "test", "other", prior, true)).rejects.toThrow("another session");
+  const saved = await checkPacket(cwd, "test", "owner", prior, true);
+  if (saved.handoff === undefined) throw new Error("Missing handoff");
+  await writeFile(join(directory, "status.md"), "Later edit");
+  const baton = await readFile(join(directory, saved.handoff), "utf8");
+  expect(baton).toContain("Ready for review");
+  expect(baton).toContain("Original");
+});
+
+it("rejects an oversized log before activation", async () => {
+  await writeFile(join(directory, "log.md"), "x".repeat(256 * 1024 + 1));
+  await expect(checkPacket(cwd, "test", "owner")).rejects.toThrow("size limit");
+});

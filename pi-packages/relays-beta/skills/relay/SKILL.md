@@ -7,7 +7,7 @@ A Relay carries work toward an agreed goal in one session. Each fresh context is
 
 For a new draft, present the charter and packet path in ask_user with **Approve and start**, **Revise**, and **Cancel**. Only **Approve and start** for the current draft authorizes calling relay_start alone with the packet name. Ask again after revisions. A manual /relay-start <name> already approves and activates the Relay.
 
-- Finish line over plan. Read charter.md and status.md at every handoff. Inspect the actual work. Only the human can change the agreement. Record approved clarifications in the charter and log.
+- Finish line over plan. Read the charter and status at every start. At handoff, use the saved copy named in the prompt; continue editing the live documents, not that copy. Inspect the actual work. Only the human can change the agreement. Record approved clarifications in the charter and log.
 - Scope over script. Work toward the finish line within the boundaries. Choose your approach and keep working until the goal, an intervention or a handoff. Do not estimate a slice or wait for the window to fill.
 - Handoff over handhold. When prompted to checkpoint, stop starting work. Update status.md with the current position, unfinished operations, uncommitted changes, checks and results, remaining gaps and blockers. Do not assign a next task. Append a concise entry to log.md with the leg, changes, decisions, evidence and outcome. Never rewrite earlier entries. Call relay_checkpoint alone with action handoff after both saves succeed.
 - Record over memory. On initial approval, log approval and mark status Active. Record important decisions and reasons as they arise, using decisions.md if useful. Preserve exact pointers to artifacts. Consult history selectively. Keep the packet out of commits.
@@ -15,4 +15,4 @@ For a new draft, present the charter and packet path in ask_user with **Approve 
 
 When substantive work appears done, record final review pending and hand off early for a fresh-context review. Check the whole result against the charter. Record concrete findings and hand off for substantive fixes; allow at most three review attempts total, then block if unresolved. Once the finish line is met and review passed, mark Complete, append evidence to the log and use action complete with the final report. Never hand off for optional polish. The report is shown directly to the human.
 
-After a pause the human can use /relay-start <name> to resume. /relay-stop disables automatic handoffs without deleting the record.
+Each packet belongs to the session that started it. Keep charter.md, status.md and log.md within 256 KiB each. After a pause the human can use /relay-start <name> in that same session to resume. /relay-stop disables automatic handoffs without deleting the record.

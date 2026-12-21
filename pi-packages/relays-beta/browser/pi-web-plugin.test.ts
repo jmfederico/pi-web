@@ -8,11 +8,9 @@ it("marks legs and terminal checkpoints outside collapsed activity without repla
   const { contributions } = plugin.activate({
     apiVersion: 5, pluginId: "relays-beta", runtimePluginId: "relays-beta", signal, lifetimeSignal: signal, html, svg: html,
   });
-  const start = contributions.transcriptRenderers.find((item) => item.target === "custom-message");
-  const tool = contributions.transcriptRenderers.find((item) => item.target === "tool");
-  const checkpoint = tool?.resolve("relay_checkpoint", () => undefined);
-  if (!start || !checkpoint) throw new Error("Missing Relay renderer");
-  expect(checkpoint.placement).toBe("standalone");
+  const [start] = contributions.transcriptRenderers;
+  if (!start) throw new Error("Missing Relay renderer");
+  expect(contributions.transcriptRenderers.map((item) => item.target)).toEqual(["custom-message"]);
   const context = { signal, scope: { machineId: "local", sessionId: "demo" }, fail: (error: unknown) => { throw error; } };
   const details = { kind: "relay-beta.v1", name: "catalog-smoke", phase: "active", leg: 1 };
   const container = document.createElement("div");
@@ -21,13 +19,10 @@ it("marks legs and terminal checkpoints outside collapsed activity without repla
   expect(container.textContent).toContain("Leg 1");
   expect(container.textContent).toContain(details.name);
   expect(start.render({ ...context, entry: message })).toBeUndefined();
-  const entry = { toolName: "relay_checkpoint", status: "success" as const, details: { ...details, leg: 2 } };
-  render(checkpoint.render({ ...context, entry }), container);
-  expect(container.textContent).toContain("Leg 2");
-  expect(checkpoint.render({ ...context, entry: { ...entry, status: "error" } })).toBeUndefined();
   for (const [phase, label] of [["blocked", "Relay needs help"], ["complete", "Relay complete"]] as const) {
-    render(checkpoint.render({ ...context, entry: { ...entry, details: { ...details, phase } } }), container);
-    expect(container.textContent.trim()).toBe(label);
+    const entry = { ...message, content: "Checkpoint report", details: { ...details, phase } };
+    render(start.render({ ...context, entry }), container);
+    expect(container.textContent).toContain(label);
+    expect(container.textContent).toContain(entry.content);
   }
-  expect(checkpoint.render({ ...context, entry: { ...entry, details: { ...details, phase: "unknown" } } })).toBeUndefined();
 });
