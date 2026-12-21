@@ -429,7 +429,7 @@
 <p>See the <a href="config.md#default-worktree-folder">configuration reference</a> for examples and <code>PI_WEB_DEFAULT_WORKTREE_FOLDER</code> enforcement.</p>
 </section>
 <section id="session-tools"><h2>Agent capabilities</h2>
-<p>In <strong>Settings → Agent permissions</strong>, choose whether agents can start independent sessions, delegate to tracked subsessions, message other sessions, and ask you questions through browser forms. Tracked delegation also requires independent session spawning.</p>
+<p>In <strong>Settings → Agent permissions</strong>, choose whether agents can start independent sessions, delegate to tracked subsessions, message other sessions, and ask you questions through browser forms. You can also allow extensions to show status and text widgets around the message box. Tracked delegation also requires independent session spawning.</p>
 <p>These changes require restarting the selected machine’s session daemon, interrupting active sessions and terminals. Dialog timeouts and environment guidance are configured in the machine’s config file.</p>
 <details class="config-details"><summary>Technical reference: agent tools, dialogs, and session naming</summary>
 <div class="table-scroll" role="region" aria-label="Agent capabilities and dialogs" tabindex="0">
@@ -494,7 +494,7 @@
 </tr>
 <tr>
 <th scope="row">Extension status and text widgets<br><code>extensionDisplay</code></th>
-<td>Machine config file or environment</td>
+<td>Machine</td>
 <td><code>false</code></td>
 <td>Share live extension status text and plain-text widgets with browsers and show them around the composer.</td>
 <td>Sessiond restart</td>

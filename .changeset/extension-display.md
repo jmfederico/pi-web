@@ -2,4 +2,4 @@
 "@jmfederico/pi-web": patch
 ---
 
-Opt in to live Pi extension status text and expandable widgets around the composer by setting `extensionDisplay` to `true` and restarting the session daemon.
+Opt in to live Pi extension status text and expandable widgets around the composer in **Settings → Agent permissions** or with `extensionDisplay: true` in the machine config. Restart the session daemon to apply the change.

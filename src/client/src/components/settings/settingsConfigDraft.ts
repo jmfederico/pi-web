@@ -109,6 +109,7 @@ function preservedGatewayConfigRemainder(baseConfig: PiWebConfigValues): PiWebCo
     ...(baseConfig.sessionMessages === undefined ? {} : { sessionMessages: baseConfig.sessionMessages }),
     ...(baseConfig.crossProjectSessionMessages === undefined ? {} : { crossProjectSessionMessages: baseConfig.crossProjectSessionMessages }),
     ...(baseConfig.askUser === undefined ? {} : { askUser: baseConfig.askUser }),
+    ...(baseConfig.extensionDisplay === undefined ? {} : { extensionDisplay: baseConfig.extensionDisplay }),
     ...(baseConfig.agent === undefined ? {} : { agent: baseConfig.agent }),
   };
 }

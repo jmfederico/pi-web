@@ -49,6 +49,8 @@ export class SettingsSessiondPanel extends LitElement {
     const effectiveSessionMessages = config?.effectiveConfig.sessionMessages !== false;
     const askUserOverridden = enforcedSetting(config, "/askUser") !== undefined;
     const effectiveAskUser = config?.effectiveConfig.askUser === true;
+    const displayOverride = enforcedSetting(config, "/extensionDisplay");
+    const extensionDisplay = config?.effectiveConfig.extensionDisplay === true;
     return html`
       <settings-panel-frame
         .heading=${sessiondMessages.t("heading")}
@@ -113,6 +115,19 @@ export class SettingsSessiondPanel extends LitElement {
             </small>
             ${settingControls(config, "/askUser", busy, this.onReset)}
           </div>
+          <div class="ui-form-field">
+            <label class="toggle ui-checkbox-field">
+              <input type="checkbox" id="extension-display" aria-describedby="extension-display-help"
+                .checked=${live(extensionDisplay)} ?disabled=${busy || displayOverride !== undefined}
+                @change=${(event: Event) => { if (event.target instanceof HTMLInputElement) void this.onSave?.({ extensionDisplay: event.target.checked }); }}>
+              <span>${sessiondMessages.t("extensionDisplay")}</span>
+            </label>
+            <small id="extension-display-help" class="ui-settings-field-note">
+              ${sessiondMessages.t("extensionDisplayHelp")}
+              ${displayOverride === undefined ? null : sessiondMessages.rich("envOverride", { variable: displayOverride, code: codeTag })}
+            </small>
+            ${settingControls(config, "/extensionDisplay", busy, this.onReset)}
+          </div>
           <section class="ui-settings-detail-section" aria-labelledby="restart-summary-heading" aria-describedby="restart-summary-help">
             <div class="ui-settings-heading">
               <h3 id="restart-summary-heading">${sessiondMessages.t("restartHeading")}</h3>
@@ -123,6 +138,7 @@ export class SettingsSessiondPanel extends LitElement {
               <div><dt>${sessiondMessages.t("subsessionsSummary")}</dt><dd>${effectiveSubsessions ? sessiondMessages.t("enabled") : html`<span class="muted">${sessiondMessages.t("disabled")}</span>`}</dd></div>
               <div><dt>${sessiondMessages.t("sessionMessagesSummary")}</dt><dd>${effectiveSessionMessages ? sessiondMessages.t("enabled") : html`<span class="muted">${sessiondMessages.t("disabled")}</span>`}</dd></div>
               <div><dt>${sessiondMessages.t("askUserSummary")}</dt><dd>${effectiveAskUser ? sessiondMessages.t("enabled") : html`<span class="muted">${sessiondMessages.t("disabled")}</span>`}</dd></div>
+              <div><dt>${sessiondMessages.t("extensionDisplaySummary")}</dt><dd>${extensionDisplay ? sessiondMessages.t("enabled") : html`<span class="muted">${sessiondMessages.t("disabled")}</span>`}</dd></div>
             </dl>
           </section>
           ${this.restartAction}
