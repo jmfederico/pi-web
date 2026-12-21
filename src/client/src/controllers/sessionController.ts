@@ -233,6 +233,7 @@ export class SessionController {
     else if (event.type === "activity.update") this.queueActivityUpdate(event.activity);
     else if (event.type === "session.created") this.applyCreatedSession(event.session);
     else if (event.type === "session.name") this.applySessionName(event.sessionId, event.name);
+    else if (event.type === "session.metadata") this.applySessionMetadata(event.sessionId, event.metadata);
     else if (event.type === "models.changed") this.onModelScopeChanged?.(event.revision);
     else if (event.type === "session.startup") this.queueStartupProgress(event);
   }
@@ -2362,6 +2363,17 @@ export class SessionController {
       sessions: this.getState().sessions.map(rename),
       selectedSession: selectedSession === undefined ? undefined : rename(selectedSession),
     });
+  }
+
+  private applySessionMetadata(sessionId: string, metadata: NonNullable<SessionInfo["metadata"]>): void {
+    const { sessions, selectedSession } = this.getState();
+    const update = (session: SessionInfo): SessionInfo => session.id === sessionId ? { ...session, metadata } : session;
+    const suppressed = this.suppressedCreatedSessions.get(sessionId);
+    if (suppressed?.machineId === selectedMachineId(this.getState())) {
+      this.suppressedCreatedSessions.set(sessionId, { ...suppressed, session: update(suppressed.session) });
+    }
+    if (selectedSession?.id !== sessionId && !sessions.some((session) => session.id === sessionId)) return;
+    this.setState({ sessions: sessions.map(update), selectedSession: selectedSession === undefined ? undefined : update(selectedSession) });
   }
 
   private applyEvent(event: SessionUiEvent) {

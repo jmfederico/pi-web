@@ -14,6 +14,7 @@ import {
   nativeServiceEnvironment,
   parseVersionOptions,
   regularFileExists,
+  runCli,
   runReadinessCliCommand,
   serviceBackendForPlatform,
   sessionDaemonRestartPlan,
@@ -74,6 +75,67 @@ describe("version arguments", () => {
 
   it.each([["--unknown"], ["--check", "extra"], ["--check", "--check"]])("rejects invalid arguments %j", (...args) => {
     expect(() => parseVersionOptions(args)).toThrow("Usage: pi-web version [--check]");
+  });
+});
+
+describe("CLI dispatch", () => {
+  function fakeCli() {
+    const help = vi.fn();
+    const action = vi.fn<(...args: unknown[]) => Promise<void>>().mockResolvedValue(undefined);
+    const actions = {
+      help,
+      install: action,
+      uninstall: action,
+      update: action,
+      readiness: action,
+      serviceAction: action,
+      logs: action,
+      plugins: action,
+      workspaces: action,
+      packageVersion: action,
+    };
+    return { help, action, run: (argv: readonly string[]) => runCli(argv, actions) };
+  }
+
+  it.each([
+    ["restart", "--help"],
+    ["stop", "-h"],
+    ["install", "--help"],
+    ["version", "-h"],
+  ])("shows usage for %s %s without running the action", async (command, flag) => {
+    const { run, help, action } = fakeCli();
+    await run([command, flag]);
+    expect(help).toHaveBeenCalledOnce();
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { argv: ["restart", "--dry-run"], error: 'Unexpected argument for pi-web restart: "--dry-run"' },
+    { argv: ["start", "now"], error: 'Unexpected argument for pi-web start: "now"' },
+    { argv: ["uninstall", "--help", "extra"], error: 'Unexpected argument for pi-web uninstall: "extra"' },
+    { argv: ["logs", "--follow"], error: 'Unexpected argument for pi-web logs: "--follow"' },
+    { argv: ["install", "--config", "--help"], error: "--config requires a value" },
+    { argv: ["install", "--host", "--dev"], error: "--host requires a value" },
+    { argv: ["install", "--port"], error: "--port requires a value" },
+    { argv: ["install", "--config="], error: "--config requires a value" },
+  ])("rejects $argv before running the action", async ({ argv, error }) => {
+    const { run, help, action } = fakeCli();
+    await expect(run(argv)).rejects.toThrow(error);
+    expect(help).not.toHaveBeenCalled();
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it("dispatches a bare restart", async () => {
+    const { run, help, action } = fakeCli();
+    await run(["restart"]);
+    expect(action).toHaveBeenCalledExactlyOnceWith("restart", {});
+    expect(help).not.toHaveBeenCalled();
+  });
+
+  it("passes valid install arguments including both value forms", async () => {
+    const { run, action } = fakeCli();
+    await run(["install", "--user-systemd", "--dev", "--host", "0.0.0.0", "--port=8505", "--config=--help"]);
+    expect(action).toHaveBeenCalledExactlyOnceWith({ host: "0.0.0.0", port: "8505", mode: "dev", config: "--help" });
   });
 });
 

@@ -37,12 +37,16 @@ export function createExtensionSessionDispatch(cwd: string, deps: DispatchDepend
 
 function parseInvocation(value: unknown, cwd: string, ctx: ExtensionContext): SpawnSessionInvocation {
   if (!isRecord(value)) throw new Error("Session dispatch input must be an object");
-  const allowed = new Set(["prompt", "cwd", "name", "metadata", "model", "thinkingLevel"]);
+  const allowed = new Set(["prompt", "cwd", "name", "metadata", "model", "thinkingLevel", "awaitCommand"]);
   for (const key of Reflect.ownKeys(value)) {
     if (typeof key !== "string" || !allowed.has(key)) throw new Error(`Unsupported session dispatch field: ${String(key)}`);
   }
   const prompt = requiredString(value["prompt"], "prompt", 64 * 1024);
   if (Buffer.byteLength(prompt, "utf8") > 64 * 1024) throw new Error("Session dispatch prompt exceeds 65536 UTF-8 bytes");
+  const awaitCommand = value["awaitCommand"];
+  if (awaitCommand !== undefined && (awaitCommand !== true || !parseInitialExtensionCommand(prompt))) {
+    throw new Error("Session dispatch awaitCommand requires a registered /command invocation");
+  }
   const targetCwd = optionalString(value["cwd"], "cwd", 4096);
   const name = value["name"] === undefined ? undefined : requireInitialSessionName(value["name"]);
   const modelSpec = optionalString(value["model"], "model", 512);
@@ -56,6 +60,7 @@ function parseInvocation(value: unknown, cwd: string, ctx: ExtensionContext): Sp
     spawningCwd: cwd,
     spawningSessionId: ctx.sessionManager.getSessionId(),
     prompt,
+    ...(awaitCommand === undefined ? {} : { awaitCommand }),
     cwd: targetCwd,
     ...(name === undefined ? {} : { name }),
     ...(metadata === undefined ? {} : { metadata }),
@@ -63,6 +68,11 @@ function parseInvocation(value: unknown, cwd: string, ctx: ExtensionContext): Sp
     ...(modelSpec === undefined ? {} : { modelSpec }),
     ...(thinking === undefined ? {} : { thinkingLevel: thinking }),
   };
+}
+
+export function parseInitialExtensionCommand(text: string): { name: string; args: string } | undefined {
+  const match = /^\/([^\s/]+)(?: ([^\r\n]*))?$/u.exec(text);
+  return match?.[1] === undefined || match[0] !== text ? undefined : { name: match[1], args: match[2] ?? "" };
 }
 
 function requiredString(value: unknown, label: string, maxLength: number): string {

@@ -456,7 +456,7 @@ function foldParsedEntry(entry: Record<string, unknown>, state: SummaryFoldState
     if (childLink !== undefined) (state.childLinks ??= []).push(childLink);
     const parentLink = parsePersistedParentSubsessionLink(entry);
     if (parentLink !== undefined) (state.parentLinks ??= []).push(parentLink);
-    const metadata = sessionUiMetadataFromEntry(entry);
+    const metadata = sessionUiMetadataFromEntry(entry, state.metadata);
     if (metadata !== undefined) state.metadata = metadata;
   } else if (type === "message" && state.firstMessageText === undefined) {
     state.firstMessageText = firstUserMessageText(entry);

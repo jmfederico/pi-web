@@ -65,7 +65,7 @@ import type { PluginSessionSnapshot } from "../../shared/pluginCatalogTypes.js";
 import type { PiWebHostPiSessionConnection } from "../../server-plugin-api.js";
 import { PiSessionEventConnections } from "./piSessionEventConnections.js";
 import { requireInitialSessionName } from "./sessionNameGenerator.js";
-import { createExtensionSessionDispatch } from "./extensionSessionDispatch.js";
+import { createExtensionSessionDispatch, parseInitialExtensionCommand } from "./extensionSessionDispatch.js";
 import { computeEditPreview, type EditPreviewResult } from "./editPreview.js";
 import { attachmentsToInlineImages, saveAttachmentsToWorkspace } from "./attachmentService.js";
 import { loadEffectiveProjectAttachmentsConfig } from "../workspaces/projectPiWebConfig.js";
@@ -115,7 +115,7 @@ import { ExtensionDialogWaiters, effectiveExtensionDialogTimeoutMs, extensionDia
 import { DEFAULT_EXTENSION_DIALOGS_TIMEOUT_MS } from "../../config.js";
 import { createSpawnSessionToolDefinition, type SpawnSessionInvocation, type SpawnSessionResult } from "./spawnSessionTool.js";
 import type { SessionUiMetadata } from "../../shared/pluginApiTypes.js";
-import { readSessionUiMetadata, requireSessionUiMetadata, SESSION_UI_METADATA_CUSTOM_TYPE } from "./sessionMetadata.js";
+import { createExtensionSessionMetadata, readSessionUiMetadata, requireSessionUiMetadata, SESSION_UI_METADATA_CUSTOM_TYPE, sessionUiMetadataFromEntry } from "./sessionMetadata.js";
 import { createSubsessionToolDefinitions, type SpawnSubsessionInvocation, type SpawnSubsessionResult, type SubsessionCheckResult, type SubsessionJoinResult, type SubsessionReadQuery, type SubsessionReadResult, type SubsessionStatus, type SubsessionSummary, type SubsessionToolDeps } from "./spawnSubsessionTool.js";
 import { buildTranscriptView, type TranscriptView } from "./subsessionTranscript.js";
 import { createSendSessionMessageToolDefinition, type SendSessionMessageInvocation, type SendSessionMessageResult, type SendSessionMessageToolDeps } from "./sendSessionMessageTool.js";
@@ -535,6 +535,8 @@ export interface PiAgentSession {
   pendingMessageCount: number;
   extensionRunner: {
     getRegisteredCommands(): readonly ({ invocationName: string; description?: string; sourceInfo?: { path: string } } & Pick<RegisteredCommand, "getArgumentCompletions">)[];
+    getCommand(name: string): Pick<RegisteredCommand, "handler"> | undefined;
+    createCommandContext(): Parameters<RegisteredCommand["handler"]>[1];
     getMarkdownTransformers(): MarkdownTransformer[];
     getUIContext(): ExtensionUIContext;
     setUIContext(uiContext?: ExtensionUIContext, mode?: "rpc"): void;
@@ -1086,7 +1088,7 @@ function createDefaultRuntimeFactory(
       resourceLoaderOptions: {
         ...resourceLoaderOptions, eventBus,
         extensionFactories: [
-          ...builtinFactories, sessionDispatch, ...(subsessions === undefined ? [] : [createSubsessionCompletionDelivery(subsessions)]),
+          ...builtinFactories, sessionDispatch, createExtensionSessionMetadata, ...(subsessions === undefined ? [] : [createSubsessionCompletionDelivery(subsessions)]),
         ],
       },
       ...(projectTrustRequiring
@@ -1958,7 +1960,15 @@ export class PiSessionService implements SessionRouteService {
       ...(input.thinkingLevel === undefined ? {} : { initialThinkingLevel: input.thinkingLevel }),
     });
     const modelUsed = this.active.get(created.id)?.runtime.session.model;
-    await this.prompt(created, input.prompt);
+    if (input.awaitCommand === true) {
+      try {
+        await this.runDispatchedInitialCommand(created, input.prompt);
+      } catch (error) {
+        throw new Error(`Created session ${created.id} in ${decision.cwd}, but its initial command failed: ${errorMessage(error)}`, { cause: error });
+      }
+    } else {
+      await this.prompt(created, input.prompt);
+    }
     this.logger.info(
       { spawningCwd: input.spawningCwd, sessionId: created.id, cwd: decision.cwd, promptLength: input.prompt.length },
       "spawn_session started a new session",
@@ -1968,6 +1978,26 @@ export class PiSessionService implements SessionRouteService {
       cwd: decision.cwd,
       ...(modelUsed === undefined ? {} : { model: modelSpecOf(modelUsed) }),
     };
+  }
+
+  private async runDispatchedInitialCommand(ref: PiSessionRef, text: string): Promise<void> {
+    await this.assertWritable(ref);
+    const session = await this.getOrOpen(ref);
+    const invocation = parseInitialExtensionCommand(text);
+    if (invocation === undefined) throw new Error("Expected a /command invocation");
+    const command = session.extensionRunner.getCommand(invocation.name);
+    if (command === undefined) throw new Error(`Extension command /${invocation.name} is not registered in the destination session`);
+    if (session.isStreaming || session.isCompacting) throw new Error("Destination session is busy");
+    // Pi's prompt() reports command exceptions as extension events and resolves.
+    // A dispatch receipt must reject on those exceptions, and never fall back to a model prompt.
+    const submission: ExtensionCommandSubmission = { session, active: true };
+    try {
+      await this.runSessionEntryMutation(session, "run the initial extension command", () => this.extensionCommandExecution.run({ submission }, async () => {
+        await command.handler(invocation.args, session.extensionRunner.createCommandContext());
+      }));
+    } finally {
+      submission.active = false;
+    }
   }
 
   /**
@@ -5345,6 +5375,7 @@ export class PiSessionService implements SessionRouteService {
     this.interventionStates.set(session, sessionInterventionRequired(session.sessionManager.getEntries?.() ?? session.sessionManager.getBranch()));
     this.publishedSessionNames.set(session, { sessionId: session.sessionId, name: session.sessionName });
     this.statistics.initialize(session);
+    let publicMetadata = metadataFromActiveSession(session);
     const unsubscribe = session.subscribe((event) => {
       const eventType = getString(event, "type");
       if (eventType === "agent_start" || eventType === "entry_appended" || eventType === "agent_settled") this.idleTracker.observe(session, false);
@@ -5355,6 +5386,13 @@ export class PiSessionService implements SessionRouteService {
         this.restoreSubsessionReceipts(session, false);
       }
       const entry = getProperty(event, "entry");
+      if (eventType === "entry_appended") {
+        const metadata = sessionUiMetadataFromEntry(entry, publicMetadata);
+        if (metadata !== undefined) {
+          publicMetadata = metadata;
+          this.events.publishGlobal({ type: "session.metadata", sessionId: session.sessionId, metadata });
+        }
+      }
       // Regular message_end precedes persistence; boundary drafts instead emit
       // entry_appended. Only message entries contribute to the transcript count.
       const role = getString(message, "role");

@@ -1,0 +1,109 @@
+import { html, render } from "lit";
+import type { WorkspacePanelContextV5 } from "../../src/plugin-api";
+import { WorkspacePanel } from "../../src/client/src/components/WorkspacePanel";
+import { PluginRegistry } from "../../src/client/src/plugins/registry";
+import plugin from "../../pi-packages/relays-beta/browser/pi-web-plugin";
+import "../../pi-web-plugins/themes/assets/classic.css";
+
+const registry = new PluginRegistry();
+const lifetime = new AbortController();
+const activation = plugin.activate({ apiVersion: 5, pluginId: "relays-beta", runtimePluginId: "relays-beta", signal: lifetime.signal, lifetimeSignal: lifetime.signal, html, svg: html });
+activation.start({ signal: lifetime.signal, capabilities: { resolve: (token) => token.parse(registry.markdownRendering) } });
+const [contribution] = activation.contributions.workspacePanels;
+if (!contribution) throw new Error("Missing beta Relay panel");
+
+const panel = new WorkspacePanel();
+panel.style.cssText = "width: min(100%, 400px); height: 65dvh; border: 1px solid var(--pi-border); box-sizing: border-box";
+panel.hideToolTabs = true;
+document.body.style.cssText = "margin: 0; background: var(--pi-bg); color: var(--pi-text)";
+document.body.append(panel);
+const root = ".pi-web/relays";
+const otherRelay = "follow-up-with-an-unusually-long-but-valid-relay-name";
+const documents = new Map([
+  [`${root}/draft/status.md`, "# Draft status\n\nWaiting for approval."],
+  [`${root}/draft/charter.md`, "# Draft charter\n\nFinish the documented work."],
+  [`${root}/${otherRelay}/status.md`, "# Follow-up status\n\nLeg 2."],
+  [`${root}/${otherRelay}/charter.md`, "# Follow-up charter\n\n" + "LongReference".repeat(90)],
+  [`${root}/${otherRelay}/log.md`, "# Follow-up log\n\nFirst checkpoint."],
+  [`${root}/${otherRelay}/notes/checks/summary.txt`, "# Plain text notes"],
+]);
+let empty = false;
+let relayQuery: string | undefined;
+const mainWorkspace = { id: "main", path: "/fixture/main", projectId: "fixture", label: "Main", isMain: true };
+const unused = (): never => { throw new Error("Unused fixture operation"); };
+const context: WorkspacePanelContextV5 = {
+  machine: { id: "local", kind: "local", name: "Local" },
+  workspace: mainWorkspace,
+  catalog: { version: 1, machineId: "local", projects: { list: unused, get: unused },
+    workspaces: { list: unused, get: unused }, sessions: { list: unused, get: unused } },
+  files: {
+    listFiles(path) {
+      if (empty) return Promise.reject(new Error("Path does not exist"));
+      if (path === root) return Promise.resolve({ path, scannedAt: "", truncated: false, entries: [
+        { name: "draft", path: `${root}/draft`, type: "directory", modifiedAt: "2026-01-01T00:00:00Z" },
+        { name: otherRelay, path: `${root}/${otherRelay}`, type: "directory", modifiedAt: "2026-02-01T00:00:00Z" },
+        { name: "linked", path: `${root}/linked`, type: "symlink" },
+      ] });
+      const entries = new Map<string, "directory" | "file">();
+      for (const file of documents.keys()) {
+        if (!file.startsWith(`${path}/`)) continue;
+        const [name, rest] = file.slice(path.length + 1).split("/");
+        if (name !== undefined) entries.set(name, rest === undefined ? "file" : "directory");
+      }
+      return Promise.resolve({ path, scannedAt: "", truncated: false, entries: [...entries].map(([name, type]) => ({ name, path: `${path}/${name}`, type })) });
+    },
+    readFile(path) {
+      const content = documents.get(path);
+      if (empty || content === undefined) return Promise.reject(new Error("Path does not exist"));
+      return Promise.resolve({ path, content, encoding: "utf8", size: content.length, modifiedAt: "", truncated: false, binary: false });
+    },
+    writeFile: unused, deleteFile: unused, moveFile: unused,
+  },
+  host: { requestRender: () => { panel.requestUpdate(); } },
+  navigate(destination) {
+    if (destination.view !== "workspace" || destination.tool !== id || destination.workspaceId !== mainWorkspace.id) {
+      return Promise.reject(new Error("Unexpected Relay navigation destination"));
+    }
+    const value = destination.query?.["relay"];
+    if (typeof value !== "string") return Promise.reject(new Error("Missing Relay navigation target"));
+    relayQuery = value;
+    showWorkspace();
+    return Promise.resolve();
+  },
+  prompt: { insertText: unused, getText: unused, getSelection: unused },
+  terminal: { open: unused, runCommand: unused },
+};
+const id = "relays-beta:workspace.relays";
+const showWorkspace = (): void => {
+  const workspace = empty ? { ...mainWorkspace, id: "empty", path: "/fixture/empty", label: "Empty" } : mainWorkspace;
+  panel.workspace = { ...workspace, effectiveConfig: {} };
+  panel.panels = [{ id, title: contribution.title, render: () => contribution.render({ ...context, workspace,
+    navigation: { version: 1, contributionId: id, query: relayQuery === undefined || empty ? {} : { relay: relayQuery },
+      set(key, value) {
+        if (key !== "relay" || typeof value !== "string") throw new Error("Unexpected Relay selection");
+        relayQuery = value;
+        showWorkspace();
+      } },
+  }) }];
+  panel.tool = id;
+};
+const switchWorkspace = document.createElement("button");
+switchWorkspace.textContent = "Switch workspace";
+switchWorkspace.onclick = () => { empty = !empty; showWorkspace(); };
+const updateStatus = document.createElement("button");
+updateStatus.textContent = "Save status externally";
+updateStatus.onclick = () => {
+  documents.set(`${root}/${otherRelay}/status.md`, "# Follow-up complete\n\nThe work was verified.");
+  void contribution.onInvalidate?.(context, { reason: "agent-activity", resources: ["workspace.files"] });
+};
+const sessionRows = document.createElement("div");
+const [sessionLabel] = activation.contributions.sessionLabels;
+if (sessionLabel === undefined) throw new Error("Missing Relay session label");
+const linkedSession = { id: "linked-session", cwd: mainWorkspace.path, name: "Renamed conversation", pending: false, archived: false,
+  metadata: { "@jmfederico/pi-relays-beta": { version: 1, sessionId: "linked-session", name: "draft" } } };
+const unrelatedSession = { ...linkedSession, id: "separate-session", name: "Relay draft", metadata: {} };
+render(html`${[linkedSession, unrelatedSession].map((session) => html`<div>${session.name}
+  ${sessionLabel.items({ ...context, session }).map((item) => item.render())}</div>`)}`, sessionRows);
+document.body.prepend(switchWorkspace, updateStatus, sessionRows);
+showWorkspace();
+window.addEventListener("pagehide", () => { lifetime.abort(); void registry.dispose(); }, { once: true });

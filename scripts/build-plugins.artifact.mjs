@@ -9,6 +9,8 @@ import { Window } from "happy-dom";
 import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PiWebPluginCatalog, PI_WEB_PLUGIN_ARTIFACT_MAX_BYTES, PI_WEB_PLUGIN_ARTIFACT_MAX_ENTRIES } from "../src/server/piWebPluginCatalog.js";
+import { PiWebPluginService } from "../src/server/piWebPluginService.js";
+import { createWorkspaceProviderRuntimeSnapshot } from "../src/server/workspaces/workspaceCatalog.js";
 import { PluginRegistry } from "../src/client/src/plugins/registry.js";
 import { FileIconService, fileIconsCapabilityToken } from "../src/client/src/fileIconService.js";
 import { LocalizationService } from "../src/client/src/localization/service.js";
@@ -344,6 +346,36 @@ describe("plugin delivery artifacts", () => {
     await expect(execUtf8(process.execPath, [helper, JSON.stringify(failingCommand), ...checkoutArgs], tempDir, 5_000)).resolves.toBe("");
     expect(await readFile(marker, "utf8")).toBe("attempted");
     await expect(execUtf8(process.execPath, [helper, JSON.stringify([join(tempDir, "missing-notification-command")]), ...checkoutArgs], tempDir, 5_000)).resolves.toBe("");
+  });
+
+  it("serves the entire Relay beta browser module graph from its declared browser root", async () => {
+    const source = join(repoRoot, "dist", "pi-packages", "relays-beta");
+    const service = new PiWebPluginService({
+      roots: [],
+      packageProvider: {
+        listPackages: () => [{ source, installedPath: source, scope: "user" }],
+        getInstalledPath: () => source,
+      },
+      runtimeProvider: { providerRuntime: async () => createWorkspaceProviderRuntimeSnapshot([], [], "none") },
+    });
+    const plugin = (await service.manifest()).plugins.find(({ id }) => id === "relays-beta");
+    expect(plugin).toBeDefined();
+    const entry = new URL(plugin.module, "http://localhost");
+    const [, revision, entryPath] = /\/revisions\/([^/]+)\/(.+)$/u.exec(entry.pathname);
+    const prefix = entry.pathname.slice(0, -entryPath.length);
+    const visited = new Set();
+    const pending = [entry];
+    for (const url of pending) {
+      if (visited.has(url.pathname)) continue;
+      visited.add(url.pathname);
+      expect(url.pathname.startsWith(prefix), url.href).toBe(true);
+      const asset = await service.readAsset(plugin.id, decodeURIComponent(url.pathname.slice(prefix.length)), decodeURIComponent(revision));
+      expect(asset?.contentType, url.href).toContain("application/javascript");
+      for (const specifier of moduleSpecifiers(asset.content.toString("utf8"))) {
+        expect(specifier.startsWith("."), url.href).toBe(true);
+        pending.push(new URL(specifier, url));
+      }
+    }
   });
 
   it("ships default-enabled Workflows web integration and loadable prompt resources", async () => {
