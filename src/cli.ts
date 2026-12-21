@@ -1416,9 +1416,19 @@ Development service install from a checkout:
 `);
 }
 
+const NO_ARGUMENT_COMMANDS = new Set(["uninstall", "start", "stop", "restart", "status", "logs", "doctor"]);
+
+export function noArgumentCommandRequest(command: string, args: readonly string[]): "run" | "help" {
+  if (!NO_ARGUMENT_COMMANDS.has(command) || args.length === 0) return "run";
+  if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) return "help";
+  const [unexpected = ""] = args;
+  throw new Error(`Unexpected argument for pi-web ${command}: ${unexpected}. Run pi-web --help for usage.`);
+}
+
 async function main(): Promise<void> {
   const [command = "help", ...args] = process.argv.slice(2);
-  if (command === "install") await install(args);
+  if (noArgumentCommandRequest(command, args) === "help") help();
+  else if (command === "install") await install(args);
   else if (command === "uninstall") await uninstall();
   else if (command === "update") await runPiWebUpdate(args);
   else if (command === "start" || command === "restart" || command === "doctor" || command === "version") {

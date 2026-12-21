@@ -12,6 +12,7 @@ import {
   managedServiceProbeEnvironment,
   nodeVersionCheck,
   nativeServiceEnvironment,
+  noArgumentCommandRequest,
   parseVersionOptions,
   regularFileExists,
   runReadinessCliCommand,
@@ -74,6 +75,24 @@ describe("version arguments", () => {
 
   it.each([["--unknown"], ["--check", "extra"], ["--check", "--check"]])("rejects invalid arguments %j", (...args) => {
     expect(() => parseVersionOptions(args)).toThrow("Usage: pi-web version [--check]");
+  });
+});
+
+describe("arguments of commands without options", () => {
+  it("runs the command without arguments and shows help for --help or -h", () => {
+    expect(noArgumentCommandRequest("restart", [])).toBe("run");
+    expect(noArgumentCommandRequest("restart", ["--help"])).toBe("help");
+    expect(noArgumentCommandRequest("stop", ["-h"])).toBe("help");
+    expect(noArgumentCommandRequest("install", ["--dev"])).toBe("run");
+  });
+
+  it.each([
+    ["restart", ["--dry-run"]],
+    ["start", ["now"]],
+    ["uninstall", ["--help", "extra"]],
+    ["logs", ["--follow"]],
+  ] as const)("rejects %s with arguments %j", (command, args) => {
+    expect(() => noArgumentCommandRequest(command, args)).toThrow(`Unexpected argument for pi-web ${command}: ${args[0]}`);
   });
 });
 
