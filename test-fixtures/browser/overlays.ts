@@ -175,19 +175,11 @@ function fixtureNotification(index: number): NotificationItem {
 
 declare global {
   interface Window {
-    overlayFixture: { showDisplay: (entries: NonNullable<SessionStatus["extensionDisplay"]>) => void; complete: () => Promise<void>; openModal: () => void; openPluginModal: () => void; hideConversation: () => void; mountRenderer: () => Promise<void>; applyTheme: (id: string) => Promise<void>; mountStatistics: (safeArea: number) => Promise<void>; mountNotices: () => Promise<void>; mountNotifications: (pseudo?: boolean, withSession?: boolean, shortCount?: 1 | 9) => Promise<void>; addNotificationError: () => Promise<void>; notificationActions: string[]; prepareNotificationRetry: (outcome: NotificationRetryOutcome) => Promise<void>; finishNotificationRetry: () => void };
+    overlayFixture: { complete: () => Promise<void>; openModal: () => void; openPluginModal: () => void; hideConversation: () => void; mountRenderer: () => Promise<void>; applyTheme: (id: string) => Promise<void>; mountStatistics: (safeArea: number) => Promise<void>; mountNotices: () => Promise<void>; mountNotifications: (pseudo?: boolean, withSession?: boolean, shortCount?: 1 | 9) => Promise<void>; addNotificationError: () => Promise<void>; notificationActions: string[]; prepareNotificationRetry: (outcome: NotificationRetryOutcome) => Promise<void>; finishNotificationRetry: () => void };
   }
 }
 window.overlayFixture = {
   notificationActions,
-  showDisplay: (entries) => {
-    layout.status = {
-      sessionId: "extension-fixture", isStreaming: false, isCompacting: false, isBashRunning: false,
-      pendingMessageCount: 0, queuedMessages: [], cost: 0,
-      tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-      ...(entries.length ? { extensionDisplay: entries } : {}),
-    };
-  },
   complete: async () => {
     const view = editor.view;
     if (view === undefined) throw new Error("Editor is not mounted");

@@ -111,7 +111,7 @@ import { createArchiveSelfToolDefinition, type CheckSelfArchive } from "./archiv
 import { continuesConversation, requestsHumanIntervention, SESSION_INTERVENTION_CUSTOM_TYPE, sessionInterventionRequired } from "./sessionIntervention.js";
 import { createAskUserOutcome, renderAskUserAnswersText, resolveAskUserRequest } from "./askUserDomain.js";
 import { PendingExtensionDialogStore, type ExtensionDialogCancelReason } from "./pendingExtensionDialogStore.js";
-import { ExtensionDisplay } from "./extensionDisplay.js";
+import { createExtensionDisplay } from "./extensionDisplay.js";
 import { ExtensionDialogWaiters, effectiveExtensionDialogTimeoutMs, extensionDialogCancelValue } from "./extensionDialogWaiters.js";
 import { DEFAULT_EXTENSION_DIALOGS_TIMEOUT_MS } from "../../config.js";
 import { createSpawnSessionToolDefinition, type SpawnSessionInvocation, type SpawnSessionResult } from "./spawnSessionTool.js";
@@ -1356,7 +1356,7 @@ export class PiSessionService implements SessionRouteService {
   private readonly activityMarker: SessionActivityMarker;
   private readonly now: () => Date;
   private readonly notificationStore: SessionNotificationStore;
-  private readonly extensionDisplays = new WeakMap<PiAgentSession, ExtensionDisplay>();
+  private readonly extensionDisplays = new WeakMap<PiAgentSession, ReturnType<typeof createExtensionDisplay>>();
   private readonly notificationGenerationBySession = new WeakMap<PiAgentSession, SessionNotificationGeneration>();
   /** Last idle-poll transcript file resolution per runtime, throttled; entries die with their runtime. */
   private readonly idleSessionFileResolutions = new WeakMap<PiAgentSession, { at: number; path: string | undefined }>();
@@ -5154,12 +5154,9 @@ export class PiSessionService implements SessionRouteService {
       const added = this.notificationStore.addNotification(generation, message, type);
       this.publishNotificationMutations(added.mutations);
     };
-    // A replacement binding starts empty. Late callbacks from a retired
-    // runner cannot publish into a reloaded or reopened conversation.
-    const display = new ExtensionDisplay(() => {
-      if (this.extensionDisplays.get(session) === display && this.isCurrentActiveSession(session)) {
-        this.publishStatus(session);
-      }
+    // Ignore updates from retired bindings after reload or runtime replacement.
+    const display = createExtensionDisplay(() => {
+      if (this.extensionDisplays.get(session) === display && this.isCurrentActiveSession(session)) this.publishStatus(session);
     });
     this.extensionDisplays.set(session, display);
     return new Proxy(baseUiContext, {

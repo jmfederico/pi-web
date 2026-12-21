@@ -4,43 +4,35 @@ import type { SessionStatus } from "../../shared/apiTypes.js";
 
 type Entry = NonNullable<SessionStatus["extensionDisplay"]>[number];
 
-/** One UI binding. Bound the snapshot because it travels with every status update. */
-export class ExtensionDisplay {
-  private readonly entries = new Map<string, Entry>();
-  private scheduled = false;
+/** Bound the live display because it travels with every session status. */
+export function createExtensionDisplay(changed: () => void) {
+  const entries = new Map<string, Entry>();
+  let scheduled = false;
 
-  constructor(private readonly changed: () => void) {}
-
-  snapshot(): Pick<SessionStatus, "extensionDisplay"> {
-    return this.entries.size === 0 ? {} : { extensionDisplay: [...this.entries.values()] };
-  }
-
-  readonly setStatus: ExtensionUIContext["setStatus"] = (key, text) => {
-    this.update(key, "status", text);
-  };
-
-  readonly setWidget: ExtensionUIContext["setWidget"] = (key, content, options) => {
-    // Component factories require a TUI. Never invoke them in the daemon.
-    this.update(key, options?.placement ?? "aboveEditor", Array.isArray(content) ? content.join("\n") : undefined);
-  };
-
-  private update(key: string, placement: Entry["placement"], value: string | undefined): void {
+  function update(key: string, placement: Entry["placement"], value = ""): void {
     if (key.length > 256) return;
     const id = `${placement === "status" ? "status" : "widget"}:${key}`;
-    const text = value === undefined ? "" : stripVTControlCharacters(value).slice(0, 2048);
+    const text = stripVTControlCharacters(value).slice(0, 2048);
+    const previous = entries.get(id);
     if (!text.trim()) {
-      if (!this.entries.delete(id)) return;
+      if (!entries.delete(id)) return;
     } else {
-      const previous = this.entries.get(id);
       if (previous?.placement === placement && previous.text === text) return;
-      if (previous === undefined && this.entries.size >= 16) return;
-      this.entries.set(id, { key, placement, text });
+      if (previous === undefined && entries.size >= 16) return;
+      entries.set(id, { key, placement, text });
     }
-    if (this.scheduled) return;
-    this.scheduled = true;
+    if (scheduled) return;
+    scheduled = true;
     queueMicrotask(() => {
-      this.scheduled = false;
-      this.changed();
+      scheduled = false;
+      changed();
     });
   }
+
+  const setStatus: ExtensionUIContext["setStatus"] = (key, text) => { update(key, "status", text); };
+  const setWidget: ExtensionUIContext["setWidget"] = (key, content, options) => {
+    // Component factories require a TUI. Never invoke them in the daemon.
+    update(key, options?.placement ?? "aboveEditor", Array.isArray(content) ? content.join("\n") : undefined);
+  };
+  return { setStatus, setWidget, snapshot: () => entries.size > 0 ? { extensionDisplay: [...entries.values()] } : {} };
 }

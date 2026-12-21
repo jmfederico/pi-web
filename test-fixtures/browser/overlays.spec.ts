@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
+import type { SessionStatus } from "../../src/shared/apiTypes";
 
 async function typeComposerText(input: Locator, text: string): Promise<void> {
   // Exercise CodeMirror through keyboard input, not contenteditable DOM filling.
@@ -41,12 +42,19 @@ test("completions escape layout clipping, preserve editor focus, and disappear o
 test("extension text brackets the composer without replacing the draft", async ({ page }) => {
   const input = page.locator("prompt-editor .cm-content");
   await typeComposerText(input, "draft");
-  await page.evaluate(() => {
-    window.overlayFixture.showDisplay([
-      { key: "task", placement: "status", text: "Checking" },
-      { key: "checks", placement: "aboveEditor", text: "Checks\n<one>" },
-      { key: "queue", placement: "belowEditor", text: "Queued" },
-    ]);
+  const layout = page.locator("conversation-layout");
+  await layout.evaluate((element) => {
+    const status: SessionStatus = {
+      sessionId: "browser-fixture", isStreaming: false, isCompacting: false, isBashRunning: false,
+      pendingMessageCount: 0, queuedMessages: [], cost: 0,
+      tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+      extensionDisplay: [
+        { key: "task", placement: "status", text: "Checking" },
+        { key: "checks", placement: "aboveEditor", text: "Checks\n<one>" },
+        { key: "queue", placement: "belowEditor", text: "Queued" },
+      ],
+    };
+    Object.assign(element, { status });
   });
   await expect(input).toBeFocused();
   await page.getByText("Checks", { exact: true }).click();
@@ -56,7 +64,7 @@ test("extension text brackets the composer without replacing the draft", async (
   if (!bounds) throw new Error("Missing editor");
   expect((await item.boundingBox())?.y).toBeLessThan(bounds.y);
   expect((await page.getByText("Queued", { exact: true }).boundingBox())?.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
-  await page.evaluate(() => { window.overlayFixture.showDisplay([]); });
+  await layout.evaluate((element) => { Object.assign(element, { status: undefined }); });
   await expect(page.getByText("Checking", { exact: true })).toHaveCount(0);
   await expect(input).toHaveText("draft");
 });
