@@ -226,8 +226,14 @@ export class SessionController {
   }
 
   applyGlobalEvent(event: GlobalSessionEvent): void {
-    if (event.type === "status.update") this.queueStatusUpdate(event.status);
-    else if (event.type === "activity.update") this.queueActivityUpdate(event.activity);
+    if (event.type === "status.update") {
+      // Only conversation updates can set or clear extension text. A global
+      // update may arrive in the same frame, even after a pending clear.
+      const { status } = event;
+      const previous = this.pendingStatusBySession.get(status.sessionId) ?? this.getState().sessionStatuses[status.sessionId];
+      const display = previous?.extensionDisplay;
+      this.queueStatusUpdate(display === undefined ? status : { ...status, extensionDisplay: display });
+    } else if (event.type === "activity.update") this.queueActivityUpdate(event.activity);
     else if (event.type === "session.created") this.applyCreatedSession(event.session);
     else if (event.type === "session.name") this.applySessionName(event.sessionId, event.name);
     else if (event.type === "models.changed") this.onModelScopeChanged?.(event.revision);

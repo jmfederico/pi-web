@@ -3882,7 +3882,10 @@ export class PiSessionService implements SessionRouteService {
         } catch (error: unknown) {
           // Settings/resource loading can fail after SDK invalidation but
           // before the hook. Never sweep replacement session_start dialogs.
-          if (!reloadBoundary.beforeSessionStart) this.endSessionExtensionDialogs(session.sessionId);
+          if (!reloadBoundary.beforeSessionStart) {
+            this.endSessionExtensionDialogs(session.sessionId);
+            this.extensionDisplays?.delete(session);
+          }
           if (candidateGeneration !== undefined) {
             this.publishNotificationMutations(this.notificationStore.abortReplacement(candidateGeneration, "candidate"));
             this.notificationGenerationBySession.set(session, candidateGeneration);
@@ -5158,7 +5161,8 @@ export class PiSessionService implements SessionRouteService {
     };
     const displays = this.extensionDisplays;
     const display = displays === undefined ? undefined : createExtensionDisplay(() => {
-      if (displays.get(session) === display && this.isCurrentActiveSession(session)) this.publishStatus(session);
+      if (displays.get(session) !== display || !this.isCurrentActiveSession(session)) return;
+      this.events.publish(session.sessionId, { type: "status.update", status: this.statusFromSession(session) });
     });
     if (display !== undefined) displays?.set(session, display);
     // PI WEB owns the browser-facing dialog, notification, and text-formatting
@@ -6040,7 +6044,9 @@ export class PiSessionService implements SessionRouteService {
     this.clearStaleActiveActivity(session);
     this.workspaceActivity?.applySessionStatus(session.sessionManager.getCwd(), status);
     this.events.publish(session.sessionId, { type: "status.update", status });
-    this.events.publishGlobal({ type: "status.update", status });
+    // The machine feed drives navigation, not the conversation's extension UI.
+    const { extensionDisplay: _display, ...globalStatus } = status;
+    this.events.publishGlobal({ type: "status.update", status: globalStatus });
     this.observeUnreadActivityState(session);
   }
 

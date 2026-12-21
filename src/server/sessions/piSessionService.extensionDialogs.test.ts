@@ -82,6 +82,7 @@ it("publishes keyed extension text and restores the same display on reconnect", 
   const { service, events, fake } = dialogService({ extensionDisplayEnabled: true });
   try {
     const ui = await boundUiContext(service, fake);
+    const globalCount = events.globalEvents.length;
     ui.setStatus("task", "planning");
     ui.setWidget("task", ["old"]);
     ui.setStatus("task", "\u001b[32mchecking\u001b[0m");
@@ -91,6 +92,11 @@ it("publishes keyed extension text and restores the same display on reconnect", 
       { key: "task", placement: "belowEditor", text: "Checks\none" },
     ];
     expect(events.sessionEvents.at(-1)?.event).toMatchObject({ type: "status.update", status: { extensionDisplay: display } });
+    expect(events.globalEvents).toHaveLength(globalCount);
+    await service.clearQueue(sessionRef(ACTIVE_SESSION_ID));
+    const global = events.globalEvents.at(-1);
+    expect(global?.type).toBe("status.update");
+    if (global?.type === "status.update") expect(global.status).not.toHaveProperty("extensionDisplay");
     const before = events.sessionEvents.length;
     ui.setStatus("task", "checking");
     ui.setStatus("x".repeat(257), "too long");
@@ -105,6 +111,40 @@ it("publishes keyed extension text and restores the same display on reconnect", 
     await service.runCommand(sessionRef(ACTIVE_SESSION_ID), "/reload");
     ui.setStatus("task", "late update");
     expect((await service.status(sessionRef(ACTIVE_SESSION_ID))).extensionDisplay).toBeUndefined();
+  } finally {
+    await service.dispose();
+  }
+});
+
+it("drops the old display and ignores captured callbacks when reload fails before session start", async () => {
+  const { service, events, fake } = dialogService({ extensionDisplayEnabled: true });
+  try {
+    const ui = await boundUiContext(service, fake);
+    ui.setStatus("task", "running");
+    fake.session.reload = () => Promise.reject(new Error("resource reload failed"));
+    await service.runCommand(sessionRef(ACTIVE_SESSION_ID), "/reload");
+    const before = events.sessionEvents.length;
+    ui.setWidget("checks", ["late"]);
+    ui.setStatus("task", "late");
+    expect(events.sessionEvents).toHaveLength(before);
+    expect((await service.status(sessionRef(ACTIVE_SESSION_ID))).extensionDisplay).toBeUndefined();
+  } finally {
+    await service.dispose();
+  }
+});
+
+it("keeps text from the replacement runner when a later reload step fails", async () => {
+  const { service, fake } = dialogService({ extensionDisplayEnabled: true });
+  try {
+    const ui = await boundUiContext(service, fake);
+    fake.session.reload = async (options) => {
+      await options?.beforeSessionStart?.();
+      fake.session.extensionRunner.getUIContext().setStatus("task", "replacement");
+      throw new Error("resource extension failed");
+    };
+    await service.runCommand(sessionRef(ACTIVE_SESSION_ID), "/reload");
+    ui.setStatus("task", "late");
+    expect((await service.status(sessionRef(ACTIVE_SESSION_ID))).extensionDisplay?.[0]?.text).toBe("replacement");
   } finally {
     await service.dispose();
   }

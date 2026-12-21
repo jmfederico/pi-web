@@ -95,6 +95,27 @@ describe("SessionController live events", () => {
     expect(state.status?.messageCount).toBe(8);
   });
 
+  it("keeps conversation display updates and clears across interleaved global statuses", async () => {
+    const socket = new EmitSocket();
+    let state: AppState = { ...initialAppState(), selectedWorkspace: workspace, selectedSession: oldSession, sessions: [oldSession] };
+    const current = status(oldSession.id);
+    const controller = new SessionController(() => state, (patch) => { state = { ...state, ...patch }; }, () => undefined,
+      undefined, { socket, api: { ...defaultApi, transcriptSnapshot: () => Promise.resolve({ page: emptyPage, status: current, seq: 0, partial: null }) } });
+    await controller.selectSession(oldSession, { updateUrl: false });
+    const global = { type: "status.update", status: current } as const;
+    socket.emit({ type: "status.update", status: { ...current, extensionDisplay: [{ placement: "status", key: "task", text: "running" }] } });
+    controller.applyGlobalEvent(global);
+    controller.flushPendingUpdates();
+    expect(state.status?.extensionDisplay?.[0]?.text).toBe("running");
+    controller.applyGlobalEvent(global);
+    controller.flushPendingUpdates();
+    expect(state.status?.extensionDisplay?.[0]?.text).toBe("running");
+    socket.emit(global);
+    controller.applyGlobalEvent(global);
+    controller.flushPendingUpdates();
+    expect(state.status?.extensionDisplay).toBeUndefined();
+  });
+
   it("clears stale active activity when an idle status arrives", () => {
     const activeActivity: SessionActivity = { sessionId: oldSession.id, phase: "active", label: "running tool", at: "2026-05-15T00:00:00.000Z" };
     let state: AppState = {
