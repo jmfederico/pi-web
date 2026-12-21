@@ -1,0 +1,29 @@
+{
+  "name": "@jmfederico/pi-relay-beta",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Goal-led Relays with fresh contexts in a single Pi session.",
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "^1.10.0",
+    "typebox": "^1.3.27"
+  },
+  "piWeb": {
+    "plugins": [{
+      "id": "relays-beta",
+      "module": "browser/pi-web-plugin.js",
+      "browserRoot": "browser",
+      "machineSpecific": true
+    }]
+  },
+  "pi": {
+    "extensions": [
+      "./extensions/index.js"
+    ],
+    "prompts": [
+      "./prompts"
+    ],
+    "skills": [
+      "./skills"
+    ]
+  }
+}
