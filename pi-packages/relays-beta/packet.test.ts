@@ -1,4 +1,4 @@
-import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -19,13 +19,20 @@ it("keeps starts and checkpoints in one session and preserves the accepted baton
   await expect(checkPacket(cwd, "test", "other")).rejects.toThrow("another session");
   await writeFile(join(directory, "status.md"), "Ready for review");
   await appendFile(join(directory, "log.md"), "\nLeg one");
-  await expect(checkPacket(cwd, "test", "other", prior, true)).rejects.toThrow("another session");
-  const saved = await checkPacket(cwd, "test", "owner", prior, true);
+  await expect(checkPacket(cwd, "test", "other", { previous: prior, handoff: true })).rejects.toThrow("another session");
+  const saved = await checkPacket(cwd, "test", "owner", { previous: prior, handoff: true });
   if (saved.handoff === undefined) throw new Error("Missing handoff");
   await writeFile(join(directory, "status.md"), "Later edit");
   const baton = await readFile(join(directory, saved.handoff), "utf8");
   expect(baton).toContain("Ready for review");
   expect(baton).toContain("Original");
+});
+
+it("cleans up an interrupted claim so another session can start", async () => {
+  const before = await readdir(directory);
+  await expect(checkPacket(cwd, "test", "cancelled", { signal: AbortSignal.abort() })).rejects.toThrow();
+  expect(await readdir(directory)).toEqual(before);
+  await checkPacket(cwd, "test", "owner");
 });
 
 it("rejects an oversized log before activation", async () => {

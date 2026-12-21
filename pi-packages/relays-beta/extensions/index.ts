@@ -16,14 +16,18 @@ const State = Type.Object({
 });
 type Relay = Static<typeof State>;
 
-// A handoff stores the next leg on the compaction itself so they cannot diverge.
-function current(ctx: ExtensionContext): Relay | undefined {
-  const branch = ctx.sessionManager.getBranch();
-  for (let i = branch.length - 1; i >= 0; i--) {
-    const entry = branch[i];
-    const data = entry?.type === "custom" && entry.customType === marker ? entry.data
-      : entry?.type === "compaction" ? entry.details : undefined;
-    if (Value.Check(State, data)) return data;
+// The checkout does not rewind with the transcript. Only the branch containing
+// the latest session-wide transition can advance it; commands can still pause it.
+function current(ctx: ExtensionContext, scope: "branch" | "session" = "branch"): Relay | undefined {
+  const entries = ctx.sessionManager.getEntries();
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const entry = entries[i];
+    if (!entry) continue;
+    const data = entry.type === "custom" && entry.customType === marker ? entry.data
+      : entry.type === "compaction" ? entry.details : undefined;
+    if (!Value.Check(State, data)) continue;
+    if (scope === "session" || ctx.sessionManager.getBranch().some((item) => item.id === entry.id)) return data;
+    return undefined;
   }
   return undefined;
 }
@@ -38,9 +42,9 @@ function bootstrap(relay: Relay): string {
 }
 
 async function prepareStart(ctx: ExtensionContext, name: string): Promise<Relay> {
-  const prior = current(ctx);
+  const prior = current(ctx, "session");
   if (running(prior)) throw new Error("A Relay is already active. Use /relay-stop to pause it first.");
-  const snapshot = await checkPacket(ctx.cwd, name, ctx.sessionManager.getSessionId());
+  const snapshot = await checkPacket(ctx.cwd, name, ctx.sessionManager.getSessionId(), { signal: ctx.signal });
   const leg = prior?.name === name ? prior.leg + 1 : 1;
   return { kind: marker, name, leg, phase: "active", ...snapshot };
 }
@@ -52,6 +56,7 @@ function relayMessage(relay: Relay, content = bootstrap(relay)) {
   };
 }
 
+const StartParams = Type.Object({ name: Type.String({ pattern: validName.source, description: "Packet directory name under .pi-web/relays/" }) }, { additionalProperties: false });
 const Params = Type.Object({
   action: Type.Enum(["handoff", "blocked", "complete"]),
   report: Type.Optional(Type.String({ description: "Final report or specific help needed, shown to the human." })),
@@ -69,7 +74,7 @@ export default function relayBeta(pi: ExtensionAPI): void {
   pi.registerCommand("relay-stop", {
     description: "Pause Relay handoffs and return to normal Pi compaction",
     handler(_args, ctx) {
-      const relay = current(ctx);
+      const relay = current(ctx, "session");
       if (!running(relay)) throw new Error("No active Relay in this session.");
       pi.appendEntry(marker, { ...relay, phase: "paused" });
       ctx.ui.notify("Relay paused. Use /relay-start " + relay.name + " to resume.", "info");
@@ -82,11 +87,10 @@ export default function relayBeta(pi: ExtensionAPI): void {
     label: "Start Relay",
     exposure: "model-only",
     description: "Call alone only after the human selects Approve and start in ask_user for this exact Relay charter. A draft or an unanswered question is not approval.",
-    parameters: Type.Object({ name: Type.String({ pattern: validName.source, description: "Packet directory name under .pi-web/relays/" }) }, { additionalProperties: false }),
-    async execute(_id, { name }, signal, _update, ctx) {
-      const relay = await prepareStart(ctx, name);
+    parameters: StartParams,
+    execute(_id, { name }, signal) {
       signal?.throwIfAborted();
-      return { content: [{ type: "text", text: "Relay packet verified." }], details: relay };
+      return Promise.resolve({ content: [{ type: "text" as const, text: "Relay start requested." }], details: { name } });
     },
   }));
 
@@ -100,7 +104,7 @@ export default function relayBeta(pi: ExtensionAPI): void {
       const relay = current(ctx);
       if (!running(relay)) throw new Error("No active Relay. Obtain approval before starting a Relay.");
       try {
-        const snapshot = await checkPacket(ctx.cwd, relay.name, ctx.sessionManager.getSessionId(), relay, args.action === "handoff");
+        const snapshot = await checkPacket(ctx.cwd, relay.name, ctx.sessionManager.getSessionId(), { previous: relay, handoff: args.action === "handoff", signal });
         signal?.throwIfAborted();
         const handoff = args.action === "handoff";
         const report = args.report?.trim() ?? "";
@@ -120,17 +124,23 @@ export default function relayBeta(pi: ExtensionAPI): void {
     return { cancel: true };
   });
 
-  pi.on("turn_end", (event, ctx): TurnEndEventResult | undefined => {
+  pi.on("turn_end", async (event, ctx): Promise<TurnEndEventResult | undefined> => {
     if (event.outcome !== "completed") return;
     const activation = event.toolResults.find((tool) => tool.toolName === start && !tool.isError);
     if (activation) {
-      const data = activation.details;
-      if (event.toolResults.length !== 1 || !Value.Check(State, data) || data.phase !== "active") {
+      const request = activation.details;
+      if (event.toolResults.length !== 1 || !Value.Check(StartParams, request)) {
         return { entries: [...event.entries, { type: "custom_message", customType: marker, display: true,
           content: "Relay did not start. Call relay_start alone for the approved charter." }] };
       }
-      return { entries: [...event.entries, { type: "custom", customType: marker, data },
-        { type: "custom_message", ...relayMessage(data) }] };
+      try {
+        const data = await prepareStart(ctx, request.name);
+        return { entries: [...event.entries, { type: "custom", customType: marker, data },
+          { type: "custom_message", ...relayMessage(data) }] };
+      } catch (error) {
+        return { entries: [...event.entries, { type: "custom_message", customType: marker, display: true,
+          content: "Relay did not start. " + String(error) }] };
+      }
     }
     const relay = current(ctx);
     if (!running(relay)) return;

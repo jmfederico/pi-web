@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { open, realpath, writeFile } from "node:fs/promises";
+import { link, open, realpath, unlink } from "node:fs/promises";
 import { join } from "node:path";
 
 export const validName = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
@@ -40,24 +40,37 @@ async function document(path: string, limit = documentLimit): Promise<string> {
   }
 }
 
-// Exclusive creation makes simultaneous claims safe. Retrying the same save is idempotent.
-async function saveOnce(path: string, content: string, conflict: string): Promise<void> {
+// Publish only complete files. Linking within the packet never replaces an existing claim.
+async function saveOnce(path: string, content: string, conflict: string, signal?: AbortSignal): Promise<void> {
+  const temporary = path + "." + randomUUID() + ".tmp";
+  const file = await open(temporary, "wx", 0o600);
   try {
-    await writeFile(path, content, { flag: "wx", mode: 0o600 });
-  } catch (error) {
-    if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
-    if (await document(path, Buffer.byteLength(content)) !== content) throw new Error(conflict, { cause: error });
+    try {
+      await file.writeFile(content, { signal });
+    } finally {
+      await file.close();
+    }
+    signal?.throwIfAborted();
+    try {
+      await link(temporary, path);
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
+      if (await document(path, Buffer.byteLength(content)) !== content) throw new Error(conflict, { cause: error });
+    }
+  } finally {
+    await unlink(temporary);
   }
 }
 
 /** Keep the packet with its session across pauses, restarts and context replacements. */
-export async function checkPacket(cwd: string, name: string, sessionId: string, previous?: Snapshot, handoff = false): Promise<Snapshot> {
+export async function checkPacket(cwd: string, name: string, sessionId: string, options: { previous?: Snapshot; handoff?: boolean; signal?: AbortSignal | undefined } = {}): Promise<Snapshot> {
+  const { previous, handoff, signal } = options;
   if (!validName.test(name)) throw new Error("Use a short Relay name with letters, digits, underscores or hyphens.");
   const directory = join(await realpath(cwd), ".pi-web", "relays", name);
   const [status, log, charter] = await Promise.all([
     document(join(directory, "status.md")), document(join(directory, "log.md")), document(join(directory, "charter.md")),
   ]);
-  await saveOnce(join(directory, ".session"), digest(sessionId), "This packet belongs to another session. Resume there or choose a new Relay name.");
+  await saveOnce(join(directory, ".session"), digest(sessionId), "This packet belongs to another session. Resume there or choose a new Relay name.", signal);
   const snapshot: Snapshot = { status: digest(status.trim()), logLength: log.length, logHash: digest(log) };
   if (previous) {
     if (previous.status === snapshot.status) throw new Error("Update status.md before ending the leg.");
@@ -65,10 +78,10 @@ export async function checkPacket(cwd: string, name: string, sessionId: string, 
       throw new Error("Preserve log.md and append a new leg entry.");
     }
   }
-  if (handoff) {
+  if (handoff === true) {
     const saved = "# charter.md\n\n" + charter + "\n\n# status.md\n\n" + status;
     snapshot.handoff = ".handoff-" + digest(saved) + ".md";
-    await saveOnce(join(directory, snapshot.handoff), saved, "The saved handoff has changed.");
+    await saveOnce(join(directory, snapshot.handoff), saved, "The saved handoff has changed.", signal);
   }
   return snapshot;
 }

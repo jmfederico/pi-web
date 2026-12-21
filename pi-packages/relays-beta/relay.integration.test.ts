@@ -1,4 +1,4 @@
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
@@ -48,6 +48,7 @@ it.each([
           { value: "start", label: "Approve and start" }, { value: "revise", label: "Revise" }, { value: "cancel", label: "Cancel" },
         ] }] } },
         { name: "relay_start", arguments: { name: "demo" } },
+        { name: "relay_start", arguments: { name: "demo" } },
       ] : [undefined]),
       { name: "work", arguments: {} },
       ...(form ? [{ name: "relay_checkpoint", arguments: { action: "complete", report: "Premature completion" } }] : []),
@@ -63,15 +64,16 @@ it.each([
         await writeFile(join(packet, "status.md"), "Progress " + String(turn));
         await appendFile(join(packet, "log.md"), "\nEntry " + String(turn));
       }
-      const input = turn <= (form ? 2 : 1) ? 10 : Math.floor(testModel().contextWindow * 0.9);
-      const mixed = step?.name === "relay_checkpoint" && "report" in step.arguments && step.arguments.report === "Premature completion";
+      if (form && turn === 3) await expect(readFile(join(packet, ".session"))).rejects.toMatchObject({ code: "ENOENT" });
+      const input = turn <= (form ? 3 : 1) ? 10 : Math.floor(testModel().contextWindow * 0.9);
+      const mixed = (form && turn === 2) || (step?.name === "relay_checkpoint" && "report" in step.arguments && step.arguments.report === "Premature completion");
       const message: AssistantMessage = {
         role: "assistant", api: "anthropic-messages", provider: "anthropic", model: testModel().id,
         content: step ? [{ type: "toolCall", id: "call-" + String(turn), ...step }] : [{ type: "text", text: "Original discussion" }],
         usage: { input, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: input, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
         stopReason: call ? "toolUse" : "stop", timestamp: Date.now(),
       };
-      if (mixed) message.content.push({ type: "toolCall", id: "extra", name: "work", arguments: {} });
+      if (mixed) message.content.push({ type: "toolCall", id: "extra-" + String(turn), name: "work", arguments: {} });
       const stream = createAssistantMessageEventStream();
       stream.push({ type: "done", reason: call ? "toolUse" : "stop", message });
       stream.end(message);
@@ -94,7 +96,7 @@ it.each([
     expect(errors).toEqual([]);
     const reopened = SessionManager.open(manager.getSessionFile() ?? "", cwd);
     const history = reopened.getBranch();
-    expect(history.find((entry) => entry.type === "custom_message")).toMatchObject({
+    expect(history.find((entry) => entry.type === "custom_message" && entry.details !== undefined)).toMatchObject({
       customType: "relay-beta.v1", details: { kind: "relay-beta.v1", name: "demo", phase: "active", leg: 1 },
     });
     expect(history.filter((entry) => entry.type === "compaction")).toHaveLength(saved ? 2 : 0);
@@ -109,7 +111,8 @@ it.each([
     expect(checkpoints.filter(requestsHumanIntervention)).toHaveLength(blocked || !saved ? 1 : 0);
     expect(JSON.stringify(history)).toContain("Original discussion");
     if (form) {
-      requests.shift(); // Approval form
+      expect(requests[2]).toContain("Relay did not start");
+      requests.splice(0, 2); // Approval form and rejected mixed start
       expect(requests[3]).toContain("Relay did not reset");
       requests.splice(3, 1); // Retry after the rejected mixed batch
     }
@@ -121,6 +124,15 @@ it.each([
       expect(requests[3]).not.toContain("Original discussion");
       expect(requests[4]).toContain("Leg 3");
       expect(active).toContain("Verified result");
+      if (form) {
+        const earlier = history.find((entry) => entry.type === "compaction");
+        if (!earlier) throw new Error("Missing earlier leg");
+        manager.branch(earlier.id);
+        steps.push({ name: "relay_checkpoint", arguments: { action: "handoff" } });
+        await session.prompt("Try to advance the earlier leg");
+        const retry = manager.getBranch().reverse().find((entry) => entry.type === "message" && entry.message.role === "toolResult");
+        expect(retry).toMatchObject({ message: { toolName: "relay_checkpoint", isError: true } });
+      }
     } else {
       expect(active).toContain("Original discussion");
       expect(active).toContain("checkpoint failed");
