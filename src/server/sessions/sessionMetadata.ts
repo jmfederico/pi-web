@@ -24,26 +24,37 @@ export function requireSessionUiMetadata(value: unknown): SessionUiMetadata {
 }
 
 /** Malformed/unknown-version persisted entries never expose arbitrary custom data. */
-export function sessionUiMetadataFromEntry(entry: unknown): SessionUiMetadata | undefined {
+export function sessionUiMetadataFromEntry(entry: unknown, current?: SessionUiMetadata): SessionUiMetadata | undefined {
   if (!isObject(entry) || entry["type"] !== "custom" || entry["customType"] !== SESSION_UI_METADATA_CUSTOM_TYPE) return undefined;
   const data = entry["data"];
-  if (!isObject(data) || data["version"] !== 1) return undefined;
+  if (!isObject(data)) return undefined;
   try {
-    return requireSessionUiMetadata(data["metadata"]);
+    if (data["version"] === 1) return requireSessionUiMetadata(data["metadata"]);
+    if (data["version"] === 2 && typeof data["namespace"] === "string" && NAMESPACE_PATTERN.test(data["namespace"])) {
+      return applyNamespaceUpdate(current, data["namespace"], data["value"]);
+    }
+    return undefined;
   } catch {
     // Corrupt session-file entries are skipped, like the other listing readers.
     return undefined;
   }
 }
 
-/** Session-level state, not branch-relative: the latest valid snapshot wins. */
+function applyNamespaceUpdate(current: SessionUiMetadata | undefined, namespace: string, value: unknown): SessionUiMetadata {
+  const next = new Map<string, unknown>(Object.entries(current ?? {}));
+  if (value === null) next.delete(namespace);
+  else next.set(namespace, value);
+  return requireSessionUiMetadata(Object.fromEntries(next));
+}
+
+/** Session-level state, not branch-relative: fold valid entries in commit order. */
 export function readSessionUiMetadata(entries: readonly unknown[]): SessionUiMetadata | undefined {
   let metadata: SessionUiMetadata | undefined;
-  for (const entry of entries) metadata = sessionUiMetadataFromEntry(entry) ?? metadata;
+  for (const entry of entries) metadata = sessionUiMetadataFromEntry(entry, metadata) ?? metadata;
   return metadata;
 }
 
-/** Prepare, but do not append, a snapshot suitable for committing alongside an extension's state. */
+/** Prepare, but do not append, an update suitable for committing alongside an extension's state. */
 export const createExtensionSessionMetadata: ExtensionFactory = (pi) => {
   let context: ExtensionContext | undefined;
   pi.on("session_start", (_event, ctx) => { context = ctx; });
@@ -52,12 +63,10 @@ export const createExtensionSessionMetadata: ExtensionFactory = (pi) => {
     if (context === undefined || !isObject(request)) return;
     const { namespace, value, accept } = request;
     if (typeof accept !== "function" || typeof namespace !== "string" || !NAMESPACE_PATTERN.test(namespace)) return;
-    const current = Object.entries(readSessionUiMetadata(context.sessionManager.getEntries()) ?? {});
-    const next = new Map<string, unknown>(current);
-    if (value === null) next.delete(namespace);
-    else next.set(namespace, value);
-    const metadata = requireSessionUiMetadata(Object.fromEntries(next));
-    Reflect.apply(accept, undefined, [{ type: "custom", customType: SESSION_UI_METADATA_CUSTOM_TYPE, data: { version: 1, metadata } }]);
+    const current = readSessionUiMetadata(context.sessionManager.getEntries());
+    const validated = applyNamespaceUpdate(current, namespace, value);
+    Reflect.apply(accept, undefined, [{ type: "custom", customType: SESSION_UI_METADATA_CUSTOM_TYPE,
+      data: { version: 2, namespace, value: value === null ? null : validated[namespace] } }]);
   });
 };
 

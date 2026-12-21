@@ -19,7 +19,7 @@ import { PiSessionEventConnections } from "../../src/server/sessions/piSessionEv
 import { PiSessionService } from "../../src/server/sessions/piSessionService.js";
 import { CapturingSessionEventHub, createTestModelRuntime, emptyArchiveStore, sessionGateway, testModel } from "../../src/server/sessions/piSessionService.testSupport.js";
 import { ProjectScopedSpawnTargetResolver } from "../../src/server/sessions/spawnTargetResolver.js";
-import { createExtensionSessionMetadata, readSessionUiMetadata } from "../../src/server/sessions/sessionMetadata.js";
+import { createExtensionSessionMetadata, readSessionUiMetadata, SESSION_UI_METADATA_DRAFT_CHANNEL } from "../../src/server/sessions/sessionMetadata.js";
 import type { WorkspaceListing } from "../../src/server/types.js";
 import beta from "./extensions/index.js";
 import { checkPacket } from "./packet.js";
@@ -119,7 +119,26 @@ it.each(["approved", "revise", "cancel", "skipped", "unanswered", "prose", "edit
               beta, createExtensionSessionDispatch(cwd, { spawn: (input) => service.spawnSession(input), isEnabled: () => true }),
             ] : scenario === "missing command" ? [] : scenario === "throwing command" ? [(pi) => {
               pi.registerCommand("relay-start", { handler() { throw new Error("Deliberate startup failure"); } });
-            }] : [beta, createExtensionSessionMetadata],
+            }] : [beta, createExtensionSessionMetadata, (pi) => {
+              pi.registerCommand("test-deferred-metadata", { handler() {
+                const prepare = (namespace: string, value: { active: boolean } | null) => {
+                  let draft: { customType: string; data: unknown } | undefined;
+                  pi.events.emit(SESSION_UI_METADATA_DRAFT_CHANNEL, { namespace, value, accept: (entry: typeof draft) => { draft = entry; } });
+                  if (draft === undefined) throw new Error("Expected a metadata draft");
+                  return draft;
+                };
+                const commit = ({ customType, data }: ReturnType<typeof prepare>) => { pi.appendEntry(customType, data); };
+                commit(prepare("first", { active: true }));
+                const clear = prepare("first", null);
+                prepare("discarded", { active: true });
+                const second = prepare("second", { active: true });
+                const third = prepare("third", { active: false });
+                commit(clear);
+                commit(second);
+                commit(third);
+                return Promise.resolve();
+              } });
+            }],
           },
         });
         const result = await createAgentSessionFromServices({
@@ -239,6 +258,13 @@ it.each(["approved", "revise", "cancel", "skipped", "unanswered", "prose", "edit
           await targetSession.prompt("Finish this Relay");
           await targetSession.waitForIdle();
           expect(readSessionUiMetadata(SessionManager.open(sessionFile).getBranch())).toEqual({});
+
+          await targetSession.prompt("/test-deferred-metadata");
+          const composed = { second: { active: true }, third: { active: false } };
+          expect(readSessionUiMetadata(SessionManager.open(sessionFile).getEntries())).toEqual(composed);
+          expect(hub.globalEvents.filter((event) => event.type === "session.metadata").at(-1)).toEqual({
+            type: "session.metadata", sessionId: targetSession.sessionId, metadata: composed,
+          });
         }
       } else {
         expect(text).toContain(targetSession.sessionId);

@@ -109,7 +109,7 @@ Plugins can publish namespaced session metadata to identify workflows and link t
 
 Only deliberately published session metadata is exposed, not arbitrary Pi custom entries. Keep secrets and private extension state out of it. Namespaces organize data rather than enforce ownership or authorization, and plugins must validate their own schema and render values as untrusted input. Browser API v4 remains unchanged; older hosts omit the field.
 
-A hosted Pi extension can prepare a metadata update by emitting `pi-web:session-ui-metadata-draft:v1` with `{ namespace, value, accept }`. Use a JSON object for `value` to replace that namespace or `null` to remove it. The host synchronously calls `accept` with a validated custom-entry draft, preserving other namespaces. Commit that draft with the relevant turn-end entries, or pass its `customType` and `data` to `pi.appendEntry` in a command. An older host may not answer; treat the update as optional. Preparing the draft alone does not publish it.
+A hosted Pi extension can prepare a metadata update by emitting `pi-web:session-ui-metadata-draft:v1` with `{ namespace, value, accept }`. Use a JSON object for `value` to replace that namespace or `null` to remove it. The host synchronously calls `accept` with a validated custom-entry draft. Commit that draft with the relevant turn-end entries, or pass its `customType` and `data` to `pi.appendEntry` in a command. Updates apply in commit order and affect only the named namespace. The total metadata must stay within 16 KiB; updates that would exceed that limit when applied are ignored. An older host may not answer; treat the update as optional. Preparing the draft alone does not publish it.
 
 ### MCP manager
 

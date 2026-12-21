@@ -5375,6 +5375,7 @@ export class PiSessionService implements SessionRouteService {
     this.interventionStates.set(session, sessionInterventionRequired(session.sessionManager.getEntries?.() ?? session.sessionManager.getBranch()));
     this.publishedSessionNames.set(session, { sessionId: session.sessionId, name: session.sessionName });
     this.statistics.initialize(session);
+    let publicMetadata = metadataFromActiveSession(session);
     const unsubscribe = session.subscribe((event) => {
       const eventType = getString(event, "type");
       if (eventType === "agent_start" || eventType === "entry_appended" || eventType === "agent_settled") this.idleTracker.observe(session, false);
@@ -5386,8 +5387,11 @@ export class PiSessionService implements SessionRouteService {
       }
       const entry = getProperty(event, "entry");
       if (eventType === "entry_appended") {
-        const metadata = sessionUiMetadataFromEntry(entry);
-        if (metadata !== undefined) this.events.publishGlobal({ type: "session.metadata", sessionId: session.sessionId, metadata });
+        const metadata = sessionUiMetadataFromEntry(entry, publicMetadata);
+        if (metadata !== undefined) {
+          publicMetadata = metadata;
+          this.events.publishGlobal({ type: "session.metadata", sessionId: session.sessionId, metadata });
+        }
       }
       // Regular message_end precedes persistence; boundary drafts instead emit
       // entry_appended. Only message entries contribute to the transcript count.

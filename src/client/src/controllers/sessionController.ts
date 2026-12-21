@@ -2359,6 +2359,10 @@ export class SessionController {
   private applySessionMetadata(sessionId: string, metadata: NonNullable<SessionInfo["metadata"]>): void {
     const { sessions, selectedSession } = this.getState();
     const update = (session: SessionInfo): SessionInfo => session.id === sessionId ? { ...session, metadata } : session;
+    const suppressed = this.suppressedCreatedSessions.get(sessionId);
+    if (suppressed?.machineId === selectedMachineId(this.getState())) {
+      this.suppressedCreatedSessions.set(sessionId, { ...suppressed, session: update(suppressed.session) });
+    }
     if (selectedSession?.id !== sessionId && !sessions.some((session) => session.id === sessionId)) return;
     this.setState({ sessions: sessions.map(update), selectedSession: selectedSession === undefined ? undefined : update(selectedSession) });
   }

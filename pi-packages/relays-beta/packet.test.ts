@@ -2,7 +2,7 @@ import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { checkPacket, digest, startDispatchedPacket } from "./packet.js";
+import { checkPacket, digest, moveDraftPacket, startDispatchedPacket } from "./packet.js";
 
 let cwd: string;
 let directory: string;
@@ -33,6 +33,22 @@ it("cleans up an interrupted claim so another session can start", async () => {
   await expect(checkPacket(cwd, "test", "cancelled", { signal: AbortSignal.abort() })).rejects.toThrow();
   expect(await readdir(directory)).toEqual(before);
   await checkPacket(cwd, "test", "owner");
+});
+
+it("rejects moving an already claimed packet and keeps the owner at the source", async () => {
+  const destination = join(cwd, "destination");
+  await mkdir(destination);
+  await checkPacket(cwd, "test", "owner");
+
+  await expect(moveDraftPacket(directory, destination)).rejects.toThrow("already claimed");
+  await expect(checkPacket(cwd, "test", "owner")).resolves.toBeDefined();
+  expect(await readdir(destination)).toEqual([]);
+});
+
+it("releases the source reservation if moving the packet fails", async () => {
+  const destination = join(cwd, "missing-parent", "destination");
+  await expect(moveDraftPacket(directory, destination)).rejects.toMatchObject({ code: "ENOENT" });
+  await expect(checkPacket(cwd, "test", "owner")).resolves.toBeDefined();
 });
 
 it("leaves a dispatched draft unclaimed when there is no room to record approval", async () => {

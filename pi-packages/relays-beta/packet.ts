@@ -96,7 +96,27 @@ export async function readDraft(cwd: string, name: string): Promise<{ directory:
 }
 
 function claimPacket(directory: string, sessionId: string, signal?: AbortSignal): Promise<void> {
-  return saveOnce(join(directory, ".session"), digest(sessionId), "This packet belongs to another session. Resume there or choose a new Relay name.", signal);
+  return saveOnce(join(directory, ".session"), digest(sessionId), "This packet belongs to another session or a dispatch is in progress. Resume there or choose a new Relay name.", signal);
+}
+
+/** Use the same exclusive claim as normal starts so neither can pass the other. */
+export async function moveDraftPacket(source: string, destination: string, signal?: AbortSignal): Promise<void> {
+  // Distinct from a session digest; the same length keeps conflict reads bounded.
+  const reservation = `!${digest(randomUUID()).slice(1)}`;
+  await saveOnce(join(source, ".session"), reservation, "The Relay draft is already claimed or being dispatched.", signal);
+  let location = source;
+  try {
+    signal?.throwIfAborted();
+    await rename(source, destination);
+    location = destination;
+  } finally {
+    try {
+      await unlink(join(location, ".session"));
+    } catch (error) {
+      // Do not hide the rename result, which determines the recovery path.
+      console.warn("[relays-beta] Could not release packet reservation:", location, error);
+    }
+  }
 }
 
 function snapshotOf(status: string, log: string): Snapshot {

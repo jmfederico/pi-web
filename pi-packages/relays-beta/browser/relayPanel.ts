@@ -47,12 +47,17 @@ interface PanelState {
   partial: boolean;
   requested: string | undefined;
   selected: string | undefined;
-  files: RelayFiles | "error" | undefined;
+  files: RelayFiles | "missing" | "error" | undefined;
   document: string | undefined;
   contents: FileContentResponse | "error" | undefined;
   listRequest: number;
   filesRequest: number;
   readRequest: number;
+}
+
+function selectRequestedPacket(packets: readonly string[], partial: boolean, requested: string | undefined, previous?: string): string | undefined {
+  if (requested !== undefined) return partial || packets.includes(requested) ? requested : undefined;
+  return previous !== undefined && packets.includes(previous) ? previous : packets[0];
 }
 
 function isMissingDirectory(error: unknown): boolean {
@@ -95,13 +100,13 @@ export function createRelayPanel({ html, svg, localization, lifetimeSignal }: Pl
     let files: PanelState["files"];
     try {
       files = await listRelayFiles((path) => context.files.listFiles(path, { metadata: "none" }), packet);
-    } catch {
-      files = "error";
+    } catch (error) {
+      files = isMissingDirectory(error) ? "missing" : "error";
     }
     if (!isCurrent(state) || state.filesRequest !== request) return;
     state.files = files;
-    if (files === "error" || state.document === undefined || !files.paths.includes(state.document)) {
-      state.document = files === "error" ? undefined : files.paths[0];
+    if (typeof files === "string" || state.document === undefined || !files.paths.includes(state.document)) {
+      state.document = typeof files === "string" ? undefined : files.paths[0];
       state.contents = undefined;
       state.readRequest++;
     }
@@ -134,8 +139,7 @@ export function createRelayPanel({ html, svg, localization, lifetimeSignal }: Pl
     state.packets = packets;
     state.partial = partial;
     if (packets !== "error") {
-      const preferred = state.requested ?? state.selected;
-      resetPacket(state, preferred !== undefined && packets.includes(preferred) ? preferred : state.requested === undefined ? packets[0] : undefined);
+      resetPacket(state, selectRequestedPacket(packets, partial, state.requested, state.selected));
     }
     context.host.requestRender();
     if (packets !== "error") await loadFiles(state, context);
@@ -170,7 +174,7 @@ export function createRelayPanel({ html, svg, localization, lifetimeSignal }: Pl
         view.requested = requested;
         const packets = view.packets;
         if (packets !== undefined && packets !== "error") {
-          const preferred = requested === undefined ? packets[0] : packets.includes(requested) ? requested : undefined;
+          const preferred = selectRequestedPacket(packets, view.partial, requested);
           if (preferred !== view.selected) {
             resetPacket(view, preferred);
             void loadFiles(view, context);
@@ -178,28 +182,30 @@ export function createRelayPanel({ html, svg, localization, lifetimeSignal }: Pl
         }
       }
       const state = view;
-      const { packets, contents, document, files } = state;
+      const { packets, contents, document, files, selected } = state;
+      const options = packets !== undefined && packets !== "error" && selected !== undefined && !packets.includes(selected)
+        ? [...packets, selected] : packets;
       const notice = packets === undefined ? "loading" : packets === "error" ? "listFailed"
-        : requested !== undefined && state.selected === undefined ? "missingPacket"
-        : packets.length === 0 ? (state.partial ? "partial" : "empty") : undefined;
-      const paths = files === undefined || files === "error" ? [] : files.paths;
-      const fileNotice = files === undefined ? "loadingFiles" : files === "error" ? "filesFailed"
+        : requested !== undefined && (selected === undefined || files === "missing") ? "missingPacket"
+        : packets.length === 0 && selected === undefined ? (state.partial ? "partial" : "empty") : undefined;
+      const paths = typeof files === "object" ? files.paths : [];
+      const fileNotice = files === undefined ? "loadingFiles" : typeof files === "string" ? "filesFailed"
         : paths.length === 0 && !files.partial ? "noFiles" : undefined;
       return html`
         <div class="ui-toolbar" style="padding-inline: 8px; flex-wrap: wrap">
-          ${packets !== undefined && packets !== "error" && packets.length > 0 ? html`
+          ${options !== undefined && options !== "error" && options.length > 0 ? html`
             <select class="ui-select" dir="auto" aria-label=${text("relay")} style="flex: 1 1 4.5rem; min-inline-size: min(100%, 4.5rem)"
               @change=${(event: Event) => {
                 if (!(event.currentTarget instanceof HTMLSelectElement) || !isCurrent(state)) return;
                 const packet = event.currentTarget.value;
-                if (!packets.includes(packet)) return;
+                if (!options.includes(packet)) return;
                 resetPacket(state, packet);
                 context.navigation?.set(relayQueryKey, packet);
                 context.host.requestRender();
                 void loadFiles(state, context);
               }}>
               ${state.selected === undefined ? html`<option value="" disabled selected>${text("relay")}</option>` : null}
-              ${packets.map((name) => html`<option value=${name} .selected=${name === state.selected}>${name}</option>`)}
+              ${options.map((name) => html`<option value=${name} .selected=${name === state.selected}>${name}</option>`)}
             </select>
             <select class="ui-select" dir="auto" aria-label=${text("file")} ?disabled=${paths.length === 0}
               style="flex: 1 1 4.5rem; min-inline-size: min(100%, 4.5rem)"
@@ -220,7 +226,7 @@ export function createRelayPanel({ html, svg, localization, lifetimeSignal }: Pl
         </div>
         ${notice !== undefined ? html`<p role="status" style="margin: 12px; color: var(--pi-muted)">${text(notice)}</p>` : html`
           ${state.partial ? html`<p role="status" style="margin: 12px; color: var(--pi-muted)">${text("partial")}</p>` : null}
-          ${files !== undefined && files !== "error" && files.partial ? html`<p role="status" style="margin: 12px; color: var(--pi-muted)">${text("filesPartial")}</p>` : null}
+          ${typeof files === "object" && files.partial ? html`<p role="status" style="margin: 12px; color: var(--pi-muted)">${text("filesPartial")}</p>` : null}
           ${fileNotice === undefined ? null : html`<p role="status" style="margin: 12px; color: var(--pi-muted)">${text(fileNotice)}</p>`}
           ${document === undefined ? null : html`<article aria-label=${fileLabel(document)} style="box-sizing: border-box; inline-size: min(100%, 74ch); margin-inline: auto; padding: 8px 16px 16px; overflow-wrap: anywhere">
             ${contents === undefined || contents === "error" || contents.binary ? html`<p role="status">${text(contents === undefined ? "reading" : contents === "error" ? "readFailed" : "binary")}</p>` : html`
