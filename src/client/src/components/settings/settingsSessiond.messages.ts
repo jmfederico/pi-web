@@ -16,7 +16,7 @@ export default {
   askUser: message("Allow agents to ask you questions", "Question form permission toggle"),
   askUserHelp: message<{ code: Rich; tool: string }>("Agents can show a question form and wait for your answers with <code>{tool}</code>.", "Question form guidance; tool is an untranslated tool identifier"),
   extensionDisplay: message("Allow extensions to show status and text widgets", "Extension display permission toggle"),
-  extensionDisplayHelp: message("Show live extension text above or below the message box. This does not affect dialogs or notifications.", "Extension display scope"),
+  extensionDisplayHelp: message("Anyone who can view a conversation can see its live extension text. PI WEB does not redact secrets in that text.", "Extension display scope"),
   displayActive: message("Last reported by the session daemon: enabled.", "Active extension display policy, separate from saved settings"),
   displayInactive: message("Last reported by the session daemon: disabled.", "Active extension display policy, separate from saved settings"),
   extensionDisplaySummary: message("Extension status and widgets", "Saved extension display permission label"),

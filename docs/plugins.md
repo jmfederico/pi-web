@@ -726,6 +726,8 @@ Dialogs use the extension's timeout and the host's configured [dialog timeout](h
 
 **Extension status and text widgets are off by default.** Enable **Settings → Agent permissions → Allow extensions to show status and text widgets** or set `"extensionDisplay": true` in the machine config, then restart that machine’s session daemon. `PI_WEB_EXTENSION_DISPLAY` overrides the saved value. Settings shows the daemon’s last reported state when available and locks the toggle if either process reports an override. If the state still differs after a restart, check the environment of both the web server and the session daemon. Older daemons do not report their policy. This setting does not affect dialogs or notifications.
 
+This setting applies to all extensions on the machine. Anyone who can access a live conversation can read the extension keys and text sent with its status. PI WEB does not redact secrets in this data. Clearing an entry cannot recall copies already delivered to clients.
+
 When enabled, extensions can show status text (`setStatus`) above the composer and plain-text widgets (`setWidget` with an array of lines) above or below it. Expand a multiline widget to see the remaining lines. These updates go to the live conversation, not its transcript or the machine-wide status feed. Refreshing the browser restores them while the same runtime is active. Reloading extensions starts a new display.
 
 PI WEB supports up to 16 entries per conversation, with keys up to 256 characters and up to 2,048 characters of text per entry. Terminal styling is stripped. Component-based widgets and custom editors still require a terminal; `hasUI` alone does not imply support for them.
