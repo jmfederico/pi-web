@@ -7,6 +7,12 @@ export type KnownPiPackage = KnownAutoInstallablePiPackage;
 export const KNOWN_PI_PACKAGES: readonly KnownPiPackage[] = [
   ...KNOWN_AUTO_INSTALLABLE_PI_PACKAGES,
   {
+    id: "@jmfederico/pi-relay-beta",
+    label: "Single-session Relay (beta)",
+    description: "Continue a Relay across fresh contexts in one conversation. Remove Relays before installing: both provide /relay.",
+    shippedPathSegments: ["dist", "pi-packages", "relays-beta"],
+  },
+  {
     id: "@jmfederico/pi-web-scheduled-tasks",
     label: "Scheduled agent tasks (beta)",
     description: "Agent-managed schedules and a persistent execution ledger. Disabled by default.",

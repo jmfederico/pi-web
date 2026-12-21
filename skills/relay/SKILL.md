@@ -7,7 +7,7 @@ description: "Carry work across a chain of fresh agent contexts using a shared g
 
 A Relay carries work across fresh agent contexts until the agreed goal is reached or an agent needs human help. Each context owns one useful slice, called a **leg**. There is no standing coordinator or fixed set of agent roles.
 
-Follow the [Relay Principle](https://relayprinciple.ai/): give agents a destination and enough continuity to act, rather than recreating a management structure around them.
+Define the finish line and the boundaries. Give each runner enough context to act, then let it choose how to reach the goal.
 
 ## Finish line over plan
 
