@@ -3,7 +3,7 @@ name: relay
 description: Prepare or run a single-session Relay using /relay, /relay-start and relay_checkpoint. Use when continuing a Relay beta leg.
 ---
 
-A Relay carries work toward an agreed goal in one session. Each fresh context is one leg. The charter defines the goal and boundaries; the baton records where work stands. Never dispatch a successor or supervise another runner.
+A Relay carries work toward an agreed goal in one session. Each fresh context is one leg. The charter defines the goal and boundaries; the baton records where work stands.
 
 - Finish line over plan. Read charter.md and status.md at every handoff. Inspect the actual work. Only the human can change the agreement. Record approved clarifications in the charter and log.
 - Scope over script. Work toward the finish line within the boundaries. Choose your approach and keep working until the goal, an intervention or a handoff. Do not estimate a slice or wait for the window to fill.
