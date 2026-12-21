@@ -4,6 +4,7 @@ import { Value } from "typebox/value";
 import { checkPacket, validName } from "../packet.js";
 
 const marker = "relay-beta.v1";
+const start = "relay_start";
 const checkpoint = "relay_checkpoint";
 const State = Type.Object({
   kind: Type.Literal(marker),
@@ -34,6 +35,21 @@ function bootstrap(relay: Relay): string {
   return `Relay ${relay.name} · Leg ${String(relay.leg)}. Load the relay skill. Read charter.md and status.md in .pi-web/relays/${relay.name}/. The charter is approved. Re-anchor to the finish line and continue in this session. Choose your own approach; stop for completion or a blocker.`;
 }
 
+async function prepareStart(ctx: ExtensionContext, name: string): Promise<Relay> {
+  const prior = current(ctx);
+  if (running(prior)) throw new Error("A Relay is already active. Use /relay-stop to pause it first.");
+  const snapshot = await checkPacket(ctx.cwd, name);
+  const leg = prior?.name === name ? prior.leg + 1 : 1;
+  return { kind: marker, name, leg, phase: "active", ...snapshot };
+}
+
+function startMessage(relay: Relay) {
+  return {
+    customType: marker, content: bootstrap(relay), display: true,
+    details: { kind: marker, phase: relay.phase, name: relay.name, leg: relay.leg },
+  };
+}
+
 const Params = Type.Object({
   action: Type.Enum(["handoff", "blocked", "complete"]),
   report: Type.Optional(Type.String({ description: "Final report or specific help needed, shown to the human." })),
@@ -43,17 +59,9 @@ export default function relayBeta(pi: ExtensionAPI): void {
   pi.registerCommand("relay-start", {
     description: "Approve and start or resume a Relay in this session: /relay-start <name>",
     async handler(args, ctx) {
-      const name = args.trim();
-      const prior = current(ctx);
-      if (running(prior)) throw new Error("A Relay is already active. Use /relay-stop to pause it first.");
-      const snapshot = await checkPacket(ctx.cwd, name);
-      const leg = prior?.name === name ? prior.leg + 1 : 1;
-      const relay: Relay = { kind: marker, name, leg, phase: "active", ...snapshot };
+      const relay = await prepareStart(ctx, args.trim());
       pi.appendEntry(marker, relay);
-      pi.sendMessage({
-        customType: marker, content: bootstrap(relay), display: true,
-        details: { kind: marker, phase: "active", name, leg },
-      }, { triggerTurn: true });
+      pi.sendMessage(startMessage(relay), { triggerTurn: true });
     },
   });
   pi.registerCommand("relay-stop", {
@@ -68,6 +76,19 @@ export default function relayBeta(pi: ExtensionAPI): void {
   });
 
   pi.registerTool(defineTool({
+    name: start,
+    label: "Start Relay",
+    exposure: "model-only",
+    description: "Call alone only after the human selects Approve and start in ask_user for this exact Relay charter. A draft or an unanswered question is not approval.",
+    parameters: Type.Object({ name: Type.String({ pattern: validName.source, description: "Packet directory name under .pi-web/relays/" }) }, { additionalProperties: false }),
+    async execute(_id, { name }, signal, _update, ctx) {
+      const relay = await prepareStart(ctx, name);
+      signal?.throwIfAborted();
+      return { content: [{ type: "text", text: "Relay packet verified." }], details: relay };
+    },
+  }));
+
+  pi.registerTool(defineTool({
     name: checkpoint,
     label: "Relay checkpoint",
     exposure: "model-only",
@@ -75,7 +96,7 @@ export default function relayBeta(pi: ExtensionAPI): void {
     parameters: Params,
     async execute(_id, args, signal, _update, ctx) {
       const relay = current(ctx);
-      if (!running(relay)) throw new Error("No active Relay. Only the human can approve a Relay with /relay-start.");
+      if (!running(relay)) throw new Error("No active Relay. Obtain approval before starting a Relay.");
       try {
         const snapshot = await checkPacket(ctx.cwd, relay.name, relay);
         signal?.throwIfAborted();
@@ -99,6 +120,16 @@ export default function relayBeta(pi: ExtensionAPI): void {
 
   pi.on("turn_end", (event, ctx): TurnEndEventResult | undefined => {
     if (event.outcome !== "completed") return;
+    const activation = event.toolResults.find((tool) => tool.toolName === start && !tool.isError);
+    if (activation) {
+      const data = activation.details;
+      if (event.toolResults.length !== 1 || !Value.Check(State, data) || data.phase !== "active") {
+        return { entries: [...event.entries, { type: "custom_message", customType: marker, display: true,
+          content: "Relay did not start. Call relay_start alone for the approved charter." }] };
+      }
+      return { entries: [...event.entries, { type: "custom", customType: marker, data },
+        { type: "custom_message", ...startMessage(data) }] };
+    }
     const relay = current(ctx);
     if (!running(relay)) return;
     const result = event.toolResults.find((tool) => tool.toolName === checkpoint);

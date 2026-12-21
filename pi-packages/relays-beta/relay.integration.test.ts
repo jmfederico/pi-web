@@ -5,10 +5,15 @@ import { createAssistantMessageEventStream, type AssistantMessage } from "@earen
 import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { expect, it, vi } from "vitest";
+import { createAskUserToolDefinition } from "../../src/server/sessions/askUserTool.js";
 import { createTestModelRuntime, testModel } from "../../src/server/sessions/piSessionService.testSupport.js";
 import relayBeta from "./extensions/index.js";
 
-it.each([true, false])("continues only from a saved baton (saved=%s)", async (saved) => {
+it.each([
+  { form: true, saved: true },
+  { form: false, saved: true },
+  { form: false, saved: false },
+])("continues only from a saved baton (form=$form, saved=$saved)", async ({ form, saved }) => {
   const cwd = await mkdtemp(join(tmpdir(), "relay-beta-"));
   const packet = join(cwd, ".pi-web", "relays", "demo");
   let session: Awaited<ReturnType<typeof createAgentSession>>["session"] | undefined;
@@ -27,7 +32,7 @@ it.each([true, false])("continues only from a saved baton (saved=%s)", async (sa
     ({ session } = await createAgentSession({
       cwd, agentDir: cwd, settingsManager, resourceLoader: loader, sessionManager: manager,
       modelRuntime, model: testModel(), noTools: "builtin",
-      customTools: [{
+      customTools: [createAskUserToolDefinition(), {
         name: "work", label: "Work", description: "Simulated work", parameters: Type.Object({}),
         execute: () => Promise.resolve({ content: [{ type: "text", text: "Work result" }], details: {} }),
       }],
@@ -35,19 +40,30 @@ it.each([true, false])("continues only from a saved baton (saved=%s)", async (sa
     const errors: unknown[] = [];
     await session.bindExtensions({ onError: (error) => errors.push(error) });
     const requests: string[] = [];
+    const steps = [
+      ...(form ? [
+        { name: "ask_user", arguments: { context: "Original discussion", questions: [{ id: "approve", question: "Start demo?", options: [
+          { value: "start", label: "Approve and start" }, { value: "revise", label: "Revise" }, { value: "cancel", label: "Cancel" },
+        ] }] } },
+        { name: "relay_start", arguments: { name: "demo" } },
+      ] : [undefined]),
+      { name: "work", arguments: {} },
+      { name: "relay_checkpoint", arguments: { action: "handoff" } },
+      { name: "relay_checkpoint", arguments: { action: "handoff" } },
+      { name: "relay_checkpoint", arguments: { action: "complete", report: "Verified result" } },
+    ];
     session.agent.streamFunction = async (_model, context) => {
       const turn = requests.push(JSON.stringify(context.messages));
-      const call = turn >= 2 && turn <= 5;
-      if (call && turn > 2 && saved) {
+      const step = steps.shift();
+      const call = step !== undefined;
+      if (step?.name === "relay_checkpoint" && saved) {
         await writeFile(join(packet, "status.md"), "Progress " + String(turn));
         await appendFile(join(packet, "log.md"), "\nEntry " + String(turn));
       }
-      const input = turn === 1 ? 10 : Math.floor(testModel().contextWindow * 0.9);
+      const input = turn <= (form ? 2 : 1) ? 10 : Math.floor(testModel().contextWindow * 0.9);
       const message: AssistantMessage = {
         role: "assistant", api: "anthropic-messages", provider: "anthropic", model: testModel().id,
-        content: call ? [{ type: "toolCall", id: "call-" + String(turn), name: turn === 2 ? "work" : "relay_checkpoint",
-          arguments: turn === 2 ? {} : turn === 5 ? { action: "complete", report: "Verified result" } : { action: "handoff" } }]
-          : [{ type: "text", text: "Original discussion" }],
+        content: step ? [{ type: "toolCall", id: "call-" + String(turn), ...step }] : [{ type: "text", text: "Original discussion" }],
         usage: { input, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: input, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
         stopReason: call ? "toolUse" : "stop", timestamp: Date.now(),
       };
@@ -58,7 +74,13 @@ it.each([true, false])("continues only from a saved baton (saved=%s)", async (sa
     };
     await session.prompt("Plan this");
     expect(requests).toHaveLength(1);
-    await session.prompt("/relay-start demo");
+    if (form) {
+      expect(manager.getBranch().at(-1)).toMatchObject({ type: "message", message: { toolName: "ask_user", isError: false } });
+      expect(manager.getBranch().some((entry) => entry.type === "custom" && entry.customType === "relay-beta.v1")).toBe(false);
+      await session.prompt("Approve and start");
+    } else {
+      await session.prompt("/relay-start demo");
+    }
     await vi.waitFor(() => {
       const last = manager.getBranch().at(-1);
       expect(last?.type === "custom_message" ? last.content : undefined).toMatch(/Verified result|checkpoint failed/);
@@ -72,7 +94,9 @@ it.each([true, false])("continues only from a saved baton (saved=%s)", async (sa
     });
     expect(history.filter((entry) => entry.type === "compaction")).toHaveLength(saved ? 2 : 0);
     expect(JSON.stringify(history)).toContain("Original discussion");
+    if (form) requests.shift(); // Compare the same work turns for both activation paths.
     expect(requests).toHaveLength(saved ? 5 : 3);
+    expect(requests[1]).toContain("Leg 1");
     expect(requests[2]).toContain("Relay context nearly full");
     const active = JSON.stringify(reopened.buildSessionProjection().messages);
     if (saved) {

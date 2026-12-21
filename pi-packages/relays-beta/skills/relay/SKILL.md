@@ -1,9 +1,11 @@
 ---
 name: relay
-description: Prepare or run a single-session Relay using /relay, /relay-start and relay_checkpoint. Use when continuing a Relay beta leg.
+description: Prepare or run a single-session Relay using /relay, relay_start and relay_checkpoint. Use when continuing a Relay beta leg.
 ---
 
 A Relay carries work toward an agreed goal in one session. Each fresh context is one leg. The charter defines the goal and boundaries; the baton records where work stands.
+
+For a new draft, present the charter and packet path in ask_user with **Approve and start**, **Revise**, and **Cancel**. Only **Approve and start** for the current draft authorizes calling relay_start alone with the packet name. Ask again after revisions. A manual /relay-start <name> already approves and activates the Relay.
 
 - Finish line over plan. Read charter.md and status.md at every handoff. Inspect the actual work. Only the human can change the agreement. Record approved clarifications in the charter and log.
 - Scope over script. Work toward the finish line within the boundaries. Choose your approach and keep working until the goal, an intervention or a handoff. Do not estimate a slice or wait for the window to fill.
