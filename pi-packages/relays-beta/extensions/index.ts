@@ -44,9 +44,24 @@ function bootstrap(relay: Relay): string {
 async function prepareStart(ctx: ExtensionContext, name: string): Promise<Relay> {
   const prior = current(ctx, "session");
   if (running(prior)) throw new Error("A Relay is already active. Use /relay-stop to pause it first.");
-  const snapshot = await checkPacket(ctx.cwd, name, ctx.sessionManager.getSessionId(), { signal: ctx.signal });
+  const signal = ctx.signal;
+  const snapshot = await checkPacket(ctx.cwd, name, ctx.sessionManager.getSessionId(), { signal });
+  signal?.throwIfAborted();
   const leg = prior?.name === name ? prior.leg + 1 : 1;
   return { kind: marker, name, leg, phase: "active", ...snapshot };
+}
+
+// PI WEB acts on interventionRequired before turn_end can reject a mixed batch.
+function requireSoloCheckpoint(ctx: ExtensionContext, callId: string): void {
+  const branch = ctx.sessionManager.getBranch();
+  for (let i = branch.length - 1; i >= 0; i--) {
+    const entry = branch[i];
+    if (entry?.type !== "message" || entry.message.role !== "assistant") continue;
+    const calls = entry.message.content.filter((part) => part.type === "toolCall");
+    if (calls.length === 1 && calls[0]?.id === callId) return;
+    break;
+  }
+  throw new Error("Call relay_checkpoint alone after saving the Relay packet.");
 }
 
 function relayMessage(relay: Relay, content = bootstrap(relay)) {
@@ -100,7 +115,8 @@ export default function relayBeta(pi: ExtensionAPI): void {
     exposure: "model-only",
     description: "Active Relay beta only. After saving status.md and appending log.md, call alone to hand off, complete or request help. Ends this leg.",
     parameters: Params,
-    async execute(_id, args, signal, _update, ctx) {
+    async execute(callId, args, signal, _update, ctx) {
+      requireSoloCheckpoint(ctx, callId);
       const relay = current(ctx);
       if (!running(relay)) throw new Error("No active Relay. Obtain approval before starting a Relay.");
       try {
@@ -138,6 +154,7 @@ export default function relayBeta(pi: ExtensionAPI): void {
         return { entries: [...event.entries, { type: "custom", customType: marker, data },
           { type: "custom_message", ...relayMessage(data) }] };
       } catch (error) {
+        if (ctx.signal?.aborted === true) return;
         return { entries: [...event.entries, { type: "custom_message", customType: marker, display: true,
           content: "Relay did not start. " + String(error) }] };
       }

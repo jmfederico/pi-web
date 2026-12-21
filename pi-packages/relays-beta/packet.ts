@@ -58,7 +58,11 @@ async function saveOnce(path: string, content: string, conflict: string, signal?
       if (await document(path, Buffer.byteLength(content)) !== content) throw new Error(conflict, { cause: error });
     }
   } finally {
-    await unlink(temporary);
+    try {
+      await unlink(temporary);
+    } catch (error) {
+      console.warn("[relays-beta] Could not remove temporary packet file:", temporary, error);
+    }
   }
 }
 

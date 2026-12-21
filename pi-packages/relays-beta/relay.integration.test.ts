@@ -51,7 +51,7 @@ it.each([
         { name: "relay_start", arguments: { name: "demo" } },
       ] : [undefined]),
       { name: "work", arguments: {} },
-      ...(form ? [{ name: "relay_checkpoint", arguments: { action: "complete", report: "Premature completion" } }] : []),
+      ...(form ? [{ name: "relay_checkpoint", arguments: { action: "blocked", report: "Premature intervention" } }] : []),
       { name: "relay_checkpoint", arguments: { action: "handoff" } },
       { name: "relay_checkpoint", arguments: { action: "handoff" } },
       { name: "relay_checkpoint", arguments: { action: blocked ? "blocked" : "complete", report: "Verified result" } },
@@ -66,7 +66,7 @@ it.each([
       }
       if (form && turn === 3) await expect(readFile(join(packet, ".session"))).rejects.toMatchObject({ code: "ENOENT" });
       const input = turn <= (form ? 3 : 1) ? 10 : Math.floor(testModel().contextWindow * 0.9);
-      const mixed = (form && turn === 2) || (step?.name === "relay_checkpoint" && "report" in step.arguments && step.arguments.report === "Premature completion");
+      const mixed = (form && turn === 2) || (step?.name === "relay_checkpoint" && "report" in step.arguments && step.arguments.report === "Premature intervention");
       const message: AssistantMessage = {
         role: "assistant", api: "anthropic-messages", provider: "anthropic", model: testModel().id,
         content: step ? [{ type: "toolCall", id: "call-" + String(turn), ...step }] : [{ type: "text", text: "Original discussion" }],
@@ -111,6 +111,7 @@ it.each([
     expect(checkpoints.filter(requestsHumanIntervention)).toHaveLength(blocked || !saved ? 1 : 0);
     expect(JSON.stringify(history)).toContain("Original discussion");
     if (form) {
+      expect(checkpoints[0]).toMatchObject({ isError: true });
       expect(requests[2]).toContain("Relay did not start");
       requests.splice(0, 2); // Approval form and rejected mixed start
       expect(requests[3]).toContain("Relay did not reset");
