@@ -192,7 +192,7 @@ export class SessionController {
   private selectedSessionRecoveryTarget: SelectedSessionRefreshTarget | undefined;
   private selectedSessionReadAbort = new AbortController();
   private initialSnapshotReady: { selectionSeq: number; complete: () => void } | undefined;
-  private pendingStatusBySession = new Map<string, SessionStatus>();
+  private pendingStatusBySession = new Map<string, { status: SessionStatus; conversation: SessionStatus | undefined }>();
   private pendingActivityBySession = new Map<string, SessionActivity>();
   private pendingFrame: number | undefined;
   private pendingQueuedSendSeq = 0;
@@ -226,14 +226,8 @@ export class SessionController {
   }
 
   applyGlobalEvent(event: GlobalSessionEvent): void {
-    if (event.type === "status.update") {
-      // Only conversation updates can set or clear extension text. A global
-      // update may arrive in the same frame, even after a pending clear.
-      const { status } = event;
-      const previous = this.pendingStatusBySession.get(status.sessionId) ?? this.getState().sessionStatuses[status.sessionId];
-      const display = previous?.extensionDisplay;
-      this.queueStatusUpdate(display === undefined ? status : { ...status, extensionDisplay: display });
-    } else if (event.type === "activity.update") this.queueActivityUpdate(event.activity);
+    if (event.type === "status.update") this.queueStatusUpdate(event.status, "global");
+    else if (event.type === "activity.update") this.queueActivityUpdate(event.activity);
     else if (event.type === "session.created") this.applyCreatedSession(event.session);
     else if (event.type === "session.name") this.applySessionName(event.sessionId, event.name);
     else if (event.type === "models.changed") this.onModelScopeChanged?.(event.revision);
@@ -2391,7 +2385,7 @@ export class SessionController {
     // editor's DOM stable during streaming, so in-progress touch gestures (e.g.
     // the iOS long-press edit/paste callout) are not interrupted by a re-render.
     if (event.type === "status.update") {
-      this.queueStatusUpdate(event.status);
+      this.queueStatusUpdate(event.status, "conversation");
       return;
     }
     if (event.type === "activity.update") {
@@ -2425,8 +2419,10 @@ export class SessionController {
     this.schedulePendingFlush();
   }
 
-  private queueStatusUpdate(status: SessionStatus): void {
-    this.pendingStatusBySession.set(status.sessionId, status);
+  private queueStatusUpdate(status: SessionStatus, source: "global" | "conversation"): void {
+    // Keep explicit conversation clears distinct from a global update with no display data.
+    const conversation = source === "conversation" ? status : this.pendingStatusBySession.get(status.sessionId)?.conversation;
+    this.pendingStatusBySession.set(status.sessionId, { status, conversation });
     this.schedulePendingFlush();
   }
 
@@ -2581,7 +2577,11 @@ export class SessionController {
     if (this.pendingStatusBySession.size > 0) {
       const statuses = Array.from(this.pendingStatusBySession.values());
       this.pendingStatusBySession.clear();
-      for (const status of statuses) this.applyStatus(status);
+      for (const { status, conversation } of statuses) {
+        // A reconnect snapshot can replace or clear the display between enqueue and flush.
+        const display = (conversation ?? this.getState().sessionStatuses[status.sessionId])?.extensionDisplay;
+        this.applyStatus(display === undefined || conversation === status ? status : { ...status, extensionDisplay: display });
+      }
     }
   }
 

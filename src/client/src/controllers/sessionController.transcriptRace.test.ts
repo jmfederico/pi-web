@@ -255,6 +255,30 @@ describe("SessionController snapshot reconciliation", () => {
     }
   });
 
+  it.each([false, true])("keeps a reconnect snapshot's display through a queued global update (cleared: %s)", async (cleared) => {
+    const h = harness();
+    const current = status(oldSession.id);
+    const task = { key: "task", placement: "status" as const, text: "running" };
+    try {
+      h.nextSnapshot(Promise.resolve(snapshot({ status: { ...current, extensionDisplay: [task] } })));
+      await h.controller.selectSession(oldSession, { updateUrl: false });
+      expect(h.state().status?.extensionDisplay).toEqual([task]);
+      const response = deferred<SessionTranscriptSnapshot>();
+      h.nextSnapshot(response.promise);
+      const refresh = h.controller.refreshSelectedSession();
+      h.controller.applyGlobalEvent({ type: "status.update", status: streamingStatus });
+      const next = cleared ? current : { ...current, extensionDisplay: [{ ...task, text: "checking" }] };
+      response.resolve(snapshot({ status: next, seq: 11 }));
+      await refresh;
+      expect(h.state().status?.extensionDisplay).toEqual(next.extensionDisplay);
+      runPendingAnimationFrames();
+      expect(h.state().status?.extensionDisplay).toEqual(next.extensionDisplay);
+      expect(h.state().status?.isStreaming).toBe(true);
+    } finally {
+      h.controller.dispose();
+    }
+  });
+
   it("replays buffered events after a failed refresh and keeps the socket live", async () => {
     const h = harness();
     try {
