@@ -20,13 +20,13 @@ describe("PI WEB status parsing", () => {
       generatedAt: "now",
       components: {
         web: { component: "web", label: "Web/UI", runtimeVersion: "1.0.0", available: true, capabilities: ["plugins.lifecycle", "piPackages.manage", "future.capability"] },
-        sessiond: { component: "sessiond", label: "Session daemon", runtimeVersion: "1.0.0", available: true, capabilities: ["future.sessiondCapability"] },
+        sessiond: { component: "sessiond", label: "Session daemon", runtimeVersion: "1.0.0", available: true, capabilities: ["future.sessiondCapability"], activeExtensionDisplay: false, extensionDisplayEnforced: true },
       },
       capabilities: ["plugins.lifecycle", "piPackages.manage", "future.capability"],
     })).toMatchObject({
       components: {
         web: { capabilities: ["plugins.lifecycle"] },
-        sessiond: { capabilities: [] },
+        sessiond: { capabilities: [], activeExtensionDisplay: false, extensionDisplayEnforced: true },
       },
       capabilities: ["plugins.lifecycle"],
     });

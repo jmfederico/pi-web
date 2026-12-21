@@ -254,20 +254,22 @@ describe("API parsers", () => {
     });
   });
 
-  it("ignores the daemon-reported active agent profile in machine runtime snapshots", () => {
+  it("keeps the daemon display policy but omits the private agent profile from machine runtime snapshots", () => {
     const parsed = parseMachineRuntime({
       machineId: "remote-a",
       ok: true,
       checkedAt: "now",
       components: {
         web: { component: "web", label: "Web/UI", available: true, capabilities: [] },
-        sessiond: { component: "sessiond", label: "Session daemon", available: true, capabilities: [], activeAgentProfile: { schemaVersion: 2, dir: "C:\\pi-profiles\\work" } },
+        sessiond: { component: "sessiond", label: "Session daemon", available: true, capabilities: [], activeExtensionDisplay: true, extensionDisplayEnforced: false, activeAgentProfile: { schemaVersion: 2, dir: "C:\\pi-profiles\\work" } },
       },
       capabilities: [],
     });
 
     expect(parsed.components?.sessiond).toEqual({
       component: "sessiond",
+      activeExtensionDisplay: true,
+      extensionDisplayEnforced: false,
       label: "Session daemon",
       available: true,
       capabilities: [],

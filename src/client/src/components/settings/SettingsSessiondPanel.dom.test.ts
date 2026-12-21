@@ -153,6 +153,21 @@ describe("SettingsSessiondPanel DOM", () => {
     expect(help(panel, display)).toContain("PI_WEB_EXTENSION_DISPLAY");
   });
 
+  it("distinguishes a pending change from a daemon-only environment override", async () => {
+    const panel = await mount();
+    panel.daemon = { component: "sessiond", available: true, label: "Daemon", capabilities: [], activeExtensionDisplay: true };
+    await panel.updateComplete;
+    const display = toggle(panel, "extension-display");
+    expect(display.checked).toBe(false);
+    expect(display.disabled).toBe(false);
+    expect(help(panel, display)).toContain("Last reported by the session daemon: enabled");
+    panel.daemon = { ...panel.daemon, extensionDisplayEnforced: true };
+    await panel.updateComplete;
+    expect(display.checked).toBe(true);
+    expect(display.disabled).toBe(true);
+    expect(help(panel, display)).toContain("PI_WEB_EXTENSION_DISPLAY");
+  });
+
   it("keeps messaging independent of spawning, saves explicit choices, and resets saved overrides", async () => {
     const config = configResponse();
     config.effectiveConfig.spawnSessions = false;

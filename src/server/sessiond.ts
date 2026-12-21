@@ -468,6 +468,8 @@ async function createSessionDaemonRuntime() {
       // daemon actually honors, so it stays accurate for this daemon lifetime
       // and clears only when the inputs are removed and the daemon restarts.
       ...getPiWebRuntimeComponent("sessiond", SESSIOND_RUNTIME_CAPABILITIES, deprecatedAgentInputs),
+      activeExtensionDisplay: config.extensionDisplay,
+      extensionDisplayEnforced: daemonEnvironment["PI_WEB_EXTENSION_DISPLAY"] !== undefined,
       activeAgentProfile,
     });
     let disposed = false;

@@ -17,6 +17,8 @@ export default {
   askUserHelp: message<{ code: Rich; tool: string }>("Agents can show a question form and wait for your answers with <code>{tool}</code>.", "Question form guidance; tool is an untranslated tool identifier"),
   extensionDisplay: message("Allow extensions to show status and text widgets", "Extension display permission toggle"),
   extensionDisplayHelp: message("Show live extension text above or below the message box. This does not affect dialogs or notifications.", "Extension display scope"),
+  displayActive: message("Last reported by the session daemon: enabled.", "Active extension display policy, separate from saved settings"),
+  displayInactive: message("Last reported by the session daemon: disabled.", "Active extension display policy, separate from saved settings"),
   extensionDisplaySummary: message("Extension status and widgets", "Saved extension display permission label"),
   envOverride: message<{ variable: string; code: Rich }>("Read-only because <code>{variable}</code> overrides this setting. Change or remove it in the daemon environment to edit here.", "Permission environment override; variable is an untranslated environment variable name"),
   restartHeading: message("After the next daemon restart", "Saved permission summary heading, not running daemon state"),

@@ -1969,6 +1969,8 @@ function parsePiWebRuntimeComponent(value: unknown): PiWebRuntimeComponent {
     ...optionalField("piVersion", optionalString(record, "piVersion")),
     available: requireBoolean(record, "available"),
     capabilities: parsePiWebCapabilities(record["capabilities"]),
+    ...optionalField("activeExtensionDisplay", optionalBoolean(record, "activeExtensionDisplay")),
+    ...optionalField("extensionDisplayEnforced", optionalBoolean(record, "extensionDisplayEnforced")),
     ...optionalField("error", optionalString(record, "error")),
   };
 }

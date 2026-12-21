@@ -1368,6 +1368,9 @@ export interface PiWebRuntimeComponent {
   piVersion?: string;
   available: boolean;
   capabilities: PiWebCapability[];
+  /** Captured at daemon startup, independent of the gateway's config and environment. */
+  activeExtensionDisplay?: boolean;
+  extensionDisplayEnforced?: boolean;
   /** Present only for a session daemon that supports active-profile reporting. */
   activeAgentProfile?: ActiveAgentProfileDescriptor;
   /** Deprecated agent-configuration inputs detected in this component's process environment and config file; omitted when none. */

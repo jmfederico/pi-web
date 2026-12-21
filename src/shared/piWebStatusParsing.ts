@@ -53,6 +53,8 @@ export function parsePiWebRuntimeComponent(value: unknown): PiWebRuntimeComponen
     ...(runtime === undefined ? {} : { runtime }),
     capabilities,
     ...(activeAgentProfile === undefined ? {} : { activeAgentProfile }),
+    ...(component === "sessiond" && typeof value["activeExtensionDisplay"] === "boolean" ? { activeExtensionDisplay: value["activeExtensionDisplay"] } : {}),
+    ...(component === "sessiond" && typeof value["extensionDisplayEnforced"] === "boolean" ? { extensionDisplayEnforced: value["extensionDisplayEnforced"] } : {}),
     ...(deprecatedAgentInputs === undefined ? {} : { deprecatedAgentInputs }),
     ...(typeof error === "string" ? { error } : {}),
   };
