@@ -105,7 +105,19 @@ export class ActiveProfilePiPackageService implements PiPackageService {
    */
   private async withInstallableKnownPackages<T extends PiPackagesResponse>(response: T): Promise<T> {
     if (this.knownPackages.length === 0) return response;
-    const installedIds = await this.resolveInstalledKnownPackageIds(response.packages);
+    const installedIds = new Set<string>();
+    const packages: PiPackageInfo[] = [];
+    for (const configured of response.packages) {
+      const declaredName = configured.installedPath === undefined ? undefined
+        : await this.identityResolver.resolveDeclaredName(configured.installedPath);
+      if (declaredName === undefined) {
+        packages.push(configured);
+        continue;
+      }
+      installedIds.add(declaredName);
+      const known = this.knownPackages.find(({ id }) => id === declaredName);
+      packages.push({ ...configured, declaredName, ...(known && { label: known.label, description: known.description }) });
+    }
     const installableKnownPackages: PiPackageInstallableSuggestion[] = this.knownPackages
       .filter((known) => !installedIds.has(known.id))
       .map((known) => ({
@@ -114,17 +126,7 @@ export class ActiveProfilePiPackageService implements PiPackageService {
         description: known.description,
         source: resolveShippedPiPackagePath(known, this.packageRoot),
       }));
-    return installableKnownPackages.length === 0 ? response : { ...response, installableKnownPackages };
-  }
-
-  private async resolveInstalledKnownPackageIds(packages: readonly PiPackageInfo[]): Promise<Set<string>> {
-    const ids = new Set<string>();
-    for (const configured of packages) {
-      if (configured.installedPath === undefined) continue;
-      const declaredName = await this.identityResolver.resolveDeclaredName(configured.installedPath);
-      if (declaredName !== undefined) ids.add(declaredName);
-    }
-    return ids;
+    return { ...response, packages, ...(installableKnownPackages.length > 0 && { installableKnownPackages }) };
   }
 
   /** Resolves the removed package's declared identity, if any, before the removal makes it unavailable. */

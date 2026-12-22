@@ -233,7 +233,7 @@ describe("ActiveProfilePiPackageService", () => {
     const response = await service.list();
 
     expect(resolveDeclaredName).toHaveBeenCalledWith("/opt/pi-packages/known");
-    expect(response).toEqual({ packages });
+    expect(response.packages).toEqual([{ ...packages[0], declaredName: "@acme/known", label: "Known package", description: "A known package." }]);
     expect(response.installableKnownPackages).toBeUndefined();
   });
 
@@ -258,6 +258,7 @@ describe("ActiveProfilePiPackageService", () => {
     );
 
     const response = await service.install(installedPackage.source);
+    expect(response.packages).toMatchObject([{ source: installedPackage.source, declaredName: "@acme/known", label: "Known package" }]);
 
     expect(response.installableKnownPackages).toBeUndefined();
   });

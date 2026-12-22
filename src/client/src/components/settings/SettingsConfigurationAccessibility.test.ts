@@ -44,7 +44,7 @@ describe("configuration accessibility and activation guidance", () => {
     };
     document.body.append(panel);
     await panel.updateComplete;
-    const toggle = panel.shadowRoot?.querySelector<HTMLInputElement>("input");
+    const toggle = panel.shadowRoot?.querySelector<HTMLInputElement>('input[type="checkbox"]');
     if (toggle === null || toggle === undefined) throw new Error("Plugin toggle missing");
     toggle.click();
     await vi.waitFor(() => { expect(panel.pluginError).toBe("Could not save plugin settings"); });

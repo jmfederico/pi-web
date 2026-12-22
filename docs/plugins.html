@@ -126,12 +126,12 @@ Here's what I want:
               <span id="manage-plugins"></span>
               <h2>Install and manage</h2>
               <ol>
-                <li>Open <strong>Settings → Packages &amp; plugins</strong> and install the package by its npm name, git/URL, or local source.</li>
-                <li>On the same page, find the plugin under its package or in <strong>Other PI WEB plugins</strong> to check its status and change enablement.</li>
+                <li>Open <strong>Settings → Packages</strong> and choose <strong>+ Install</strong>. Enter an npm name, Git URL, or local path.</li>
+                <li>Find the package in the list. Use its <strong>PI WEB</strong> switch to turn the plugin on or off. If the package has several plugins, select the count to show a switch for each one. Select the row for details.</li>
                 <li>Follow the reload or restart guidance shown there.</li>
               </ol>
               <p>Reload the page for browser-only changes. For server-backed plugins, use a dedicated browser output directory so PI WEB can distinguish chunks and stylesheets from backend files. <a href="plugins.md#local-development">See the browser asset rules.</a> To apply backend changes, restart the target session daemon, then reload the page. <strong>A daemon restart can interrupt active sessions and terminals.</strong> Check active work first. Reloading the page or using Pi's <code>/reload</code> does not activate server-plugin changes.</p>
-              <p>Relays, Workflows, Session naming, MCP manager, and Private input are included automatically. Remove packages you do not need in <strong>Settings → Packages &amp; plugins</strong>; restore them from <strong>Available packages</strong>.</p>
+              <p>Relays, Workflows, Session naming, MCP manager, and Private input are included automatically. Remove packages you do not need in <strong>Settings → Packages</strong>; restore them from the same page.</p>
               <details class="config-details"><summary>Upgrading after removing a bundled package</summary><p>Older command-line or manual removals may receive one last automatic reinstall. Remove the package again to keep it absent. See <a href="plugins.md#one-time-package-provisioning">package provisioning and migration</a> for details.</p></details>
               <h3 id="mcp-manager">MCP manager</h3>
               <p>Connect your agents to external tools and data through the <strong>MCP</strong> tab. Connections follow the selected machine and also work in Pi’s terminal interface.</p>
@@ -143,7 +143,7 @@ Here's what I want:
                 <li><strong>Scheduled agent tasks (beta)</strong> lets an agent schedule work for later and shows its execution history. <a href="scheduled-tasks.md">Setup and limits</a>.</li>
                 <li><strong>Private input</strong> lets you save a secret to a new file without putting its value in the conversation. <a href="private-input.md">Settings and privacy boundaries</a>.</li>
               </ul>
-              <p>Scheduled tasks are optional: install the package from <strong>Available packages</strong> and enable its web plugin.</p>
+              <p>Scheduled tasks are optional: install the package from <strong>Settings → Packages</strong> and enable its web plugin.</p>
               <h3 id="pi-packages-extensions-and-plugins">Packages, extensions, and plugins</h3>
               <span id="packages-vs-plugins"></span><span id="pi-packages"></span>
               <p>A <strong>Pi package</strong> is an installable bundle. A <strong>Pi extension</strong> changes agent behavior; a <strong>PI WEB plugin</strong> adds web tools. One package can include both. Disabling its web plugin leaves its extensions, skills, and prompts available.</p>
@@ -158,7 +158,7 @@ Here's what I want:
               <h2>Trust and recovery</h2>
               <p><strong>Install only plugins you trust.</strong> Plugins are not sandboxed: they can run code in your browser or access files, environment variables, and processes on their machine. Faulty server plugins can affect other sessions.</p>
               <p>Model-backed features may send data to a model provider. Check the plugin's description before using it with sensitive content.</p>
-              <p>If a plugin fails, check its status in <strong>Settings → Packages &amp; plugins</strong> on the affected machine. Disable it there if needed. If the UI cannot recover, use the <a href="plugins.md#trust-and-recovery">offline disable and safe-start commands</a>.</p>
+              <p>If a plugin fails, check its status in <strong>Settings → Packages</strong> on the affected machine. Disable it there if needed. If the UI cannot recover, use the <a href="plugins.md#trust-and-recovery">offline disable and safe-start commands</a>.</p>
             </section>
             <section id="technical-reference">
               <!-- Published deep links now lead to the implementation reference. -->
