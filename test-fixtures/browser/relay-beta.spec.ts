@@ -74,3 +74,33 @@ test("opens the exact Relay from the owning session’s metadata, not its title"
   await expect(panel.getByRole("combobox", { name: "Relay", exact: true })).toHaveValue("draft");
   await expect(panel.getByRole("heading", { name: "Draft status" })).toBeVisible();
 });
+
+test("formats Relay complete reports as styled Markdown inside the transcript without overflowing", async ({ page }) => {
+  await page.goto("/relay-beta.html");
+  const chat = page.locator("chat-view");
+  await chat.scrollIntoViewIfNeeded();
+  const completeRenderer = chat.locator("pi-web-transcript-renderer").last();
+  await expect(completeRenderer).toContainText("Relay complete");
+  const boundary = completeRenderer.locator("pi-web-content-rendering-boundary");
+  await expect(boundary.locator("table")).toBeVisible();
+  await expect(boundary.locator("table tbody tr")).toHaveCount(2);
+  const link = boundary.getByRole("link", { name: "#1567" });
+  await expect(link).toHaveAttribute("href", "https://example.test/pull/1567");
+  await expect(boundary.locator("ol li code")).toHaveText("main");
+  await expect(boundary).not.toContainText("|---|---|");
+  await expect(boundary).not.toContainText("**How to merge**");
+
+  // Verify Markdown table borders and horizontal scroll containment inside the shadow root.
+  await expect(boundary.locator("th").first()).toHaveCSS("border-top-style", "solid");
+  const tableScroll = boundary.locator(".table-scroll");
+  await expect(tableScroll).toHaveCSS("overflow-x", "auto");
+  const scrollMetrics = await tableScroll.evaluate((element) => ({
+    clientWidth: element.clientWidth,
+    scrollWidth: element.scrollWidth,
+  }));
+  expect(scrollMetrics.scrollWidth).toBeGreaterThan(scrollMetrics.clientWidth);
+  expect(await chat.evaluate((element) => {
+    const scroller = element.shadowRoot?.querySelector(".chat");
+    return scroller !== null && scroller !== undefined && scroller.scrollWidth <= scroller.clientWidth + 1;
+  })).toBe(true);
+});
