@@ -63,6 +63,8 @@ export class ContentRenderingBoundary extends LitElement {
     if (!this.dirty || this.scheduled || this.renderContent === undefined) return;
     this.scheduled = true;
     this.enhancement.request(() => {
+      const body = this.querySelector<HTMLElement>(".content-rendering-body");
+      if (body !== null) this.dispatchEvent(new CustomEvent("content-layout-changing", { detail: body, bubbles: true, composed: true }));
       try {
         this.content = this.renderContent?.();
         this.displayedSource = this.source;

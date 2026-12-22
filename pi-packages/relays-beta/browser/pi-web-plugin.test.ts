@@ -83,7 +83,6 @@ it("marks legs and formats terminal checkpoint reports as Markdown without repla
   const activation = plugin.activate({
     apiVersion: 5, pluginId: "relays-beta", runtimePluginId: "relays-beta", signal, lifetimeSignal: signal, html, svg: html,
   });
-  activation.start({ signal, capabilities: { resolve: (token) => token.parse(registry.markdownRendering) } });
   const [start] = activation.contributions.transcriptRenderers;
   if (!start) throw new Error("Missing Relay renderer");
   expect(activation.contributions.transcriptRenderers.map((item) => item.target)).toEqual(["custom-message"]);
@@ -93,13 +92,42 @@ it("marks legs and formats terminal checkpoint reports as Markdown without repla
   document.body.append(container);
   try {
     const message = { customType: start.customType, content: "Bootstrap" };
+    // Before start() resolves markdown-rendering, terminal reports still display as plain text.
+    for (const [phase, label] of [["blocked", "Relay needs help"], ["complete", "Relay complete"]] as const) {
+      const entry = { ...message, content: "Fallback checkpoint report", details: { ...details, phase } };
+      render(start.render({ ...context, entry }), container);
+      expect(container.textContent).toContain(label);
+      expect(container.textContent).toContain(entry.content);
+    }
+
+    await registry.register({
+      id: "remote-1-highlight", machineId: "remote-1", sourcePluginId: "highlight",
+      plugin: {
+        apiVersion: 5, name: "Remote highlight",
+        activate: () => ({
+          contributions: {
+            markdownExtensions: [{
+              id: "highlight", level: "inline",
+              start: (source) => { const i = source.indexOf("=="); return i < 0 ? undefined : i; },
+              tokenize: (source) => {
+                const match = /^==([^=\n]+)==/u.exec(source);
+                return match === null ? undefined : { raw: match[0], text: match[1] ?? "" };
+              },
+              render: ({ text }) => `<mark>${text}</mark>`,
+            }],
+          },
+        }),
+      },
+    });
+    activation.start({ signal, capabilities: { resolve: (token) => token.parse(registry.markdownRendering) } });
+
     render(start.render({ ...context, entry: { ...message, details } }), container);
     expect(container.textContent).toContain("Leg 1");
     expect(container.textContent).toContain(details.name);
     expect(container.textContent).not.toContain("Bootstrap");
     expect(start.render({ ...context, entry: message })).toBeUndefined();
     const report = [
-      "Split into two PRs.",
+      "Split into ==two PRs==.",
       "",
       "| Order | PR |",
       "|---|---|",
@@ -117,6 +145,7 @@ it("marks legs and formats terminal checkpoint reports as Markdown without repla
       if (boundary === null) throw new Error("Missing Markdown boundary for Relay report");
       await settleDeferredContent(boundary);
       expect(container.textContent).toContain(label);
+      expect(boundary.querySelector("mark")?.textContent).toBe("two PRs");
       expect(boundary.querySelector(".table-scroll table tbody tr")).not.toBeNull();
       const link = boundary.querySelector("a");
       expect(link?.getAttribute("href")).toBe("https://example.test/pull/1567");

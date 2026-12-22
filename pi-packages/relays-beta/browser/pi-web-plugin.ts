@@ -31,7 +31,7 @@ export default {
       if (details.phase !== "active" && typeof content !== "string") return undefined;
       const rule = html`<span style="flex:1;min-width:12px;border-top:1px solid var(--pi-accent-border)"></span>`;
       const report = details.phase === "active" || typeof content !== "string" ? null
-        : markdown?.render({ machineId, text: content, allowManualPreview: true })
+        : markdown?.render({ machineId, text: content })
           ?? html`<div style="white-space:pre-wrap;overflow-wrap:anywhere;color:var(--pi-text)">${content}</div>`;
       return html`
         <div style="display:flex;align-items:center;gap:12px;padding-block:8px;color:var(--pi-text)">
