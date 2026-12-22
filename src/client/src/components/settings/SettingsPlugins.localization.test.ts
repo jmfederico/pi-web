@@ -86,7 +86,7 @@ it("updates loaded plugin controls/notices live without losing focus, checked st
     for (const key of ["disabledState", "conflict", "updatePending", "restartRequired", "pendingTitle", "pendingOff", "safeTitle", "restartTitle"] as const) expect(text(panel)).toContain(messages.t(key));
     expect(text(panel)).toContain(messages.t("serverState", { state: "failed" }));
     expect(text(panel)).toContain(messages.t("health", { status: "degraded" }));
-    expect(text(panel)).toContain(panel.savedMessage);
+    expect(text(panel)).toContain(messages.t("savedBrowser", { saved: panel.savedMessage }));
     for (const raw of ["Raw saved <img>", "Raw error <img>", "Raw <img> failed", "Raw <img> health", "Raw <img> duplicate", "raw command <img> --disable", "Raw target <img> العربية", ...Object.values(PI_WEB_PLUGIN_RECOVERY_COMMANDS)]) expect(text(panel)).toContain(raw);
     expect(panel.renderRoot.querySelector("img")).toBeNull();
     expect(frame(panel).renderRoot.querySelector("img")).toBeNull();

@@ -42,6 +42,11 @@ function presentation(pkg: Package) {
   return { label, description: pkg.description };
 }
 
+/** The dialog's Tab order skips the popover itself, so start on a switch. If all are disabled, the popover keeps focus. */
+function focusFirstSwitch({ currentTarget }: Event): void {
+  if (currentTarget instanceof HTMLElement && currentTarget.matches(":popover-open")) currentTarget.querySelector<HTMLInputElement>("input:not(:disabled)")?.focus();
+}
+
 function qualifiedName(pkg: Package, label: string): string {
   const scope = "scope" in pkg ? messages.t("scope", { scope: pkg.scope }) : messages.t("available");
   const qualifier = pkg.source.replace(/^npm:/, "").split(/[\\/]/).at(-2);
@@ -206,7 +211,7 @@ export class SettingsPackagesPanel extends LitElement {
       ${single ? html`<div class="web" role="group" aria-label=${messages.t("packagedPlugins", { source: name })}>
         ${plugins.length === 1 ? view.renderToggle(single) : html`
           <button class="ui-button" popovertarget=${`plugins-${single.id}`}>${messages.t("pluginCount", { enabled: plugins.filter(p => view.enabled(p)).length, total: plugins.length })} ▾</button>
-          <div popover autofocus tabindex="-1" id=${`plugins-${single.id}`} @keydown=${(event: KeyboardEvent) => { if (event.key === "Escape") event.stopPropagation(); }}>
+          <div popover autofocus tabindex="-1" id=${`plugins-${single.id}`} @toggle=${focusFirstSwitch} @keydown=${(event: KeyboardEvent) => { if (event.key === "Escape") event.stopPropagation(); }}>
             <strong>${name}</strong>
             ${plugins.map(plugin => html`<div class="plugin-option"><span>${plugin.id}</span>${view.renderToggle(plugin)}</div>`)}
           </div>`}

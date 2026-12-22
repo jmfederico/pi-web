@@ -35,7 +35,7 @@ export class SettingsPluginPresentation {
     if (hasPlugins && this.view.configResponse === undefined && !this.view.pluginLoading && this.view.pluginError === "") {
       notices.push({ type: "availability", content: pluginsMessages.t("unavailableConfig") });
     }
-    if (this.view.savedMessage !== "") notices.push({ type: "success", content: this.view.pluginsResponse?.serverRuntime.restartRequired === true ? this.view.savedMessage : this.savedNotice() });
+    if (this.view.savedMessage !== "") notices.push({ type: "success", content: this.savedNotice() });
 
     const runtime = this.view.pluginsResponse?.serverRuntime;
     if (runtime?.status === "unavailable") {
@@ -86,7 +86,9 @@ export class SettingsPluginPresentation {
 
   private savedNotice(): string {
     const runtime = this.view.pluginsResponse?.serverRuntime;
-    return pluginsMessages.t(runtime?.status !== "available" || runtime.restartRequired ? "savedRestart" : "savedBrowser", { saved: this.view.savedMessage });
+    // A known pending restart has its own notice, so only the browser reload needs mentioning here.
+    const restartCovered = runtime?.status === "available" || runtime?.restartRequired === true;
+    return pluginsMessages.t(restartCovered ? "savedBrowser" : "savedRestart", { saved: this.view.savedMessage });
   }
 
   inventoryNote(): TemplateResult {

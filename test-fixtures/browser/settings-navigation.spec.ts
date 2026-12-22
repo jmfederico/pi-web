@@ -85,9 +85,12 @@ test("find available packages and manage a package with multiple plugins", async
   await expect(settings.getByRole("button", { name: "Install Relays" })).toBeVisible();
   await expect(settings.getByRole("checkbox")).toHaveCount(0);
   await filter.selectOption("plugins");
-  await settings.getByRole("button", { name: /1 of 2/ }).click();
+  await settings.getByRole("button", { name: /1 of 2/ }).press("Enter");
   await expect(settings.getByRole("checkbox", { name: "Enable alpha" })).toBeChecked();
   await expect(settings.getByRole("checkbox", { name: "Enable beta" })).not.toBeChecked();
+  await expect(settings.getByRole("checkbox", { name: "Enable alpha" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(settings.getByRole("checkbox", { name: "Enable beta" })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(search).toBeVisible();
   await expect(settings.getByRole("checkbox", { name: "Enable alpha" })).toBeHidden();
