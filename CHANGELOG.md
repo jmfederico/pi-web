@@ -1,5 +1,15 @@
 # @jmfederico/pi-web
 
+## 1.202612.6
+
+### Patch Changes
+
+- f1e3901: Browse Relay packet files in the read-only **Relays (beta)** workspace panel, with the newest packets first. Open an active Relay directly from its session row. Use `/relay-worktree` to review a charter and its destination before starting the Relay in a new Git worktree. All later legs stay in that new conversation.
+- df14be4: Show CLI help without running service commands, and reject unexpected arguments before they can trigger a service action.
+- 54d8555: Find installed and available packages in one searchable list, with readable names, update actions and inline PI WEB plugin switches. Rows stay in place while you install or remove packages.
+- b1f35db: Update bundled code highlighting to highlight.js 11.13.0.
+- b1f35db: Update Markdown rendering to marked 18.4.2.
+
 ## 1.202612.5
 
 ### Patch Changes
