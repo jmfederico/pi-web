@@ -21,7 +21,7 @@ export default {
       open: { message: "Open active Relay", description: "Accessible name of the session-list link" },
     });
     let markdown: MarkdownRenderingCapability | undefined;
-    function relayMarker(details: unknown, content: unknown) {
+    function relayMarker(details: unknown, content: unknown, machineId: string) {
       if (typeof details !== "object" || details === null
         || !("kind" in details) || details.kind !== marker
         || !("phase" in details) || !["active", "complete", "blocked"].some((phase) => phase === details.phase)
@@ -30,6 +30,9 @@ export default {
 
       if (details.phase !== "active" && typeof content !== "string") return undefined;
       const rule = html`<span style="flex:1;min-width:12px;border-top:1px solid var(--pi-accent-border)"></span>`;
+      const report = details.phase === "active" || typeof content !== "string" ? null
+        : markdown?.render({ machineId, text: content, allowManualPreview: true })
+          ?? html`<div style="white-space:pre-wrap;overflow-wrap:anywhere;color:var(--pi-text)">${content}</div>`;
       return html`
         <div style="display:flex;align-items:center;gap:12px;padding-block:8px;color:var(--pi-text)">
           ${rule}
@@ -40,7 +43,7 @@ export default {
           </span>
           ${rule}
         </div>
-        ${details.phase === "active" ? null : html`<div style="white-space:pre-wrap;overflow-wrap:anywhere;color:var(--pi-text)">${content}</div>`}
+        ${report}
       `;
     }
 
@@ -64,7 +67,7 @@ export default {
         }],
         transcriptRenderers: [{
           id: "relay-start", target: "custom-message", customType: marker,
-          render: ({ entry }) => relayMarker(entry.details, entry.content),
+          render: ({ entry, scope }) => relayMarker(entry.details, entry.content, scope.machineId),
         }],
       },
     };

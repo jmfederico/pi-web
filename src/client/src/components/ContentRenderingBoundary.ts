@@ -14,6 +14,7 @@ export class ContentRenderingBoundary extends LitElement {
   private displayedSource = "";
   private dirty = true;
   private scheduled = false;
+  private layoutChanged = false;
   private readonly enhancement = new VisibleContentController(this, () => { this.requestUpdate(); },
     () => this.querySelector(".content-rendering-body") ?? undefined);
 
@@ -53,6 +54,12 @@ export class ContentRenderingBoundary extends LitElement {
   }
 
   protected override updated(): void {
+    if (this.layoutChanged) {
+      this.layoutChanged = false;
+      queueMicrotask(() => {
+        if (this.isConnected) this.dispatchEvent(new CustomEvent("content-layout-changed", { bubbles: true, composed: true }));
+      });
+    }
     if (!this.dirty || this.scheduled || this.renderContent === undefined) return;
     this.scheduled = true;
     this.enhancement.request(() => {
@@ -67,12 +74,13 @@ export class ContentRenderingBoundary extends LitElement {
       // Do not retry a failing contribution on every unrelated host update.
       this.scheduled = false;
       this.dirty = false;
+      this.layoutChanged = true;
       this.requestUpdate();
     });
   }
 
   override render(): TemplateResult {
     const continuation = this.source.startsWith(this.displayedSource);
-    return html`<div class="content-rendering-body"><div style=${continuation ? "display: contents" : "display: none"}>${this.content}</div><span style="white-space: pre-wrap; overflow-wrap: anywhere">${this.source.slice(continuation ? this.displayedSource.length : 0)}</span></div>`;
+    return html`<div class="content-rendering-body" dir="auto"><div style=${continuation ? "display: contents" : "display: none"}>${this.content}</div><span style="white-space: pre-wrap; overflow-wrap: anywhere">${this.source.slice(continuation ? this.displayedSource.length : 0)}</span></div>`;
   }
 }

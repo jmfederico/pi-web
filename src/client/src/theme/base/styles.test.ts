@@ -12,7 +12,7 @@ import { chatStyles } from "./chatStyles";
 import { conversationLayoutStyles } from "./conversationLayoutStyles";
 import { chatNavigationStyles } from "./chatNavigationStyles";
 import { sidebarListStyles } from "./sidebarListStyles";
-import { formattedTextStyles } from "./formattedTextStyles";
+import { formattedTextStyles, markdownContentStyles } from "./formattedTextStyles";
 import { codeBlockFrameStyles } from "./codeBlockFrameStyles";
 import { sessionNotificationTrayStyles } from "./sessionNotificationTrayStyles";
 import { sessionNoticesStyles } from "./sessionNoticesStyles";
@@ -27,7 +27,7 @@ describe("base theme cascade boundary", () => {
   const styles = {
     ...controls, ...dialogs, uiFormStyles, uiFileListStyles, uiSettingsStyles,
     uiNoticeStyles, uiTranscriptStyles, uiTranscriptCardStyles, chatStyles, conversationLayoutStyles,
-    chatNavigationStyles, sidebarListStyles, formattedTextStyles, sessionNoticesStyles,
+    chatNavigationStyles, sidebarListStyles, formattedTextStyles, markdownContentStyles, sessionNoticesStyles,
     codeBlockFrameStyles, sessionNotificationTrayStyles, appStyles, workspacePanelStyles, listStyles, statusBarStyles,
     autocompleteStyles, promptEditorLayoutStyles,
   };

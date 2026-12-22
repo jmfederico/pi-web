@@ -1,6 +1,8 @@
 import { html, render } from "lit";
 import type { WorkspacePanelContextV5 } from "../../src/plugin-api";
+import { ChatView } from "../../src/client/src/components/ChatView";
 import { WorkspacePanel } from "../../src/client/src/components/WorkspacePanel";
+import { normalizeMessages } from "../../src/client/src/chatMessages";
 import { PluginRegistry } from "../../src/client/src/plugins/registry";
 import plugin from "../../pi-packages/relays-beta/browser/pi-web-plugin";
 import "../../pi-web-plugins/themes/assets/classic.css";
@@ -105,5 +107,36 @@ const unrelatedSession = { ...linkedSession, id: "separate-session", name: "Rela
 render(html`${[linkedSession, unrelatedSession].map((session) => html`<div>${session.name}
   ${sessionLabel.items({ ...context, session }).map((item) => item.render())}</div>`)}`, sessionRows);
 document.body.prepend(switchWorkspace, updateStatus, sessionRows);
+const chat = new ChatView();
+chat.style.cssText = "display: block; width: min(100%, 400px); height: 320px; border: 1px solid var(--pi-border); box-sizing: border-box; margin-top: 12px";
+chat.sessionId = "linked-session";
+chat.machineId = "local";
+chat.transcriptRenderers = activation.contributions.transcriptRenderers.map((renderer) => ({
+  ...renderer, id: `relays-beta:${renderer.id}`, pluginId: "relays-beta", localId: renderer.id,
+}));
+chat.messages = normalizeMessages([
+  {
+    role: "custom", customType: "relay-beta.v1", display: true, entryId: "relay-leg",
+    content: "Bootstrap instructions hidden in marker.",
+    details: { kind: "relay-beta.v1", name: "draft", phase: "active", leg: 1 },
+  },
+  {
+    role: "custom", customType: "relay-beta.v1", display: true, entryId: "relay-complete",
+    content: [
+      "The work is split into two PRs.",
+      "",
+      "| Order | PR | Contents | CI and review |",
+      "|---|---|---|---|",
+      "| 1 | [#1567](https://example.test/pull/1567) | Only the bank deltas, 0393-0396 | Green, approved |",
+      "| 2 | [#1550](https://example.test/pull/1550) | The feature implementation with a wide verification note | Green, approved |",
+      "",
+      "**How to merge**",
+      "1. Merge #1567 and let it deploy.",
+      "2. Sync #1550 with `main`, then merge it.",
+    ].join("\n"),
+    details: { kind: "relay-beta.v1", name: "draft", phase: "complete", leg: 2 },
+  },
+]);
+document.body.append(chat);
 showWorkspace();
 window.addEventListener("pagehide", () => { lifetime.abort(); void registry.dispose(); }, { once: true });
