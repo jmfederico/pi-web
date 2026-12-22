@@ -4,7 +4,10 @@ import { dirname, join } from "node:path";
 import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
 import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { Value } from "typebox/value";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ASK_USER_ANSWERS_CUSTOM_TYPE } from "../../src/shared/apiTypes.js";
+import { createAskUserOutcome, renderAskUserAnswersText, resolveAskUserRequest } from "../../src/server/sessions/askUserDomain.js";
 import { createAskUserToolDefinition } from "../../src/server/sessions/askUserTool.js";
 import { createTestModelRuntime, testModel } from "../../src/server/sessions/piSessionService.testSupport.js";
 import { requestsHumanIntervention } from "../../src/server/sessions/sessionIntervention.js";
@@ -41,7 +44,7 @@ async function createRelaySession() {
   const { session } = await createAgentSession({
     cwd, agentDir: cwd, settingsManager, resourceLoader: loader, sessionManager: manager,
     modelRuntime, model: testModel(), noTools: "builtin",
-    customTools: [createAskUserToolDefinition(), {
+    customTools: [createAskUserToolDefinition({ createAskId: () => "relay-review" }), {
       name: "work", label: "Work", description: "Simulated work", parameters: Type.Object({}),
       execute: () => Promise.resolve({ content: [{ type: "text", text: "Work result" }], details: {} }),
     }],
@@ -49,6 +52,32 @@ async function createRelaySession() {
   const errors: unknown[] = [];
   await session.bindExtensions({ onError: (error) => errors.push(error) });
   return { session, manager, errors };
+}
+
+const reviewDraft = { name: "review_relay", arguments: { name: "demo" } };
+const startDraft = { name: "relay_start", arguments: { name: "demo" } };
+const formSchema = Type.Object({ context: Type.String(), questions: Type.Array(Type.Object({
+  id: Type.String(), question: Type.String(), options: Type.Array(Type.Object({ value: Type.String(), label: Type.String() })),
+})) });
+
+type RelayTestSession = Awaited<ReturnType<typeof createRelaySession>>["session"];
+
+function preparedForm(session: RelayTestSession) {
+  const result = session.messages.find((message) => message.role === "toolResult" && message.toolName === reviewDraft.name);
+  const text = result?.role === "toolResult" && !result.isError ? result.content.find((part) => part.type === "text")?.text : undefined;
+  if (text === undefined) throw new Error("Review tool did not return a form");
+  const form: unknown = JSON.parse(text);
+  if (!Value.Check(formSchema, form)) throw new Error("Invalid Relay form");
+  return form;
+}
+
+async function submitApproval(session: RelayTestSession, manager: SessionManager) {
+  const ask = resolveAskUserRequest(manager.getBranch(), "relay-review");
+  const id = ask.questions[0]?.id;
+  if (id === undefined) throw new Error("Missing Relay approval question");
+  const details = createAskUserOutcome(ask, { answers: [{ id, values: ["start"] }] }, new Date().toISOString());
+  await session.sendCustomMessage({ customType: ASK_USER_ANSWERS_CUSTOM_TYPE, content: renderAskUserAnswersText(details), display: true, details },
+    { triggerTurn: true, deliverAs: "followUp" });
 }
 
 function assistantMessage(content: AssistantMessage["content"], input: number): AssistantMessage {
@@ -76,13 +105,7 @@ it.each([
   try {
     const requests: string[] = [];
     const steps = [
-      ...(form ? [
-        { name: "ask_user", arguments: { context: "Original discussion", questions: [{ id: "approve", question: "Start demo?", options: [
-          { value: "start", label: "Approve and start" }, { value: "revise", label: "Revise" }, { value: "cancel", label: "Cancel" },
-        ] }] } },
-        { name: "relay_start", arguments: { name: "demo" } },
-        { name: "relay_start", arguments: { name: "demo" } },
-      ] : [undefined]),
+      ...(form ? [reviewDraft, { name: "ask_user", arguments: {} }, startDraft, startDraft] : [undefined]),
       { name: "work", arguments: {} },
       ...(form ? [{ name: "relay_checkpoint", arguments: { action: "blocked", report: "Premature intervention" } }] : []),
       { name: "relay_checkpoint", arguments: { action: "handoff" } },
@@ -96,19 +119,20 @@ it.each([
         await writeFile(join(packet, "status.md"), "Progress " + String(turn));
         await appendFile(join(packet, "log.md"), "\nEntry " + String(turn));
       }
-      if (form && turn === 3) await expect(readFile(join(packet, ".session"))).rejects.toMatchObject({ code: "ENOENT" });
-      const input = turn <= (form ? 3 : 1) ? 10 : Math.floor(testModel().contextWindow * 0.9);
-      const mixed = (form && turn === 2) || (step?.name === "relay_checkpoint" && "report" in step.arguments && step.arguments.report === "Premature intervention");
-      const message = assistantMessage(step ? [{ type: "toolCall", id: "call-" + String(turn), ...step }] : [{ type: "text", text: "Original discussion" }], input);
+      if (form && turn === 4) await expect(readFile(join(packet, ".session"))).rejects.toMatchObject({ code: "ENOENT" });
+      const input = turn <= (form ? 4 : 1) ? 10 : Math.floor(testModel().contextWindow * 0.9);
+      const mixed = (form && turn === 3) || (step?.name === "relay_checkpoint" && "report" in step.arguments && step.arguments.report === "Premature intervention");
+      const call = step?.name === "ask_user" ? { ...step, arguments: preparedForm(session) } : step;
+      const message = assistantMessage(call ? [{ type: "toolCall", id: "call-" + String(turn), ...call }] : [{ type: "text", text: "Original discussion" }], input);
       if (mixed) message.content.push({ type: "toolCall", id: "extra-" + String(turn), name: "work", arguments: {} });
       return respond(message);
     };
-    await session.prompt("Plan this");
-    expect(requests).toHaveLength(1);
+    await session.prompt("Original discussion");
+    expect(requests).toHaveLength(form ? 2 : 1);
     if (form) {
       expect(manager.getBranch().at(-1)).toMatchObject({ type: "message", message: { toolName: "ask_user", isError: false } });
       expect(manager.getBranch().some((entry) => entry.type === "custom" && entry.customType === "relay-beta.v1")).toBe(false);
-      await session.prompt("Approve and start");
+      await submitApproval(session, manager);
     } else {
       await session.prompt("/relay-start demo");
     }
@@ -120,11 +144,11 @@ it.each([
     expect(errors).toEqual([]);
     const reopened = SessionManager.open(manager.getSessionFile() ?? "", cwd);
     const history = reopened.getBranch();
-    expect(history.find((entry) => entry.type === "custom_message" && entry.details !== undefined)).toMatchObject({
+    expect(history.find((entry) => entry.type === "custom_message" && entry.customType === "relay-beta.v1" && entry.details !== undefined)).toMatchObject({
       customType: "relay-beta.v1", details: { kind: "relay-beta.v1", name: "demo", phase: "active", leg: 1 },
     });
     expect(history.filter((entry) => entry.type === "compaction")).toHaveLength(saved ? 2 : 0);
-    const markers = history.flatMap((entry) => entry.type === "custom_message" && entry.details !== undefined ? [entry.details] : []);
+    const markers = history.flatMap((entry) => entry.type === "custom_message" && entry.customType === "relay-beta.v1" && entry.details !== undefined ? [entry.details] : []);
     expect(markers).toMatchObject([
       { phase: "active", leg: 1 },
       ...(saved ? [{ phase: "active", leg: 2 }, { phase: "active", leg: 3 }] : []),
@@ -136,8 +160,8 @@ it.each([
     expect(JSON.stringify(history)).toContain("Original discussion");
     if (form) {
       expect(checkpoints[0]).toMatchObject({ isError: true });
-      expect(requests[2]).toContain("Relay did not start");
-      requests.splice(0, 2); // Approval form and rejected mixed start
+      expect(requests[3]).toContain("Relay did not start");
+      requests.splice(0, 3); // Charter review, approval form and rejected mixed start
       expect(requests[3]).toContain("Relay did not reset");
       requests.splice(3, 1); // Retry after the rejected mixed batch
     }
@@ -162,6 +186,37 @@ it.each([
       expect(active).toContain("Original discussion");
       expect(active).toContain("checkpoint failed");
     }
+  } finally {
+    session.dispose();
+  }
+});
+
+it.each(["changed charter", "chat reply"])("does not start an in-place Relay without matching form approval (%s)", async (scenario) => {
+  const { session, manager, errors } = await createRelaySession();
+  try {
+    let turn = 0;
+    session.agent.streamFunction = () => {
+      const step = ++turn;
+      const call = step === 1 ? reviewDraft : step === 2 ? { name: "ask_user", arguments: preparedForm(session) } : step === 3 ? startDraft : undefined;
+      const content: AssistantMessage["content"] = call === undefined ? [{ type: "text", text: "Done" }]
+        : [{ type: "toolCall", id: `step-${String(step)}`, ...call }];
+      return Promise.resolve(respond(assistantMessage(content, 10)));
+    };
+    await session.prompt("Plan this");
+    if (scenario === "changed charter") {
+      const link = /file:\/\/\.\/(\.pi-web\/relays\/demo\/[^/)]+\.md)/u.exec(preparedForm(session).context)?.[1];
+      if (link === undefined) throw new Error("Missing charter review link");
+      await writeFile(join(packet, "charter.md"), "Unreviewed charter");
+      expect(await readFile(join(cwd, link), "utf8")).toBe("Draft");
+      await submitApproval(session, manager);
+    } else {
+      await session.prompt("Approve and start");
+    }
+    await session.agent.waitForIdle();
+    expect(errors).toEqual([]);
+    const failure = manager.getBranch().find((entry) => entry.type === "custom_message" && entry.customType === "relay-beta.v1");
+    expect(failure?.type === "custom_message" ? failure.content : undefined).toContain("Relay did not start");
+    await expect(readFile(join(packet, ".session"))).rejects.toMatchObject({ code: "ENOENT" });
   } finally {
     session.dispose();
   }

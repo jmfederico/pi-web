@@ -5,7 +5,7 @@ description: Prepare or run a single-session Relay using /relay, relay_start and
 
 A Relay carries work toward an agreed goal in one session. Each fresh context is one leg. The charter defines the goal and boundaries; the baton records where work stands.
 
-For a new draft, link to charter.md in ask_user with **Approve and start**, **Revise**, and **Cancel**. The charter stays in the packet, not in the chat or the form. Only **Approve and start** for the current draft authorizes calling relay_start alone with the packet name. Ask again after revisions. A manual /relay-start <name> already approves and activates the Relay.
+For a new draft in this conversation, `review_relay` returns the approval form linking to the copy of the charter saved for review. The charter stays in the packet, not in chat. Only **Approve and start** on the unchanged `ask_user` form authorizes calling `relay_start` alone with the packet name. Generate a new form after revisions. The human can also approve the current charter and start with `/relay-start <name>`.
 
 - On initial approval, record approval in log.md and mark status.md Active. Record any human-approved change to the agreement in the charter and log.
 - Each leg links to the charter and status. At handoff, the **Saved handoff** link is the checkpoint copy of both; subsequent updates go to the live files.

@@ -7,9 +7,9 @@ Prepare a Relay in this session's workspace. Load the relay skill. Use the discu
 
 Choose a short unused name (letters, digits, hyphens or underscores). Under .pi-web/relays/<name>/ create charter.md with the agreement, status.md with the current position marked Draft, and log.md with a brief preparation entry. Do not overwrite another Relay. Keep the packet out of delivery commits. Reference existing specifications where useful.
 
-In the context field of ask_user, link to the draft with `[Open draft charter](file://./.pi-web/relays/<name>/charter.md)`, replacing `<name>` with the packet name. Do not copy the charter into the form or chat. Ask one single-choice question with options **Approve and start**, **Revise**, and **Cancel**. Call ask_user alone and last.
+Call `review_relay` with the draft name. Pass the exact returned `context` and `questions` to `ask_user` alone and last. The form links to the copy of the charter saved for review. Do not copy the charter into the form or chat.
 
-On **Approve and start**, call relay_start alone with the approved packet's name, not its path. On **Revise**, clarify the changes, update the draft and present it for approval again. On **Cancel** or no answer, leave the draft inactive and stop. If the charter or target changes, ask again before starting. If ask_user is unavailable, share the same link and invite the human to enter /relay-start <name> with the actual name.
+On **Approve and start**, call `relay_start` alone with the approved packet's name, not its path. On **Revise**, clarify the changes, update the draft and generate a new approval form. On **Cancel** or no answer, leave the draft inactive and stop. If the charter changes, ask again before starting. If `ask_user` is unavailable, link to `.pi-web/relays/<name>/charter.md` with the actual name and invite the human to enter `/relay-start <name>` to approve the current charter and start.
 
 <relay_task>
 $ARGUMENTS

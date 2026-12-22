@@ -4,6 +4,7 @@ import { Value } from "typebox/value";
 import { handoffReason, loadHandoffTokens } from "../handoffLimit.js";
 import { checkPacket, startDispatchedPacket, validName } from "../packet.js";
 import { relayFileLink } from "../packetLinks.js";
+import { approvedDraftHash, reviewRelayDraft } from "../relayApproval.js";
 import { relayMetadataDraft } from "../browser/sessionLink.js";
 import { dispatchRelayWorktree, relayDispatchHost, relayGit, reviewRelayWorktree } from "../worktreeDispatch.js";
 
@@ -48,17 +49,17 @@ function bootstrap(relay: Relay): string {
   return `Relay ${relay.name} · Leg ${String(relay.leg)}\n\n${charter} · ${status}\n\nCheckpoint instructions: relay skill.`;
 }
 
-async function prepareStart(ctx: ExtensionContext, name: string, expectedCharterHash?: string): Promise<Relay> {
+async function prepareStart(ctx: ExtensionContext, name: string, approval?: { source: "review" | "dispatch"; charterHash: string }): Promise<Relay> {
   const prior = current(ctx, "session");
   if (running(prior)) throw new Error("A Relay is already active. Use /relay-stop to pause it first.");
   const signal = ctx.signal;
   const sessionId = ctx.sessionManager.getSessionId();
-  if (expectedCharterHash !== undefined) {
+  if (approval?.source === "dispatch") {
     if (prior !== undefined) throw new Error("A dispatched Relay must start in a fresh session.");
-    const snapshot = await startDispatchedPacket(ctx.cwd, name, sessionId, expectedCharterHash, signal);
+    const snapshot = await startDispatchedPacket(ctx.cwd, name, sessionId, approval.charterHash, signal);
     return { kind: marker, name, leg: 1, phase: "active", ...snapshot };
   }
-  const snapshot = await checkPacket(ctx.cwd, name, sessionId, { signal });
+  const snapshot = await checkPacket(ctx.cwd, name, sessionId, { signal, approvedCharterHash: approval?.charterHash });
   signal?.throwIfAborted();
   const leg = prior?.name === name ? prior.leg + 1 : 1;
   return { kind: marker, name, leg, phase: "active", ...snapshot };
@@ -118,6 +119,17 @@ export default function relayBeta(pi: ExtensionAPI): void {
   }
 
   pi.registerTool(defineTool({
+    name: "review_relay",
+    label: "Prepare Relay review",
+    exposure: "model-only",
+    description: "Save a copy of the draft charter for review in this conversation. Pass the returned form unchanged to ask_user alone for approval.",
+    parameters: StartParams,
+    async execute(_id, { name }, signal, _update, ctx) {
+      const form = await reviewRelayDraft(ctx.cwd, name, signal);
+      return { content: [{ type: "text", text: JSON.stringify(form) }], details: {} };
+    },
+  }));
+  pi.registerTool(defineTool({
     name: "review_relay_worktree",
     label: "Prepare Relay worktree review",
     exposure: "model-only",
@@ -146,7 +158,7 @@ export default function relayBeta(pi: ExtensionAPI): void {
       const [name = "", charterHash, ...extra] = args.trim().split(/\s+/u);
       if (extra.length > 0 || (charterHash !== undefined && !/^[a-f0-9]{64}$/u.test(charterHash))) throw new Error("Use /relay-start <name>.");
       if (charterHash !== undefined && ctx.model === undefined) throw new Error("No model is selected in the destination session.");
-      const relay = await prepareStart(ctx, name, charterHash);
+      const relay = await prepareStart(ctx, name, charterHash === undefined ? undefined : { source: "dispatch", charterHash });
       pi.appendEntry(marker, relay);
       const metadata = relayMetadataDraft(pi.events, ctx.sessionManager.getSessionId(), relay.name);
       if (metadata !== undefined) pi.appendEntry(metadata.customType, metadata.data);
@@ -219,7 +231,8 @@ export default function relayBeta(pi: ExtensionAPI): void {
           content: "Relay did not start. Call relay_start alone for the approved charter." }] };
       }
       try {
-        const data = await prepareStart(ctx, request.name);
+        const charterHash = await approvedDraftHash(ctx.cwd, request.name, () => ctx.sessionManager.getBranch());
+        const data = await prepareStart(ctx, request.name, { source: "review", charterHash });
         const metadata = relayMetadataDraft(pi.events, ctx.sessionManager.getSessionId(), data.name);
         return { entries: [...event.entries, { type: "custom", customType: marker, data }, ...(metadata === undefined ? [] : [metadata]),
           { type: "custom_message", ...relayMessage(data) }] };

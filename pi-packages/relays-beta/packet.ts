@@ -152,9 +152,12 @@ export async function startDispatchedPacket(cwd: string, name: string, sessionId
 }
 
 /** Keep the packet with its session across pauses, restarts and context replacements. */
-export async function checkPacket(cwd: string, name: string, sessionId: string, options: { previous?: Snapshot; handoff?: boolean; signal?: AbortSignal | undefined } = {}): Promise<Snapshot> {
-  const { previous, handoff, signal } = options;
+export async function checkPacket(cwd: string, name: string, sessionId: string, options: {
+  previous?: Snapshot; handoff?: boolean; signal?: AbortSignal | undefined; approvedCharterHash?: string | undefined;
+} = {}): Promise<Snapshot> {
+  const { previous, handoff, signal, approvedCharterHash } = options;
   const { directory, status, log, charter } = await readPacket(cwd, name);
+  if (approvedCharterHash !== undefined && digest(charter) !== approvedCharterHash) throw new Error("The Relay charter changed after approval.");
   await claimPacket(directory, sessionId, signal);
   const snapshot = snapshotOf(status, log);
   if (previous) {
