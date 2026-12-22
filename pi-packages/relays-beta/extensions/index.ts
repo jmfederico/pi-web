@@ -3,8 +3,10 @@ import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import { handoffReason, loadHandoffTokens } from "../handoffLimit.js";
 import { checkPacket, startDispatchedPacket, validName } from "../packet.js";
+import { relayFileLink } from "../packetLinks.js";
+import { approvedDraftHash, reviewRelayDraft } from "../relayApproval.js";
 import { relayMetadataDraft } from "../browser/sessionLink.js";
-import { dispatchRelayWorktree, planRelayWorktree, relayDispatchHost, relayGit } from "../worktreeDispatch.js";
+import { dispatchRelayWorktree, relayDispatchHost, relayGit, reviewRelayWorktree } from "../worktreeDispatch.js";
 
 const marker = "relay-beta.v1";
 const start = "relay_start";
@@ -40,21 +42,24 @@ function running(relay: Relay | undefined): relay is Relay & { phase: "active" |
 }
 
 function bootstrap(relay: Relay): string {
-  const documents = relay.handoff ?? "charter.md and status.md";
-  return `Relay ${relay.name} · Leg ${String(relay.leg)}. Load the relay skill. Read ${documents} in .pi-web/relays/${relay.name}/. The charter is approved. Re-anchor to the finish line and continue in this session. Choose your own approach; stop for completion or a blocker.`;
+  const charter = relayFileLink(relay.name, "charter.md", "Charter");
+  const status = relay.handoff === undefined
+    ? relayFileLink(relay.name, "status.md", "Status")
+    : relayFileLink(relay.name, relay.handoff, "Saved handoff");
+  return `Relay ${relay.name} · Leg ${String(relay.leg)}\n\n${charter} · ${status}\n\nCheckpoint instructions: relay skill.`;
 }
 
-async function prepareStart(ctx: ExtensionContext, name: string, expectedCharterHash?: string): Promise<Relay> {
+async function prepareStart(ctx: ExtensionContext, name: string, approval?: { source: "review" | "dispatch"; charterHash: string }): Promise<Relay> {
   const prior = current(ctx, "session");
   if (running(prior)) throw new Error("A Relay is already active. Use /relay-stop to pause it first.");
   const signal = ctx.signal;
   const sessionId = ctx.sessionManager.getSessionId();
-  if (expectedCharterHash !== undefined) {
+  if (approval?.source === "dispatch") {
     if (prior !== undefined) throw new Error("A dispatched Relay must start in a fresh session.");
-    const snapshot = await startDispatchedPacket(ctx.cwd, name, sessionId, expectedCharterHash, signal);
+    const snapshot = await startDispatchedPacket(ctx.cwd, name, sessionId, approval.charterHash, signal);
     return { kind: marker, name, leg: 1, phase: "active", ...snapshot };
   }
-  const snapshot = await checkPacket(ctx.cwd, name, sessionId, { signal });
+  const snapshot = await checkPacket(ctx.cwd, name, sessionId, { signal, approvedCharterHash: approval?.charterHash });
   signal?.throwIfAborted();
   const leg = prior?.name === name ? prior.leg + 1 : 1;
   return { kind: marker, name, leg, phase: "active", ...snapshot };
@@ -80,7 +85,14 @@ function relayMessage(relay: Relay, content = bootstrap(relay)) {
   };
 }
 
-const StartParams = Type.Object({ name: Type.String({ pattern: validName.source, description: "Packet directory name under .pi-web/relays/" }) }, { additionalProperties: false });
+const NameParam = Type.String({ pattern: validName.source, description: "Packet directory name under .pi-web/relays/" });
+const StartParams = Type.Object({ name: NameParam }, { additionalProperties: false });
+const WorktreeParams = Type.Object({
+  name: NameParam,
+  branch: Type.Optional(Type.String({ minLength: 1, description: "New Git branch. Defaults to relay/<name>." })),
+  path: Type.Optional(Type.String({ minLength: 1, description: "New worktree path, absolute or relative to this checkout. Defaults to <main-checkout>-worktrees/<name>." })),
+  base: Type.Optional(Type.String({ minLength: 1, description: "Git revision for the starting commit. Defaults to this checkout's HEAD." })),
+}, { additionalProperties: false });
 const Params = Type.Object({
   action: Type.Enum(["handoff", "blocked", "complete"]),
   report: Type.Optional(Type.String({ description: "Final report or specific help needed, shown to the human." })),
@@ -107,13 +119,24 @@ export default function relayBeta(pi: ExtensionAPI): void {
   }
 
   pi.registerTool(defineTool({
+    name: "review_relay",
+    label: "Prepare Relay review",
+    exposure: "model-only",
+    description: "Save a copy of the draft charter for review in this conversation. Pass the returned form unchanged to ask_user alone for approval.",
+    parameters: StartParams,
+    async execute(_id, { name }, signal, _update, ctx) {
+      const form = await reviewRelayDraft(ctx.cwd, name, ctx.sessionManager.getSessionId(), signal);
+      return { content: [{ type: "text", text: JSON.stringify(form) }], details: {} };
+    },
+  }));
+  pi.registerTool(defineTool({
     name: "review_relay_worktree",
     label: "Prepare Relay worktree review",
     exposure: "model-only",
-    description: "Read the unclaimed draft and propose a new Git worktree. No files are changed. Pass the returned form unchanged to ask_user alone for approval.",
-    parameters: StartParams,
-    async execute(_id, { name }, signal, _update, ctx) {
-      const { form } = await planRelayWorktree(git, ctx.cwd, name, signal);
+    description: "Save a copy of the draft charter for review and propose a new Git worktree without creating it. Pass the returned form unchanged to ask_user alone for approval.",
+    parameters: WorktreeParams,
+    async execute(_id, request, signal, _update, ctx) {
+      const form = await reviewRelayWorktree(git, ctx.cwd, request, signal);
       return { content: [{ type: "text", text: JSON.stringify(form) }], details: {} };
     },
   }));
@@ -121,12 +144,12 @@ export default function relayBeta(pi: ExtensionAPI): void {
     name: "dispatch_relay_worktree",
     label: "Start Relay in worktree",
     exposure: "model-only",
-    description: "Call alone after the human selects Approve and start on the unchanged worktree review form. Create the worktree, move the draft, and start one independent Relay there.",
-    parameters: StartParams,
-    async execute(id, { name }, signal, _update, ctx) {
+    description: "Call alone with the same arguments as review_relay_worktree after the human selects Approve and start on the unchanged form. Create the worktree, move the draft, and start one independent Relay there.",
+    parameters: WorktreeParams,
+    async execute(id, request, signal, _update, ctx) {
       requireSoloTool(ctx, id, "Call dispatch_relay_worktree alone for the approved worktree.");
-      const started = await dispatchRelayWorktree(git, dispatchHost, ctx.cwd, name, () => ctx.sessionManager.getBranch(), signal);
-      return { content: [{ type: "text", text: `Started Relay ${name} in session ${started.sessionId} at ${started.cwd}. This conversation stayed in its original workspace.` }], details: started };
+      const started = await dispatchRelayWorktree(git, dispatchHost, ctx.cwd, request, () => ctx.sessionManager.getBranch(), signal);
+      return { content: [{ type: "text", text: `Started Relay ${request.name} in session ${started.sessionId} at ${started.cwd}. This conversation stayed in its original workspace.` }], details: started };
     },
   }));
   pi.registerCommand("relay-start", {
@@ -135,7 +158,7 @@ export default function relayBeta(pi: ExtensionAPI): void {
       const [name = "", charterHash, ...extra] = args.trim().split(/\s+/u);
       if (extra.length > 0 || (charterHash !== undefined && !/^[a-f0-9]{64}$/u.test(charterHash))) throw new Error("Use /relay-start <name>.");
       if (charterHash !== undefined && ctx.model === undefined) throw new Error("No model is selected in the destination session.");
-      const relay = await prepareStart(ctx, name, charterHash);
+      const relay = await prepareStart(ctx, name, charterHash === undefined ? undefined : { source: "dispatch", charterHash });
       pi.appendEntry(marker, relay);
       const metadata = relayMetadataDraft(pi.events, ctx.sessionManager.getSessionId(), relay.name);
       if (metadata !== undefined) pi.appendEntry(metadata.customType, metadata.data);
@@ -208,7 +231,8 @@ export default function relayBeta(pi: ExtensionAPI): void {
           content: "Relay did not start. Call relay_start alone for the approved charter." }] };
       }
       try {
-        const data = await prepareStart(ctx, request.name);
+        const charterHash = await approvedDraftHash(ctx.cwd, request.name, ctx.sessionManager.getSessionId(), () => ctx.sessionManager.getBranch());
+        const data = await prepareStart(ctx, request.name, { source: "review", charterHash });
         const metadata = relayMetadataDraft(pi.events, ctx.sessionManager.getSessionId(), data.name);
         return { entries: [...event.entries, { type: "custom", customType: marker, data }, ...(metadata === undefined ? [] : [metadata]),
           { type: "custom_message", ...relayMessage(data) }] };

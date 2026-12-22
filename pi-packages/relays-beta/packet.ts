@@ -63,7 +63,7 @@ async function saveDocument(path: string, content: string, publish: (temporary: 
   }
 }
 
-// Linking within the packet never replaces an existing claim or handoff.
+// Linking within the packet never replaces an existing claim or saved copy.
 async function saveOnce(path: string, content: string, conflict: string, signal?: AbortSignal): Promise<void> {
   await saveDocument(path, content, async (temporary) => {
     try {
@@ -84,15 +84,40 @@ async function readPacket(cwd: string, name: string) {
   return { directory, status, log, charter };
 }
 
-export async function readDraft(cwd: string, name: string): Promise<{ directory: string; charter: string }> {
+async function readReviewableDraft(cwd: string, name: string, sessionId?: string): Promise<{ directory: string; charter: string }> {
   const { directory, charter } = await readPacket(cwd, name);
+  const claimPath = join(directory, ".session");
   try {
-    await lstat(join(directory, ".session"));
+    await lstat(claimPath);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return { directory, charter };
     throw error;
   }
-  throw new Error("This packet already belongs to a session. Only an unclaimed draft can move to a new worktree.");
+  if (sessionId === undefined) throw new Error("This packet already belongs to a session. Only an unclaimed draft can move to a new worktree.");
+  if (await document(claimPath, 64) !== digest(sessionId)) throw new Error("This packet belongs to another session or a dispatch is in progress.");
+  return { directory, charter };
+}
+
+export function readDraft(cwd: string, name: string): Promise<{ directory: string; charter: string }> {
+  return readReviewableDraft(cwd, name);
+}
+
+/** An interrupted in-place start can leave a claim in the original session. */
+export function readInPlaceDraft(cwd: string, name: string, sessionId: string): Promise<{ directory: string; charter: string }> {
+  return readReviewableDraft(cwd, name, sessionId);
+}
+
+export function charterReviewFile(charterHash: string): string {
+  return `.review-${charterHash}.md`;
+}
+
+export function saveCharterReview(directory: string, charter: string, signal?: AbortSignal): Promise<void> {
+  return saveOnce(join(directory, charterReviewFile(digest(charter))), charter, "The saved charter for review has changed.", signal);
+}
+
+export async function verifyCharterReview(directory: string, charterHash: string): Promise<void> {
+  const path = join(directory, charterReviewFile(charterHash));
+  if (digest(await document(path)) !== charterHash) throw new Error("The saved charter for review has changed.");
 }
 
 function claimPacket(directory: string, sessionId: string, signal?: AbortSignal): Promise<void> {
@@ -139,9 +164,12 @@ export async function startDispatchedPacket(cwd: string, name: string, sessionId
 }
 
 /** Keep the packet with its session across pauses, restarts and context replacements. */
-export async function checkPacket(cwd: string, name: string, sessionId: string, options: { previous?: Snapshot; handoff?: boolean; signal?: AbortSignal | undefined } = {}): Promise<Snapshot> {
-  const { previous, handoff, signal } = options;
+export async function checkPacket(cwd: string, name: string, sessionId: string, options: {
+  previous?: Snapshot; handoff?: boolean; signal?: AbortSignal | undefined; approvedCharterHash?: string | undefined;
+} = {}): Promise<Snapshot> {
+  const { previous, handoff, signal, approvedCharterHash } = options;
   const { directory, status, log, charter } = await readPacket(cwd, name);
+  if (approvedCharterHash !== undefined && digest(charter) !== approvedCharterHash) throw new Error("The Relay charter changed after approval.");
   await claimPacket(directory, sessionId, signal);
   const snapshot = snapshotOf(status, log);
   if (previous) {
