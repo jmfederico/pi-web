@@ -86,7 +86,7 @@ async function planRelayWorktree(git: Git, cwd: string, request: WorktreeRequest
     `**New worktree:** ${codeSpan(destination)}`,
     `**New branch:** ${codeSpan(branch)}`,
     `**Starting commit:** ${codeSpan(commit)}`,
-    "The packet will move to the new worktree. This conversation will stay here.",
+    "The packet moves to the new worktree before its conversation starts and may remain there if startup fails. This conversation stays here.",
   ]);
   if (Array.from(form.context).length > 64 * 1024) throw new Error("The Relay target details are too long for the approval form.");
   return { name, sourceCwd, sourcePacket, cwd: destination, branch, commit, charter, charterHash, form };

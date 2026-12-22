@@ -13,6 +13,7 @@ import { createTestModelRuntime, testModel } from "../../src/server/sessions/piS
 import { requestsHumanIntervention } from "../../src/server/sessions/sessionIntervention.js";
 import relayBeta from "./extensions/index.js";
 import { handoffTokensEnv, relayConfigPath } from "./handoffLimit.js";
+import { checkPacket } from "./packet.js";
 
 let cwd: string;
 let packet: string;
@@ -191,9 +192,10 @@ it.each([
   }
 });
 
-it.each(["changed charter", "chat reply"])("does not start an in-place Relay without matching form approval (%s)", async (scenario) => {
+it.each(["changed charter", "chat reply", "interrupted start", "other session's claim"])("checks in-place approval and ownership (%s)", async (scenario) => {
   const { session, manager, errors } = await createRelaySession();
   try {
+    if (scenario === "interrupted start") await checkPacket(cwd, "demo", manager.getSessionId());
     let turn = 0;
     session.agent.streamFunction = () => {
       const step = ++turn;
@@ -203,20 +205,30 @@ it.each(["changed charter", "chat reply"])("does not start an in-place Relay wit
       return Promise.resolve(respond(assistantMessage(content, 10)));
     };
     await session.prompt("Plan this");
+    const claimFile = join(packet, ".session");
+    let priorClaim: string | undefined;
+    if (scenario === "other session's claim") {
+      await checkPacket(cwd, "demo", "another session");
+      priorClaim = await readFile(claimFile, "utf8");
+    }
     if (scenario === "changed charter") {
       const link = /file:\/\/\.\/(\.pi-web\/relays\/demo\/[^/)]+\.md)/u.exec(preparedForm(session).context)?.[1];
       if (link === undefined) throw new Error("Missing charter review link");
       await writeFile(join(packet, "charter.md"), "Unreviewed charter");
       expect(await readFile(join(cwd, link), "utf8")).toBe("Draft");
-      await submitApproval(session, manager);
-    } else {
-      await session.prompt("Approve and start");
     }
+    if (scenario === "chat reply") await session.prompt("Approve and start");
+    else await submitApproval(session, manager);
     await session.agent.waitForIdle();
     expect(errors).toEqual([]);
-    const failure = manager.getBranch().find((entry) => entry.type === "custom_message" && entry.customType === "relay-beta.v1");
-    expect(failure?.type === "custom_message" ? failure.content : undefined).toContain("Relay did not start");
-    await expect(readFile(join(packet, ".session"))).rejects.toMatchObject({ code: "ENOENT" });
+    const message = manager.getBranch().find((entry) => entry.type === "custom_message" && entry.customType === "relay-beta.v1");
+    if (scenario === "interrupted start") {
+      expect(message).toMatchObject({ details: { phase: "active", leg: 1 } });
+    } else {
+      expect(message?.type === "custom_message" ? message.content : undefined).toContain("Relay did not start");
+      if (priorClaim !== undefined) expect(await readFile(claimFile, "utf8")).toBe(priorClaim);
+      else await expect(readFile(claimFile)).rejects.toMatchObject({ code: "ENOENT" });
+    }
   } finally {
     session.dispose();
   }

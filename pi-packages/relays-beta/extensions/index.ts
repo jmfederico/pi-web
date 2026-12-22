@@ -125,7 +125,7 @@ export default function relayBeta(pi: ExtensionAPI): void {
     description: "Save a copy of the draft charter for review in this conversation. Pass the returned form unchanged to ask_user alone for approval.",
     parameters: StartParams,
     async execute(_id, { name }, signal, _update, ctx) {
-      const form = await reviewRelayDraft(ctx.cwd, name, signal);
+      const form = await reviewRelayDraft(ctx.cwd, name, ctx.sessionManager.getSessionId(), signal);
       return { content: [{ type: "text", text: JSON.stringify(form) }], details: {} };
     },
   }));
@@ -231,7 +231,7 @@ export default function relayBeta(pi: ExtensionAPI): void {
           content: "Relay did not start. Call relay_start alone for the approved charter." }] };
       }
       try {
-        const charterHash = await approvedDraftHash(ctx.cwd, request.name, () => ctx.sessionManager.getBranch());
+        const charterHash = await approvedDraftHash(ctx.cwd, request.name, ctx.sessionManager.getSessionId(), () => ctx.sessionManager.getBranch());
         const data = await prepareStart(ctx, request.name, { source: "review", charterHash });
         const metadata = relayMetadataDraft(pi.events, ctx.sessionManager.getSessionId(), data.name);
         return { entries: [...event.entries, { type: "custom", customType: marker, data }, ...(metadata === undefined ? [] : [metadata]),

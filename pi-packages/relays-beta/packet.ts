@@ -84,15 +84,27 @@ async function readPacket(cwd: string, name: string) {
   return { directory, status, log, charter };
 }
 
-export async function readDraft(cwd: string, name: string): Promise<{ directory: string; charter: string }> {
+async function readReviewableDraft(cwd: string, name: string, sessionId?: string): Promise<{ directory: string; charter: string }> {
   const { directory, charter } = await readPacket(cwd, name);
+  const claimPath = join(directory, ".session");
   try {
-    await lstat(join(directory, ".session"));
+    await lstat(claimPath);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return { directory, charter };
     throw error;
   }
-  throw new Error("This packet already belongs to a session. Only an unclaimed draft can move to a new worktree.");
+  if (sessionId === undefined) throw new Error("This packet already belongs to a session. Only an unclaimed draft can move to a new worktree.");
+  if (await document(claimPath, 64) !== digest(sessionId)) throw new Error("This packet belongs to another session or a dispatch is in progress.");
+  return { directory, charter };
+}
+
+export function readDraft(cwd: string, name: string): Promise<{ directory: string; charter: string }> {
+  return readReviewableDraft(cwd, name);
+}
+
+/** An interrupted in-place start can leave a claim in the original session. */
+export function readInPlaceDraft(cwd: string, name: string, sessionId: string): Promise<{ directory: string; charter: string }> {
+  return readReviewableDraft(cwd, name, sessionId);
 }
 
 export function charterReviewFile(charterHash: string): string {

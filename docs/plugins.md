@@ -671,7 +671,7 @@ Use `/relay` to draft a Relay for the current conversation, or `/relay-worktree 
 
 The worktree form also shows the target path, branch, and starting commit. The proposal can follow the project’s conventions or your requested path, branch, and starting revision. The defaults are `<main-checkout>-worktrees/<name>`, `relay/<name>`, and the current checkout’s `HEAD`.
 
-Only **Approve and start** creates the worktree, moves the packet, and starts the Relay. The original conversation stays put. After the move, the charter link is in the new conversation, where all later legs run. The packet move requires both checkouts to be on the same filesystem. If dispatch fails, check the reported packet path and destination for partial results before trying again.
+Only **Approve and start** creates the worktree, moves the packet, and starts the Relay. The original conversation stays put. After the move, the charter link is in the new conversation, where all later legs run. Use a target on the same filesystem where access to the checkout and packet is appropriate. A session startup failure can leave the worktree and packet at the approved destination. Check the reported paths before trying again.
 
 #### Handoff limit
 

@@ -1,5 +1,5 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { charterReviewFile, digest, readDraft, saveCharterReview, verifyCharterReview } from "./packet.js";
+import { charterReviewFile, digest, readInPlaceDraft, saveCharterReview, verifyCharterReview } from "./packet.js";
 import { relayFileLink } from "./packetLinks.js";
 
 const questions = {
@@ -27,14 +27,14 @@ export function relayApprovalForm(kind: keyof typeof questions, name: string, ch
   };
 }
 
-export async function reviewRelayDraft(cwd: string, name: string, signal?: AbortSignal): Promise<RelayApprovalForm> {
-  const { directory, charter } = await readDraft(cwd, name);
+export async function reviewRelayDraft(cwd: string, name: string, sessionId: string, signal?: AbortSignal): Promise<RelayApprovalForm> {
+  const { directory, charter } = await readInPlaceDraft(cwd, name, sessionId);
   await saveCharterReview(directory, charter, signal);
   return relayApprovalForm("current", name, digest(charter));
 }
 
-export async function approvedDraftHash(cwd: string, name: string, getBranch: () => TranscriptBranch): Promise<string> {
-  const { directory, charter } = await readDraft(cwd, name);
+export async function approvedDraftHash(cwd: string, name: string, sessionId: string, getBranch: () => TranscriptBranch): Promise<string> {
+  const { directory, charter } = await readInPlaceDraft(cwd, name, sessionId);
   const charterHash = digest(charter);
   requireRelayApproval(getBranch(), relayApprovalForm("current", name, charterHash));
   await verifyCharterReview(directory, charterHash);
