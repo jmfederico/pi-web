@@ -1,13 +1,13 @@
 import { lstat, mkdir, realpath, rmdir } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { digest, moveDraftPacket, readDraft } from "./packet.js";
+import { relayFileLink } from "./packetLinks.js";
 
 const channel = "pi-web:session-dispatch:v1";
 const answersType = "pi-web.ask.answers";
-const questionId = "relay-worktree-approval";
+const questionIdPrefix = "relay-worktree-approval:";
 const approvalQuestion = {
-  id: questionId,
   question: "Start this Relay in the new worktree?",
   options: [
     { value: "start", label: "Approve and start" },
@@ -16,8 +16,15 @@ const approvalQuestion = {
   ],
 };
 
-type Branch = ReturnType<ExtensionContext["sessionManager"]["getBranch"]>;
+type TranscriptBranch = ReturnType<ExtensionContext["sessionManager"]["getBranch"]>;
 type Git = (cwd: string, args: string[], signal?: AbortSignal) => Promise<string>;
+
+interface WorktreeRequest {
+  name: string;
+  branch?: string;
+  path?: string;
+  base?: string;
+}
 
 interface DispatchPlan {
   name: string;
@@ -27,7 +34,7 @@ interface DispatchPlan {
   branch: string;
   commit: string;
   charterHash: string;
-  form: { context: string; questions: (typeof approvalQuestion)[] };
+  form: { context: string; questions: [{ id: string } & typeof approvalQuestion] };
 }
 
 interface StartedSession { sessionId: string; cwd: string }
@@ -54,33 +61,48 @@ export function relayDispatchHost(events: ExtensionAPI["events"]): DispatchHost 
   };
 }
 
-export async function planRelayWorktree(git: Git, cwd: string, name: string, signal?: AbortSignal): Promise<DispatchPlan> {
-  signal?.throwIfAborted();
-  const sourceCwd = await realpath(cwd);
-  const { directory: sourcePacket, charter } = await readDraft(sourceCwd, name);
-  const [worktrees, head] = await Promise.all([
-    git(sourceCwd, ["worktree", "list", "--porcelain", "-z"], signal),
-    git(sourceCwd, ["rev-parse", "--verify", "HEAD^{commit}"], signal),
-  ]);
+async function defaultWorktreePath(git: Git, cwd: string, name: string, signal?: AbortSignal): Promise<string> {
+  const worktrees = await git(cwd, ["worktree", "list", "--porcelain", "-z"], signal);
   const first = worktrees.split("\0", 1)[0];
   if (first === undefined || !first.startsWith("worktree ")) throw new Error("Git did not identify this repository's main checkout.");
   const main = await realpath(first.slice("worktree ".length));
-  const destination = join(dirname(main), `${basename(main)}-worktrees`, name);
-  const branch = `relay/${name}`;
+  return join(dirname(main), `${basename(main)}-worktrees`, name);
+}
+
+async function checkBranch(git: Git, cwd: string, branch: string, signal?: AbortSignal): Promise<void> {
+  const checked = await git(cwd, ["check-ref-format", "--branch", branch], signal);
+  // Git accepts previous-checkout shorthand here; the form must show the literal new branch.
+  if (checked.replace(/\r?\n$/u, "") !== branch) throw new Error("Specify a literal Git branch name.");
+}
+
+export async function planRelayWorktree(git: Git, cwd: string, request: WorktreeRequest, signal?: AbortSignal): Promise<DispatchPlan> {
+  signal?.throwIfAborted();
+  const { name, path, base } = request;
+  const sourceCwd = await realpath(cwd);
+  const { directory: sourcePacket, charter } = await readDraft(sourceCwd, name);
+  const branch = request.branch ?? `relay/${name}`;
+  const [destination, head] = await Promise.all([
+    path === undefined ? defaultWorktreePath(git, sourceCwd, name, signal) : resolve(sourceCwd, path),
+    git(sourceCwd, ["rev-parse", "--verify", "--end-of-options", `${base ?? "HEAD"}^{commit}`], signal),
+    checkBranch(git, sourceCwd, branch, signal),
+  ]);
   const commit = head.trim();
   if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(commit)) throw new Error("Git did not identify the starting commit.");
   // oxlint-disable-next-line eslint/no-control-regex -- control bytes cannot be shown reliably in the review
   if (/[\u0000-\u001f\u007f]/u.test(sourcePacket + destination)) throw new Error("The Relay paths contain characters that cannot be shown in the approval form.");
   const context = [
+    relayFileLink(name, "charter.md", "Open draft charter"),
     `**Draft packet:** ${codeSpan(sourcePacket)}`,
     `**New worktree:** ${codeSpan(destination)}`,
     `**New branch:** ${codeSpan(branch)}`,
     `**Starting commit:** ${codeSpan(commit)}`,
     "The packet will move to the new worktree. This conversation will stay here.",
-    "## Relay charter\n\n" + charter,
   ].join("\n\n");
-  if (Array.from(context).length > 64 * 1024) throw new Error("Shorten the charter to fit in the approval form.");
-  return { name, sourceCwd, sourcePacket, cwd: destination, branch, commit, charterHash: digest(charter), form: { context, questions: [approvalQuestion] } };
+  if (Array.from(context).length > 64 * 1024) throw new Error("The Relay target details are too long for the approval form.");
+  const charterHash = digest(charter);
+  // The form links to the charter; its question ID binds approval to the reviewed contents.
+  const question = { ...approvalQuestion, id: questionIdPrefix + charterHash };
+  return { name, sourceCwd, sourcePacket, cwd: destination, branch, commit, charterHash, form: { context, questions: [question] } };
 }
 
 function codeSpan(value: string): string {
@@ -95,14 +117,20 @@ function record(value: unknown): Record<string, unknown> | undefined {
   return value as Record<string, unknown>;
 }
 
-export function requireWorktreeApproval(branch: Branch, plan: DispatchPlan): void {
+function isWorktreeApproval(question: unknown): boolean {
+  const id = record(question)?.["id"];
+  return typeof id === "string" && id.startsWith(questionIdPrefix);
+}
+
+export function requireWorktreeApproval(branch: TranscriptBranch, plan: DispatchPlan): void {
+  const [expected] = plan.form.questions;
   let outcome: Record<string, unknown> | undefined;
   // Use only the latest worktree approval form on the current branch. A new
   // review (even unanswered), skip, or subsequent user message invalidates an older approval.
   for (const entry of [...branch].reverse()) {
     if (entry.type === "custom_message" && entry.customType === answersType) {
       const details = record(entry.details);
-      if (outcome === undefined && Array.isArray(details?.["questions"]) && details["questions"].some((response: unknown) => record(record(response)?.["question"])?.["id"] === questionId)) {
+      if (outcome === undefined && Array.isArray(details?.["questions"]) && details["questions"].some((response: unknown) => isWorktreeApproval(record(response)?.["question"]))) {
         outcome = details;
       }
       continue;
@@ -113,26 +141,26 @@ export function requireWorktreeApproval(branch: Branch, plan: DispatchPlan): voi
     if (message.role !== "toolResult" || message.toolName !== "ask_user" || message.isError) continue;
     const ask = record(record(message.details)?.["ask"]);
     const questions = ask?.["questions"];
-    if (!Array.isArray(questions) || !questions.some((question: unknown) => record(question)?.["id"] === questionId)) continue;
+    if (!Array.isArray(questions) || !questions.some(isWorktreeApproval)) continue;
     const question = record(questions[0]);
     const options = question?.["options"];
-    const exactQuestion = questions.length === 1 && question?.["id"] === questionId && question["question"] === approvalQuestion.question
+    const exactQuestion = questions.length === 1 && question?.["id"] === expected.id && question["question"] === expected.question
       && question["multiple"] !== true && question["detail"] === undefined
-      && Array.isArray(options) && options.length === approvalQuestion.options.length
-      && approvalQuestion.options.every((expected, index) => {
+      && Array.isArray(options) && options.length === expected.options.length
+      && expected.options.every((choice, index) => {
         const option = record(options[index]);
-        return option?.["value"] === expected.value && option["label"] === expected.label && option["detail"] === undefined;
+        return option?.["value"] === choice.value && option["label"] === choice.label && option["detail"] === undefined;
       });
     if (exactQuestion && ask?.["context"] === plan.form.context && typeof ask["askId"] === "string"
       && outcome?.["askId"] === ask["askId"] && outcome["reason"] === "submitted" && Array.isArray(outcome["questions"]) && outcome["questions"].length === 1) {
       const response = record(outcome["questions"][0]);
       const values = response?.["values"];
-      if (record(response?.["question"])?.["id"] === questionId && response?.["answered"] === true && response["otherText"] === undefined
+      if (record(response?.["question"])?.["id"] === expected.id && response?.["answered"] === true && response["otherText"] === undefined
         && response["comment"] === undefined && Array.isArray(values) && values.length === 1 && values[0] === "start") return;
     }
     break;
   }
-  throw new Error("Dispatch requires a current Approve and start selection in ask_user for this exact charter, worktree, and starting commit.");
+  throw new Error("Dispatch requires a current Approve and start selection in ask_user for this exact charter, worktree, branch, and starting commit.");
 }
 
 async function ensureDirectory(path: string): Promise<void> {
@@ -154,9 +182,9 @@ async function removeEmptyReservation(path: string): Promise<void> {
 }
 
 export async function dispatchRelayWorktree(
-  git: Git, host: DispatchHost, cwd: string, name: string, getBranch: () => Branch, signal?: AbortSignal,
+  git: Git, host: DispatchHost, cwd: string, request: WorktreeRequest, getBranch: () => TranscriptBranch, signal?: AbortSignal,
 ): Promise<StartedSession> {
-  const plan = await planRelayWorktree(git, cwd, name, signal);
+  const plan = await planRelayWorktree(git, cwd, request, signal);
   signal?.throwIfAborted();
   requireWorktreeApproval(getBranch(), plan);
 
@@ -172,7 +200,7 @@ export async function dispatchRelayWorktree(
       throw error;
     }
     signal?.throwIfAborted();
-    const draft = await readDraft(plan.sourceCwd, name);
+    const draft = await readDraft(plan.sourceCwd, plan.name);
     if (draft.directory !== plan.sourcePacket || digest(draft.charter) !== plan.charterHash) throw new Error("The Relay draft changed after approval.");
     await ensureDirectory(join(plan.cwd, ".pi-web"));
     await ensureDirectory(dirname(destinationPacket));
@@ -188,7 +216,7 @@ export async function dispatchRelayWorktree(
     }
     packetLocation = destinationPacket;
     signal?.throwIfAborted();
-    return await host.start({ cwd: plan.cwd, name: `Relay ${name}`.slice(0, 60), awaitCommand: true, prompt: `/relay-start ${name} ${plan.charterHash}` });
+    return await host.start({ cwd: plan.cwd, name: `Relay ${plan.name}`.slice(0, 60), awaitCommand: true, prompt: `/relay-start ${plan.name} ${plan.charterHash}` });
   } catch (error) {
     throw new Error(`Relay dispatch failed. Packet: ${packetLocation}. Check ${plan.cwd} for any worktree or session created before the failure. ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }

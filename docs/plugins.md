@@ -667,9 +667,9 @@ Keep gateways and targets compatible. During this plugin API transition, upgrade
 
 To try the beta, remove the older **Relays** package (it provides the same commands), then install **Single-session Relay (beta)** from **Settings → Packages**. Enable its web plugin to browse packet files in the read-only **Relays (beta)** workspace panel. Relays are listed by packet modification date, newest first. The **Relay** link on an active session opens its packet directly, even if the session has been renamed.
 
-Use `/relay` to draft a Relay for the current conversation, or `/relay-worktree <goal>` in a registered Git project to draft one for a new conversation. The worktree command shows the charter, target path, branch, and starting commit before it does anything beyond saving the draft. It proposes `<main-checkout>-worktrees/<name>` and `relay/<name>` from the current checkout’s `HEAD`.
+Use `/relay` to draft a Relay for the current conversation, or `/relay-worktree <goal>` in a registered Git project to draft one for a new conversation. The approval form links to the draft charter rather than copying it into the conversation. The worktree form also shows the target path, branch, and starting commit. The proposal can follow the project’s conventions or your requested path, branch, and starting revision. The defaults are `<main-checkout>-worktrees/<name>`, `relay/<name>`, and the current checkout’s `HEAD`.
 
-Only **Approve and start** creates the worktree, moves the packet, and starts the Relay. The original conversation stays put, and all later legs stay in the new conversation. The packet move requires both checkouts to be on the same filesystem. If dispatch fails, check the reported packet path and destination for partial results before trying again.
+Only **Approve and start** creates the worktree, moves the packet, and starts the Relay. The original conversation stays put. After the move, the charter link is in the new conversation, where all later legs run. The packet move requires both checkouts to be on the same filesystem. If dispatch fails, check the reported packet path and destination for partial results before trying again.
 
 #### Handoff limit
 
