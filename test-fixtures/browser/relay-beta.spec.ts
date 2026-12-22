@@ -22,8 +22,26 @@ test("browses Relay files newest-first in the workspace panel", async ({ page })
   await files.selectOption("charter.md");
   await expect(files).toBeFocused();
   await expect(panel.getByRole("heading", { name: "Follow-up charter" })).toBeVisible();
+  // Relay documents should span wide panels instead of staying in a narrow centered column.
+  await panel.evaluate((element) => { element.style.width = "min(100%, 900px)"; });
+  const wideLayout = await panel.evaluate((element) => {
+    const content = element.shadowRoot?.querySelector(".panel-content");
+    const article = content?.querySelector("article");
+    if (!content || !article) return undefined;
+    return {
+      articleWidth: article.getBoundingClientRect().width,
+      contentClientWidth: content.clientWidth,
+      contentScrollWidth: content.scrollWidth,
+    };
+  });
+  expect(wideLayout).toBeDefined();
+  expect(Math.abs((wideLayout?.articleWidth ?? 0) - (wideLayout?.contentClientWidth ?? 0))).toBeLessThanOrEqual(1);
+  expect(wideLayout?.contentScrollWidth ?? Infinity).toBeLessThanOrEqual((wideLayout?.contentClientWidth ?? 0) + 1);
   // A split pane can be narrower than either browser project's viewport.
-  await panel.evaluate((element) => { element.style.maxWidth = "280px"; });
+  await panel.evaluate((element) => {
+    element.style.width = "";
+    element.style.maxWidth = "280px";
+  });
   const controls = [picker, files, panel.getByRole("button", { name: "Refresh" })];
   const [bounds, ...boxes] = await Promise.all([panel, ...controls].map((locator) => locator.boundingBox()));
   const first = boxes[0];
