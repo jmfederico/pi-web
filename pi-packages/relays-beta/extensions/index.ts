@@ -1,6 +1,7 @@
-import { defineTool, type ExtensionAPI, type ExtensionContext, type TurnEndEventResult } from "@earendil-works/pi-coding-agent";
+import { defineTool, getAgentDir, type ExtensionAPI, type ExtensionContext, type TurnEndEventResult } from "@earendil-works/pi-coding-agent";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
+import { handoffReason, loadHandoffTokens } from "../handoffLimit.js";
 import { checkPacket, startDispatchedPacket, validName } from "../packet.js";
 import { relayMetadataDraft } from "../browser/sessionLink.js";
 import { dispatchRelayWorktree, planRelayWorktree, relayDispatchHost, relayGit } from "../worktreeDispatch.js";
@@ -88,6 +89,23 @@ const Params = Type.Object({
 export default function relayBeta(pi: ExtensionAPI): void {
   const git = relayGit((...args) => pi.exec(...args));
   const dispatchHost = relayDispatchHost(pi.events);
+  let reportedLimitError: string | undefined;
+
+  // Read on every check so edits reach an active Relay. A bad value is reported
+  // once, not every turn, and leaves the context-window rule in force.
+  function handoffLimit(ctx: ExtensionContext): number | undefined {
+    try {
+      const limit = loadHandoffTokens(getAgentDir());
+      reportedLimitError = undefined;
+      return limit;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message !== reportedLimitError) ctx.ui.notify("Relay handoff limit ignored. " + message, "error");
+      reportedLimitError = message;
+      return undefined;
+    }
+  }
+
   pi.registerTool(defineTool({
     name: "review_relay_worktree",
     label: "Prepare Relay worktree review",
@@ -222,12 +240,11 @@ export default function relayBeta(pi: ExtensionAPI): void {
     if (relay.phase === "saving") return;
     const usage = ctx.getContextUsage();
     if (usage?.tokens == null || usage.contextWindow <= 0) return;
-    // Leave room for packet edits and tool results, including on smaller models.
-    const reserve = Math.min(usage.contextWindow / 2, Math.max(32_768, usage.contextWindow * 0.15));
-    if (usage.tokens < usage.contextWindow - reserve) return;
+    const reason = handoffReason({ tokens: usage.tokens, contextWindow: usage.contextWindow }, handoffLimit(ctx));
+    if (reason === undefined) return;
     // Do not force a turn here: a terminating tool may be waiting for a human.
     return { entries: [...event.entries, { type: "custom", customType: marker, data: { ...relay, phase: "saving" } },
       { type: "custom_message", customType: marker, display: true,
-        content: "Relay context nearly full. Save the baton in status.md, append this leg to log.md and call relay_checkpoint alone with action handoff. If blocked or done, report that instead." }] };
+        content: (reason === "window" ? "Relay context nearly full." : "Relay reached its configured handoff limit.") + " Save the baton in status.md, append this leg to log.md and call relay_checkpoint alone with action handoff. If blocked or done, report that instead." }] };
   });
 }

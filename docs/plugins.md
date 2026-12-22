@@ -671,6 +671,22 @@ Use `/relay` to draft a Relay for the current conversation, or `/relay-worktree 
 
 Only **Approve and start** creates the worktree, moves the packet, and starts the Relay. The original conversation stays put, and all later legs stay in the new conversation. The packet move requires both checkouts to be on the same filesystem. If dispatch fails, check the reported packet path and destination for partial results before trying again.
 
+#### Handoff limit
+
+A Relay hands off to a fresh context when the current one is nearly full. On a model with a 1M-token window, that is at 850,000 tokens. To hand off sooner, set a token limit in `<active-agent-profile>/relays-beta/config.json` (normally `~/.pi/agent/relays-beta/config.json`):
+
+```json
+{ "handoffTokens": 250000 }
+```
+
+The Relay hands off at this limit or when its context is nearly full, whichever comes first. The limit applies to every Relay that uses the profile. It is checked after each completed turn, so usage can pass it slightly.
+
+Leave enough room for real work. Each leg starts by loading instructions and the Relay packet, so a very low limit can cause repeated handoffs with little progress.
+
+Edits apply from the next turn, including in an active Relay. Remove `handoffTokens`, or set it to `null` or `""`, to use only the nearly-full rule. An invalid value shows an error notification and is ignored until you fix it.
+
+To override the file, set `PI_WEB_RELAY_HANDOFF_TOKENS` to a whole number and restart the session daemon. An empty variable is treated as unset.
+
 ### Language packs
 
 Enable `language-spanish` or `language-swedish` in **Settings → Packages** on the gateway machine, then reload the browser. These are browser-only plugins; no session-daemon restart is needed.

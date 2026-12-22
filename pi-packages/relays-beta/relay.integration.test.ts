@@ -1,14 +1,70 @@
 import { appendFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createAssistantMessageEventStream, type AssistantMessage } from "@earendil-works/pi-ai";
 import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createAskUserToolDefinition } from "../../src/server/sessions/askUserTool.js";
 import { createTestModelRuntime, testModel } from "../../src/server/sessions/piSessionService.testSupport.js";
 import { requestsHumanIntervention } from "../../src/server/sessions/sessionIntervention.js";
 import relayBeta from "./extensions/index.js";
+import { handoffTokensEnv, relayConfigPath } from "./handoffLimit.js";
+
+let cwd: string;
+let packet: string;
+beforeEach(async () => {
+  cwd = await mkdtemp(join(tmpdir(), "relay-beta-"));
+  packet = join(cwd, ".pi-web", "relays", "demo");
+  // Keep the developer's own profile and limit out of these sessions.
+  vi.stubEnv("PI_CODING_AGENT_DIR", cwd);
+  vi.stubEnv(handoffTokensEnv, undefined);
+  await mkdir(packet, { recursive: true });
+  await Promise.all(["charter.md", "status.md", "log.md"].map((file) => writeFile(join(packet, file), "Draft")));
+});
+afterEach(async () => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  await rm(cwd, { recursive: true, force: true });
+});
+
+async function createRelaySession() {
+  const settingsManager = SettingsManager.inMemory({ retry: { enabled: false } });
+  const loader = new DefaultResourceLoader({
+    cwd, agentDir: cwd, settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true,
+    agentsFilesOverride: () => ({ agentsFiles: [] }), extensionFactories: [relayBeta],
+  });
+  await loader.reload();
+  const modelRuntime = await createTestModelRuntime();
+  await modelRuntime.setRuntimeApiKey("anthropic", "isolated-test-key");
+  const manager = SessionManager.create(cwd, cwd);
+  const { session } = await createAgentSession({
+    cwd, agentDir: cwd, settingsManager, resourceLoader: loader, sessionManager: manager,
+    modelRuntime, model: testModel(), noTools: "builtin",
+    customTools: [createAskUserToolDefinition(), {
+      name: "work", label: "Work", description: "Simulated work", parameters: Type.Object({}),
+      execute: () => Promise.resolve({ content: [{ type: "text", text: "Work result" }], details: {} }),
+    }],
+  });
+  const errors: unknown[] = [];
+  await session.bindExtensions({ onError: (error) => errors.push(error) });
+  return { session, manager, errors };
+}
+
+function assistantMessage(content: AssistantMessage["content"], input: number): AssistantMessage {
+  return {
+    role: "assistant", api: "anthropic-messages", provider: "anthropic", model: testModel().id, content,
+    usage: { input, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: input, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+    stopReason: content.some((part) => part.type === "toolCall") ? "toolUse" : "stop", timestamp: Date.now(),
+  };
+}
+
+function respond(message: AssistantMessage) {
+  const stream = createAssistantMessageEventStream();
+  stream.push({ type: "done", reason: message.stopReason === "toolUse" ? "toolUse" : "stop", message });
+  stream.end(message);
+  return stream;
+}
 
 it.each([
   { form: true, saved: true },
@@ -16,31 +72,8 @@ it.each([
   { form: false, saved: false },
   { form: false, saved: true, blocked: true },
 ])("continues only from a saved baton (form=$form, saved=$saved, blocked=$blocked)", async ({ form, saved, blocked = false }) => {
-  const cwd = await mkdtemp(join(tmpdir(), "relay-beta-"));
-  const packet = join(cwd, ".pi-web", "relays", "demo");
-  let session: Awaited<ReturnType<typeof createAgentSession>>["session"] | undefined;
+  const { session, manager, errors } = await createRelaySession();
   try {
-    await mkdir(packet, { recursive: true });
-    await Promise.all(["charter.md", "status.md", "log.md"].map((file) => writeFile(join(packet, file), "Draft")));
-    const settingsManager = SettingsManager.inMemory({ retry: { enabled: false } });
-    const loader = new DefaultResourceLoader({
-      cwd, agentDir: cwd, settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true,
-      agentsFilesOverride: () => ({ agentsFiles: [] }), extensionFactories: [relayBeta],
-    });
-    await loader.reload();
-    const modelRuntime = await createTestModelRuntime();
-    await modelRuntime.setRuntimeApiKey("anthropic", "isolated-test-key");
-    const manager = SessionManager.create(cwd, cwd);
-    ({ session } = await createAgentSession({
-      cwd, agentDir: cwd, settingsManager, resourceLoader: loader, sessionManager: manager,
-      modelRuntime, model: testModel(), noTools: "builtin",
-      customTools: [createAskUserToolDefinition(), {
-        name: "work", label: "Work", description: "Simulated work", parameters: Type.Object({}),
-        execute: () => Promise.resolve({ content: [{ type: "text", text: "Work result" }], details: {} }),
-      }],
-    }));
-    const errors: unknown[] = [];
-    await session.bindExtensions({ onError: (error) => errors.push(error) });
     const requests: string[] = [];
     const steps = [
       ...(form ? [
@@ -59,7 +92,6 @@ it.each([
     session.agent.streamFunction = async (_model, context) => {
       const turn = requests.push(JSON.stringify(context.messages));
       const step = steps.shift();
-      const call = step !== undefined;
       if (step?.name === "relay_checkpoint" && saved) {
         await writeFile(join(packet, "status.md"), "Progress " + String(turn));
         await appendFile(join(packet, "log.md"), "\nEntry " + String(turn));
@@ -67,17 +99,9 @@ it.each([
       if (form && turn === 3) await expect(readFile(join(packet, ".session"))).rejects.toMatchObject({ code: "ENOENT" });
       const input = turn <= (form ? 3 : 1) ? 10 : Math.floor(testModel().contextWindow * 0.9);
       const mixed = (form && turn === 2) || (step?.name === "relay_checkpoint" && "report" in step.arguments && step.arguments.report === "Premature intervention");
-      const message: AssistantMessage = {
-        role: "assistant", api: "anthropic-messages", provider: "anthropic", model: testModel().id,
-        content: step ? [{ type: "toolCall", id: "call-" + String(turn), ...step }] : [{ type: "text", text: "Original discussion" }],
-        usage: { input, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: input, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-        stopReason: call ? "toolUse" : "stop", timestamp: Date.now(),
-      };
+      const message = assistantMessage(step ? [{ type: "toolCall", id: "call-" + String(turn), ...step }] : [{ type: "text", text: "Original discussion" }], input);
       if (mixed) message.content.push({ type: "toolCall", id: "extra-" + String(turn), name: "work", arguments: {} });
-      const stream = createAssistantMessageEventStream();
-      stream.push({ type: "done", reason: call ? "toolUse" : "stop", message });
-      stream.end(message);
-      return stream;
+      return respond(message);
     };
     await session.prompt("Plan this");
     expect(requests).toHaveLength(1);
@@ -139,7 +163,42 @@ it.each([
       expect(active).toContain("checkpoint failed");
     }
   } finally {
-    session?.dispose();
-    await rm(cwd, { recursive: true, force: true });
+    session.dispose();
+  }
+});
+
+it("applies limit edits to an active Relay and reports a bad value once", async () => {
+  const config = relayConfigPath(cwd);
+  await mkdir(dirname(config));
+  await writeFile(config, '{"handoffTokens":"lots"}');
+  const { session, manager, errors } = await createRelaySession();
+  try {
+    const notify = vi.spyOn(session.extensionRunner.getUIContext(), "notify");
+    const requests: string[] = [];
+    session.agent.streamFunction = async (_model, context) => {
+      const turn = requests.push(JSON.stringify(context.messages));
+      if (turn === 3) await writeFile(config, '{"handoffTokens":1000}');
+      if (turn === 4) {
+        await writeFile(join(packet, "status.md"), "Done");
+        await appendFile(join(packet, "log.md"), "\nDone");
+      }
+      const call = turn < 4 ? { name: "work", arguments: {} }
+        : { name: "relay_checkpoint", arguments: { action: "complete", report: "Verified result" } };
+      return respond(assistantMessage([{ type: "toolCall", id: "call-" + String(turn), ...call }], 1_000));
+    };
+    await session.prompt("/relay-start demo");
+    await vi.waitFor(() => {
+      const last = manager.getBranch().at(-1);
+      expect(last?.type === "custom_message" ? last.content : undefined).toBe("Verified result");
+    });
+    await session.agent.waitForIdle();
+    expect(errors).toEqual([]);
+    expect(requests).toHaveLength(4);
+    expect(requests[2]).not.toContain("Save the baton");
+    expect(requests[3]).toContain("configured handoff limit");
+    expect(requests[3]).not.toContain("nearly full");
+    expect(notify.mock.calls.filter(([message]) => message.includes(config))).toHaveLength(1);
+  } finally {
+    session.dispose();
   }
 });
