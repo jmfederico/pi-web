@@ -134,6 +134,7 @@ async function removeEmptyReservation(path: string): Promise<void> {
 export async function dispatchRelayWorktree(
   git: Git, host: DispatchHost, cwd: string, request: WorktreeRequest, getBranch: () => TranscriptBranch, signal?: AbortSignal,
 ): Promise<StartedSession> {
+  // Replan from the live draft so stale approval fails before creating a checkout.
   const plan = await planRelayWorktree(git, cwd, request, signal);
   signal?.throwIfAborted();
   requireRelayApproval(getBranch(), plan.form);
@@ -152,8 +153,10 @@ export async function dispatchRelayWorktree(
       throw error;
     }
     signal?.throwIfAborted();
+    // A draft edit during checkout must stop the move. Keep the created checkout
+    // for inspection; hooks or other local work may already have written files there.
     const draft = await readDraft(plan.sourceCwd, plan.name);
-    if (draft.directory !== plan.sourcePacket || digest(draft.charter) !== plan.charterHash) throw new Error("The Relay draft changed after approval.");
+    if (draft.directory !== plan.sourcePacket || digest(draft.charter) !== plan.charterHash) throw new Error("The Relay draft changed after approval. The draft was not moved.");
     await ensureDirectory(join(plan.cwd, ".pi-web"));
     await ensureDirectory(dirname(destinationPacket));
     signal?.throwIfAborted();

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { checkPacket, digest, moveDraftPacket, startDispatchedPacket } from "./packet.js";
+import { reviewRelayDraft } from "./relayApproval.js";
 
 let cwd: string;
 let directory: string;
@@ -33,6 +34,13 @@ it("cleans up an interrupted claim so another session can start", async () => {
   await expect(checkPacket(cwd, "test", "cancelled", { signal: AbortSignal.abort() })).rejects.toThrow();
   expect(await readdir(directory)).toEqual(before);
   await checkPacket(cwd, "test", "owner");
+});
+
+it("does not save a review copy for a packet owned by another session", async () => {
+  await checkPacket(cwd, "test", "owner");
+  const before = await readdir(directory);
+  await expect(reviewRelayDraft(cwd, "test", "other")).rejects.toThrow("belongs to another session");
+  expect(await readdir(directory)).toEqual(before);
 });
 
 it("rejects moving an already claimed packet and keeps the owner at the source", async () => {
