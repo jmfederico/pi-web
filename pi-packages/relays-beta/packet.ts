@@ -63,7 +63,7 @@ async function saveDocument(path: string, content: string, publish: (temporary: 
   }
 }
 
-// Linking within the packet never replaces an existing claim or handoff.
+// Linking within the packet never replaces an existing claim or saved copy.
 async function saveOnce(path: string, content: string, conflict: string, signal?: AbortSignal): Promise<void> {
   await saveDocument(path, content, async (temporary) => {
     try {
@@ -93,6 +93,19 @@ export async function readDraft(cwd: string, name: string): Promise<{ directory:
     throw error;
   }
   throw new Error("This packet already belongs to a session. Only an unclaimed draft can move to a new worktree.");
+}
+
+export function charterReviewFile(charterHash: string): string {
+  return `.review-${charterHash}.md`;
+}
+
+export function saveCharterReview(directory: string, charter: string, signal?: AbortSignal): Promise<void> {
+  return saveOnce(join(directory, charterReviewFile(digest(charter))), charter, "The saved charter for review has changed.", signal);
+}
+
+export async function verifyCharterReview(directory: string, charterHash: string): Promise<void> {
+  const path = join(directory, charterReviewFile(charterHash));
+  if (digest(await document(path)) !== charterHash) throw new Error("The saved charter for review has changed.");
 }
 
 function claimPacket(directory: string, sessionId: string, signal?: AbortSignal): Promise<void> {

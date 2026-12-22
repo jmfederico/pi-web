@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -54,15 +54,21 @@ function stream(part: AssistantMessage["content"][number]) {
 
 it.each([
   "approved", "project conventions", "revise", "cancel", "skipped", "unanswered", "prose", "edited charter", "edited base",
-  "changed branch", "changed path", "changed review", "existing packet", "missing command", "throwing command", "provider failure",
+  "changed branch", "changed path", "changed review", "changed snapshot", "linked ancestor", "existing packet", "missing command",
+  "throwing command", "provider failure",
 ])(
   "dispatches through the hosted command from a real form only (%s)", async (scenario) => {
     const directory = await realpath(await mkdtemp(join(tmpdir(), "relay-beta-dispatch-")));
     const cwd = join(directory, "repo");
     const projectTarget = scenario === "project conventions";
-    const target = join(directory, projectTarget ? "project worktrees" : "repo-worktrees", name);
+    const projectPath = join("..", "project worktrees", "team", name);
+    const redirected = join(directory, "redirected");
+    const linked = join(directory, "linked");
+    const linkedPath = join(linked, "team", name);
+    const target = projectTarget ? join(cwd, projectPath) : scenario === "linked ancestor" ? linkedPath : join(directory, "repo-worktrees", name);
     const branch = projectTarget ? `feat/${name}` : `relay/${name}`;
-    const request = projectTarget ? { name, branch, path: join("..", "project worktrees", name), base: "HEAD^" } : { name };
+    const request = projectTarget ? { name, branch, path: projectPath, base: "HEAD^" }
+      : scenario === "linked ancestor" ? { name, path: linkedPath } : { name };
     const packet = join(cwd, ".pi-web", "relays", name);
     const destinationPacket = join(target, ".pi-web", "relays", name);
     const cleanup: { service?: PiSessionService } = {};
@@ -70,6 +76,10 @@ it.each([
       try { await cleanup.service?.dispose(); } finally { await rm(directory, { recursive: true, force: true }); }
     });
     await mkdir(packet, { recursive: true });
+    if (scenario === "linked ancestor") {
+      await mkdir(redirected);
+      await symlink(redirected, linked, "junction");
+    }
     await git(cwd, "init", "-q");
     await git(cwd, "config", "core.hooksPath", join(directory, "no-hooks"));
     await git(cwd, "config", "user.name", "Relay Test");
@@ -177,19 +187,27 @@ it.each([
     if (!Value.Check(formSchema, form)) throw new Error("Invalid review form");
     const question = form.questions[0];
     if (question === undefined) throw new Error("Missing worktree approval question");
-    expect(form.context).toContain(`[Open draft charter](file://./.pi-web/relays/${name}/charter.md)`);
+    const reviewLink = /file:\/\/\.\/(\.pi-web\/relays\/[^/)]+\/[^/)]+\.md)/u.exec(form.context)?.[1];
+    if (reviewLink === undefined) throw new Error("Missing charter review link");
+    const reviewFile = join(cwd, reviewLink);
+    expect(reviewFile).not.toBe(join(packet, "charter.md"));
+    expect(await readFile(reviewFile, "utf8")).toBe(charter);
     expect(form.context).not.toContain(charter.trim());
     expect(form.context).toContain(target);
     expect(form.context).toContain(branch);
     expect(form.context).toContain(base);
     const before = await git(cwd, "worktree", "list", "--porcelain");
-    call("ask_user", scenario === "changed review" ? { ...form, context: form.context.replace("/charter.md", "/status.md") } : form);
+    call("ask_user", scenario === "changed review" ? { ...form, context: form.context.replace(reviewLink, `.pi-web/relays/${name}/status.md`) } : form);
     await origin.prompt("Show the form");
     const ask = resolveAskUserRequest(origin.sessionManager.getBranch(), askId);
     expect(ask.questions[0]?.id).toBe(question.id);
     expect(await git(cwd, "worktree", "list", "--porcelain")).toBe(before);
     expect(sessions.size).toBe(1);
-    if (scenario === "edited charter") await writeFile(join(packet, "charter.md"), "Changed after review");
+    if (scenario === "edited charter") {
+      await writeFile(join(packet, "charter.md"), "Changed after review");
+      expect(await readFile(reviewFile, "utf8")).toBe(charter);
+    }
+    if (scenario === "changed snapshot") await writeFile(reviewFile, "Changed review copy");
     if (scenario === "edited base") await git(cwd, "commit", "-q", "--allow-empty", "-m", "New base");
     const beforeDispatch = await git(cwd, "worktree", "list", "--porcelain");
     const started = scenario === "approved" || projectTarget || scenario === "provider failure";
@@ -302,6 +320,7 @@ it.each([
         expect(await git(cwd, "worktree", "list", "--porcelain")).toBe(beforeDispatch);
         await expect(realpath(target)).rejects.toMatchObject({ code: "ENOENT" });
         if (scenario === "changed path") await expect(realpath(alternateTarget)).rejects.toMatchObject({ code: "ENOENT" });
+        if (scenario === "linked ancestor") await expect(realpath(join(redirected, "team"))).rejects.toMatchObject({ code: "ENOENT" });
       }
     }
   }, 30_000,

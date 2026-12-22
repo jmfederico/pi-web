@@ -5,7 +5,7 @@ import { handoffReason, loadHandoffTokens } from "../handoffLimit.js";
 import { checkPacket, startDispatchedPacket, validName } from "../packet.js";
 import { relayFileLink } from "../packetLinks.js";
 import { relayMetadataDraft } from "../browser/sessionLink.js";
-import { dispatchRelayWorktree, planRelayWorktree, relayDispatchHost, relayGit } from "../worktreeDispatch.js";
+import { dispatchRelayWorktree, relayDispatchHost, relayGit, reviewRelayWorktree } from "../worktreeDispatch.js";
 
 const marker = "relay-beta.v1";
 const start = "relay_start";
@@ -121,10 +121,10 @@ export default function relayBeta(pi: ExtensionAPI): void {
     name: "review_relay_worktree",
     label: "Prepare Relay worktree review",
     exposure: "model-only",
-    description: "Read the unclaimed draft and propose a new Git worktree. No files are changed. Pass the returned form unchanged to ask_user alone for approval.",
+    description: "Save a copy of the draft charter for review and propose a new Git worktree without creating it. Pass the returned form unchanged to ask_user alone for approval.",
     parameters: WorktreeParams,
     async execute(_id, request, signal, _update, ctx) {
-      const { form } = await planRelayWorktree(git, ctx.cwd, request, signal);
+      const form = await reviewRelayWorktree(git, ctx.cwd, request, signal);
       return { content: [{ type: "text", text: JSON.stringify(form) }], details: {} };
     },
   }));

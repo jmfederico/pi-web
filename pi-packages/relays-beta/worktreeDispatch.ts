@@ -1,7 +1,7 @@
 import { lstat, mkdir, realpath, rmdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { digest, moveDraftPacket, readDraft } from "./packet.js";
+import { charterReviewFile, digest, moveDraftPacket, readDraft, saveCharterReview, verifyCharterReview } from "./packet.js";
 import { relayFileLink } from "./packetLinks.js";
 
 const channel = "pi-web:session-dispatch:v1";
@@ -33,6 +33,7 @@ interface DispatchPlan {
   cwd: string;
   branch: string;
   commit: string;
+  charter: string;
   charterHash: string;
   form: { context: string; questions: [{ id: string } & typeof approvalQuestion] };
 }
@@ -75,7 +76,7 @@ async function checkBranch(git: Git, cwd: string, branch: string, signal?: Abort
   if (checked.replace(/\r?\n$/u, "") !== branch) throw new Error("Specify a literal Git branch name.");
 }
 
-export async function planRelayWorktree(git: Git, cwd: string, request: WorktreeRequest, signal?: AbortSignal): Promise<DispatchPlan> {
+async function planRelayWorktree(git: Git, cwd: string, request: WorktreeRequest, signal?: AbortSignal): Promise<DispatchPlan> {
   signal?.throwIfAborted();
   const { name, path, base } = request;
   const sourceCwd = await realpath(cwd);
@@ -90,8 +91,9 @@ export async function planRelayWorktree(git: Git, cwd: string, request: Worktree
   if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(commit)) throw new Error("Git did not identify the starting commit.");
   // oxlint-disable-next-line eslint/no-control-regex -- control bytes cannot be shown reliably in the review
   if (/[\u0000-\u001f\u007f]/u.test(sourcePacket + destination)) throw new Error("The Relay paths contain characters that cannot be shown in the approval form.");
+  const charterHash = digest(charter);
   const context = [
-    relayFileLink(name, "charter.md", "Open draft charter"),
+    relayFileLink(name, charterReviewFile(charterHash), "Open charter for review"),
     `**Draft packet:** ${codeSpan(sourcePacket)}`,
     `**New worktree:** ${codeSpan(destination)}`,
     `**New branch:** ${codeSpan(branch)}`,
@@ -99,10 +101,15 @@ export async function planRelayWorktree(git: Git, cwd: string, request: Worktree
     "The packet will move to the new worktree. This conversation will stay here.",
   ].join("\n\n");
   if (Array.from(context).length > 64 * 1024) throw new Error("The Relay target details are too long for the approval form.");
-  const charterHash = digest(charter);
-  // The form links to the charter; its question ID binds approval to the reviewed contents.
   const question = { ...approvalQuestion, id: questionIdPrefix + charterHash };
-  return { name, sourceCwd, sourcePacket, cwd: destination, branch, commit, charterHash, form: { context, questions: [question] } };
+  return { name, sourceCwd, sourcePacket, cwd: destination, branch, commit, charter, charterHash, form: { context, questions: [question] } };
+}
+
+export async function reviewRelayWorktree(git: Git, cwd: string, request: WorktreeRequest, signal?: AbortSignal): Promise<DispatchPlan["form"]> {
+  const { sourcePacket, charter, form } = await planRelayWorktree(git, cwd, request, signal);
+  // A later edit to charter.md must not change what an already posted form opens.
+  await saveCharterReview(sourcePacket, charter, signal);
+  return form;
 }
 
 function codeSpan(value: string): string {
@@ -164,10 +171,18 @@ export function requireWorktreeApproval(branch: TranscriptBranch, plan: Dispatch
 }
 
 async function ensureDirectory(path: string): Promise<void> {
-  try { await mkdir(path); } catch (error) {
-    if (!hasFsError(error, "EEXIST")) throw error;
+  const existing = await lstat(path).catch((error: unknown) => {
+    if (!hasFsError(error, "ENOENT")) throw error;
+    return undefined;
+  });
+  if (existing === undefined) {
+    // Verify the parent before creating a child; recursive mkdir can write through a symlink.
+    await ensureDirectory(dirname(path));
+    try { await mkdir(path); } catch (error) {
+      if (!hasFsError(error, "EEXIST")) throw error;
+    }
   }
-  if (!(await lstat(path)).isDirectory() || await realpath(path) !== path) throw new Error(`Expected a real directory at ${path}`);
+  if (!(existing ?? await lstat(path)).isDirectory() || await realpath(path) !== path) throw new Error(`Expected a real directory at ${path}`);
 }
 
 function hasFsError(error: unknown, code: string): boolean {
@@ -187,6 +202,8 @@ export async function dispatchRelayWorktree(
   const plan = await planRelayWorktree(git, cwd, request, signal);
   signal?.throwIfAborted();
   requireWorktreeApproval(getBranch(), plan);
+  await verifyCharterReview(plan.sourcePacket, plan.charterHash);
+  signal?.throwIfAborted();
 
   const destinationPacket = join(plan.cwd, ".pi-web", "relays", plan.name);
   let packetLocation = plan.sourcePacket;
