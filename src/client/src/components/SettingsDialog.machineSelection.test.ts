@@ -168,7 +168,7 @@ describe("settings-only machine selection DOM", () => {
     await settle(dialog);
     expect(configApi.updateConfig).toHaveBeenLastCalledWith({ set: { spawnSessions: false }, unset: [] }, "remote-b");
 
-    await navigate(dialog, "packages", "Packages & plugins");
+    await navigate(dialog, "packages", "Packages");
     const plugins = query<SettingsPackagesPanel>(root(dialog), "settings-packages-panel");
     query<HTMLInputElement>(root(plugins), 'input[aria-label="Enable info"]').click();
     await settle(dialog);
@@ -237,7 +237,7 @@ describe("settings-only machine selection DOM", () => {
     vi.mocked(pluginsApi.plugins).mockClear();
     await selectMachine(dialog, "remote-b");
     expect(pluginsApi.plugins).not.toHaveBeenCalled();
-    await navigate(dialog, "packages", "Packages & plugins");
+    await navigate(dialog, "packages", "Packages");
     const panel = query<SettingsPackagesPanel>(root(dialog), "settings-packages-panel");
     expect(panel.pluginError).toContain("Plugin lifecycle diagnostics are not available on Build Box");
     expect(panel.configResponse).toBeDefined();
@@ -288,7 +288,7 @@ describe("settings-only machine selection DOM", () => {
     await edit(general(dialog), hostInput(general(dialog)), "unsaved.gateway.local");
     await navigate(dialog, "files", "Files and folders");
     await edit(general(dialog), uploadInput(general(dialog)), "unsaved/uploads");
-    await navigate(dialog, "packages", "Packages & plugins");
+    await navigate(dialog, "packages", "Packages");
     vi.mocked(configApi.config).mockClear();
     await selectMachine(dialog, "remote-b");
     expect(selector(dialog).value).toBe("remote-a");
@@ -302,7 +302,7 @@ describe("settings-only machine selection DOM", () => {
     await navigate(dialog, "network", "Network");
     expect(hostInput(general(dialog)).value).toBe("unsaved.gateway.local");
 
-    await navigate(dialog, "packages", "Packages & plugins");
+    await navigate(dialog, "packages", "Packages");
     await selectMachine(dialog, "remote-b");
     button(dialog, "Discard edits and switch").click();
     await settle(dialog);
@@ -337,7 +337,7 @@ describe("settings-only machine selection DOM", () => {
     expect(uploadInput(general(dialog)).value).toBe("current/uploads");
     await navigate(dialog, "sessiond", "Agent permissions");
     expect(query<SettingsSessiondPanel>(root(dialog), "settings-sessiond-panel").configResponse?.config.uploads?.defaultFolder).toBe("current/uploads");
-    await navigate(dialog, "packages", "Packages & plugins");
+    await navigate(dialog, "packages", "Packages");
     const panel = query<SettingsPackagesPanel>(root(dialog), "settings-packages-panel");
     expect(panel.pluginsResponse?.plugins.map((plugin) => plugin.id)).toEqual(["current"]);
     expect(panel.packagesResponse?.packages.map((pkg) => pkg.source)).toEqual(["npm:current"]);

@@ -63,17 +63,17 @@ function plainRich(value: unknown): string {
 }
 
 it("updates loaded plugin controls/notices live without losing focus, checked state or action origin", async () => {
-  releases.push(localization.registerCatalog({ id: "plugins-test", namespace: "core.settingsPlugins", locale: "de", load: () => Promise.resolve({ enable: "Plugin aktivieren", enableAria: "{id} aktivieren" }) }));
+  releases.push(localization.registerCatalog({ id: "plugins-test", namespace: "core.settingsPlugins", locale: "de", load: () => Promise.resolve({ enableAria: "{id} aktivieren" }) }));
   const panel = await mount();
   panel.savedMessage = "Raw saved <img>";
   panel.pluginError = "Raw error <img>";
   await settle(panel);
-  const toggle = required(panel.renderRoot.querySelector("input"));
+  const toggle = required(panel.renderRoot.querySelector<HTMLInputElement>('input[type="checkbox"]'));
   const row = panel.renderRoot.querySelector("article");
   toggle.focus();
   for (const locale of ["de", "en-XA", "ar-XB"]) {
     await language(panel, locale);
-    expect(panel.renderRoot.querySelector("input")).toBe(toggle);
+    expect(panel.renderRoot.querySelector('input[type="checkbox"]')).toBe(toggle);
     expect(panel.renderRoot.querySelector("article")).toBe(row);
     expect(panel.shadowRoot?.activeElement).toBe(toggle);
     expect(toggle.checked).toBe(false);
@@ -83,10 +83,10 @@ it("updates loaded plugin controls/notices live without losing focus, checked st
     expect(frame(panel).actionTitle).toBe(packagesMessages.t("refreshTitle", { target: packagesMessages.t("target", { name: "Raw target <img> العربية", kind: "remote" }) }));
     expect(panel.renderRoot.querySelector(".status-list")?.getAttribute("aria-label")).toBe(messages.t("statesAria", { id: "raw-<img>-العربية" }));
     expect(panel.renderRoot.querySelector("aside")?.getAttribute("aria-label")).toBe(messages.t("recoveryAria"));
-    for (const key of ["disabledState", "conflict", "updatePending", "restartRequired", "enable", "pendingTitle", "pendingOff", "safeTitle", "restartTitle"] as const) expect(text(panel)).toContain(messages.t(key));
+    for (const key of ["disabledState", "conflict", "updatePending", "restartRequired", "pendingTitle", "pendingOff", "safeTitle", "restartTitle"] as const) expect(text(panel)).toContain(messages.t(key));
     expect(text(panel)).toContain(messages.t("serverState", { state: "failed" }));
     expect(text(panel)).toContain(messages.t("health", { status: "degraded" }));
-    expect(text(panel)).toContain(messages.t("savedRestart", { saved: panel.savedMessage }));
+    expect(text(panel)).toContain(panel.savedMessage);
     for (const raw of ["Raw saved <img>", "Raw error <img>", "Raw <img> failed", "Raw <img> health", "Raw <img> duplicate", "raw command <img> --disable", "Raw target <img> العربية", ...Object.values(PI_WEB_PLUGIN_RECOVERY_COMMANDS)]) expect(text(panel)).toContain(raw);
     expect(panel.renderRoot.querySelector("img")).toBeNull();
     expect(frame(panel).renderRoot.querySelector("img")).toBeNull();
@@ -103,13 +103,13 @@ it("keeps pending saves disabled through locale changes and reconnect, without r
   const panel = await mount();
   panel.saving = true;
   await language(panel, "ar-XB");
-  expect(panel.renderRoot.querySelector("input")?.disabled).toBe(true);
+  expect(panel.renderRoot.querySelector<HTMLInputElement>('input[type="checkbox"]')?.disabled).toBe(true);
   expect(frame(panel).actionDisabled).toBe(true);
   panel.remove();
   await language(panel, "en-XA");
   document.body.append(panel);
   await settle(panel);
-  expect(panel.renderRoot.querySelector("input")?.disabled).toBe(true);
+  expect(panel.renderRoot.querySelector<HTMLInputElement>('input[type="checkbox"]')?.disabled).toBe(true);
   expect(frame(panel).heading).toBe(packagesMessages.t("heading"));
   expect(panel.onTogglePlugin).not.toHaveBeenCalled();
   expect(panel.onReload).not.toHaveBeenCalled();
@@ -134,7 +134,7 @@ it("localizes unavailable/loading/empty/config-unavailable states and fallback t
     panel.pluginsResponse = response();
     await settle(panel);
     expect(text(panel)).toContain(messages.t("unavailableConfig"));
-    expect(panel.renderRoot.querySelector("input")?.disabled).toBe(true);
+    expect(panel.renderRoot.querySelector<HTMLInputElement>('input[type="checkbox"]')?.disabled).toBe(true);
     panel.pluginsResponse = undefined;
   }
 });
@@ -177,11 +177,11 @@ it("localizes all lifecycle/health states and required/config-only/browser-only 
     delete browserPlugin.server;
     panel.pluginsResponse = { ...response(), plugins: [{ ...browserPlugin, required: true }, { ...browserPlugin, id: "runtime-only", discovered: false }] };
     await settle(panel);
-    const toggle = required(panel.renderRoot.querySelector("input"));
+    const toggle = required(panel.renderRoot.querySelector<HTMLInputElement>('input[type="checkbox"]'));
     expect(toggle.disabled).toBe(true);
     expect(toggle.checked).toBe(true);
     expect(toggle.getAttribute("aria-label")).toBe(messages.t("requiredAria", { id: plugin.id }));
-    for (const key of ["requiredState", "required", "missingState", "browserOnly"] as const) expect(text(panel)).toContain(messages.t(key));
+    for (const key of ["requiredState", "missingState", "browserOnly"] as const) expect(text(panel)).toContain(messages.t(key));
     panel.pluginsResponse = { ...response(), plugins: [] };
     await settle(panel);
     expect(text(panel)).toContain(messages.t("configuredOnly"));

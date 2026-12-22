@@ -8,7 +8,7 @@ const labels: Record<SettingsSection, string> = {
   shortcuts: "Keyboard shortcuts",
   files: "Files and folders",
   sessiond: "Agent permissions",
-  packages: "Packages & plugins",
+  packages: "Packages",
   network: "Network",
   mcp: "MCP",
 };
@@ -73,13 +73,37 @@ async function expectRevealed(content: Locator, group: Locator, control: Locator
   expect(selector.x + selector.width).toBeLessThanOrEqual(viewport.x + viewport.width + 1);
 }
 
+test("find available packages and manage a package with multiple plugins", async ({ page }) => {
+  const { settings } = await openSettings(page, "?settings=packages&packageInventory");
+  await page.evaluate(() => window.settingsNavigationFixture.releaseConfig());
+  const search = settings.getByRole("searchbox");
+  await search.fill("workflows");
+  await expect(settings.locator("summary strong")).toHaveText("Workflows");
+  await search.clear();
+  const filter = settings.getByRole("combobox", { name: "Filter packages" });
+  await filter.selectOption("available");
+  await expect(settings.getByRole("button", { name: "Install Relays" })).toBeVisible();
+  await expect(settings.getByRole("checkbox")).toHaveCount(0);
+  await filter.selectOption("plugins");
+  await settings.getByRole("button", { name: /1 of 2/ }).click();
+  await expect(settings.getByRole("checkbox", { name: "Enable alpha" })).toBeChecked();
+  await expect(settings.getByRole("checkbox", { name: "Enable beta" })).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(search).toBeVisible();
+  await expect(settings.getByRole("checkbox", { name: "Enable alpha" })).toBeHidden();
+});
+
 test("manage a Pi package and its plugin on the same settings page", async ({ page }) => {
   // The old plugin URL still opens the merged page.
   const { content, settings } = await openSettings(page, "?settings=plugins&packageInventory");
   await page.evaluate(() => window.settingsNavigationFixture.releaseConfig());
-  await expect(settings.getByRole("heading", { name: "Packages & plugins" })).toBeVisible();
-  const update = settings.getByRole("button", { name: "Update npm:@fixture/tools", exact: true });
-  const manual = settings.getByRole("button", { name: "Update npm:@fixture/pi-only", exact: true });
+  await expect(settings.getByRole("heading", { name: "Packages", exact: true })).toBeVisible();
+  await settings.getByRole("button", { name: "+ Install" }).click();
+  await expect(settings.locator("#package-source")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(settings.locator("#package-source")).toBeHidden();
+  const update = settings.getByRole("button", { name: "Update tools", exact: true });
+  const manual = settings.getByRole("button", { name: "Update pi-only", exact: true });
   await expect(update).toBeHidden();
   await expect(page.locator("body")).not.toHaveAttribute("data-checked-packages");
   await settings.getByRole("button", { name: "Check for updates" }).click();
@@ -87,10 +111,10 @@ test("manage a Pi package and its plugin on the same settings page", async ({ pa
   await expect(update).toBeVisible();
   await expect(update).toBeEnabled();
   await expect(manual).toBeHidden();
-  await settings.locator('summary[aria-label="Manage package npm:@fixture/pi-only"]').click();
+  await settings.locator('summary[aria-label="Manage package pi-only"]').click();
   await expect(manual).toBeVisible();
   await expect(manual).toBeEnabled();
-  const packaged = settings.getByRole("group", { name: "PI WEB plugins provided by npm:@fixture/tools" });
+  const packaged = settings.getByRole("group", { name: "PI WEB plugins provided by tools" });
   const toggle = packaged.getByRole("checkbox", { name: "Enable fixture-tools-web" });
   await expect(toggle).toBeChecked();
   await expect(settings.getByRole("region", { name: "Other PI WEB plugins" }).getByRole("checkbox", { name: "Enable fixture-standalone" })).toBeEnabled();
@@ -103,7 +127,8 @@ test("manage a Pi package and its plugin on the same settings page", async ({ pa
   expect(await page.evaluate(() => window.settingsNavigationFixture.configUpdates())).toEqual([
     { set: { plugins: { "fixture-tools-web": { enabled: false } } } },
   ]);
-  // Long package paths and nested plugin rows must not force horizontal scrolling.
+  // Package details must fit even with a long installed path.
+  await settings.locator('summary[aria-label="Manage package tools"]').click();
   expect(await content.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(await content.evaluate((element) => element.clientWidth));
 });
 

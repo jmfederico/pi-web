@@ -1745,6 +1745,9 @@ function parsePiPackageInfo(value: unknown): PiPackageInfo {
     scope: parsePiPackageScope(record["scope"]),
     filtered: requireBoolean(record, "filtered"),
     ...optionalField("installedPath", optionalString(record, "installedPath")),
+    ...optionalField("declaredName", optionalString(record, "declaredName")),
+    ...optionalField("label", optionalString(record, "label")),
+    ...optionalField("description", optionalString(record, "description")),
   };
 }
 

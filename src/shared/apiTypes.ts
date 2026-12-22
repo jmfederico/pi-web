@@ -341,6 +341,9 @@ export interface PiWebPluginsResponse {
 export type PiPackageScope = "user" | "project";
 
 export interface PiPackageInfo {
+  declaredName?: string;
+  label?: string;
+  description?: string;
   source: string;
   scope: PiPackageScope;
   filtered: boolean;

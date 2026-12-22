@@ -66,6 +66,7 @@ pluginsApi.plugins = () => Promise.resolve({
   lifecycleVersion: 2,
   plugins: parameters.has("packageInventory") ? [
     { id: "fixture-tools-web", source: "npm:@fixture/tools", scope: "user", machineSpecific: false, enabled: true, discovered: true, conflict: false },
+    ...["alpha", "beta"].map(id => ({ id, source: "npm:multi", scope: "user" as const, machineSpecific: false, enabled: id === "alpha", discovered: true, conflict: false })),
     { id: "fixture-standalone", source: "bundled", scope: "bundled", machineSpecific: false, enabled: true, discovered: true, conflict: false },
   ] : [],
   diagnostics: [],
@@ -80,6 +81,10 @@ piPackagesApi.checkUpdates = (machineId) => {
 piPackagesApi.packages = () => Promise.resolve({ packages: parameters.has("packageInventory") ? [
   { source: "npm:@fixture/tools", scope: "user", filtered: false, installedPath: `/fixture/${"long-path-segment".repeat(10)}/tools` },
   { source: "npm:@fixture/pi-only", scope: "user", filtered: false },
+  { source: "/usr/local/lib/node_modules/@jmfederico/pi-web/dist/pi-packages/workflows", declaredName: "@jmfederico/pi-web-workflows", scope: "user", filtered: false },
+  { source: "npm:multi", scope: "user", filtered: false },
+] : [], installableKnownPackages: parameters.has("packageInventory") ? [
+  { id: "@jmfederico/pi-relay", source: "/fixture/relays", label: "Relays", description: "Relay prompts" },
 ] : [] });
 api.machine = (machineId) => {
   machineIdentityReads.push(machineId);
