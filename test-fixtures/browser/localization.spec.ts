@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-for (const languageTag of ["es", "sv"]) {
+for (const languageTag of ["es", "sv", "zh-CN"]) {
   test(`${languageTag} pack can be selected, persists across reload, and fits narrow settings`, async ({ page }) => {
     await page.goto("/localization.html");
     await expect(page.locator("body")).toHaveAttribute("data-ready", "true");

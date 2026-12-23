@@ -661,7 +661,7 @@ Keep gateways and targets compatible. During this plugin API transition, upgrade
 - **Single-session Relay (beta)** keeps all Relay legs in one conversation while giving each leg a fresh context. See [installation and worktree dispatch](#single-session-relay-beta).
 - **Scheduled agent tasks (beta)** is an optional, disabled-by-default package for agent-managed schedules and a read-only **Scheduled tasks** dashboard. See [installation, timezone settings, and execution behavior](scheduled-tasks.md).
 - **Private input** is enabled by default. It lets an agent request a secret through an inline form so you can save it to a new file without including its value in the conversation. See [settings, use, recovery, and privacy boundaries](private-input.md).
-- **Spanish / Español** and **Swedish / Svenska** are optional interface language packs, included but disabled by default. See [Language packs](#language-packs) to enable them.
+- **Spanish / Español**, **Swedish / Svenska**, and **Chinese (Simplified) / 简体中文** are optional interface language packs, included but disabled by default. See [Language packs](#language-packs) to enable them.
 
 ### Single-session Relay beta
 
@@ -691,9 +691,9 @@ To override the file, set `PI_WEB_RELAY_HANDOFF_TOKENS` to a whole number and re
 
 ### Language packs
 
-Enable `language-spanish` or `language-swedish` in **Settings → Packages** on the gateway machine, then reload the browser. These are browser-only plugins; no session-daemon restart is needed.
+Enable `language-spanish`, `language-swedish`, or `language-chinese-simplified` in **Settings → Packages** on the gateway machine, then reload the browser. These are browser-only plugins; no session-daemon restart is needed.
 
-In **Settings → Language and region**, select **Spanish** (`es`) or **Swedish** (`sv`) as the interface language and apply it to this browser. Language names follow the current interface language. You can enable both packs and switch between them. Browser or gateway language defaults can also select an enabled pack.
+In **Settings → Language and region**, select **Spanish** (`es`), **Swedish** (`sv`), or **Chinese (Simplified)** (`zh-CN`) as the interface language and apply it to this browser. Language names follow the current interface language. You can enable several packs and switch between them. Browser or gateway language defaults can also select an enabled pack.
 
 The packs translate PI WEB's interface and bundled plugin labels, not conversations, model responses, file contents, or third-party plugins. Missing translations fall back to English. Regional formats, time zone, and clock preferences remain independent of interface language. Disabling a pack and reloading restores English fallback when that language is requested.
 

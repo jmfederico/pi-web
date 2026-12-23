@@ -5,9 +5,10 @@ import { ModalSurface } from "../../src/client/src/components/ModalSurface";
 import { createPluginLocalization } from "../../src/client/src/plugins/localization";
 import spanish from "../../pi-web-plugins/language-spanish/pi-web-plugin";
 import swedish from "../../pi-web-plugins/language-swedish/pi-web-plugin";
+import chinese from "../../pi-web-plugins/language-chinese-simplified/pi-web-plugin";
 
 // Exercise the shipped packs through the same activation-scoped API as the app.
-for (const [pluginId, plugin] of [["language-spanish", spanish], ["language-swedish", swedish]] as const) {
+for (const [pluginId, plugin] of [["language-spanish", spanish], ["language-swedish", swedish], ["language-chinese-simplified", chinese]] as const) {
   const lifetime = new AbortController();
   plugin.activate({
     apiVersion: 5, pluginId, runtimePluginId: pluginId, html, svg,

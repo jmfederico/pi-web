@@ -1,0 +1,14 @@
+{
+  "name": "@pi-web/language-chinese-simplified-plugin",
+  "private": true,
+  "piWeb": {
+    "plugins": [
+      {
+        "id": "language-chinese-simplified",
+        "defaultEnabled": false,
+        "browserRoot": ".",
+        "module": "pi-web-plugin.js"
+      }
+    ]
+  }
+}

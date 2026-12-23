@@ -9,8 +9,10 @@ import authDefinitions from "../src/client/src/components/auth.messages.js";
 import fileDefinitions from "./files/files.messages.js";
 import spanish from "./language-spanish/pi-web-plugin.js";
 import swedish from "./language-swedish/pi-web-plugin.js";
+import chinese from "./language-chinese-simplified/pi-web-plugin.js";
 import spanishManifest from "./language-spanish/package.json";
 import swedishManifest from "./language-swedish/package.json";
+import chineseManifest from "./language-chinese-simplified/package.json";
 
 // Import source-only modules, not their browser registration side effects. Namespace
 // addresses below follow registerMessages wiring, not message-module filenames.
@@ -75,6 +77,13 @@ const sourcePaths: Record<string, string> = {
   "core.settingsMcp": "../src/client/src/components/settings/settingsMcp.messages.ts",
   "core.settingsFeedback": "../src/client/src/components/settings/settingsFeedback.messages.ts",
   "core.settingsGeneral": "../src/client/src/components/settings/settingsGeneral.messages.ts",
+  "core.activityBadge": "../src/client/src/components/activityBadge.messages.ts",
+  "core.conversationSyncNotice": "../src/client/src/components/conversationSyncNotice.messages.ts",
+  "core.listReorder": "../src/client/src/components/listReorder.messages.ts",
+  "core.notices": "../src/client/src/components/SessionNoticesPanel.messages.ts",
+  "core.settingsFileIconTheme": "../src/client/src/components/settings/settingsFileIconTheme.messages.ts",
+  "core.settingsRestart": "../src/client/src/components/settings/settingsRestart.messages.ts",
+  "core.transcript-renderer": "../src/client/src/components/transcriptRenderer.messages.ts",
   // PiWebApp registers the built-in theme plugin with source ID "themes".
   "plugin:themes:themes": "../src/client/src/plugins/themes/themes.messages.ts",
   "plugin:files:files": "./files/files.messages.ts",
@@ -117,6 +126,8 @@ const packs = [
     catalogs: () => import("./language-spanish/catalogs.js").then((module) => module.default) },
   { id: "language-swedish", locale: "sv", regional: "sv-FI", plugin: swedish, manifest: swedishManifest,
     catalogs: () => import("./language-swedish/catalogs.js").then((module) => module.default) },
+  { id: "language-chinese-simplified", locale: "zh-CN", regional: "zh-CN-u-nu-latn", plugin: chinese, manifest: chineseManifest,
+    catalogs: () => import("./language-chinese-simplified/catalogs.js").then((module) => module.default) },
 ];
 
 describe.each(packs)("$id", (pack) => {
