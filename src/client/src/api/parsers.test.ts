@@ -261,15 +261,18 @@ describe("API parsers", () => {
       checkedAt: "now",
       components: {
         web: { component: "web", label: "Web/UI", available: true, capabilities: [] },
-        sessiond: { component: "sessiond", label: "Session daemon", available: true, capabilities: [], activeExtensionDisplay: true, extensionDisplayEnforced: false, activeAgentProfile: { schemaVersion: 2, dir: "C:\\pi-profiles\\work" } },
+        sessiond: {
+          component: "sessiond", label: "Session daemon", available: true, capabilities: [],
+          settings: { extensionDisplay: { value: true, enforced: false } },
+          activeAgentProfile: { schemaVersion: 2, dir: "C:\\pi-profiles\\work" },
+        },
       },
       capabilities: [],
     });
 
     expect(parsed.components?.sessiond).toEqual({
       component: "sessiond",
-      activeExtensionDisplay: true,
-      extensionDisplayEnforced: false,
+      settings: { extensionDisplay: { value: true, enforced: false } },
       label: "Session daemon",
       available: true,
       capabilities: [],
@@ -880,8 +883,13 @@ describe("API parsers", () => {
 
   it("preserves extension text and rejects unsupported placements", () => {
     const entry = { placement: "aboveEditor", key: "checks", text: "one\ntwo" };
-    expect(parseSessionStatus({ ...statusWire(), extensionDisplay: [entry] }).extensionDisplay).toEqual([entry]);
-    expect(() => parseSessionStatus({ ...statusWire(), extensionDisplay: [{ ...entry, placement: "unknown" }] })).toThrow();
+    expect(parseSessionStreamSnapshot({ seq: 2, extensionDisplay: [entry] }).extensionDisplay).toEqual([entry]);
+    const event = { type: "extension.display", entries: [entry] };
+    expect(parseSessionStreamEvent(event)).toEqual(event);
+    const clear = { type: "extension.display", entries: [] };
+    expect(parseSessionStreamEvent(clear)).toEqual(clear);
+    expect(() => parseSessionStreamEvent({ ...event, entries: [{ ...entry, placement: "unknown" }] })).toThrow();
+    expect(parseSessionStatus({ ...statusWire(), extensionDisplay: [entry] })).not.toHaveProperty("extensionDisplay");
   });
 
   it("preserves the observed agent progress time and accepts statuses without one", () => {

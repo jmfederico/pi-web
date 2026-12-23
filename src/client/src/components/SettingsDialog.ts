@@ -368,7 +368,7 @@ export class SettingsDialog extends LitElement {
       const daemon = this.settingsRuntime(this.machineRuntimes, this.machineRuntime, this.settingsTarget())?.components?.sessiond;
       return html`
         <settings-sessiond-panel
-          .daemon=${daemon?.available === true ? daemon : undefined}
+          .daemonSettings=${daemon?.available === true ? daemon.settings : undefined}
           .configResponse=${this.sessiondConfigResponse}
           .loading=${this.sessiondLoading}
           .saving=${this.saving}

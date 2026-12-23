@@ -1,0 +1,20 @@
+.pi-extension-display {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  max-height: min(20dvh, 12rem);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 6px 12px;
+  border-top: 1px solid var(--pi-border);
+  background: var(--pi-surface);
+  color: var(--pi-text);
+  font: 12px/1.5 var(--pi-font, system-ui, sans-serif);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pi-extension-display[data-placement="above"] { padding-top: 11px; }
+.pi-extension-display > * { min-width: 0; }
+.pi-extension-display [role="status"] { color: var(--pi-accent); font-weight: 600; }
+.pi-extension-display details { flex-basis: 100%; }
+.pi-extension-display summary { cursor: pointer; }

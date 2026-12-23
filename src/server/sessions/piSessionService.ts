@@ -3019,6 +3019,7 @@ export class PiSessionService implements SessionRouteService {
       status: this.statusFromSession(session, transcriptMessageCount(branch) + echoes.length),
       seq: this.events.currentSeq(session.sessionId),
       partial: this.publishedAssistantPartials.get(session) ?? null,
+      ...this.extensionDisplays?.get(session)?.snapshot(),
     };
   }
 
@@ -3090,7 +3091,7 @@ export class PiSessionService implements SessionRouteService {
         annotateAssistantThinkingLevel(projectBrowserMessage(streamingMessage), session.thinkingLevel),
         this.assistantStreamIds.get(session),
       );
-    return { seq, partial };
+    return { seq, partial, ...this.extensionDisplays?.get(session)?.snapshot() };
   }
 
   async getSessionDefaults(ref: PiSessionRef): Promise<SessionDefaults> {
@@ -3861,6 +3862,8 @@ export class PiSessionService implements SessionRouteService {
         const priorGeneration = this.notificationGenerationBySession.get(session);
         let candidateGeneration: SessionNotificationGeneration | undefined;
         const reloadBoundary = { beforeSessionStart: false };
+        // The SDK can invalidate the old runner and fail before its replacement hook.
+        this.retireExtensionDisplay(session);
         try {
           await session.reload({
             beforeSessionStart: () => {
@@ -3868,10 +3871,11 @@ export class PiSessionService implements SessionRouteService {
               // replacement session_start handlers can open new ones.
               this.endSessionExtensionDialogs(session.sessionId);
               reloadBoundary.beforeSessionStart = true;
-              if (priorGeneration === undefined) return;
-              candidateGeneration = this.notificationStore.beginReplacement(priorGeneration, notificationIdentityForSession(session));
-              this.notificationGenerationBySession.set(session, candidateGeneration);
-              this.replaceSessionNotificationContext(session, candidateGeneration);
+              if (priorGeneration !== undefined) {
+                candidateGeneration = this.notificationStore.beginReplacement(priorGeneration, notificationIdentityForSession(session));
+                this.notificationGenerationBySession.set(session, candidateGeneration);
+              }
+              session.extensionRunner.setUIContext(this.sessionUiContext(session, candidateGeneration), "rpc");
             },
           });
           if (candidateGeneration !== undefined) {
@@ -3882,10 +3886,7 @@ export class PiSessionService implements SessionRouteService {
         } catch (error: unknown) {
           // Settings/resource loading can fail after SDK invalidation but
           // before the hook. Never sweep replacement session_start dialogs.
-          if (!reloadBoundary.beforeSessionStart) {
-            this.endSessionExtensionDialogs(session.sessionId);
-            this.extensionDisplays?.delete(session);
-          }
+          if (!reloadBoundary.beforeSessionStart) this.endSessionExtensionDialogs(session.sessionId);
           if (candidateGeneration !== undefined) {
             this.publishNotificationMutations(this.notificationStore.abortReplacement(candidateGeneration, "candidate"));
             this.notificationGenerationBySession.set(session, candidateGeneration);
@@ -5132,8 +5133,10 @@ export class PiSessionService implements SessionRouteService {
     });
   }
 
-  private replaceSessionNotificationContext(session: PiAgentSession, generation: SessionNotificationGeneration): void {
-    session.extensionRunner.setUIContext(this.sessionUiContext(session, generation), "rpc");
+  private retireExtensionDisplay(session: PiAgentSession): void {
+    const display = this.extensionDisplays?.get(session);
+    this.extensionDisplays?.delete(session);
+    display?.clear();
   }
 
   private sessionUiContext(
@@ -5160,10 +5163,10 @@ export class PiSessionService implements SessionRouteService {
       this.publishNotificationMutations(added.mutations);
     };
     const displays = this.extensionDisplays;
-    const display = displays === undefined ? undefined : createExtensionDisplay(() => {
-      if (displays.get(session) !== display || !this.isCurrentActiveSession(session)) return;
-      this.events.publish(session.sessionId, { type: "status.update", status: this.statusFromSession(session) });
-    });
+    const display = displays === undefined ? undefined : createExtensionDisplay(
+      (): boolean => displays.get(session) === display && this.isCurrentActiveSession(session),
+      (entries) => { this.events.publish(session.sessionId, { type: "extension.display", entries }); },
+    );
     if (display !== undefined) displays?.set(session, display);
     // PI WEB owns the browser-facing dialog, notification, and text-formatting
     // boundaries: the three dialog primitives park daemon-held Promises that
@@ -5439,6 +5442,7 @@ export class PiSessionService implements SessionRouteService {
       this.updateSubsessionTracking(session, eventType === "agent_start", eventType === "agent_settled");
     });
     active.unsubscribe = () => {
+      this.retireExtensionDisplay(session);
       this.commandService.clearPendingSelections(session);
       this.clearSubsessionDelivery(session);
       this.sessionEvents.close(session);
@@ -6044,9 +6048,7 @@ export class PiSessionService implements SessionRouteService {
     this.clearStaleActiveActivity(session);
     this.workspaceActivity?.applySessionStatus(session.sessionManager.getCwd(), status);
     this.events.publish(session.sessionId, { type: "status.update", status });
-    // The machine feed drives navigation, not the conversation's extension UI.
-    const { extensionDisplay: _display, ...globalStatus } = status;
-    this.events.publishGlobal({ type: "status.update", status: globalStatus });
+    this.events.publishGlobal({ type: "status.update", status });
     this.observeUnreadActivityState(session);
   }
 
@@ -6112,7 +6114,6 @@ export class PiSessionService implements SessionRouteService {
       ...(contextUsage === undefined ? {} : { contextUsage }),
       ...(warnings.length === 0 ? {} : { warnings }),
       ...(pendingDialogs.length === 0 ? {} : { pendingDialogs }),
-      ...this.extensionDisplays?.get(session)?.snapshot(),
       ...(suggestedInput === undefined ? {} : { suggestedInput }),
     };
   }

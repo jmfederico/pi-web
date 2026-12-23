@@ -5,7 +5,9 @@ import { live } from "lit/directives/live.js";
 import { LocalizationController, localization } from "../../localization/browser";
 import source from "./settingsSessiond.messages";
 
-import type { PiWebConfigResponse, PiWebConfigValues, PiWebRuntimeComponent } from "../../api";
+import type { PiWebConfigResponse, PiWebConfigValues } from "../../api";
+import type { PiWebRuntimeSettings } from "../../../../shared/apiTypes";
+import { piWebConfigEnvName } from "../../../../shared/configResolution";
 import { uiFormStyles } from "../ui/formStyles";
 import { uiButtonStyles } from "../ui/controlStyles";
 import { uiSettingsStyles } from "../ui/settingsStyles";
@@ -26,7 +28,7 @@ export class SettingsSessiondPanel extends LitElement {
     stylesheetIntegrationCapability.createController(this);
   }
 
-  @property({ attribute: false }) daemon: PiWebRuntimeComponent | undefined;
+  @property({ attribute: false }) daemonSettings: PiWebRuntimeSettings | undefined;
   @property({ attribute: false }) configResponse: PiWebConfigResponse | undefined;
   @property({ type: Boolean }) loading = false;
   @property({ type: Boolean }) saving = false;
@@ -50,10 +52,10 @@ export class SettingsSessiondPanel extends LitElement {
     const effectiveSessionMessages = config?.effectiveConfig.sessionMessages !== false;
     const askUserOverridden = enforcedSetting(config, "/askUser") !== undefined;
     const effectiveAskUser = config?.effectiveConfig.askUser === true;
-    const activeDisplay = this.daemon?.activeExtensionDisplay;
-    const daemonOverride = this.daemon?.extensionDisplayEnforced === true;
-    const displayOverride = daemonOverride ? "PI_WEB_EXTENSION_DISPLAY" : enforcedSetting(config, "/extensionDisplay");
-    const extensionDisplay = daemonOverride && activeDisplay !== undefined ? activeDisplay : config?.effectiveConfig.extensionDisplay === true;
+    const activeDisplay = this.daemonSettings?.extensionDisplay;
+    const daemonOverride = activeDisplay?.enforced === true;
+    const displayOverride = daemonOverride ? piWebConfigEnvName("extensionDisplay") : enforcedSetting(config, "/extensionDisplay");
+    const extensionDisplay = daemonOverride ? activeDisplay.value : config?.effectiveConfig.extensionDisplay === true;
     return html`
       <settings-panel-frame
         .heading=${sessiondMessages.t("heading")}
@@ -127,7 +129,7 @@ export class SettingsSessiondPanel extends LitElement {
             </label>
             <small id="extension-display-help" class="ui-settings-field-note">
               ${sessiondMessages.t("extensionDisplayHelp")}
-              ${activeDisplay === undefined ? null : sessiondMessages.t(activeDisplay ? "displayActive" : "displayInactive")}
+              ${activeDisplay === undefined ? null : sessiondMessages.t(activeDisplay.value ? "displayActive" : "displayInactive")}
               ${displayOverride === undefined ? null : sessiondMessages.rich("envOverride", { variable: displayOverride, code: codeTag })}
             </small>
             ${settingControls(config, "/extensionDisplay", busy || daemonOverride, this.onReset)}

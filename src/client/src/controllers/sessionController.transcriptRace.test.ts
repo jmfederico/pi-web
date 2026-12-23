@@ -56,6 +56,7 @@ const secondQuestionPage = {
 };
 
 const streamingStatus = { ...status(oldSession.id), isStreaming: true };
+const task = { key: "task", placement: "status" as const, text: "running" };
 
 function partial(text: string): unknown {
   return { role: "assistant", content: [{ type: "text", text }] };
@@ -255,43 +256,46 @@ describe("SessionController snapshot reconciliation", () => {
     }
   });
 
-  it.each(["replace", "clear", "clear without global"])("keeps a direct model response's display after a queued status: %s", async (action) => {
-    const task = { key: "task", placement: "status" as const, text: "running" };
-    const current = status(oldSession.id);
-    const next = action === "replace" ? { ...current, extensionDisplay: [{ ...task, text: "checking" }] } : current;
-    const h = harness({ setModel: () => Promise.resolve(next) });
+  it("keeps live display replacements and clears independent of direct and queued statuses", async () => {
+    const h = harness({ setModel: () => Promise.resolve(status(oldSession.id)) });
     try {
       await h.controller.selectSession(oldSession, { updateUrl: false });
-      h.socket.emit({ type: "status.update", status: { ...current, extensionDisplay: [task] }, seq: 11 });
-      if (action !== "clear without global") h.controller.applyGlobalEvent({ type: "status.update", status: streamingStatus });
+      h.socket.emit({ type: "extension.display", entries: [task] });
       await h.controller.setModel("provider", "model");
-      expect(h.state().status?.extensionDisplay).toEqual(next.extensionDisplay);
+      h.controller.applyGlobalEvent({ type: "status.update", status: streamingStatus });
       runPendingAnimationFrames();
-      expect(h.state().status?.extensionDisplay).toEqual(next.extensionDisplay);
+      expect(h.state().extensionDisplay).toEqual([task]);
+      expect(h.state().status?.isStreaming).toBe(true);
+
+      h.socket.emit({ type: "status.update", status: status(oldSession.id) });
+      h.socket.emit({ type: "extension.display", entries: [] });
+      runPendingAnimationFrames();
+      expect(h.state().extensionDisplay).toEqual([]);
     } finally {
       h.controller.dispose();
     }
   });
 
-  it.each([false, true])("keeps a reconnect snapshot's display through a queued global update (cleared: %s)", async (cleared) => {
+  it("reconciles display frames against each snapshot even when the transcript is unchanged", async () => {
     const h = harness();
-    const current = status(oldSession.id);
-    const task = { key: "task", placement: "status" as const, text: "running" };
     try {
-      h.nextSnapshot(Promise.resolve(snapshot({ status: { ...current, extensionDisplay: [task] } })));
+      h.nextSnapshot(Promise.resolve(snapshot({ extensionDisplay: [task] })));
       await h.controller.selectSession(oldSession, { updateUrl: false });
-      expect(h.state().status?.extensionDisplay).toEqual([task]);
-      const response = deferred<SessionTranscriptSnapshot>();
-      h.nextSnapshot(response.promise);
-      const refresh = h.controller.refreshSelectedSession();
-      h.controller.applyGlobalEvent({ type: "status.update", status: streamingStatus });
-      const next = cleared ? current : { ...current, extensionDisplay: [{ ...task, text: "checking" }] };
-      response.resolve(snapshot({ status: next, seq: 11 }));
-      await refresh;
-      expect(h.state().status?.extensionDisplay).toEqual(next.extensionDisplay);
-      runPendingAnimationFrames();
-      expect(h.state().status?.extensionDisplay).toEqual(next.extensionDisplay);
-      expect(h.state().status?.isStreaming).toBe(true);
+      expect(h.state().extensionDisplay).toEqual([task]);
+
+      h.nextSnapshot(Promise.resolve(snapshot({ seq: 12 })));
+      const clearing = h.controller.refreshSelectedSession();
+      h.socket.emit({ type: "extension.display", entries: [task], seq: 11 });
+      await clearing;
+      expect(h.state().extensionDisplay).toEqual([]);
+
+      h.nextSnapshot(Promise.resolve(snapshot({ seq: 13, extensionDisplay: [task] })));
+      const refreshing = h.controller.refreshSelectedSession();
+      const latest = { ...task, text: "checking" };
+      h.socket.emit({ type: "extension.display", entries: [latest], seq: 14 });
+      await refreshing;
+      h.socket.emit({ type: "extension.display", entries: [], seq: 13 });
+      expect(h.state().extensionDisplay).toEqual([latest]);
     } finally {
       h.controller.dispose();
     }
@@ -366,17 +370,22 @@ describe("SessionController snapshot reconciliation", () => {
     const h = harness();
     try {
       await h.controller.selectSession(oldSession, { updateUrl: false });
+      h.socket.emit({ type: "extension.display", entries: [task], seq: 11 });
       const response = deferred<SessionTranscriptSnapshot>();
       h.nextSnapshot(response.promise);
       const refresh = h.controller.refreshSelectedSession();
       await Promise.resolve();
       h.socket.emit(secondUserEvent());
+      h.socket.emit({ type: "extension.display", entries: [task], seq: 13 });
       h.nextSnapshot(Promise.resolve(snapshot({ page: { messages: [{ role: "user", content: "replacement" }], start: 0, total: 1 }, status: status(replacementSession.id) })));
-      await h.controller.selectSession(replacementSession, { updateUrl: false });
-      response.resolve(snapshot());
+      const switching = h.controller.selectSession(replacementSession, { updateUrl: false });
+      expect(h.state().extensionDisplay).toEqual([]);
+      await switching;
+      response.resolve(snapshot({ extensionDisplay: [task] }));
       await refresh;
       runPendingAnimationFrames();
       expect(h.state().selectedSession?.id).toBe(replacementSession.id);
+      expect(h.state().extensionDisplay).toEqual([]);
       expect(h.state().messages).toEqual([{ role: "user", parts: [{ type: "text", text: "replacement" }] }]);
     } finally {
       h.controller.dispose();

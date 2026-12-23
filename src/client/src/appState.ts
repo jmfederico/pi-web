@@ -1,5 +1,6 @@
 import type { AuthProviderOption, CommandOption, CommandResult, ExtensionDialogAnswer, ExtensionDialogCloseReason, Machine, MachineHealth, MachineRuntime, OAuthFlowState, PendingExtensionDialog, PiWebStatusResponse, Project, QueuedSessionMessage, SessionActivity, SessionInfo, SessionModelCatalogEntry, SessionModelCatalogResponse, SessionStatus, SessionTreeSnapshot, TerminalCommandRun, Workspace, WorkspaceProviderResolution } from "./api";
 import type { ChatLine } from "./chatTypes";
+import type { ConversationDisplayEntry } from "../../shared/apiTypes";
 import type { MachineStatusSnapshot } from "../../shared/machineStatus";
 import type { QualifiedContributionId } from "./plugins/ids";
 import type { SelectedSessionNotificationInbox } from "./sessionNotifications";
@@ -20,6 +21,8 @@ export interface AppState {
   workspaces: Workspace[];
   sessions: SessionInfo[];
   messages: ChatLine[];
+  /** Live extension text for the selected conversation only. */
+  extensionDisplay: readonly ConversationDisplayEntry[];
   /** Selected conversation delivery/freshness, independent of runtime activity. */
   conversationSync?: "catching-up" | "checked" | "stale" | "interrupted" | undefined;
   /** Time of the last accepted history snapshot, not a guarantee of live delivery. */
@@ -107,6 +110,7 @@ export type AuthDialogState =
 
 export type WorkspaceScopedStateReset = Pick<AppState,
   | "sessions"
+  | "extensionDisplay"
   | "clientQueuedSessionMessages"
   | "startingSessionCount"
   | "selectedNotificationInbox"
@@ -117,6 +121,7 @@ export type WorkspaceScopedStateReset = Pick<AppState,
 export function resetWorkspaceScopedState(): WorkspaceScopedStateReset {
   return {
     sessions: [],
+    extensionDisplay: [],
     clientQueuedSessionMessages: {},
     startingSessionCount: 0,
     selectedNotificationInbox: undefined,
@@ -137,6 +142,7 @@ export function initialAppState(): AppState {
     workspaces: [],
     sessions: [],
     messages: [],
+    extensionDisplay: [],
     messagePageStart: 0,
     messagePageEnd: 0,
     messagePageTotal: 0,

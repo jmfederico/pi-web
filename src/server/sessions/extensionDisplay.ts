@@ -1,16 +1,14 @@
 import { stripVTControlCharacters } from "node:util";
 import type { ExtensionUIContext } from "../../piSdk.js";
-import type { SessionStatus } from "../../shared/apiTypes.js";
+import type { ConversationDisplayEntry } from "../../shared/apiTypes.js";
 
-type Entry = NonNullable<SessionStatus["extensionDisplay"]>[number];
+/** Each change replaces the whole conversation display, so bound its size. */
+export function createExtensionDisplay(isCurrent: () => boolean, changed: (entries: ConversationDisplayEntry[]) => void) {
+  const entries = new Map<string, ConversationDisplayEntry>();
 
-/** Bound the live display because it travels with every session status. */
-export function createExtensionDisplay(changed: () => void) {
-  const entries = new Map<string, Entry>();
-
-  function update(key: string, placement: Entry["placement"], value = ""): void {
+  function update(key: string, placement: ConversationDisplayEntry["placement"], value = ""): void {
     // Keys are sent in every snapshot too. Truncating could merge distinct entries.
-    if (key.length > 256) return;
+    if (!isCurrent() || key.length > 256) return;
     const id = `${placement === "status" ? "status" : "widget"}:${key}`;
     const text = stripVTControlCharacters(value).slice(0, 2048);
     const previous = entries.get(id);
@@ -21,7 +19,13 @@ export function createExtensionDisplay(changed: () => void) {
       if (previous === undefined && entries.size >= 16) return;
       entries.set(id, { key, placement, text });
     }
-    changed();
+    changed([...entries.values()]);
+  }
+
+  function clear(): void {
+    if (entries.size === 0) return;
+    entries.clear();
+    changed([]);
   }
 
   const setStatus: ExtensionUIContext["setStatus"] = (key, text) => { update(key, "status", text); };
@@ -29,5 +33,5 @@ export function createExtensionDisplay(changed: () => void) {
     // Component factories require a TUI. Never invoke them in the daemon.
     update(key, options?.placement ?? "aboveEditor", Array.isArray(content) ? content.join("\n") : undefined);
   };
-  return { setStatus, setWidget, snapshot: () => entries.size > 0 ? { extensionDisplay: [...entries.values()] } : {} };
+  return { setStatus, setWidget, clear, snapshot: () => entries.size > 0 ? { extensionDisplay: [...entries.values()] } : {} };
 }

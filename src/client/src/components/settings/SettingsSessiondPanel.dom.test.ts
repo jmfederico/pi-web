@@ -154,18 +154,27 @@ describe("SettingsSessiondPanel DOM", () => {
   });
 
   it("distinguishes a pending change from a daemon-only environment override", async () => {
-    const panel = await mount();
-    panel.daemon = { component: "sessiond", available: true, label: "Daemon", capabilities: [], activeExtensionDisplay: true };
+    const panel = await mount({ ...configResponse(), config: { extensionDisplay: false } });
+    panel.onReset = vi.fn();
+    panel.daemonSettings = { extensionDisplay: { value: true, enforced: false } };
     await panel.updateComplete;
     const display = toggle(panel, "extension-display");
     expect(display.checked).toBe(false);
     expect(display.disabled).toBe(false);
     expect(help(panel, display)).toContain("Last reported by the session daemon: enabled");
-    panel.daemon = { ...panel.daemon, extensionDisplayEnforced: true };
+    const reset = display.closest("div")?.querySelector("button");
+    expect(reset?.disabled).toBe(false);
+    panel.daemonSettings = { extensionDisplay: { value: true, enforced: true } };
     await panel.updateComplete;
     expect(display.checked).toBe(true);
     expect(display.disabled).toBe(true);
+    expect(reset?.disabled).toBe(true);
     expect(help(panel, display)).toContain("PI_WEB_EXTENSION_DISPLAY");
+    panel.daemonSettings = undefined;
+    await panel.updateComplete;
+    expect(display.checked).toBe(false);
+    expect(display.disabled).toBe(false);
+    expect(reset?.disabled).toBe(false);
   });
 
   it("keeps messaging independent of spawning, saves explicit choices, and resets saved overrides", async () => {

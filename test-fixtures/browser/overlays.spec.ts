@@ -1,5 +1,4 @@
 import { expect, test, type Locator } from "@playwright/test";
-import type { SessionStatus } from "../../src/shared/apiTypes";
 
 async function typeComposerText(input: Locator, text: string): Promise<void> {
   // Exercise CodeMirror through keyboard input, not contenteditable DOM filling.
@@ -42,20 +41,12 @@ test("completions escape layout clipping, preserve editor focus, and disappear o
 test("extension text brackets the composer without replacing the draft", async ({ page }) => {
   const input = page.locator("prompt-editor .cm-content");
   await typeComposerText(input, "draft");
-  const layout = page.locator("conversation-layout");
-  await layout.evaluate((element) => {
-    const status: SessionStatus = {
-      sessionId: "browser-fixture", isStreaming: false, isCompacting: false, isBashRunning: false,
-      pendingMessageCount: 0, queuedMessages: [], cost: 0,
-      tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-      extensionDisplay: [
-        { key: "task", placement: "status", text: "Checking" },
-        { key: "checks", placement: "aboveEditor", text: "Checks\n<one>" },
-        { key: "queue", placement: "belowEditor", text: "Queued" },
-      ],
-    };
-    Object.assign(element, { status });
-  });
+  await page.evaluate(() => window.overlayFixture.showDisplay([
+    { key: "task", placement: "status", text: "Checking" },
+    { key: "checks", placement: "aboveEditor", text: "Checks\n<one>" },
+    { key: "queue", placement: "belowEditor", text: "Queued" },
+  ]));
+  await expect(page.getByText("Checking", { exact: true })).toBeVisible();
   await expect(input).toBeFocused();
   await page.getByText("Checks", { exact: true }).click();
   const item = page.getByText("<one>", { exact: true });
@@ -64,8 +55,15 @@ test("extension text brackets the composer without replacing the draft", async (
   if (!bounds) throw new Error("Missing editor");
   expect((await item.boundingBox())?.y).toBeLessThan(bounds.y);
   expect((await page.getByText("Queued", { exact: true }).boundingBox())?.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
-  await layout.evaluate((element) => { Object.assign(element, { status: undefined }); });
+  await page.evaluate(() => window.overlayFixture.showDisplay([
+    { key: "checks", placement: "aboveEditor", text: "Checks\n<two>" },
+    { key: "other", placement: "aboveEditor", text: "Other\nprivate" },
+  ]));
+  await expect(page.getByText("<two>", { exact: true })).toBeVisible();
+  await expect(page.getByText("private", { exact: true })).toBeHidden();
   await expect(page.getByText("Checking", { exact: true })).toHaveCount(0);
+  await page.evaluate(() => window.overlayFixture.showDisplay([]));
+  await expect(page.getByText("Checks", { exact: true })).toHaveCount(0);
   await expect(input).toHaveText("draft");
 });
 

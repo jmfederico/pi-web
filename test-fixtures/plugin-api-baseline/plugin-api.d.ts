@@ -90,7 +90,24 @@ export interface PluginContributionsV5 extends Omit<PluginContributions, "action
     workspaceLabels?: WorkspaceLabelContributionV5[];
     sessionLabels?: SessionLabelContributionV5[];
     composerModelControls?: ComposerModelControlContribution[];
+    composerRegions?: ComposerRegionContribution[];
     messageActions?: MessageActionContributionV5[];
+}
+export interface ComposerRegionContext {
+    readonly machineId: string;
+    readonly sessionId: string;
+}
+export interface ComposerRegionContribution {
+    readonly id: LocalContributionId;
+    readonly placement: "above" | "below";
+    /** Pure render for the selected conversation. Return undefined to occupy no space. */
+    readonly render: (context: ComposerRegionContext, repeat: typeof import("lit/directives/repeat.js").repeat) => TemplateResult | undefined;
+}
+export type { ConversationDisplayEntry } from "./shared/pluginApiTypes.js";
+/** Host capability { pluginId: "pi-web", id: "conversation-display", version: 1 }.
+ * Returns live plain text only for the selected conversation, never its history. */
+export interface ConversationDisplayV1 {
+    readonly read: (context: ComposerRegionContext) => readonly import("./shared/pluginApiTypes.js").ConversationDisplayEntry[];
 }
 export interface ComposerModelControlContext {
     readonly machineId: string;

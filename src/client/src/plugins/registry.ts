@@ -18,7 +18,7 @@ import type { ContentRenderRequest, DisplayedMessageActionAvailabilityContext, D
 import { availableDisplayedMessageActions, availableMessageActions, type RegisteredMessageAction } from "./messageActions";
 import { PluginSelectionHost } from "./selection";
 import { PromptChipStore, type PromptChipTarget } from "../promptChips";
-import type { ComposerModelControlContribution, PluginPromptEditor } from "../../../plugin-api";
+import type { ComposerModelControlContribution, ComposerRegionContribution, PluginPromptEditor } from "../../../plugin-api";
 import { selectTranscriptRenderers, snapshotTranscriptRenderer, transcriptRenderingCapability, transcriptRenderingCapabilityToken, type RegisteredTranscriptRenderer } from "./transcriptRenderers";
 import { contentRendererMatches, snapshotContentRenderer, type ContentRendererChoice, type RegisteredContentRenderer } from "./contentRenderers";
 import { createContentRenderingCapability, createContentRenderingService, contentRenderingCapabilityToken, type ChatContentRendering } from "../formatting/contentRendering";
@@ -100,14 +100,18 @@ interface NormalizedPluginDeclaration {
   readonly machineSpecific: boolean;
 }
 
-interface RegisteredComposerModelControl extends ComposerModelControlContribution {
+interface RegisteredComposerContribution {
   readonly pluginId: string;
   readonly machineId: string | undefined;
   readonly sourcePluginId: string | undefined;
   readonly lifetime: AbortSignal;
 }
 
+type RegisteredComposerModelControl = RegisteredComposerContribution & ComposerModelControlContribution;
+type RegisteredComposerRegion = RegisteredComposerContribution & ComposerRegionContribution;
+
 interface PreparedPluginContributions {
+  readonly composerRegions: readonly RegisteredComposerRegion[];
   readonly composerModelControls: readonly RegisteredComposerModelControl[];
   readonly stylesheets: readonly QualifiedStylesheetContribution[];
   readonly filePreviewers: readonly RegisteredFilePreviewer[];
@@ -302,6 +306,7 @@ export class PluginRegistry {
   private readonly applicationPanels: QualifiedApplicationPanelContribution[] = [];
   private readonly workspaceLabels: QualifiedWorkspaceLabelContribution[] = [];
   private readonly sessionLabels: QualifiedSessionLabelContribution[] = [];
+  private readonly composerRegions: RegisteredComposerRegion[] = [];
   private readonly composerModelControls: RegisteredComposerModelControl[] = [];
   private readonly stylesheets: QualifiedStylesheetContribution[] = [];
   private readonly themes: QualifiedThemeContribution[] = [];
@@ -424,6 +429,7 @@ export class PluginRegistry {
     this.applicationPanels.splice(0);
     this.workspaceLabels.splice(0);
     this.sessionLabels.splice(0);
+    this.composerRegions.splice(0);
     this.composerModelControls.splice(0);
     this.stylesheets.splice(0);
     this.themes.splice(0);
@@ -703,6 +709,14 @@ export class PluginRegistry {
     const workspacePanels = (contributions.workspacePanels ?? []).map((panel) => this.qualifyWorkspacePanel(runtimePluginId, panel, registration.machineId, registration.sourcePluginId, backendRevision, pairedRequestVersion, pairedChannelVersion, pairedResourceVersion, contributionIds));
     const workspaceLabels = (contributions.workspaceLabels ?? []).map((contribution) => this.qualifyWorkspaceLabelContribution(runtimePluginId, contribution, registration.machineId, registration.sourcePluginId, backendRevision, pairedRequestVersion, pairedChannelVersion, pairedResourceVersion, contributionIds));
     const sessionLabels = (contributions.sessionLabels ?? []).map((contribution) => this.qualifySessionLabelContribution(runtimePluginId, contribution, registration.machineId, registration.sourcePluginId, backendRevision, pairedRequestVersion, pairedChannelVersion, pairedResourceVersion, contributionIds));
+    const composerRegions = (contributions.composerRegions ?? []).map(({ id, placement, render }): RegisteredComposerRegion => {
+      const qualified = this.qualify(runtimePluginId, id, contributionIds);
+      if (!["above", "below"].includes(placement) || typeof render !== "function") {
+        throw new Error(`Invalid composer region ${qualified}`);
+      }
+      return Object.freeze({ id: qualified, placement, render, pluginId: runtimePluginId, machineId: registration.machineId,
+        sourcePluginId: registration.sourcePluginId, lifetime: lifetimeSignal });
+    });
     const composerModelControls = (contributions.composerModelControls ?? []).map((control): RegisteredComposerModelControl => {
       const id = this.qualify(runtimePluginId, control.id, contributionIds);
       const create = control.create;
@@ -741,7 +755,7 @@ export class PluginRegistry {
     const themePairs = registration.machineId === undefined
       ? (contributions.themePairs ?? []).map((pair) => this.qualifyThemePair(runtimePluginId, pair, contributionIds))
       : [];
-    return Object.freeze({ ids: contributionIds, filePreviewers, contentRenderers, transcriptRenderers, syntaxHighlighters, markdownExtensions, actions, messageActions, applicationPanels, workspacePanels, workspaceLabels, sessionLabels, composerModelControls, stylesheets, themes, fileIconThemes, themePairs });
+    return Object.freeze({ ids: contributionIds, filePreviewers, contentRenderers, transcriptRenderers, syntaxHighlighters, markdownExtensions, actions, messageActions, applicationPanels, workspacePanels, workspaceLabels, sessionLabels, composerRegions, composerModelControls, stylesheets, themes, fileIconThemes, themePairs });
   }
 
   private dependencyFailure(
@@ -856,6 +870,7 @@ export class PluginRegistry {
     this.applicationPanels.push(...staged.contributions.applicationPanels);
     this.workspaceLabels.push(...staged.contributions.workspaceLabels);
     this.sessionLabels.push(...staged.contributions.sessionLabels);
+    this.composerRegions.push(...staged.contributions.composerRegions);
     this.composerModelControls.push(...staged.contributions.composerModelControls);
     this.stylesheets.push(...staged.contributions.stylesheets);
     this.themes.push(...staged.contributions.themes);
@@ -1082,6 +1097,11 @@ export class PluginRegistry {
         console.warn(`Failed to invalidate PI WEB plugin panel ${panel.id}`, error);
       }
     }));
+  }
+
+  getComposerRegions(machineId: string): readonly ComposerRegionContribution[] {
+    return this.composerRegions.filter((region) => !region.lifetime.aborted
+      && this.isContributionActive(region.pluginId, region.machineId, machineId, region.sourcePluginId));
   }
 
   getComposerModelControls(machineId: string): readonly ComposerModelControlContribution[] {
@@ -1599,6 +1619,9 @@ function contributionsForVersion(contributions: PluginContributions, apiVersion:
   if (contributions.transcriptRenderers !== undefined) {
     throw new BrowserPluginIncompatibleError("Transcript renderer contributions require browser API v5");
   }
+  if (contributions.composerRegions !== undefined) {
+    throw new BrowserPluginIncompatibleError("Composer region contributions require browser API v5");
+  }
   if (contributions.composerModelControls !== undefined) {
     throw new BrowserPluginIncompatibleError("Composer model control contributions require browser API v5");
   }
@@ -1967,7 +1990,7 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-const contributionNames: readonly string[] = ["actions", "applicationPanels", "workspacePanels", "workspaceLabels", "sessionLabels", "stylesheets", "themes", "fileIconThemes", "themePairs", "contentRenderers", "transcriptRenderers", "syntaxHighlighters", "markdownExtensions", "filePreviewers", "messageActions", "composerModelControls"];
+const contributionNames: readonly string[] = ["actions", "applicationPanels", "workspacePanels", "workspaceLabels", "sessionLabels", "stylesheets", "themes", "fileIconThemes", "themePairs", "contentRenderers", "transcriptRenderers", "syntaxHighlighters", "markdownExtensions", "filePreviewers", "messageActions", "composerModelControls", "composerRegions"];
 
 function isPluginContributions(value: unknown): value is PluginContributions {
   if (!isRecord(value)) return false;

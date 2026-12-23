@@ -1,4 +1,11 @@
 import { html, render } from "lit";
+import displayPlugin from "../../pi-web-plugins/extension-display/pi-web-plugin";
+import type { ConversationDisplayEntry } from "../../src/plugin-api";
+import { initialAppState } from "../../src/client/src/appState";
+import { PluginRegistry } from "../../src/client/src/plugins/registry";
+import { conversationDisplay } from "../../src/client/src/plugins/conversationDisplay";
+import { renderComposerRegions } from "../../src/client/src/plugins/composerRegions";
+import { adaptPublicPlugin } from "../../src/client/src/plugins/publicContext";
 import { parse } from "@formatjs/icu-messageformat-parser";
 import { printAST } from "@formatjs/icu-messageformat-parser/printer.js";
 import { localization } from "../../src/client/src/localization/browser";
@@ -173,12 +180,27 @@ function fixtureNotification(index: number): NotificationItem {
   };
 }
 
+const displayState = initialAppState();
+displayState.selectedSession = { id: editor.sessionId, cwd: "/repo", path: "", created: "", modified: "", messageCount: 0, firstMessage: "" };
+const displayRegistry = new PluginRegistry({ hostCapabilities: [conversationDisplay(() => displayState)] });
+async function showDisplay(entries: ConversationDisplayEntry[]): Promise<void> {
+  if (!displayRegistry.hasPlugin("extension-display")) {
+    await displayRegistry.register({ id: "extension-display", plugin: adaptPublicPlugin(displayPlugin) });
+    pluginStyles.registerRoot(application);
+    await pluginStyles.setContributions(displayRegistry.getStylesheets("local"));
+  }
+  displayState.extensionDisplay = entries;
+  if (editor.sessionId === undefined) throw new Error("Missing fixture session");
+  render(renderComposerRegions(displayRegistry.getComposerRegions("local"), { machineId: "local", sessionId: editor.sessionId }), layout);
+}
+
 declare global {
   interface Window {
-    overlayFixture: { complete: () => Promise<void>; openModal: () => void; openPluginModal: () => void; hideConversation: () => void; mountRenderer: () => Promise<void>; applyTheme: (id: string) => Promise<void>; mountStatistics: (safeArea: number) => Promise<void>; mountNotices: () => Promise<void>; mountNotifications: (pseudo?: boolean, withSession?: boolean, shortCount?: 1 | 9) => Promise<void>; addNotificationError: () => Promise<void>; notificationActions: string[]; prepareNotificationRetry: (outcome: NotificationRetryOutcome) => Promise<void>; finishNotificationRetry: () => void };
+    overlayFixture: { showDisplay: typeof showDisplay; complete: () => Promise<void>; openModal: () => void; openPluginModal: () => void; hideConversation: () => void; mountRenderer: () => Promise<void>; applyTheme: (id: string) => Promise<void>; mountStatistics: (safeArea: number) => Promise<void>; mountNotices: () => Promise<void>; mountNotifications: (pseudo?: boolean, withSession?: boolean, shortCount?: 1 | 9) => Promise<void>; addNotificationError: () => Promise<void>; notificationActions: string[]; prepareNotificationRetry: (outcome: NotificationRetryOutcome) => Promise<void>; finishNotificationRetry: () => void };
   }
 }
 window.overlayFixture = {
+  showDisplay,
   notificationActions,
   complete: async () => {
     const view = editor.view;

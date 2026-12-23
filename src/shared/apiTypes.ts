@@ -1327,8 +1327,6 @@ export interface SessionStatus {
    * restarts. Several may be open at once; the UI presents them as a queue.
    */
   pendingDialogs?: PendingExtensionDialog[];
-  /** Live plain text only; absent when cleared or on older daemons. */
-  extensionDisplay?: { key: string; placement: "status" | "aboveEditor" | "belowEditor"; text: string }[];
   /** Latest tree-generated input, retained while hosted by this daemon. Applying it is a client choice. */
   suggestedInput?: string;
 }
@@ -1358,6 +1356,10 @@ export interface ActiveAgentProfileDescriptor {
   readonly dir: string;
 }
 
+/** Only these boolean settings may be reported in runtime snapshots. */
+export const PI_WEB_RUNTIME_BOOLEAN_SETTINGS = ["extensionDisplay"] as const;
+export type PiWebRuntimeSettings = Partial<Record<typeof PI_WEB_RUNTIME_BOOLEAN_SETTINGS[number], { value: boolean; enforced: boolean }>>;
+
 export interface PiWebRuntimeComponent {
   /** Actual JavaScript engine of the reporting process, absent on older peers. */
   runtime?: import("./piWebRuntime.js").PiWebRuntimeIdentity;
@@ -1368,9 +1370,8 @@ export interface PiWebRuntimeComponent {
   piVersion?: string;
   available: boolean;
   capabilities: PiWebCapability[];
-  /** Captured at daemon startup, independent of the gateway's config and environment. */
-  activeExtensionDisplay?: boolean;
-  extensionDisplayEnforced?: boolean;
+  /** Captured at startup, independent of saved settings and the gateway's environment. */
+  settings?: PiWebRuntimeSettings;
   /** Present only for a session daemon that supports active-profile reporting. */
   activeAgentProfile?: ActiveAgentProfileDescriptor;
   /** Deprecated agent-configuration inputs detected in this component's process environment and config file; omitted when none. */
@@ -1494,6 +1495,8 @@ export interface MessagePage {
   total: number;
 }
 
+export type ConversationDisplayEntry = import("./pluginApiTypes.js").ConversationDisplayEntry;
+
 /**
  * Join-time snapshot of a session's in-flight assistant stream. `seq` is the
  * `SessionEventHub` watermark captured together with `partial` in a single tick,
@@ -1504,6 +1507,8 @@ export interface MessagePage {
  */
 export interface SessionStreamSnapshot {
   seq: number;
+  /** Live conversation text at this watermark. Missing means empty, including on older daemons. */
+  extensionDisplay?: ConversationDisplayEntry[];
   /** Browser-projected in-flight `AssistantMessage`, or `null` when idle. */
   partial: unknown;
 }
@@ -1529,6 +1534,7 @@ export type CommandResult =
 export type SessionUiEvent = SessionUiEventBody & { seq?: number };
 
 type SessionUiEventBody =
+  | { type: "extension.display"; entries: ConversationDisplayEntry[] }
   | { type: "message.append"; message: unknown }
   | { type: "assistant.start"; message: unknown }
   | { type: "assistant.delta"; text: string; streamId?: string }

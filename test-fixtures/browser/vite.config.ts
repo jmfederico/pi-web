@@ -9,6 +9,8 @@ export default defineConfig({
   build: {
     outDir: fileURLToPath(new URL("../../node_modules/.cache/pi-web/browser-fixture", import.meta.url)),
     emptyOutDir: true,
+    // Public stylesheet contributions require real HTTP(S) files, not data URLs.
+    assetsInlineLimit: (file) => file.endsWith(".css") ? false : undefined,
     // Fixtures are not shipped; their chunk sizes are not a production budget.
     chunkSizeWarningLimit: Infinity,
     rolldownOptions: {

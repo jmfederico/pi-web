@@ -193,6 +193,12 @@ For navigation within a panel, read `context.navigation?.query` and use `context
 
 Older hosts ignore the options argument and still treat the destination as a complete replacement; upgrade PI WEB before relying on patch behavior or history replacement. Hosts without destination-query support also ignore `query`; upgrade before relying on exact item selection.
 
+### Composer regions
+
+Browser API v5 plugins can add content around the selected conversation’s composer with `activate().contributions.composerRegions`. Give each region a local `id`, a `placement` of `"above"` or `"below"`, and a synchronous `render({ machineId, sessionId }, repeat)` function. Return a Lit template using the activation context’s `html`, or `undefined` to occupy no space. Keep rendering side-effect free: the host can call it on every update. Use the supplied Lit `repeat` directive for keyed lists. Switching conversations unmounts the region. Older hosts may ignore this contribution.
+
+The bundled [Extension display plugin](https://github.com/jmfederico/pi-web/tree/main/pi-web-plugins/extension-display) uses these regions and the public `pi-web` capability `conversation-display` v1 (`ConversationDisplayV1`). Declare it in `requires`, resolve it in `start`, and call `read({ machineId, sessionId })` while rendering. It returns read-only `{ key, placement, text }` entries (`status`, `aboveEditor`, or `belowEditor`) for the selected conversation only. A mismatched selection, a clear, or an older daemon yields an empty list. Treat this [opt-in extension text](#pi-extension-dialogs) as sensitive plain text, not markup.
+
 ### Composer model controls
 
 Browser API v5 plugins can add a compact control beside the model and reasoning controls with `activate().contributions.composerModelControls`. Each contribution has an `id` and `create(context)`. Return a fresh, detached `HTMLElement` synchronously, or `undefined` if the control does not apply. For asynchronous eligibility checks, return an element you can update or hide when the check finishes; returning `undefined` does not schedule another check for the same target. Native buttons and selects can use `ui-button` and `ui-select` in the composer toolbar. Keep the control short enough to use in a narrow pane. Older v5 hosts may ignore this contribution.
@@ -728,7 +734,7 @@ Dialogs use the extension's timeout and the host's configured [dialog timeout](h
 
 This setting applies to all extensions on the machine. Anyone who can access a live conversation can read the extension keys and text sent with its status. PI WEB does not redact secrets in this data. Clearing an entry cannot recall copies already delivered to clients.
 
-When enabled, extensions can show status text (`setStatus`) above the composer and plain-text widgets (`setWidget` with an array of lines) above or below it. Expand a multiline widget to see the remaining lines. These updates go to the live conversation, not its transcript or the machine-wide status feed. Refreshing the browser restores them while the same runtime is active. Reloading extensions starts a new display.
+When enabled, the bundled **Extension display** plugin shows status text (`setStatus`) above the composer and plain-text widgets (`setWidget` with an array of lines) above or below it. Expand a multiline widget to see the remaining lines. These updates go to the live conversation, not its transcript or the machine-wide status feed. Refreshing the browser restores them while the same runtime is active. Reloading extensions starts a new display. Disabling the plugin hides the renderer; turn off the machine setting to stop sending text to the browser and making it available to [browser plugins](#composer-regions).
 
 PI WEB supports up to 16 entries per conversation, with keys up to 256 characters and up to 2,048 characters of text per entry. Terminal styling is stripped. Component-based widgets and custom editors still require a terminal; `hasUI` alone does not imply support for them.
 

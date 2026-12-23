@@ -53,6 +53,7 @@ import {
 } from "../server-plugin-api.js";
 import { getPiWebRuntimeComponent } from "./piWebStatus.js";
 import { SESSIOND_RUNTIME_CAPABILITIES } from "../shared/capabilities.js";
+import { PI_WEB_RUNTIME_BOOLEAN_SETTINGS, type PiWebRuntimeSettings } from "../shared/apiTypes.js";
 import { agentSessionDirEnvOverride, effectivePiWebConfig, maxUploadBytes, offlineModeEnabled, piWebConfigEnforcedSettings, piWebDataDir, PI_CODING_AGENT_DIR_ENV, PI_CODING_AGENT_SESSION_DIR_ENV } from "../config.js";
 import { createFilePiWebConfigService } from "./configRoutes.js";
 import { createActiveAgentProfileDescriptor } from "../sessiond/activeAgentProfile.js";
@@ -105,6 +106,7 @@ const daemonEnvironment: NodeJS.ProcessEnv = Object.freeze({ ...process.env });
 const daemonLaunchCwd = process.cwd();
 const serverPluginRecovery = loadServerPluginRecoveryConfig({ env: daemonEnvironment });
 const { config, deprecatedAgentInputs } = effectivePiWebConfig({ env: daemonEnvironment });
+const enforcedSettings = piWebConfigEnforcedSettings(daemonEnvironment);
 // The session service re-reads the config file at request time (e.g. for the
 // attachments default folder), so Settings edits apply without a daemon
 // restart; the daemon's own startup toggles keep using the snapshot above.
@@ -462,14 +464,17 @@ async function createSessionDaemonRuntime() {
       notices: serverNotices,
       onMutation: (projectId) => { workspaceChanges.notify(projectId); },
     });
+    const settings: PiWebRuntimeSettings = {};
+    for (const key of PI_WEB_RUNTIME_BOOLEAN_SETTINGS) {
+      settings[key] = { value: config[key], enforced: enforcedSettings[`/${key}`] !== undefined };
+    }
     const runtimeComponent = Object.freeze({
       // The deprecated-input report is fixed at startup: it was detected from
       // the captured pre-scrub daemon environment and the config snapshot this
       // daemon actually honors, so it stays accurate for this daemon lifetime
       // and clears only when the inputs are removed and the daemon restarts.
       ...getPiWebRuntimeComponent("sessiond", SESSIOND_RUNTIME_CAPABILITIES, deprecatedAgentInputs),
-      activeExtensionDisplay: config.extensionDisplay,
-      extensionDisplayEnforced: daemonEnvironment["PI_WEB_EXTENSION_DISPLAY"] !== undefined,
+      settings,
       activeAgentProfile,
     });
     let disposed = false;
@@ -519,7 +524,7 @@ async function createSessionDaemonRuntime() {
 }
 
 function registerSessionDaemonRoutes({ eventHub, machineStatus, statusAttribution, workspaceChanges, projectLifecycle, auth, sessions, pins, serverNotices, runtimeComponent, projects, workspaceProviders, pluginBackends, workspaceProviderRuntime, workspaceRemovals, serverPlugins }: SessionDaemonRuntime): void {
-  registerProjectMutationRoutes(app, projectLifecycle, piWebConfigEnforcedSettings(daemonEnvironment)[DEFAULT_WORKTREE_FOLDER_SETTING]);
+  registerProjectMutationRoutes(app, projectLifecycle, enforcedSettings[DEFAULT_WORKTREE_FOLDER_SETTING]);
   registerPluginCatalogRoutes(app, { projects, workspaces: workspaceProviders, sessions, pins });
   registerPluginSessionLifecycleRoutes(app, {
     projects, workspaces: workspaceProviders, sessions, pins,
