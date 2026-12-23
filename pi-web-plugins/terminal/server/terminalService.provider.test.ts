@@ -86,36 +86,58 @@ describe("TerminalService with an injected PTY provider", () => {
     } finally { service.dispose(); }
   });
 
-  it("sends output no view has received as live and replays only what a view already received", () => {
+  const recordAttach = (service: TerminalService, id: string) => {
+    const events: string[] = [];
+    const detach = service.attach(scope, id, {
+      output(data, replay) { events.push(`${replay ? "replay" : "live"}:${data}`); },
+      exit: vi.fn(),
+    });
+    return { events, detach };
+  };
+
+  it("sends a shell's startup output as live to the first view and only replays after that", () => {
     const fake = fakeProvider();
     const service = new TerminalService(fake.provider);
-    const attach = (id: string) => {
-      const events: string[] = [];
-      const detach = service.attach(scope, id, {
-        output(data, replay) { events.push(`${replay ? "replay" : "live"}:${data}`); },
-        exit: vi.fn(),
-      });
-      return { events, detach };
-    };
     try {
       const { id } = service.create(scope);
       const shell = fake.processes[0];
       if (shell === undefined) throw new Error("Expected spawned shell");
       shell.handlers.output("\x1b[c");
-      const first = attach(id);
+      const first = recordAttach(service, id);
       expect(first.events).toEqual(["live:\x1b[c"]);
-      const second = attach(id);
+      const second = recordAttach(service, id);
       expect(second.events).toEqual(["replay:\x1b[c"]);
       shell.handlers.output("prompt");
       first.detach();
       second.detach();
-      shell.handlers.output("while ");
-      shell.handlers.output("detached");
-      expect(attach(id).events).toEqual(["replay:\x1b[cprompt", "live:while detached"]);
+      shell.handlers.output("\x1b[c");
+      shell.handlers.output("shell prompt");
+      expect(recordAttach(service, id).events).toEqual(["replay:\x1b[cprompt\x1b[cshell prompt"]);
     } finally { service.dispose(); }
   });
 
-  it("keeps unseen output live when the replay buffer is trimmed", () => {
+  it("replays output that arrives after a view attached to a silent shell and left", () => {
+    const fake = fakeProvider();
+    const service = new TerminalService(fake.provider);
+    try {
+      const { id } = service.create(scope);
+      recordAttach(service, id).detach();
+      fake.processes[0]?.handlers.output("\x1b[c");
+      expect(recordAttach(service, id).events).toEqual(["replay:\x1b[c"]);
+    } finally { service.dispose(); }
+  });
+
+  it("replays the output of a running command to its first view", () => {
+    const fake = fakeProvider();
+    const service = new TerminalService(fake.provider);
+    try {
+      const run = service.runCommand(command);
+      fake.processes[0]?.handlers.output("\x1b[c");
+      expect(recordAttach(service, run.terminalId).events).toEqual(["replay:\x1b[c"]);
+    } finally { service.dispose(); }
+  });
+
+  it("keeps startup output live when the replay buffer is trimmed", () => {
     const fake = fakeProvider();
     const service = new TerminalService(fake.provider);
     try {
@@ -130,20 +152,35 @@ describe("TerminalService with an injected PTY provider", () => {
     } finally { service.dispose(); }
   });
 
-  it("replays unseen output of an exited process after its terminal continues", () => {
+  it("gives a continued shell its own first attachment and replays the previous process's output", () => {
     const fake = fakeProvider();
     const service = new TerminalService(fake.provider);
     try {
       const run = service.runCommand(command);
       fake.processes[0]?.handlers.output("\x1b[c");
       fake.processes[0]?.handlers.exit(0);
+      recordAttach(service, run.terminalId).detach();
       service.continue(scope, run.terminalId);
-      const events: string[] = [];
-      service.attach(scope, run.terminalId, {
-        output(data, replay) { events.push(`${replay ? "replay" : "live"}:${data}`); },
-        exit: vi.fn(),
-      });
-      expect(events).toEqual(["replay:\x1b[c\r\n[continued in interactive shell]\r\n"]);
+      fake.processes[1]?.handlers.output("\x1b[>c");
+      const old = "\x1b[c\r\n[continued in interactive shell]\r\n";
+      const first = recordAttach(service, run.terminalId);
+      expect(first.events).toEqual([`replay:${old}`, "live:\x1b[>c"]);
+      first.detach();
+      expect(recordAttach(service, run.terminalId).events).toEqual([`replay:${old}\x1b[>c`]);
+    } finally { service.dispose(); }
+  });
+
+  it("counts a view that is already attached when a terminal continues", () => {
+    const fake = fakeProvider();
+    const service = new TerminalService(fake.provider);
+    try {
+      const run = service.runCommand(command);
+      fake.processes[0]?.handlers.exit(0);
+      const view = recordAttach(service, run.terminalId);
+      service.continue(scope, run.terminalId);
+      view.detach();
+      fake.processes[1]?.handlers.output("\x1b[c");
+      expect(recordAttach(service, run.terminalId).events).toEqual(["replay:\r\n[continued in interactive shell]\r\n\x1b[c"]);
     } finally { service.dispose(); }
   });
 
