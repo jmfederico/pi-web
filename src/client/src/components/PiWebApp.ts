@@ -4623,7 +4623,47 @@ export class PiWebApp extends LitElement {
       this.chatWorkspaceContext = workspaceContext;
     }
     return html`
-      <chat-view .onQuestionActionsChange=${this.handleQuestionActionsChange} .onNavigationChange=${this.handleChatNavigationChange} .quietMode=${this.quietMode} .behaviors=${this.chatBehaviors} .contentRendering=${this.plugins.getChatContentRendering(selectedMachineId(state))} .transcriptRenderers=${this.plugins.getTranscriptRenderers(selectedMachineId(state))} .machineId=${selectedMachineId(state)} @workspace-file-open=${this.handleWorkspaceFileOpen} .workspaceContext=${this.chatWorkspaceContext} .sessionId=${session.id} .sessionCwd=${session.cwd} .onMessageAction=${this.handleMessageAction} .onDisplayedMessageAction=${this.handleDisplayedMessageAction} .messageActions=${this.plugins.getMessageActions(selectedMachineId(state))} .messageActionContext=${this.messageActionContext(state)} .messages=${state.messages} .messageStart=${state.messagePageStart} .messageEnd=${state.messagePageEnd} .messageTotal=${state.messagePageTotal} .hasMore=${state.messagePageStart > 0} .historyReady=${this.readyChatIdentity === selectedChatIdentity(state)} .loadingMore=${state.isLoadingEarlierMessages} .isSendingPrompt=${state.sendingPrompts[session.id] === true} .isCompacting=${state.status?.isCompacting === true} .pendingMessageCount=${state.status?.pendingMessageCount ?? 0} .clientQueuedMessages=${state.clientQueuedSessionMessages[session.id] ?? this.emptyClientQueue} .status=${state.status} .activity=${state.activity} .pendingDialogs=${state.pendingDialogs} .closedDialogs=${state.closedDialogs} .onAnswerDialog=${this.handleAnswerDialog} .onCancelDialog=${this.handleCancelDialog} .onDismissClosedDialog=${this.handleDismissClosedDialog} .askDraftSessionId=${machineSessionKey(selectedMachineId(state), session.id)} .onSubmitAsk=${session.archived === true ? undefined : this.handleSubmitAsk} .onClearServerQueue=${this.handleClearServerQueue} .onQueuedMessageAction=${session.archived === true ? undefined : this.handleQueuedMessageAction} .queuedMessageActionPending=${this.queuedMessageActionTarget !== undefined || this.messageRevertTarget !== undefined} .onLoadMore=${this.handleLoadEarlierMessages}></chat-view>
+      <chat-view
+        .onQuestionActionsChange=${this.handleQuestionActionsChange}
+        .onNavigationChange=${this.handleChatNavigationChange}
+        .quietMode=${this.quietMode}
+        .behaviors=${this.chatBehaviors}
+        .contentRendering=${this.plugins.getChatContentRendering(selectedMachineId(state))}
+        .transcriptRenderers=${this.plugins.getTranscriptRenderers(selectedMachineId(state))}
+        .machineId=${selectedMachineId(state)}
+        @workspace-file-open=${this.handleWorkspaceFileOpen}
+        .workspaceContext=${this.chatWorkspaceContext}
+        .sessionId=${session.id}
+        .sessionCwd=${session.cwd}
+        .onMessageAction=${this.handleMessageAction}
+        .onDisplayedMessageAction=${this.handleDisplayedMessageAction}
+        .messageActions=${this.plugins.getMessageActions(selectedMachineId(state))}
+        .messageActionContext=${this.messageActionContext(state)}
+        .messages=${state.messages}
+        .messageStart=${state.messagePageStart}
+        .messageEnd=${state.messagePageEnd}
+        .messageTotal=${state.messagePageTotal}
+        .hasMore=${state.messagePageStart > 0}
+        .historyReady=${this.readyChatIdentity === selectedChatIdentity(state)}
+        .loadingMore=${state.isLoadingEarlierMessages}
+        .isSendingPrompt=${state.sendingPrompts[session.id] === true}
+        .isCompacting=${state.status?.isCompacting === true}
+        .pendingMessageCount=${state.status?.pendingMessageCount ?? 0}
+        .clientQueuedMessages=${state.clientQueuedSessionMessages[session.id] ?? this.emptyClientQueue}
+        .status=${state.status}
+        .activity=${state.activity}
+        .pendingDialogs=${state.pendingDialogs}
+        .closedDialogs=${state.closedDialogs}
+        .onAnswerDialog=${this.handleAnswerDialog}
+        .onCancelDialog=${this.handleCancelDialog}
+        .onDismissClosedDialog=${this.handleDismissClosedDialog}
+        .askDraftSessionId=${machineSessionKey(selectedMachineId(state), session.id)}
+        .onSubmitAsk=${session.archived === true ? undefined : this.handleSubmitAsk}
+        .onClearServerQueue=${this.handleClearServerQueue}
+        .onQueuedMessageAction=${session.archived === true ? undefined : this.handleQueuedMessageAction}
+        .queuedMessageActionPending=${this.queuedMessageActionTarget !== undefined || this.messageRevertTarget !== undefined}
+        .onLoadMore=${this.handleLoadEarlierMessages}
+      ></chat-view>
     `;
   }
 

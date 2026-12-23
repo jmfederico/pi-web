@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { sessionNotificationSources, type SessionNotificationPresentation } from "../../shared/sessionNotificationPresentation.js";
 import { randomUUID } from "node:crypto";
-import { statSync } from "node:fs";
+import * as fs from "node:fs";
 import { join } from "node:path";
 import { readFile, writeFile } from "node:fs/promises";
 import type { ImageContent } from "@earendil-works/pi-ai";
@@ -6576,7 +6576,7 @@ function sessionPathsEqual(a: string, b: string): boolean {
 function sessionFileExists(sessionFile: string | undefined): sessionFile is string {
   if (sessionFile === undefined || sessionFile === "") return false;
   try {
-    return statSync(sessionFile).isFile();
+    return fs.statSync(sessionFile).isFile();
   } catch {
     return false;
   }
