@@ -25,7 +25,7 @@ test.beforeEach(async ({ page }) => {
     editor.onSelectModel = () => { document.body.dataset["lastPicker"] = "model"; };
     editor.onSelectThinking = () => { document.body.dataset["lastPicker"] = "thinking"; };
     editor.onStop = () => { document.body.dataset["lastStop"] = "stopped"; };
-    editor.onSend = (_text, behavior) => { document.body.dataset["lastSend"] = behavior ?? "send"; };
+    editor.onSend = (_text, behavior) => { document.body.dataset["lastSend"] = behavior ?? "send"; return true; };
     await editor.updateComplete;
     editor.replaceText("Review the configuration");
   });

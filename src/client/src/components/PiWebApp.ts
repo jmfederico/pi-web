@@ -310,10 +310,10 @@ export class PiWebApp extends LitElement {
         this.modelDialogScopeInvalidation += 1;
         void this.refreshOpenModelDialog();
       },
-      replacePromptEditorText: async ({ machineId, sessionId, text }) => {
+      replacePromptEditorText: async ({ machineId, sessionId, text, reloadAttachments }) => {
         await this.updateComplete;
         if (selectedMachineId(this.state) !== machineId || this.state.selectedSession?.id !== sessionId) return;
-        this.promptEditor?.replaceText(text);
+        this.promptEditor?.replaceText(text, reloadAttachments === true ? { reloadAttachments: true } : undefined);
         if (this.messageRevertTarget?.machineId === machineId && this.messageRevertTarget.sessionId === sessionId) {
           this.messageRevertTarget = undefined;
         }
@@ -4358,7 +4358,7 @@ export class PiWebApp extends LitElement {
     if (this.unacknowledgedActivitySessionKey() !== undefined) return false;
     const hasAttachments = attachments !== undefined && attachments.length > 0;
     if (chips.length === 0) {
-      if (!hasAttachments && streamingBehavior === undefined && this.auth.handleSlashCommand(text)) return false;
+      if (!hasAttachments && streamingBehavior === undefined && this.auth.handleSlashCommand(text)) return true;
       return this.sessions.send(text, streamingBehavior, attachments, delivery, folder);
     }
     const target = chips[0]?.target;

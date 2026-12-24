@@ -9,8 +9,8 @@ import { HistoryActionError } from "../chatActionMessages";
 import { machineSessionKey } from "../machineKeys";
 import { samePromptChipTarget, type PromptChipTarget } from "../promptChips";
 import { isCreatingSessionId } from "../route";
-import { clearDraft, moveDraft, saveDraft } from "../promptDraftStorage";
-import { clearStagedAttachments, moveStagedAttachments } from "../promptAttachmentStaging";
+import { clearDraft, loadDraft, moveDraft, saveDraft } from "../promptDraftStorage";
+import { clearStagedAttachments, loadStagedAttachments, moveStagedAttachments, saveStagedAttachments, type PendingAttachment } from "../promptAttachmentStaging";
 import { clearAskDraft } from "../askDrafts";
 import { ChatTranscriptStore } from "../chatTranscriptStore";
 import { isHistoryTailSlice } from "../chatHistoryCache";
@@ -56,6 +56,7 @@ export interface PromptEditorTextReplacement {
   machineId: string;
   sessionId: string;
   text: string;
+  reloadAttachments?: boolean;
 }
 
 export interface SelectedSessionReady {
@@ -529,18 +530,15 @@ export class SessionController {
     const hasAttachments = attachments !== undefined && attachments.length > 0;
     const promptOnly = promptTarget !== undefined;
     if (isClientPendingStartSessionInfo(session)) {
-      if (!hasAttachments && trimmed.startsWith("/")) this.enqueuePendingSessionSend(session, { type: "command", text });
-      else if (!hasAttachments && isShellInput(text)) this.enqueuePendingSessionSend(session, { type: "shell", text });
-      else this.enqueuePendingSessionSend(session, { type: "prompt", text, streamingBehavior, attachments, delivery, folder });
-      return false;
+      if (!hasAttachments && trimmed.startsWith("/")) return this.enqueuePendingSessionSend(session, { type: "command", text });
+      if (!hasAttachments && isShellInput(text)) return this.enqueuePendingSessionSend(session, { type: "shell", text });
+      return this.enqueuePendingSessionSend(session, { type: "prompt", text, streamingBehavior, attachments, delivery, folder });
     }
     if (!promptOnly && !hasAttachments && trimmed.startsWith("/")) {
-      await this.runCommand(text);
-      return false;
+      return this.runCommand(text);
     }
     if (!promptOnly && !hasAttachments && isShellInput(text)) {
-      await this.runShell(text);
-      return false;
+      return this.runShell(text);
     }
 
     // Capture the originating session/machine/context before any await so the
@@ -560,36 +558,34 @@ export class SessionController {
     }
   }
 
-  async runShell(text: string) {
+  async runShell(text: string): Promise<boolean> {
     const session = this.getState().selectedSession;
-    if (!session || session.archived === true) return;
+    if (!session || session.archived === true) return false;
     if (isClientPendingStartSessionInfo(session)) {
-      this.enqueuePendingSessionSend(session, { type: "shell", text });
-      return;
+      return this.enqueuePendingSessionSend(session, { type: "shell", text });
     }
     const machineId = selectedMachineId(this.getState());
     const errorOwner = this.captureSessionErrorOwner(session);
-    await this.deliverShellToSession(session, text, machineId, { optimisticLine: true }, errorOwner);
+    return this.deliverShellToSession(session, text, machineId, { optimisticLine: true }, errorOwner);
   }
 
-  async runCommand(text: string) {
+  async runCommand(text: string): Promise<boolean> {
     const session = this.getState().selectedSession;
-    if (!session || session.archived === true) return;
+    if (!session || session.archived === true) return false;
     if (isClientPendingStartSessionInfo(session)) {
-      this.enqueuePendingSessionSend(session, { type: "command", text });
-      return;
+      return this.enqueuePendingSessionSend(session, { type: "command", text });
     }
     const machineId = selectedMachineId(this.getState());
     const errorOwner = this.captureSessionErrorOwner(session);
-    await this.deliverCommandToSession(session, text, machineId, { applyResult: true }, errorOwner);
+    return this.deliverCommandToSession(session, text, machineId, { applyResult: true, rejectUnsupported: true }, errorOwner);
   }
 
-  private enqueuePendingSessionSend(session: ClientPendingStartSessionInfo, input: QueuedPendingSessionSendInput): void {
+  private enqueuePendingSessionSend(session: ClientPendingStartSessionInfo, input: QueuedPendingSessionSendInput): boolean {
     const pending = this.pendingSessionStarts.get(session.id);
     if (pending === undefined || pending.discarded) {
       const errorOwner = pending === undefined ? this.captureSessionErrorOwner(session) : this.captureSessionErrorOwner(session, pending.originWorkspace);
       this.reportSessionError(session, session.machineId, new PendingSessionError(() => pendingMessages.t("queueUnavailable")), errorOwner);
-      return;
+      return false;
     }
     const queued: QueuedPendingSessionSend = { ...input, id: `pending-send-${String(++this.pendingQueuedSendSeq)}` };
     pending.queuedSends.push(queued);
@@ -602,13 +598,55 @@ export class SessionController {
       activity: state.selectedSession?.id === session.id ? activity : state.activity,
       error: "",
     });
+    return true;
   }
 
   private async flushQueuedPendingSends(session: SessionInfo, machineId: string, queuedSends: readonly QueuedPendingSessionSend[], errorOwner: SessionBrowserErrorOwner): Promise<void> {
-    for (const queued of queuedSends) {
+    for (let index = 0; index < queuedSends.length; index += 1) {
+      const queued = queuedSends[index];
+      if (queued === undefined) continue;
       const delivered = await this.deliverQueuedPendingSend(session, machineId, queued, errorOwner);
-      if (!delivered) return;
+      if (!delivered) {
+        await this.restoreFailedPendingSends(session, machineId, queuedSends.slice(index));
+        return;
+      }
       this.dropNextQueuedSessionMessage(session.id);
+    }
+  }
+
+  private async restoreFailedPendingSends(session: SessionInfo, machineId: string, remaining: readonly QueuedPendingSessionSend[]): Promise<void> {
+    const cacheKey = machineSessionKey(machineId, session.id);
+    const recoveredText = remaining.map((item) => item.text).filter((text) => text !== "").join("\n\n");
+    const existingDraft = loadDraft(cacheKey);
+    const mergedDraft = existingDraft === "" ? recoveredText : recoveredText === "" ? existingDraft : `${recoveredText}\n\n${existingDraft}`;
+    if (mergedDraft !== "") saveDraft(cacheKey, mergedDraft);
+
+    const recoveredAttachments: PendingAttachment[] = [];
+    for (const item of remaining) {
+      if (item.type !== "prompt" || item.attachments === undefined) continue;
+      for (const attachment of item.attachments) {
+        recoveredAttachments.push(promptAttachmentToPending(attachment, `recovered-${String(++this.pendingQueuedSendSeq)}`));
+      }
+    }
+    if (recoveredAttachments.length > 0) {
+      saveStagedAttachments(cacheKey, [...recoveredAttachments, ...loadStagedAttachments(cacheKey)]);
+    }
+
+    const state = this.getState();
+    const isSelected = this.isSelectedSessionIdentity(session.id, machineId);
+    const draftPersisted = mergedDraft === "" || loadDraft(cacheKey) === mergedDraft;
+    // Keep the queued previews if localStorage rejected the write while the
+    // session is unselected, so the recovered text remains visible in memory.
+    if (session.id in state.clientQueuedSessionMessages && (draftPersisted || isSelected)) {
+      this.setState({ clientQueuedSessionMessages: omitKey(state.clientQueuedSessionMessages, session.id) });
+    }
+    if (isSelected && (recoveredText !== "" || recoveredAttachments.length > 0)) {
+      await this.replacePromptEditorText?.({
+        machineId,
+        sessionId: session.id,
+        text: mergedDraft,
+        ...(recoveredAttachments.length > 0 ? { reloadAttachments: true } : {}),
+      });
     }
   }
 
@@ -658,7 +696,7 @@ export class SessionController {
     }
   }
 
-  private async deliverCommandToSession(session: SessionInfo, text: string, machineId: string, options: { applyResult: boolean }, errorOwner: SessionBrowserErrorOwner): Promise<boolean> {
+  private async deliverCommandToSession(session: SessionInfo, text: string, machineId: string, options: { applyResult: boolean; rejectUnsupported?: boolean }, errorOwner: SessionBrowserErrorOwner): Promise<boolean> {
     // Commands are not inserted into the transcript optimistically: a builtin
     // command produces its own result line, and a runtime/skill command is
     // forwarded to the agent, which streams back the canonical (expanded)
@@ -671,6 +709,7 @@ export class SessionController {
       const result = await this.api.runCommand(session, text, machineId);
       if (options.applyResult && this.isSelectedSessionIdentity(session.id, machineId)) await this.applyCommandResult(result, expected);
       else if (result.type === "select" || result.type === "tree") this.reportSessionError(session, machineId, new PendingSessionError(() => pendingMessages.t("commandInput", { command: text })), errorOwner);
+      if (result.type === "unsupported") return options.rejectUnsupported !== true;
       this.markCachedNewSessionPersisted(session);
       return true;
     } catch (error) {
@@ -2706,6 +2745,14 @@ function failedPendingSessionActivity(sessionId: string, message: string, queued
     get detail() { return pendingMessages.t("failedDetail", { detail: message, count: queuedCount }); },
     at: new Date().toISOString(),
   };
+}
+
+function promptAttachmentToPending(attachment: PromptAttachment, id: string): PendingAttachment {
+  const size = Math.floor((attachment.data.replace(/=+$/, "").length * 3) / 4);
+  if (attachment.kind === "image") {
+    return { id, kind: "image", mimeType: attachment.mimeType, data: attachment.data, name: attachment.name ?? "image", size };
+  }
+  return { id, kind: "file", mimeType: attachment.mimeType, data: attachment.data, name: attachment.name ?? "file", size };
 }
 
 function queuedSessionMessagePreview(queued: QueuedPendingSessionSend): QueuedSessionMessage {
