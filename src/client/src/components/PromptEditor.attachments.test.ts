@@ -68,7 +68,7 @@ describe("PromptEditor folder delivery sends the displayed folder", () => {
     Reflect.set(editor, "attachments", [{ id: "attachment-1", kind: "file" as const, name: "notes.txt", mimeType: "text/plain", data: "aGVsbG8=", size: 5 }]);
     Reflect.set(editor, "draft", "check this");
     const sent: unknown[][] = [];
-    editor.onSend = (...args: unknown[]) => { sent.push(args); };
+    editor.onSend = (...args: unknown[]) => { sent.push(args); return true; };
 
     invokeSend(editor);
 
@@ -84,7 +84,7 @@ describe("PromptEditor folder delivery sends the displayed folder", () => {
     Reflect.set(editor, "attachments", [{ id: "attachment-1", kind: "image" as const, name: "shot.png", mimeType: "image/png", data: "QUJD", size: 3 }]);
     Reflect.set(editor, "draft", "look");
     const sent: unknown[][] = [];
-    editor.onSend = (...args: unknown[]) => { sent.push(args); };
+    editor.onSend = (...args: unknown[]) => { sent.push(args); return true; };
 
     invokeSend(editor);
 

@@ -384,4 +384,36 @@ describe("SessionController send queue", () => {
     expect(state.selectedSession?.id).toBe(firstStarted.id);
     expect(state.clientQueuedSessionMessages[firstStarted.id]).toBeUndefined();
   });
+
+  it("returns true on acceptance and false on failure for prompts, commands, shell inputs, and pending queues", async () => {
+    let failNext = false;
+    let state: AppState = { ...initialAppState(), selectedWorkspace: workspace, selectedSession: oldSession, sessions: [oldSession] };
+    const api: typeof defaultApi = {
+      ...defaultApi,
+      prompt: () => failNext ? Promise.reject(new Error("HTTP 413")) : Promise.resolve({ accepted: true }),
+      runCommand: () => failNext ? Promise.reject(new Error("command failed")) : Promise.resolve({ type: "done" }),
+      shell: () => failNext ? Promise.reject(new Error("shell failed")) : Promise.resolve({ accepted: true }),
+      startSession: () => deferred<SessionInfo>().promise,
+    };
+    const controller = new SessionController(
+      () => state,
+      (patch) => { state = { ...state, ...patch }; },
+      () => undefined,
+      undefined,
+      { api, socket: new FakeSocket() },
+    );
+
+    expect(await controller.send("hello")).toBe(true);
+    expect(await controller.send("/compact")).toBe(true);
+    expect(await controller.send("!pwd")).toBe(true);
+
+    failNext = true;
+    expect(await controller.send("hello")).toBe(false);
+    expect(await controller.send("/compact")).toBe(false);
+    expect(await controller.send("!pwd")).toBe(false);
+
+    failNext = false;
+    void controller.startSession();
+    expect(await controller.send("queued while starting")).toBe(true);
+  });
 });

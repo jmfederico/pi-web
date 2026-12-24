@@ -59,9 +59,9 @@ function emptyDocumentContentAttributes(state: EditorState): Record<string, stri
 }
 
 type PromptSendArgs = [text: string, streamingBehavior?: "steer" | "followUp", attachments?: PromptAttachment[], delivery?: PromptAttachmentDelivery, folder?: string, chips?: readonly StagedPromptChip[]];
-// Existing composer consumers may still send fire-and-forget; only a boolean
-// promise confirms the new chip-bearing submission path.
-type PromptSendHandler = ((...args: PromptSendArgs) => void | Promise<void>) | ((...args: PromptSendArgs) => Promise<boolean>);
+// Returning `true` (synchronously or via Promise) confirms that the submission
+// was accepted and the composer may clear the draft and staged attachments.
+type PromptSendHandler = (...args: PromptSendArgs) => boolean | Promise<boolean>;
 
 function isPlainEscape(event: KeyboardEvent): boolean {
   return event.key === "Escape" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
@@ -127,7 +127,7 @@ export class PromptEditor extends LitElement {
   @state() private attachments: readonly PendingAttachment[] = [];
   @state() private attachmentDelivery: PromptAttachmentDelivery = loadAttachmentDelivery();
   @state() private attachmentError: true | undefined = undefined;
-  @state() private chipSendingKey: string | undefined = undefined;
+  @state() private sendingKeys: ReadonlySet<string> = new Set();
   @state() private chipError: { kind: "retry" } | { kind: "failed"; error: string } | undefined = undefined;
   @state() private attachSourceOpen = false;
   private readonly attachPopup = new AnchoredPopupController(this, () => {
@@ -204,7 +204,7 @@ export class PromptEditor extends LitElement {
   }
 
   private get submitting(): boolean {
-    return this.sending || this.chipSendingKey === this.composerKey();
+    return this.sending || this.sendingKeys.has(this.composerKey());
   }
 
   private get busy(): boolean {
@@ -796,11 +796,14 @@ export class PromptEditor extends LitElement {
   }
 
   private send(streamingBehavior?: "steer" | "followUp") {
-    if (this.disabled || this.sending || this.chipSendingKey === this.composerKey()) return;
+    const key = this.composerKey();
+    if (this.disabled || this.sending || this.sendingKeys.has(key)) return;
     const text = this.draft.trim();
     const pending = this.attachments;
     const chips = this.promptChips;
     if (text === "" && pending.length === 0 && chips.length === 0) return;
+    const onSend = this.onSend;
+    if (onSend === undefined) return;
     const behavior = this.canSteer || this.isCompacting ? streamingBehavior : undefined;
     const attachments = pending.length > 0 ? this.currentAttachments() : undefined;
     const delivery = this.effectiveAttachmentDelivery();
@@ -808,41 +811,74 @@ export class PromptEditor extends LitElement {
     // (the uploads pattern): the save lands exactly where the label pointed,
     // independent of how the session cwd would resolve its own project config.
     const folder = attachments !== undefined && delivery === "folder" ? this.attachmentsFolder : undefined;
-    if (chips.length > 0) {
-      void this.sendWithChips(text, behavior, attachments, attachments === undefined ? undefined : delivery, folder, chips);
+    const draft = this.draft;
+    const storageKey = draftStorageKey(this.machineId, this.sessionId);
+    const hasChips = chips.length > 0;
+    if (hasChips) this.chipError = undefined;
+    const attachmentDelivery = attachments === undefined ? undefined : delivery;
+    let result: boolean | Promise<boolean>;
+    try {
+      result = hasChips
+        ? onSend(text, behavior, attachments, attachmentDelivery, folder, chips)
+        : onSend(text, behavior, attachments, attachmentDelivery, folder);
+    } catch (error) {
+      if (hasChips && key === this.composerKey()) this.chipError = { kind: "failed", error: String(error) };
       return;
     }
-    this.resetComposer();
-    // Sending is owned by the controller (it drives the chat activity dock and,
-    // for folder mode, orchestrates the upload + reference rewrite), so this is
-    // fire-and-forget here.
-    void this.onSend?.(text, behavior, attachments, attachments === undefined ? undefined : delivery, folder);
+    if (typeof result === "boolean") {
+      this.applySendOutcome(key, storageKey, draft, pending, hasChips, result);
+      return;
+    }
+    void this.awaitSend(key, storageKey, draft, pending, hasChips, result);
   }
 
   private composerKey(): string {
     return machineSessionKey(this.machineId, this.sessionId ?? "");
   }
 
-  private async sendWithChips(text: string, behavior: "steer" | "followUp" | undefined, attachments: PromptAttachment[] | undefined, delivery: PromptAttachmentDelivery | undefined, folder: string | undefined, chips: readonly StagedPromptChip[]): Promise<void> {
-    const key = this.composerKey();
-    const draft = this.draft;
-    const pending = this.attachments;
-    this.chipSendingKey = key;
-    this.chipError = undefined;
+  private setKeySending(key: string, sending: boolean): void {
+    if (sending) {
+      if (this.sendingKeys.has(key)) return;
+      const next = new Set(this.sendingKeys);
+      next.add(key);
+      this.sendingKeys = next;
+      return;
+    }
+    if (!this.sendingKeys.has(key)) return;
+    const next = new Set(this.sendingKeys);
+    next.delete(key);
+    this.sendingKeys = next;
+  }
+
+  private async awaitSend(key: string, storageKey: string | undefined, draft: string, pending: readonly PendingAttachment[], hasChips: boolean, pendingResult: Promise<boolean>): Promise<void> {
+    this.setKeySending(key, true);
     try {
-      const accepted = await this.onSend?.(text, behavior, attachments, delivery, folder, chips);
-      if (key !== this.composerKey() || !this.isConnected) return;
-      if (accepted === true) {
+      const accepted = await pendingResult;
+      this.applySendOutcome(key, storageKey, draft, pending, hasChips, accepted);
+    } catch (error) {
+      if (hasChips && key === this.composerKey() && this.isConnected) this.chipError = { kind: "failed", error: String(error) };
+    } finally {
+      this.setKeySending(key, false);
+    }
+  }
+
+  private applySendOutcome(key: string, storageKey: string | undefined, draft: string, pending: readonly PendingAttachment[], hasChips: boolean, accepted: boolean): void {
+    if (accepted) {
+      if (key === this.composerKey() && this.isConnected) {
         // Do not erase edits made during delivery, or the next conversation.
         if (draft === this.draft && pending === this.attachments) this.resetComposer();
-      } else {
-        this.chipError = { kind: "retry" };
+        return;
       }
-    } catch (error) {
-      if (key === this.composerKey()) this.chipError = { kind: "failed", error: String(error) };
-    } finally {
-      if (this.chipSendingKey === key) this.chipSendingKey = undefined;
+      // The user switched sessions (or this composer was unmounted) while
+      // delivery was in flight; clear the originating session's stored draft
+      // and attachments only if they were not replaced in the meantime.
+      if (storageKey !== undefined) {
+        if (loadDraft(storageKey) === draft) clearDraft(storageKey);
+        if (loadStagedAttachments(storageKey) === pending) clearStagedAttachments(storageKey);
+      }
+      return;
     }
+    if (hasChips && key === this.composerKey() && this.isConnected) this.chipError = { kind: "retry" };
   }
 
   private resetComposer() {

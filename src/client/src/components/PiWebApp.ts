@@ -4358,7 +4358,7 @@ export class PiWebApp extends LitElement {
     if (this.unacknowledgedActivitySessionKey() !== undefined) return false;
     const hasAttachments = attachments !== undefined && attachments.length > 0;
     if (chips.length === 0) {
-      if (!hasAttachments && streamingBehavior === undefined && this.auth.handleSlashCommand(text)) return false;
+      if (!hasAttachments && streamingBehavior === undefined && this.auth.handleSlashCommand(text)) return true;
       return this.sessions.send(text, streamingBehavior, attachments, delivery, folder);
     }
     const target = chips[0]?.target;
