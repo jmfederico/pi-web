@@ -535,4 +535,34 @@ describe("SessionController send queue", () => {
       Object.defineProperty(globalThis, "localStorage", { configurable: true, value: undefined });
     }
   });
+
+  it("keeps queued previews when localStorage cannot persist a recovered draft for an unselected session", async () => {
+    const started: SessionInfo = { ...oldSession, id: "started-storage-blocked", path: "/tmp/started-storage-blocked.jsonl" };
+    const startRequest = deferred<SessionInfo>();
+    let state: AppState = { ...initialAppState(), selectedWorkspace: workspace, sessions: [] };
+    const api: typeof defaultApi = {
+      ...defaultApi,
+      startSession: () => startRequest.promise,
+      messages: () => Promise.resolve(emptyPage),
+      status: (session) => Promise.resolve(status(sessionLookupId(session))),
+      prompt: () => Promise.reject(new Error("HTTP 500")),
+    };
+    const controller = new SessionController(
+      () => state,
+      (patch) => { state = { ...state, ...patch }; },
+      () => undefined,
+      undefined,
+      { api, socket: new FakeSocket() },
+    );
+
+    const start = controller.startSession();
+    expect(await controller.send("unselected queued prompt")).toBe(true);
+    // Deselect before startup resolves so no mounted composer receives the recovery.
+    controller.deselectSession();
+
+    startRequest.resolve(started);
+    await start;
+
+    expect(state.clientQueuedSessionMessages[started.id]).toEqual([{ kind: "followUp", text: "unselected queued prompt" }]);
+  });
 });

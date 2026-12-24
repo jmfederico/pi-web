@@ -311,4 +311,28 @@ describe("PromptEditor confirm-before-clear submission", () => {
     await editor.updateComplete;
     expect(loadDraft(KEY_A)).toBe("Newer draft from tab 2");
   });
+
+  it("keeps stored attachments when the draft text was edited before switching away during an in-flight send", async () => {
+    saveStagedAttachments(KEY_A, [sampleAttachment]);
+    const editor = await mountEditor(SESSION_A);
+    editor.replaceText("Original prompt");
+    await editor.updateComplete;
+
+    let finish: ((accepted: boolean) => void) | undefined;
+    editor.onSend = vi.fn<NonNullable<PromptEditor["onSend"]>>(
+      () => new Promise<boolean>((resolve) => { finish = resolve; }),
+    );
+
+    clickSend(editor);
+    editor.replaceText("Edited prompt keeping attachment");
+    editor.sessionId = SESSION_B;
+    await editor.updateComplete;
+
+    finish?.(true);
+    await Promise.resolve();
+    await editor.updateComplete;
+
+    expect(loadDraft(KEY_A)).toBe("Edited prompt keeping attachment");
+    expect(loadStagedAttachments(KEY_A)).toEqual([sampleAttachment]);
+  });
 });

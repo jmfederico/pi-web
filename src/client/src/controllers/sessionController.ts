@@ -633,10 +633,14 @@ export class SessionController {
     }
 
     const state = this.getState();
-    if (session.id in state.clientQueuedSessionMessages) {
+    const isSelected = this.isSelectedSessionIdentity(session.id, machineId);
+    const draftPersisted = mergedDraft === "" || loadDraft(cacheKey) === mergedDraft;
+    // Keep the queued previews if localStorage rejected the write while the
+    // session is unselected, so the recovered text remains visible in memory.
+    if (session.id in state.clientQueuedSessionMessages && (draftPersisted || isSelected)) {
       this.setState({ clientQueuedSessionMessages: omitKey(state.clientQueuedSessionMessages, session.id) });
     }
-    if (this.isSelectedSessionIdentity(session.id, machineId) && (recoveredText !== "" || recoveredAttachments.length > 0)) {
+    if (isSelected && (recoveredText !== "" || recoveredAttachments.length > 0)) {
       await this.replacePromptEditorText?.({
         machineId,
         sessionId: session.id,

@@ -428,6 +428,8 @@ export class PromptEditor extends LitElement {
 
   private removeAttachment(id: string) {
     this.attachments = this.attachments.filter((attachment) => attachment.id !== id);
+    const key = draftStorageKey(this.machineId, this.sessionId);
+    if (key !== undefined) saveStagedAttachments(key, this.attachments);
   }
 
   private async handlePaste(event: ClipboardEvent) {
@@ -477,6 +479,8 @@ export class PromptEditor extends LitElement {
     const { attachments, error } = await capturePromptAttachments(files, readFileAsBase64);
     if (attachments.length > 0) {
       this.attachments = [...this.attachments, ...attachments.map((attachment) => ({ id: `attachment-${String(++this.attachmentSeq)}`, ...attachment }))];
+      const key = draftStorageKey(this.machineId, this.sessionId);
+      if (key !== undefined) saveStagedAttachments(key, this.attachments);
     }
     if (error !== undefined) this.attachmentError = true;
   }
@@ -890,8 +894,10 @@ export class PromptEditor extends LitElement {
         if (editor.draft === draft && samePendingAttachments(editor.attachments, pending)) editor.resetComposer(draft);
       }
       if (!reconciled && storageKey !== undefined) {
-        if (loadDraft(storageKey) === draft) clearDraft(storageKey);
-        if (samePendingAttachments(loadStagedAttachments(storageKey), pending)) clearStagedAttachments(storageKey);
+        if (loadDraft(storageKey) === draft && samePendingAttachments(loadStagedAttachments(storageKey), pending)) {
+          clearDraft(storageKey);
+          clearStagedAttachments(storageKey);
+        }
       }
       return;
     }
