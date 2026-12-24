@@ -3754,16 +3754,25 @@ export class PiSessionService implements SessionRouteService {
         return { cancelled: true, ...(result.aborted === undefined ? {} : { aborted: result.aborted }) };
       }
 
+      const manager = session.sessionManager;
+      const selectedLeafId = manager.getLeafId();
       if (result.summaryEntry !== undefined) {
         // A summary entry durably identifies the selected branch as the file's
         // newest leaf, superseding any earlier bare selection.
         this.unpersistedTreeBranchLeaves.delete(session);
-      } else {
-        const selectedLeafId = session.sessionManager.getLeafId();
-        if (selectedLeafId !== oldLeafId) {
-          // SessionManager.branch()/resetLeaf() only move Pi's in-memory leaf.
-          // Keep that branch authoritative until a later append makes disk agree.
-          this.unpersistedTreeBranchLeaves.set(session, selectedLeafId);
+      } else if (selectedLeafId !== oldLeafId) {
+        // branch()/resetLeaf() only move Pi's in-memory leaf. Keep it
+        // authoritative even if writing the checkpoint below fails.
+        this.unpersistedTreeBranchLeaves.set(session, selectedLeafId);
+        if (retainCheckpoint && manager.getSessionFile() !== undefined && manager.appendCustomEntry !== undefined) {
+          // Opening a Pi session selects the last written entry. Anchor Go back
+          // without adding a chat message or deleting the abandoned branch.
+          // Native tree hooks may already have written an anchor (e.g. a label).
+          const lastEntry = manager.getEntries?.().at(-1);
+          if (!isRecord(lastEntry) || lastEntry["id"] !== selectedLeafId) {
+            manager.appendCustomEntry("pi-web.history-checkpoint", { version: 1 });
+          }
+          this.unpersistedTreeBranchLeaves.delete(session);
         }
       }
 

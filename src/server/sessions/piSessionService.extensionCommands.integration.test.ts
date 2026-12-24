@@ -269,7 +269,11 @@ describe("message history shortcuts with native Pi", () => {
         targetId: selectedId, expectedLeafId: laterId, summary: { mode: "none" }, ...boundary,
       })).resolves.toEqual({ cancelled: false });
       const expectedLeafId = retainCheckpoint ? checkpointEndId : selectedId;
-      expect(f.manager.getLeafId()).toBe(expectedLeafId);
+      if (retainCheckpoint) {
+        expect(f.manager.getLeafEntry()).toMatchObject({ type: "custom", parentId: expectedLeafId });
+      } else {
+        expect(f.manager.getLeafId()).toBe(expectedLeafId);
+      }
       // Observe the native event and context inside the extension handler, not
       // just the host's final state after native navigation has returned.
       expect(f.treeEvents).toEqual([expect.objectContaining({
@@ -294,8 +298,14 @@ describe("message history shortcuts with native Pi", () => {
     }
     expect(f.session().messages).not.toContainEqual(later);
     expect(f.session().agent.state.messages).toEqual(f.session().sessionManager.buildSessionContext().messages);
-    expect(await readFile(f.originalFile, "utf8")).toBe(originalBytes);
-    expect(f.manager.getEntries()).toEqual(originalEntries);
+    if (action === "back" && retainCheckpoint) {
+      const persisted = await readFile(f.originalFile, "utf8");
+      expect(persisted.startsWith(originalBytes)).toBe(true);
+      expect(f.manager.getEntries().slice(0, -1)).toEqual(originalEntries);
+    } else {
+      expect(await readFile(f.originalFile, "utf8")).toBe(originalBytes);
+      expect(f.manager.getEntries()).toEqual(originalEntries);
+    }
   });
 
   it("preserves cancellation and extension-added history when a checkpoint ends in a custom message", async () => {
@@ -374,12 +384,12 @@ describe("message history shortcuts with native Pi", () => {
     // oxlint-disable-next-line typescript/unbound-method -- Capture identity for restoration assertions, never invoke these methods.
     const { branch, resetLeaf } = f.manager;
 
-    for (const expectedLeafId of [laterId, noticeId]) {
+    for (const expectedLeafId of [laterId, undefined]) {
       await expect(f.service.navigateTree(f.ref(), {
-        targetId: noticeId, expectedLeafId, retainCheckpoint: true, summary: { mode: "none" },
+        targetId: noticeId, expectedLeafId: expectedLeafId ?? f.manager.getLeafId(), retainCheckpoint: true, summary: { mode: "none" },
       })).resolves.toEqual({ cancelled: false });
-      expect(f.manager.getLeafId()).toBe(noticeId);
-      expect(f.manager.getBranch().map((entry) => entry.id)).toEqual([noticeId]);
+      expect(f.manager.getLeafEntry()).toMatchObject({ type: "custom", parentId: noticeId });
+      expect(f.manager.getBranch()).toHaveLength(2);
       expect(f.manager).toHaveProperty("branch", branch);
       expect(f.manager).toHaveProperty("resetLeaf", resetLeaf);
     }
@@ -387,6 +397,29 @@ describe("message history shortcuts with native Pi", () => {
       oldLeafId: laterId, newLeafId: noticeId, leafId: noticeId, branchIds: [noticeId], messages: f.session().messages,
     })]);
     expect(f.session().messages).toEqual([expect.objectContaining({ role: "custom", customType: "root-checkpoint" })]);
+  });
+
+  it("keeps a rewound fork's history when another fork replaces its runtime", async () => {
+    const f = await fixture();
+    const source = f.ref();
+    const sourceBytes = await readFile(f.originalFile, "utf8");
+    await expect(f.service.forkFromTree(source, { entryId: f.latest, expectedLeafId: f.latest })).resolves.toMatchObject({ cancelled: false });
+    const fork = f.ref();
+    expect(fork.id).not.toBe(source.id);
+    const manager = f.session().sessionManager;
+    await expect(f.service.navigateTree(fork, {
+      targetId: f.draft, expectedLeafId: manager.getLeafId(), retainCheckpoint: true, summary: { mode: "none" },
+    })).resolves.toEqual({ cancelled: false, editorText: f.draftText });
+
+    await expect(f.service.forkFromTree(fork, {
+      entryId: f.earlier, expectedLeafId: manager.getLeafId(), retainCheckpoint: true,
+    })).resolves.toMatchObject({ cancelled: false });
+    expect(f.ref().id).not.toBe(fork.id);
+    const { messages } = await f.service.messages(fork);
+    expect(messages).toContainEqual(expect.objectContaining({ entryId: f.earlier }));
+    expect(messages).not.toContainEqual(expect.objectContaining({ entryId: f.draft }));
+    expect(messages).not.toContainEqual(expect.objectContaining({ entryId: f.latest }));
+    expect(await readFile(f.originalFile, "utf8")).toBe(sourceBytes);
   });
 
   it.each([false, true])("keeps exact-entry custom-message editing separate from checkpoint retention (%s)", async (retainCheckpoint) => {
@@ -401,7 +434,8 @@ describe("message history shortcuts with native Pi", () => {
       targetId: noticeId, expectedLeafId: laterId, retainCheckpoint, summary: { mode: "none" },
     })).resolves.toEqual(retainCheckpoint ? { cancelled: false } : { cancelled: false, editorText: noticeText });
     const leafId = retainCheckpoint ? noticeId : selectedId;
-    expect(f.manager.getLeafId()).toBe(leafId);
+    if (retainCheckpoint) expect(f.manager.getLeafEntry()).toMatchObject({ type: "custom", parentId: leafId });
+    else expect(f.manager.getLeafId()).toBe(leafId);
     expect(f.treeEvents).toEqual([expect.objectContaining({ oldLeafId: laterId, newLeafId: leafId, leafId, messages: f.session().messages })]);
   });
 
