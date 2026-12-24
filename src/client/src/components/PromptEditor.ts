@@ -884,11 +884,11 @@ export class PromptEditor extends LitElement {
         if (editor.composerKey() !== key) continue;
         reconciled = true;
         // Do not erase edits made during delivery, or the next conversation.
-        if (editor.draft === draft && editor.attachments === pending) editor.resetComposer(draft);
+        if (editor.draft === draft && samePendingAttachments(editor.attachments, pending)) editor.resetComposer(draft);
       }
       if (!reconciled && storageKey !== undefined) {
         if (loadDraft(storageKey) === draft) clearDraft(storageKey);
-        if (loadStagedAttachments(storageKey) === pending) clearStagedAttachments(storageKey);
+        if (samePendingAttachments(loadStagedAttachments(storageKey), pending)) clearStagedAttachments(storageKey);
       }
       return;
     }
@@ -896,17 +896,25 @@ export class PromptEditor extends LitElement {
   }
 
   private resetComposer(expectedStoredDraft?: string) {
-    this.draft = "";
-    this.currentInputMode = { kind: "normal" };
     const key = draftStorageKey(this.machineId, this.sessionId);
+    let nextDraft = "";
     if (key !== undefined) {
-      if (expectedStoredDraft === undefined || loadDraft(key) === expectedStoredDraft) clearDraft(key);
+      const storedDraft = expectedStoredDraft === undefined ? undefined : loadDraft(key);
+      if (storedDraft === undefined || storedDraft === expectedStoredDraft || storedDraft === "") {
+        clearDraft(key);
+      } else {
+        // Another tab saved a newer draft while this send was in flight; adopt
+        // it so a subsequent session switch cannot overwrite it with "".
+        nextDraft = storedDraft;
+      }
       clearStagedAttachments(key);
     }
+    this.draft = nextDraft;
+    this.currentInputMode = inputModeForDraft(nextDraft);
     this.closeCompletions();
     this.attachments = [];
     this.attachmentError = undefined;
-    // `draft` is not reactive, so the cleared text will not flow to CodeMirror
+    // `draft` is not reactive, so the updated text will not flow to CodeMirror
     // via `updated()`; push it to the editor document explicitly.
     this.syncEditorDoc();
   }
@@ -932,6 +940,10 @@ function draftStorageKey(machineId: unknown, sessionId: unknown): string | undef
   if (typeof machineId !== "string" || machineId === "") return undefined;
   if (typeof sessionId !== "string" || sessionId === "") return undefined;
   return machineSessionKey(machineId, sessionId);
+}
+
+function samePendingAttachments(a: readonly PendingAttachment[], b: readonly PendingAttachment[]): boolean {
+  return a === b || (a.length === 0 && b.length === 0);
 }
 
 function emptySessionModels(): SessionModel[] {

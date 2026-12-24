@@ -269,7 +269,29 @@ describe("PromptEditor confirm-before-clear submission", () => {
     expect(replacement.shadowRoot?.querySelectorAll(".attachment-chip")).toHaveLength(1);
   });
 
-  it("does not clear a newer draft written to localStorage by another tab while a send is in flight", async () => {
+  it("clears a text-only draft in a replacement composer on acceptance after remount", async () => {
+    const editor = await mountEditor(SESSION_A);
+    editor.replaceText("Text-only remount prompt");
+    await editor.updateComplete;
+
+    let finish: ((accepted: boolean) => void) | undefined;
+    editor.onSend = vi.fn<NonNullable<PromptEditor["onSend"]>>(
+      () => new Promise<boolean>((resolve) => { finish = resolve; }),
+    );
+
+    clickSend(editor);
+    editor.remove();
+
+    const replacement = await mountEditor(SESSION_A);
+    await replacement.updateComplete;
+    expect(replacement.view?.state.doc.toString()).toBe("Text-only remount prompt");
+
+    finish?.(true);
+    await vi.waitFor(() => { expect(replacement.view?.state.doc.toString()).toBe(""); });
+    expect(loadDraft(KEY_A)).toBe("");
+  });
+
+  it("adopts a newer draft written to localStorage by another tab while a send is in flight", async () => {
     const editor = await mountEditor(SESSION_A);
     editor.replaceText("Tab 1 prompt");
     await editor.updateComplete;
@@ -282,8 +304,11 @@ describe("PromptEditor confirm-before-clear submission", () => {
     clickSend(editor);
     saveDraft(KEY_A, "Newer draft from tab 2");
     finish?.(true);
-    await vi.waitFor(() => { expect(editor.view?.state.doc.toString()).toBe(""); });
+    await vi.waitFor(() => { expect(editor.view?.state.doc.toString()).toBe("Newer draft from tab 2"); });
 
+    // Switching sessions must preserve the newer draft rather than overwriting it with "".
+    editor.sessionId = SESSION_B;
+    await editor.updateComplete;
     expect(loadDraft(KEY_A)).toBe("Newer draft from tab 2");
   });
 });

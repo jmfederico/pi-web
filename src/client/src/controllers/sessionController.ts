@@ -576,7 +576,7 @@ export class SessionController {
     }
     const machineId = selectedMachineId(this.getState());
     const errorOwner = this.captureSessionErrorOwner(session);
-    return this.deliverCommandToSession(session, text, machineId, { applyResult: true }, errorOwner);
+    return this.deliverCommandToSession(session, text, machineId, { applyResult: true, rejectUnsupported: true }, errorOwner);
   }
 
   private enqueuePendingSessionSend(session: ClientPendingStartSessionInfo, input: QueuedPendingSessionSendInput): boolean {
@@ -654,7 +654,7 @@ export class SessionController {
     }
   }
 
-  private async deliverCommandToSession(session: SessionInfo, text: string, machineId: string, options: { applyResult: boolean }, errorOwner: SessionBrowserErrorOwner): Promise<boolean> {
+  private async deliverCommandToSession(session: SessionInfo, text: string, machineId: string, options: { applyResult: boolean; rejectUnsupported?: boolean }, errorOwner: SessionBrowserErrorOwner): Promise<boolean> {
     // Commands are not inserted into the transcript optimistically: a builtin
     // command produces its own result line, and a runtime/skill command is
     // forwarded to the agent, which streams back the canonical (expanded)
@@ -667,7 +667,7 @@ export class SessionController {
       const result = await this.api.runCommand(session, text, machineId);
       if (options.applyResult && this.isSelectedSessionIdentity(session.id, machineId)) await this.applyCommandResult(result, expected);
       else if (result.type === "select" || result.type === "tree") this.reportSessionError(session, machineId, new PendingSessionError(() => pendingMessages.t("commandInput", { command: text })), errorOwner);
-      if (result.type === "unsupported") return false;
+      if (result.type === "unsupported") return options.rejectUnsupported !== true;
       this.markCachedNewSessionPersisted(session);
       return true;
     } catch (error) {

@@ -434,4 +434,39 @@ describe("SessionController send queue", () => {
     expect(await controller.send("/typo")).toBe(false);
     expect(state.messages.map((message) => message.role)).toEqual(["system"]);
   });
+
+  it("continues flushing queued pending-start prompts after an unsupported queued command", async () => {
+    const started: SessionInfo = { ...oldSession, id: "started-after-typo", path: "/tmp/started-after-typo.jsonl" };
+    const startRequest = deferred<SessionInfo>();
+    const promptCalls: string[] = [];
+    let state: AppState = { ...initialAppState(), selectedWorkspace: workspace, sessions: [] };
+    const api: typeof defaultApi = {
+      ...defaultApi,
+      startSession: () => startRequest.promise,
+      messages: () => Promise.resolve(emptyPage),
+      status: (session) => Promise.resolve(status(sessionLookupId(session))),
+      runCommand: () => Promise.resolve({ type: "unsupported", message: "Unknown command: /typo" }),
+      prompt: (_session, text) => {
+        promptCalls.push(text);
+        return Promise.resolve({ accepted: true });
+      },
+    };
+    const controller = new SessionController(
+      () => state,
+      (patch) => { state = { ...state, ...patch }; },
+      () => undefined,
+      undefined,
+      { api, socket: new FakeSocket() },
+    );
+
+    const start = controller.startSession();
+    expect(await controller.send("/typo")).toBe(true);
+    expect(await controller.send("follow-up prompt")).toBe(true);
+
+    startRequest.resolve(started);
+    await start;
+
+    expect(promptCalls).toEqual(["follow-up prompt"]);
+    expect(state.clientQueuedSessionMessages[started.id]).toBeUndefined();
+  });
 });
