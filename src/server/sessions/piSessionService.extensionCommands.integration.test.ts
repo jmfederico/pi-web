@@ -431,19 +431,46 @@ describe("message history shortcuts with native Pi", () => {
     expect(SessionManager.open(f.originalFile).getLeafId()).toBe(f.manager.getLeafId());
   });
 
-  it("does not replace the default branch after an external append", async () => {
+  it.each(["before navigation", "inside a tree hook"] as const)("keeps an external append made %s", async (when) => {
     const f = await fixture();
+    const navigate = () => f.service.navigateTree(f.ref(), {
+      targetId: f.draft, expectedLeafId: f.latest, retainCheckpoint: true, summary: { mode: "none" },
+    });
+    const held = when === "inside a tree hook" ? gate() : undefined;
+    if (held !== undefined) f.controls.tree = held;
+    const pending = held === undefined ? undefined : expect(navigate()).rejects.toThrow("The session file changed outside PI WEB");
+    await held?.entered.promise;
+
     const external = SessionManager.open(f.originalFile);
     const externalId = external.appendMessage(assistant("Written by terminal Pi"));
     const externalBytes = await readFile(f.originalFile, "utf8");
-
-    await expect(f.service.navigateTree(f.ref(), {
-      targetId: f.draft, expectedLeafId: f.latest, retainCheckpoint: true, summary: { mode: "none" },
-    })).rejects.toThrow("The session file changed outside PI WEB");
+    held?.release.resolve();
+    await (pending ?? expect(navigate()).rejects.toThrow("The session file changed outside PI WEB"));
     expect(f.manager.getLeafId()).toBe(f.latest);
     expect(f.treeEvents).toEqual([]);
     expect(await readFile(f.originalFile, "utf8")).toBe(externalBytes);
     expect((await f.service.messages(f.ref())).messages).toContainEqual(expect.objectContaining({ entryId: externalId }));
+  });
+
+  it.each(["assistant", "custom"] as const)("saves a current %s checkpoint previously selected only in memory", async (role) => {
+    const f = await fixture();
+    const checkpointId = role === "assistant" ? f.earlier : f.manager.appendCustomMessageEntry("checkpoint-notice", "Checkpoint", true);
+    const displacedId = role === "assistant" ? f.draft : f.manager.appendMessage({ role: "user", content: "Later prompt", timestamp: 3 });
+    const originalLeaf = f.manager.getLeafId();
+    f.session().refreshContext();
+    await f.service.navigateTree(f.ref(), {
+      targetId: displacedId, expectedLeafId: originalLeaf, summary: { mode: "none" },
+    });
+    expect(f.manager.getLeafId()).toBe(checkpointId);
+    expect(SessionManager.open(f.originalFile).getLeafId()).toBe(originalLeaf);
+
+    await expect(f.service.navigateTree(f.ref(), {
+      targetId: checkpointId, expectedLeafId: checkpointId, retainCheckpoint: true, summary: { mode: "none" },
+    })).resolves.toEqual({ cancelled: false });
+    const reloaded = SessionManager.open(f.originalFile);
+    expect(reloaded.getBranch().map((entry) => entry.id)).toContain(checkpointId);
+    expect(reloaded.getBranch().map((entry) => entry.id)).not.toContain(displacedId);
+    expect(reloaded.getLeafId()).toBe(f.manager.getLeafId());
   });
 
   it("keeps a rewound fork's history when another fork replaces its runtime", async () => {

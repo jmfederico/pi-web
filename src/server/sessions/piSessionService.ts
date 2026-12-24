@@ -3715,25 +3715,36 @@ export class PiSessionService implements SessionRouteService {
       if (retainCustomMessage && options.summarize === true) {
         throw new Error("Retaining a custom-message checkpoint requires navigation without a branch summary");
       }
-      // Pi treats selecting the current custom message as an edit. A retained
-      // checkpoint is already in context and must not emit a native tree event.
-      if (retainCustomMessage && targetId === oldLeafId) return { cancelled: false };
       const activeEditableTargetParentId = retainCustomMessage ? undefined : activeEditableTreeTargetParentId(manager, targetId, oldLeafId);
       const sessionFile = manager.getSessionFile();
       const appendCheckpoint = retainCheckpoint && options.summarize !== true && sessionFile !== undefined
         ? manager.appendCustomEntry?.bind(manager) : undefined;
+      let anchor: (() => void) | undefined;
       if (appendCheckpoint !== undefined && sessionFile !== undefined) {
+        const changedFileMessage = "The session file changed outside PI WEB. Use Reload from disk before going back.";
+        const revision = historyFileRevision(sessionFile);
         const diskBranch = await this.sessionManager.readBranch?.(sessionFile);
         if (diskBranch !== undefined && entryIdOf(diskBranch.at(-1)) !== entryIdOf(manager.getEntries?.().at(-1))) {
-          throw new Error("The session file changed outside PI WEB. Use Reload from disk before going back.");
+          throw new Error(changedFileMessage);
         }
+        anchor = () => {
+          if ((entryIdOf(manager.getEntries?.().at(-1)) ?? null) !== manager.getLeafId()) {
+            // Pi may await session_before_tree after the initial disk read.
+            if (historyFileRevision(sessionFile) !== revision) throw new Error(changedFileMessage);
+            appendCheckpoint("pi-web.history-checkpoint", { version: 1 });
+          }
+          this.unpersistedTreeBranchLeaves.delete(session);
+        };
       }
-      const anchor = appendCheckpoint === undefined ? undefined : () => {
-        if ((entryIdOf(manager.getEntries?.().at(-1)) ?? null) !== manager.getLeafId()) {
-          appendCheckpoint("pi-web.history-checkpoint", { version: 1 });
+      // Pi treats the current custom message as an edit, but a retained
+      // checkpoint is already in context and needs no native tree event.
+      if (retainCustomMessage && targetId === oldLeafId) {
+        if (anchor !== undefined && this.unpersistedTreeBranchLeaves.has(session)) {
+          anchor();
+          this.events.publish(session.sessionId, { type: "session.tree.changed" });
         }
-        this.unpersistedTreeBranchLeaves.delete(session);
-      };
+        return { cancelled: false };
+      }
       const navigate = () => retainCustomMessage || anchor !== undefined
         ? navigateTreeWithCheckpoint(manager, () => navigateTree(targetId, options),
           retainCustomMessage ? { id: targetId, parentId: checkpointTail["parentId"] } : undefined, anchor)
@@ -3769,6 +3780,10 @@ export class PiSessionService implements SessionRouteService {
       }
 
       const selectedLeafId = manager.getLeafId();
+      if (selectedLeafId === oldLeafId && this.unpersistedTreeBranchLeaves.has(session)) {
+        // A prior bare /tree selection can already be at this checkpoint.
+        anchor?.();
+      }
       if (result.summaryEntry !== undefined) {
         this.unpersistedTreeBranchLeaves.delete(session);
       } else if (anchor === undefined && selectedLeafId !== oldLeafId) {
@@ -6769,6 +6784,11 @@ async function navigateTreeWithCheckpoint(
 function setSessionTreeLeaf(manager: PiSessionManager, leafId: string | null): void {
   if (leafId === null) manager.resetLeaf();
   else manager.branch(leafId);
+}
+
+function historyFileRevision(path: string): string | undefined {
+  const stat = statSync(path, { bigint: true, throwIfNoEntry: false });
+  return stat === undefined ? undefined : [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(":");
 }
 
 function entryIdOf(entry: unknown): string | undefined {
