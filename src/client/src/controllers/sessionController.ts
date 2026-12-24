@@ -667,6 +667,7 @@ export class SessionController {
       const result = await this.api.runCommand(session, text, machineId);
       if (options.applyResult && this.isSelectedSessionIdentity(session.id, machineId)) await this.applyCommandResult(result, expected);
       else if (result.type === "select" || result.type === "tree") this.reportSessionError(session, machineId, new PendingSessionError(() => pendingMessages.t("commandInput", { command: text })), errorOwner);
+      if (result.type === "unsupported") return false;
       this.markCachedNewSessionPersisted(session);
       return true;
     } catch (error) {

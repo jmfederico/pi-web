@@ -416,4 +416,22 @@ describe("SessionController send queue", () => {
     void controller.startSession();
     expect(await controller.send("queued while starting")).toBe(true);
   });
+
+  it("returns false when the server rejects a slash command as unsupported", async () => {
+    let state: AppState = { ...initialAppState(), selectedWorkspace: workspace, selectedSession: oldSession, sessions: [oldSession] };
+    const api: typeof defaultApi = {
+      ...defaultApi,
+      runCommand: () => Promise.resolve({ type: "unsupported", message: "Unknown command: /typo" }),
+    };
+    const controller = new SessionController(
+      () => state,
+      (patch) => { state = { ...state, ...patch }; },
+      () => undefined,
+      undefined,
+      { api, socket: new FakeSocket() },
+    );
+
+    expect(await controller.send("/typo")).toBe(false);
+    expect(state.messages.map((message) => message.role)).toEqual(["system"]);
+  });
 });

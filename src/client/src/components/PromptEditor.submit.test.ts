@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { machineSessionKey } from "../machineKeys";
 import { clearStagedAttachments, loadStagedAttachments, saveStagedAttachments, type PendingAttachment } from "../promptAttachmentStaging";
-import { loadDraft } from "../promptDraftStorage";
+import { loadDraft, saveDraft } from "../promptDraftStorage";
 import { PromptEditor } from "./PromptEditor";
 import { installPopoverFake } from "./anchoredPopup.testSupport";
 
@@ -203,5 +203,87 @@ describe("PromptEditor confirm-before-clear submission", () => {
 
     expect(editor.view?.state.doc.toString()).toBe("Follow-up typed during send");
     expect(loadDraft(KEY_A)).toBe("Follow-up typed during send");
+  });
+
+  it("keeps the duplicate-submit guard across remounts and clears the replacement composer on acceptance", async () => {
+    saveStagedAttachments(KEY_A, [sampleAttachment]);
+    const editor = await mountEditor(SESSION_A);
+    editor.replaceText("Remount during send");
+    await editor.updateComplete;
+
+    let finish: ((accepted: boolean) => void) | undefined;
+    const onSend = vi.fn<NonNullable<PromptEditor["onSend"]>>(
+      () => new Promise<boolean>((resolve) => { finish = resolve; }),
+    );
+    editor.onSend = onSend;
+
+    clickSend(editor);
+    editor.remove();
+
+    const replacement = await mountEditor(SESSION_A);
+    replacement.onSend = onSend;
+    await replacement.updateComplete;
+
+    expect(replacement.shadowRoot?.querySelector("footer")?.dataset["busy"]).toBe("true");
+    expect(replacement.view?.state.doc.toString()).toBe("Remount during send");
+    expect(replacement.shadowRoot?.querySelectorAll(".attachment-chip")).toHaveLength(1);
+    clickSend(replacement);
+    expect(onSend).toHaveBeenCalledTimes(1);
+
+    finish?.(true);
+    await vi.waitFor(() => { expect(replacement.view?.state.doc.toString()).toBe(""); });
+    await replacement.updateComplete;
+
+    expect(replacement.shadowRoot?.querySelector("footer")?.dataset["busy"]).toBe("false");
+    expect(replacement.shadowRoot?.querySelectorAll(".attachment-chip")).toHaveLength(0);
+    expect(loadDraft(KEY_A)).toBe("");
+    expect(loadStagedAttachments(KEY_A)).toEqual([]);
+
+    // Switching sessions must not write the already-accepted draft back to storage.
+    replacement.sessionId = SESSION_B;
+    await replacement.updateComplete;
+    expect(loadDraft(KEY_A)).toBe("");
+  });
+
+  it("preserves staged attachments across composer disconnect when a send fails", async () => {
+    const editor = await mountEditor(SESSION_A);
+    editor.replaceText("Retry after remount");
+    Reflect.set(editor, "attachments", [sampleAttachment]);
+    await editor.updateComplete;
+
+    let finish: ((accepted: boolean) => void) | undefined;
+    editor.onSend = vi.fn<NonNullable<PromptEditor["onSend"]>>(
+      () => new Promise<boolean>((resolve) => { finish = resolve; }),
+    );
+
+    clickSend(editor);
+    editor.remove();
+
+    const replacement = await mountEditor(SESSION_A);
+    finish?.(false);
+    await vi.waitFor(() => {
+      expect(replacement.shadowRoot?.querySelector("footer")?.dataset["busy"]).toBe("false");
+    });
+
+    expect(replacement.view?.state.doc.toString()).toBe("Retry after remount");
+    expect(replacement.shadowRoot?.querySelectorAll(".attachment-chip")).toHaveLength(1);
+  });
+
+  it("does not clear a newer draft written to localStorage by another tab while a send is in flight", async () => {
+    const editor = await mountEditor(SESSION_A);
+    editor.replaceText("Tab 1 prompt");
+    await editor.updateComplete;
+
+    let finish: ((accepted: boolean) => void) | undefined;
+    editor.onSend = vi.fn<NonNullable<PromptEditor["onSend"]>>(
+      () => new Promise<boolean>((resolve) => { finish = resolve; }),
+    );
+
+    clickSend(editor);
+    saveDraft(KEY_A, "Newer draft from tab 2");
+    finish?.(true);
+    await vi.waitFor(() => { expect(editor.view?.state.doc.toString()).toBe(""); });
+
+    expect(loadDraft(KEY_A)).toBe("Newer draft from tab 2");
   });
 });

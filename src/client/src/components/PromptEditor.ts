@@ -67,6 +67,13 @@ function isPlainEscape(event: KeyboardEvent): boolean {
   return event.key === "Escape" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
 }
 
+// Shared across PromptEditor instances so a composer remount (for example,
+// switching workspaces and returning before a request settles) keeps the
+// duplicate-submit guard and reconciles accepted drafts with the replacement
+// editor.
+const pendingSubmissionKeys = new Set<string>();
+const mountedPromptEditors = new Set<PromptEditor>();
+
 @customElement("prompt-editor")
 export class PromptEditor extends LitElement {
   constructor() {
@@ -127,7 +134,6 @@ export class PromptEditor extends LitElement {
   @state() private attachments: readonly PendingAttachment[] = [];
   @state() private attachmentDelivery: PromptAttachmentDelivery = loadAttachmentDelivery();
   @state() private attachmentError: true | undefined = undefined;
-  @state() private sendingKeys: ReadonlySet<string> = new Set();
   @state() private chipError: { kind: "retry" } | { kind: "failed"; error: string } | undefined = undefined;
   @state() private attachSourceOpen = false;
   private readonly attachPopup = new AnchoredPopupController(this, () => {
@@ -147,6 +153,7 @@ export class PromptEditor extends LitElement {
   private commandCompletionLookup: CommandCompletionLookup | undefined;
   private commandCompletionActive = false;
   private editor: EditorView | undefined;
+  private syncingEditorDoc = false;
   private editorLabelsDirty = true;
   private readonly editorLabelsCompartment = new Compartment();
   private readonly editableCompartment = new Compartment();
@@ -204,7 +211,7 @@ export class PromptEditor extends LitElement {
   }
 
   private get submitting(): boolean {
-    return this.sending || this.sendingKeys.has(this.composerKey());
+    return this.sending || pendingSubmissionKeys.has(this.composerKey());
   }
 
   private get busy(): boolean {
@@ -213,6 +220,7 @@ export class PromptEditor extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
+    mountedPromptEditors.add(this);
     this.mobilePromptEnterMedia?.addEventListener("change", this.handleShortcutMediaChange);
     this.requestUpdate();
   }
@@ -231,6 +239,9 @@ export class PromptEditor extends LitElement {
   }
 
   override disconnectedCallback(): void {
+    mountedPromptEditors.delete(this);
+    const key = draftStorageKey(this.machineId, this.sessionId);
+    if (key !== undefined) saveStagedAttachments(key, this.attachments);
     this.modelControlMounts.clear();
     this.mobilePromptEnterMedia?.removeEventListener("change", this.handleShortcutMediaChange);
     this.attachSourceOpen = false;
@@ -503,7 +514,7 @@ export class PromptEditor extends LitElement {
           this.editableCompartment.of(EditorView.editable.of(!this.disabled)),
           this.readOnlyCompartment.of(EditorState.readOnly.of(this.disabled)),
           EditorView.updateListener.of((update) => {
-            if (update.docChanged) this.updateDraft(update.state.doc.toString());
+            if (update.docChanged && !this.syncingEditorDoc) this.updateDraft(update.state.doc.toString());
             else if (!update.startState.selection.eq(update.state.selection) && this.hasFileCompletions()) this.closeCompletions();
           }),
           keymap.of([
@@ -531,10 +542,15 @@ export class PromptEditor extends LitElement {
     if (!editor) return;
     const current = editor.state.doc.toString();
     if (current === this.draft) return;
-    editor.dispatch({
-      changes: { from: 0, to: current.length, insert: this.draft },
-      selection: EditorSelection.cursor(this.draft.length),
-    });
+    this.syncingEditorDoc = true;
+    try {
+      editor.dispatch({
+        changes: { from: 0, to: current.length, insert: this.draft },
+        selection: EditorSelection.cursor(this.draft.length),
+      });
+    } finally {
+      this.syncingEditorDoc = false;
+    }
   }
 
   private updateEditorDisabledState() {
@@ -797,7 +813,7 @@ export class PromptEditor extends LitElement {
 
   private send(streamingBehavior?: "steer" | "followUp") {
     const key = this.composerKey();
-    if (this.disabled || this.sending || this.sendingKeys.has(key)) return;
+    if (this.disabled || this.sending || pendingSubmissionKeys.has(key)) return;
     const text = this.draft.trim();
     const pending = this.attachments;
     const chips = this.promptChips;
@@ -838,16 +854,15 @@ export class PromptEditor extends LitElement {
 
   private setKeySending(key: string, sending: boolean): void {
     if (sending) {
-      if (this.sendingKeys.has(key)) return;
-      const next = new Set(this.sendingKeys);
-      next.add(key);
-      this.sendingKeys = next;
-      return;
+      if (pendingSubmissionKeys.has(key)) return;
+      pendingSubmissionKeys.add(key);
+    } else {
+      if (!pendingSubmissionKeys.has(key)) return;
+      pendingSubmissionKeys.delete(key);
     }
-    if (!this.sendingKeys.has(key)) return;
-    const next = new Set(this.sendingKeys);
-    next.delete(key);
-    this.sendingKeys = next;
+    for (const editor of mountedPromptEditors) {
+      if (editor.composerKey() === key) editor.requestUpdate();
+    }
   }
 
   private async awaitSend(key: string, storageKey: string | undefined, draft: string, pending: readonly PendingAttachment[], hasChips: boolean, pendingResult: Promise<boolean>): Promise<void> {
@@ -864,15 +879,14 @@ export class PromptEditor extends LitElement {
 
   private applySendOutcome(key: string, storageKey: string | undefined, draft: string, pending: readonly PendingAttachment[], hasChips: boolean, accepted: boolean): void {
     if (accepted) {
-      if (key === this.composerKey() && this.isConnected) {
+      let reconciled = false;
+      for (const editor of mountedPromptEditors) {
+        if (editor.composerKey() !== key) continue;
+        reconciled = true;
         // Do not erase edits made during delivery, or the next conversation.
-        if (draft === this.draft && pending === this.attachments) this.resetComposer();
-        return;
+        if (editor.draft === draft && editor.attachments === pending) editor.resetComposer(draft);
       }
-      // The user switched sessions (or this composer was unmounted) while
-      // delivery was in flight; clear the originating session's stored draft
-      // and attachments only if they were not replaced in the meantime.
-      if (storageKey !== undefined) {
+      if (!reconciled && storageKey !== undefined) {
         if (loadDraft(storageKey) === draft) clearDraft(storageKey);
         if (loadStagedAttachments(storageKey) === pending) clearStagedAttachments(storageKey);
       }
@@ -881,12 +895,12 @@ export class PromptEditor extends LitElement {
     if (hasChips && key === this.composerKey() && this.isConnected) this.chipError = { kind: "retry" };
   }
 
-  private resetComposer() {
+  private resetComposer(expectedStoredDraft?: string) {
     this.draft = "";
     this.currentInputMode = { kind: "normal" };
     const key = draftStorageKey(this.machineId, this.sessionId);
     if (key !== undefined) {
-      clearDraft(key);
+      if (expectedStoredDraft === undefined || loadDraft(key) === expectedStoredDraft) clearDraft(key);
       clearStagedAttachments(key);
     }
     this.closeCompletions();
