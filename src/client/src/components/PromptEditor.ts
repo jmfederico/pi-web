@@ -475,14 +475,20 @@ export class PromptEditor extends LitElement {
   }
 
   private async addAttachmentFiles(files: File[]) {
+    const originComposerKey = this.composerKey();
+    const originStorageKey = draftStorageKey(this.machineId, this.sessionId);
     this.attachmentError = undefined;
     const { attachments, error } = await capturePromptAttachments(files, readFileAsBase64);
     if (attachments.length > 0) {
-      this.attachments = [...this.attachments, ...attachments.map((attachment) => ({ id: `attachment-${String(++this.attachmentSeq)}`, ...attachment }))];
-      const key = draftStorageKey(this.machineId, this.sessionId);
-      if (key !== undefined) saveStagedAttachments(key, this.attachments);
+      const captured = attachments.map((attachment) => ({ id: `attachment-${String(++this.attachmentSeq)}`, ...attachment }));
+      if (this.composerKey() === originComposerKey) {
+        this.attachments = [...this.attachments, ...captured];
+        if (originStorageKey !== undefined) saveStagedAttachments(originStorageKey, this.attachments);
+      } else if (originStorageKey !== undefined) {
+        saveStagedAttachments(originStorageKey, [...loadStagedAttachments(originStorageKey), ...captured]);
+      }
     }
-    if (error !== undefined) this.attachmentError = true;
+    if (error !== undefined && this.composerKey() === originComposerKey) this.attachmentError = true;
   }
 
   private currentAttachments(): PromptAttachment[] {
