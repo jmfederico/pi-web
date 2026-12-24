@@ -8,6 +8,7 @@ import {
   type AgentSession, type ExtensionCommandContext,
 } from "../../piSdk.js";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { createPiSessionManagerGateway } from "./piSessionManagerGateway.js";
 import { PiSessionEventConnections } from "./piSessionEventConnections.js";
 import { PiSessionService } from "./piSessionService.js";
 import {
@@ -89,6 +90,9 @@ async function fixture(options: { rootUser?: boolean; notificationsDisabled?: bo
   let current: AgentSession | undefined;
   let pending: { action: CommandAction; complete: (outcome: CommandOutcome) => void } | undefined;
   const list = () => SessionManager.list(directory, sessionDir);
+  const diskGateway = createPiSessionManagerGateway({ agentDir, env: {} });
+  const readBranch = diskGateway.readBranch?.bind(diskGateway);
+  if (readBranch === undefined) throw new Error("Fixture requires persisted branch reads");
   const hosted = new PiSessionService(hub, {
     agentDir, modelRuntime, sessionEvents, heartbeatIntervalMs: 60_000,
     archiveStore: {
@@ -97,6 +101,7 @@ async function fixture(options: { rootUser?: boolean; notificationsDisabled?: bo
     },
     sessionManager: {
       ...sessionGateway([]), create: () => manager, open: (path) => SessionManager.open(path, sessionDir),
+      readBranch,
       list, listAll: list, resolveSessionFile: resolveSessionFileFromList(list),
     },
     createRuntime: async ({ cwd, sessionManager, sessionStartEvent }) => {
@@ -277,7 +282,7 @@ describe("message history shortcuts with native Pi", () => {
       // Observe the native event and context inside the extension handler, not
       // just the host's final state after native navigation has returned.
       expect(f.treeEvents).toEqual([expect.objectContaining({
-        oldLeafId: laterId, newLeafId: expectedLeafId, leafId: expectedLeafId,
+        oldLeafId: laterId, newLeafId: f.manager.getLeafId(), leafId: f.manager.getLeafId(),
         messages: f.session().messages,
       })]);
       if (retainCheckpoint) expect(f.treeEvents[0]?.branchIds).toContain(checkpointEndId);
@@ -340,10 +345,12 @@ describe("message history shortcuts with native Pi", () => {
     f.controls.appendTreeEntry = true;
     await expect(f.service.navigateTree(f.ref(), request)).resolves.toEqual({ cancelled: false });
     const extensionEntry = f.manager.getLeafEntry();
-    expect(extensionEntry).toMatchObject({ type: "custom", customType: "navigation-proof", parentId: noticeId });
+    expect(extensionEntry).toMatchObject({ type: "custom", customType: "navigation-proof" });
+    const anchorId = extensionEntry?.parentId;
+    expect(f.manager.getBranch().at(-2)).toMatchObject({ id: anchorId, parentId: noticeId });
     expect(f.manager.getBranch().map((entry) => entry.id)).toContain(noticeId);
     expect(f.manager.getLeafId()).not.toBe(noticeId);
-    expect(f.treeEvents).toEqual([expect.objectContaining({ oldLeafId: laterId, newLeafId: noticeId, leafId: noticeId })]);
+    expect(f.treeEvents).toEqual([expect.objectContaining({ oldLeafId: laterId, newLeafId: anchorId, leafId: anchorId })]);
     expect(f.treeEvents[0]?.messages).toContainEqual(expect.objectContaining({ role: "custom", customType: "checkpoint-tail" }));
     expect(f.session().messages).not.toContainEqual(later);
     expect(f.session().agent.state.messages).toEqual(f.manager.buildSessionContext().messages);
@@ -365,7 +372,8 @@ describe("message history shortcuts with native Pi", () => {
       targetId: selectedId, expectedLeafId: laterId, retainCheckpoint: true, summary: { mode: "none" },
     })).resolves.toEqual({ cancelled: false });
     const labelEntry = f.manager.getLeafEntry();
-    expect(labelEntry).toMatchObject({ type: "label", parentId: noticeId, targetId: noticeId, label: "Extension bookmark" });
+    expect(labelEntry).toMatchObject({ type: "label", targetId: noticeId, label: "Extension bookmark" });
+    expect(f.manager.getBranch().at(-2)).toMatchObject({ id: labelEntry?.parentId, parentId: noticeId });
     expect(f.manager.getLabel(noticeId)).toBe("Extension bookmark");
     expect(f.treeEvents).toEqual([expect.objectContaining({
       oldLeafId: laterId, newLeafId: labelEntry?.id, leafId: labelEntry?.id, messages: f.session().messages,
@@ -393,10 +401,49 @@ describe("message history shortcuts with native Pi", () => {
       expect(f.manager).toHaveProperty("branch", branch);
       expect(f.manager).toHaveProperty("resetLeaf", resetLeaf);
     }
+    const anchorId = f.manager.getLeafId();
     expect(f.treeEvents).toEqual([expect.objectContaining({
-      oldLeafId: laterId, newLeafId: noticeId, leafId: noticeId, branchIds: [noticeId], messages: f.session().messages,
+      oldLeafId: laterId, newLeafId: anchorId, leafId: anchorId, branchIds: [noticeId, anchorId], messages: f.session().messages,
     })]);
     expect(f.session().messages).toEqual([expect.objectContaining({ role: "custom", customType: "root-checkpoint" })]);
+  });
+
+  it.each(["user", "custom"] as const)("keeps the original context and lets Go back retry after a checkpoint write fails (%s)", async (role) => {
+    const f = await fixture();
+    const target = role === "user" ? f.draft : f.manager.appendCustomMessageEntry("checkpoint-notice", "Checkpoint", true);
+    if (role === "custom") f.manager.appendMessage(assistant("Later reply"));
+    f.session().refreshContext();
+    const originalContext = f.session().messages;
+    const expectedLeafId = f.manager.getLeafId();
+    const originalBytes = await readFile(f.originalFile, "utf8");
+    vi.spyOn(f.manager, "appendCustomEntry").mockImplementationOnce(() => { throw new Error("Disk full"); });
+    const request = { targetId: target, expectedLeafId, retainCheckpoint: true, summary: { mode: "none" as const } };
+
+    await expect(f.service.navigateTree(f.ref(), request)).rejects.toThrow("Disk full");
+    expect(f.manager.getLeafId()).toBe(expectedLeafId);
+    expect(f.session().messages).toEqual(originalContext);
+    expect(f.treeEvents).toEqual([]);
+    expect(f.hub.sessionEvents.some(({ event }) => event.type === "session.tree.changed")).toBe(false);
+    expect(await readFile(f.originalFile, "utf8")).toBe(originalBytes);
+
+    await expect(f.service.navigateTree(f.ref(), request)).resolves.toEqual(role === "user"
+      ? { cancelled: false, editorText: f.draftText } : { cancelled: false });
+    expect(SessionManager.open(f.originalFile).getLeafId()).toBe(f.manager.getLeafId());
+  });
+
+  it("does not replace the default branch after an external append", async () => {
+    const f = await fixture();
+    const external = SessionManager.open(f.originalFile);
+    const externalId = external.appendMessage(assistant("Written by terminal Pi"));
+    const externalBytes = await readFile(f.originalFile, "utf8");
+
+    await expect(f.service.navigateTree(f.ref(), {
+      targetId: f.draft, expectedLeafId: f.latest, retainCheckpoint: true, summary: { mode: "none" },
+    })).rejects.toThrow("The session file changed outside PI WEB");
+    expect(f.manager.getLeafId()).toBe(f.latest);
+    expect(f.treeEvents).toEqual([]);
+    expect(await readFile(f.originalFile, "utf8")).toBe(externalBytes);
+    expect((await f.service.messages(f.ref())).messages).toContainEqual(expect.objectContaining({ entryId: externalId }));
   });
 
   it("keeps a rewound fork's history when another fork replaces its runtime", async () => {
@@ -436,7 +483,8 @@ describe("message history shortcuts with native Pi", () => {
     const leafId = retainCheckpoint ? noticeId : selectedId;
     if (retainCheckpoint) expect(f.manager.getLeafEntry()).toMatchObject({ type: "custom", parentId: leafId });
     else expect(f.manager.getLeafId()).toBe(leafId);
-    expect(f.treeEvents).toEqual([expect.objectContaining({ oldLeafId: laterId, newLeafId: leafId, leafId, messages: f.session().messages })]);
+    const nativeLeafId = f.manager.getLeafId();
+    expect(f.treeEvents).toEqual([expect.objectContaining({ oldLeafId: laterId, newLeafId: nativeLeafId, leafId: nativeLeafId, messages: f.session().messages })]);
   });
 
   it.each(["fork", "back"] as const)("%s still restores a selected user message as editable text", async (action) => {
