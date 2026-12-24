@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { sessionNotificationSources, type SessionNotificationPresentation } from "../../shared/sessionNotificationPresentation.js";
 import { randomUUID } from "node:crypto";
-import { statSync } from "node:fs";
+import { closeSync, openSync, readSync, statSync, type BigIntStats } from "node:fs";
 import { join } from "node:path";
 import { readFile, writeFile } from "node:fs/promises";
 import type { ImageContent } from "@earendil-works/pi-ai";
@@ -3723,14 +3723,18 @@ export class PiSessionService implements SessionRouteService {
       if (appendCheckpoint !== undefined && sessionFile !== undefined) {
         const changedFileMessage = "The session file changed outside PI WEB. Use Reload from disk before going back.";
         const revision = historyFileRevision(sessionFile);
+        const originalEntries = manager.getEntries?.();
         const diskBranch = await this.sessionManager.readBranch?.(sessionFile);
-        if (diskBranch !== undefined && entryIdOf(diskBranch.at(-1)) !== entryIdOf(manager.getEntries?.().at(-1))) {
+        if (diskBranch !== undefined && entryIdOf(diskBranch.at(-1)) !== entryIdOf(originalEntries?.at(-1))) {
           throw new Error(changedFileMessage);
         }
         anchor = () => {
-          if ((entryIdOf(manager.getEntries?.().at(-1)) ?? null) !== manager.getLeafId()) {
-            // Pi may await session_before_tree after the initial disk read.
-            if (historyFileRevision(sessionFile) !== revision) throw new Error(changedFileMessage);
+          const entries = manager.getEntries?.();
+          if ((entryIdOf(entries?.at(-1)) ?? null) !== manager.getLeafId()) {
+            // Before moving the leaf, Pi may await a hook that appends its own entries.
+            if (!historyFileMatchesRuntime(sessionFile, revision, originalEntries?.length, entries)) {
+              throw new Error(changedFileMessage);
+            }
             appendCheckpoint("pi-web.history-checkpoint", { version: 1 });
           }
           this.unpersistedTreeBranchLeaves.delete(session);
@@ -6786,9 +6790,38 @@ function setSessionTreeLeaf(manager: PiSessionManager, leafId: string | null): v
   else manager.branch(leafId);
 }
 
-function historyFileRevision(path: string): string | undefined {
-  const stat = statSync(path, { bigint: true, throwIfNoEntry: false });
-  return stat === undefined ? undefined : [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(":");
+function historyFileRevision(path: string): BigIntStats | undefined {
+  return statSync(path, { bigint: true, throwIfNoEntry: false });
+}
+
+function sameHistoryFileRevision(a: BigIntStats | undefined, b: BigIntStats | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
+}
+
+function historyFileMatchesRuntime(path: string, before: BigIntStats | undefined, entryCount: number | undefined, entries: readonly unknown[] | undefined): boolean {
+  const after = historyFileRevision(path);
+  if (sameHistoryFileRevision(before, after)) return true;
+  if (before === undefined || after === undefined || before.dev !== after.dev || before.ino !== after.ino
+    || entryCount === undefined || entries === undefined || entryCount >= entries.length) return false;
+
+  // Compare only the new JSONL bytes. Matching the tip alone would miss an
+  // external append immediately followed by an append from this runtime.
+  const expected = Buffer.from(entries.slice(entryCount).map((entry) => `${JSON.stringify(entry)}\n`).join(""));
+  if (after.size - before.size !== BigInt(expected.length)) return false;
+  const fd = openSync(path, "r");
+  try {
+    const actual = Buffer.alloc(expected.length);
+    let offset = 0;
+    while (offset < actual.length) {
+      const count = readSync(fd, actual, offset, actual.length - offset, before.size + BigInt(offset));
+      if (count === 0) return false;
+      offset += count;
+    }
+    return actual.equals(expected) && sameHistoryFileRevision(after, historyFileRevision(path));
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function entryIdOf(entry: unknown): string | undefined {

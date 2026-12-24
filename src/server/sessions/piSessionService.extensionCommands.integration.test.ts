@@ -44,7 +44,7 @@ async function fixture(options: { rootUser?: boolean; notificationsDisabled?: bo
   const directory = await mkdtemp(join(tmpdir(), "pi-web-extension-commands-"));
   const agentDir = join(directory, "agent");
   const sessionDir = join(directory, "sessions");
-  const controls: { input?: ReturnType<typeof gate>; tree?: ReturnType<typeof gate>; fork?: ReturnType<typeof gate>; cancelTree: boolean; cancelFork: boolean; forkStartupDialog: boolean; reloadStartupDialog: boolean; appendTreeEntry?: boolean; treeLabel?: string } = {
+  const controls: { input?: ReturnType<typeof gate>; tree?: ReturnType<typeof gate>; fork?: ReturnType<typeof gate>; cancelTree: boolean; cancelFork: boolean; forkStartupDialog: boolean; reloadStartupDialog: boolean; appendBeforeTreeEntry?: boolean; appendTreeEntry?: boolean; treeLabel?: string } = {
     cancelTree: false, cancelFork: false, forkStartupDialog: false, reloadStartupDialog: false,
   };
   const cleanup: { service?: PiSessionService } = {};
@@ -130,6 +130,7 @@ async function fixture(options: { rootUser?: boolean; notificationsDisabled?: bo
               const held = controls.tree;
               held?.entered.resolve();
               await held?.release.promise;
+              if (controls.appendBeforeTreeEntry === true) pi.appendEntry("navigation-audit", { retained: true });
               return { cancel: controls.cancelTree, ...(controls.treeLabel === undefined ? {} : { label: controls.treeLabel }) };
             });
             pi.on("session_tree", (event, ctx) => {
@@ -431,13 +432,28 @@ describe("message history shortcuts with native Pi", () => {
     expect(SessionManager.open(f.originalFile).getLeafId()).toBe(f.manager.getLeafId());
   });
 
-  it.each(["before navigation", "inside a tree hook"] as const)("keeps an external append made %s", async (when) => {
+  it("allows a before-tree hook to append its own history before the rewind saves", async () => {
+    const f = await fixture();
+    f.controls.appendBeforeTreeEntry = true;
+    await expect(f.service.navigateTree(f.ref(), {
+      targetId: f.draft, expectedLeafId: f.latest, retainCheckpoint: true, summary: { mode: "none" },
+    })).resolves.toEqual({ cancelled: false, editorText: f.draftText });
+
+    const reloaded = SessionManager.open(f.originalFile);
+    expect(reloaded.getEntries()).toContainEqual(expect.objectContaining({ customType: "navigation-audit", parentId: f.latest }));
+    expect(reloaded.getBranch().map((entry) => entry.id)).not.toContain(f.latest);
+    expect(reloaded.getLeafId()).toBe(f.manager.getLeafId());
+  });
+
+  it.each(["before navigation", "inside a tree hook", "before a write by the same runtime"] as const)("keeps an external append made %s", async (when) => {
     const f = await fixture();
     const navigate = () => f.service.navigateTree(f.ref(), {
       targetId: f.draft, expectedLeafId: f.latest, retainCheckpoint: true, summary: { mode: "none" },
     });
-    const held = when === "inside a tree hook" ? gate() : undefined;
+    const held = when === "before navigation" ? undefined : gate();
     if (held !== undefined) f.controls.tree = held;
+    const hookWrites = when === "before a write by the same runtime";
+    f.controls.appendBeforeTreeEntry = hookWrites;
     const pending = held === undefined ? undefined : expect(navigate()).rejects.toThrow("The session file changed outside PI WEB");
     await held?.entered.promise;
 
@@ -446,10 +462,17 @@ describe("message history shortcuts with native Pi", () => {
     const externalBytes = await readFile(f.originalFile, "utf8");
     held?.release.resolve();
     await (pending ?? expect(navigate()).rejects.toThrow("The session file changed outside PI WEB"));
-    expect(f.manager.getLeafId()).toBe(f.latest);
     expect(f.treeEvents).toEqual([]);
-    expect(await readFile(f.originalFile, "utf8")).toBe(externalBytes);
-    expect((await f.service.messages(f.ref())).messages).toContainEqual(expect.objectContaining({ entryId: externalId }));
+    if (hookWrites) {
+      const reloaded = SessionManager.open(f.originalFile);
+      expect(reloaded.getEntries()).toContainEqual(expect.objectContaining({ id: externalId }));
+      expect(reloaded.getLeafEntry()).toMatchObject({ customType: "navigation-audit", parentId: f.latest });
+      expect(f.manager.getLeafId()).toBe(reloaded.getLeafId());
+    } else {
+      expect(f.manager.getLeafId()).toBe(f.latest);
+      expect(await readFile(f.originalFile, "utf8")).toBe(externalBytes);
+      expect((await f.service.messages(f.ref())).messages).toContainEqual(expect.objectContaining({ entryId: externalId }));
+    }
   });
 
   it.each(["assistant", "custom"] as const)("saves a current %s checkpoint previously selected only in memory", async (role) => {
