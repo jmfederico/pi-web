@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { initialAppState } from "../appState";
+import { machineSessionKey } from "../machineKeys";
+import { clearStagedAttachments, loadStagedAttachments } from "../promptAttachmentStaging";
+import { clearDraft, loadDraft, saveDraft } from "../promptDraftStorage";
 import { SessionController } from "./sessionController";
 import { emptyTranscriptApi as defaultApi, deferred, emptyPage, FakeSocket, oldSession, replacementSession, sessionLookupId, status, workspace, type AppState, type Deferred, type PromptAttachment, type SessionInfo } from "./sessionController.testSupport";
 
@@ -468,5 +471,68 @@ describe("SessionController send queue", () => {
 
     expect(promptCalls).toEqual(["follow-up prompt"]);
     expect(state.clientQueuedSessionMessages[started.id]).toBeUndefined();
+  });
+
+  it("restores the failed prompt, remaining queued prompts, and attachments when pending-start flush fails", async () => {
+    const started: SessionInfo = { ...oldSession, id: "started-flush-fail", path: "/tmp/started-flush-fail.jsonl" };
+    const startedKey = machineSessionKey("local", started.id);
+    const startRequest = deferred<SessionInfo>();
+    const attachments: PromptAttachment[] = [{ kind: "image", mimeType: "image/png", data: "QUJD", name: "shot.png" }];
+    const replacePromptEditorText = vi.fn();
+    let state: AppState = { ...initialAppState(), selectedWorkspace: workspace, sessions: [] };
+    const api: typeof defaultApi = {
+      ...defaultApi,
+      startSession: () => startRequest.promise,
+      messages: () => Promise.resolve(emptyPage),
+      status: (session) => Promise.resolve(status(sessionLookupId(session))),
+      prompt: () => Promise.reject(new Error("HTTP 413")),
+    };
+    const values = new Map<string, string>();
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        get length() { return values.size; },
+        clear: () => { values.clear(); },
+        getItem: (key: string) => values.get(key) ?? null,
+        key: (index: number) => Array.from(values.keys())[index] ?? null,
+        removeItem: (key: string) => { values.delete(key); },
+        setItem: (key: string, value: string) => { values.set(key, value); },
+      },
+    });
+    const controller = new SessionController(
+      () => state,
+      (patch) => { state = { ...state, ...patch }; },
+      () => undefined,
+      undefined,
+      { api, socket: new FakeSocket(), replacePromptEditorText },
+    );
+
+    try {
+      const start = controller.startSession();
+      const temporaryId = state.selectedSession?.id;
+      if (temporaryId === undefined) throw new Error("Expected temporary session id");
+      expect(await controller.send("first with image", undefined, attachments, "inline")).toBe(true);
+      expect(await controller.send("second prompt")).toBe(true);
+      saveDraft(machineSessionKey("local", temporaryId), "already typing third");
+
+      startRequest.resolve(started);
+      await start;
+
+      expect(state.clientQueuedSessionMessages[started.id]).toBeUndefined();
+      expect(loadDraft(startedKey)).toBe("first with image\n\nsecond prompt\n\nalready typing third");
+      expect(loadStagedAttachments(startedKey)).toEqual([
+        expect.objectContaining({ kind: "image", name: "shot.png", mimeType: "image/png", data: "QUJD", size: 3 }),
+      ]);
+      expect(replacePromptEditorText).toHaveBeenCalledWith({
+        machineId: "local",
+        sessionId: started.id,
+        text: "first with image\n\nsecond prompt\n\nalready typing third",
+        reloadAttachments: true,
+      });
+    } finally {
+      clearDraft(startedKey);
+      clearStagedAttachments(startedKey);
+      Object.defineProperty(globalThis, "localStorage", { configurable: true, value: undefined });
+    }
   });
 });

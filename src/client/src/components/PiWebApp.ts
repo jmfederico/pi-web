@@ -310,10 +310,10 @@ export class PiWebApp extends LitElement {
         this.modelDialogScopeInvalidation += 1;
         void this.refreshOpenModelDialog();
       },
-      replacePromptEditorText: async ({ machineId, sessionId, text }) => {
+      replacePromptEditorText: async ({ machineId, sessionId, text, reloadAttachments }) => {
         await this.updateComplete;
         if (selectedMachineId(this.state) !== machineId || this.state.selectedSession?.id !== sessionId) return;
-        this.promptEditor?.replaceText(text);
+        this.promptEditor?.replaceText(text, reloadAttachments === true ? { reloadAttachments: true } : undefined);
         if (this.messageRevertTarget?.machineId === machineId && this.messageRevertTarget.sessionId === sessionId) {
           this.messageRevertTarget = undefined;
         }

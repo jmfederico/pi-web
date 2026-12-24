@@ -309,10 +309,13 @@ export class PromptEditor extends LitElement {
     else this.editor.focus();
   }
 
-  replaceText(text: string): void {
+  replaceText(text: string, options?: { reloadAttachments?: boolean }): void {
     this.draft = text;
     const key = draftStorageKey(this.machineId, this.sessionId);
-    if (key !== undefined) saveDraft(key, text);
+    if (key !== undefined) {
+      saveDraft(key, text);
+      if (options?.reloadAttachments === true) this.attachments = loadStagedAttachments(key);
+    }
 
     const editor = this.editor;
     if (editor !== undefined) {

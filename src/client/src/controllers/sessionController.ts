@@ -9,8 +9,8 @@ import { HistoryActionError } from "../chatActionMessages";
 import { machineSessionKey } from "../machineKeys";
 import { samePromptChipTarget, type PromptChipTarget } from "../promptChips";
 import { isCreatingSessionId } from "../route";
-import { clearDraft, moveDraft, saveDraft } from "../promptDraftStorage";
-import { clearStagedAttachments, moveStagedAttachments } from "../promptAttachmentStaging";
+import { clearDraft, loadDraft, moveDraft, saveDraft } from "../promptDraftStorage";
+import { clearStagedAttachments, loadStagedAttachments, moveStagedAttachments, saveStagedAttachments, type PendingAttachment } from "../promptAttachmentStaging";
 import { clearAskDraft } from "../askDrafts";
 import { ChatTranscriptStore } from "../chatTranscriptStore";
 import { isHistoryTailSlice } from "../chatHistoryCache";
@@ -56,6 +56,7 @@ export interface PromptEditorTextReplacement {
   machineId: string;
   sessionId: string;
   text: string;
+  reloadAttachments?: boolean;
 }
 
 export interface SelectedSessionReady {
@@ -601,10 +602,47 @@ export class SessionController {
   }
 
   private async flushQueuedPendingSends(session: SessionInfo, machineId: string, queuedSends: readonly QueuedPendingSessionSend[], errorOwner: SessionBrowserErrorOwner): Promise<void> {
-    for (const queued of queuedSends) {
+    for (let index = 0; index < queuedSends.length; index += 1) {
+      const queued = queuedSends[index];
+      if (queued === undefined) continue;
       const delivered = await this.deliverQueuedPendingSend(session, machineId, queued, errorOwner);
-      if (!delivered) return;
+      if (!delivered) {
+        await this.restoreFailedPendingSends(session, machineId, queuedSends.slice(index));
+        return;
+      }
       this.dropNextQueuedSessionMessage(session.id);
+    }
+  }
+
+  private async restoreFailedPendingSends(session: SessionInfo, machineId: string, remaining: readonly QueuedPendingSessionSend[]): Promise<void> {
+    const cacheKey = machineSessionKey(machineId, session.id);
+    const recoveredText = remaining.map((item) => item.text).filter((text) => text !== "").join("\n\n");
+    const existingDraft = loadDraft(cacheKey);
+    const mergedDraft = existingDraft === "" ? recoveredText : recoveredText === "" ? existingDraft : `${recoveredText}\n\n${existingDraft}`;
+    if (mergedDraft !== "") saveDraft(cacheKey, mergedDraft);
+
+    const recoveredAttachments: PendingAttachment[] = [];
+    for (const item of remaining) {
+      if (item.type !== "prompt" || item.attachments === undefined) continue;
+      for (const attachment of item.attachments) {
+        recoveredAttachments.push(promptAttachmentToPending(attachment, `recovered-${String(++this.pendingQueuedSendSeq)}`));
+      }
+    }
+    if (recoveredAttachments.length > 0) {
+      saveStagedAttachments(cacheKey, [...recoveredAttachments, ...loadStagedAttachments(cacheKey)]);
+    }
+
+    const state = this.getState();
+    if (session.id in state.clientQueuedSessionMessages) {
+      this.setState({ clientQueuedSessionMessages: omitKey(state.clientQueuedSessionMessages, session.id) });
+    }
+    if (this.isSelectedSessionIdentity(session.id, machineId) && (recoveredText !== "" || recoveredAttachments.length > 0)) {
+      await this.replacePromptEditorText?.({
+        machineId,
+        sessionId: session.id,
+        text: mergedDraft,
+        ...(recoveredAttachments.length > 0 ? { reloadAttachments: true } : {}),
+      });
     }
   }
 
@@ -2703,6 +2741,14 @@ function failedPendingSessionActivity(sessionId: string, message: string, queued
     get detail() { return pendingMessages.t("failedDetail", { detail: message, count: queuedCount }); },
     at: new Date().toISOString(),
   };
+}
+
+function promptAttachmentToPending(attachment: PromptAttachment, id: string): PendingAttachment {
+  const size = Math.floor((attachment.data.replace(/=+$/, "").length * 3) / 4);
+  if (attachment.kind === "image") {
+    return { id, kind: "image", mimeType: attachment.mimeType, data: attachment.data, name: attachment.name ?? "image", size };
+  }
+  return { id, kind: "file", mimeType: attachment.mimeType, data: attachment.data, name: attachment.name ?? "file", size };
 }
 
 function queuedSessionMessagePreview(queued: QueuedPendingSessionSend): QueuedSessionMessage {
