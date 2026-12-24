@@ -101,7 +101,7 @@
     "css-tree": "^3.2.1",
     "diff": "^9.0.0",
     "fastify": "^5.12.10",
-    "image-size": "^2.3.0",
+    "image-size": "^2.4.0",
     "import-meta-resolve": "^4.2.0",
     "intl-messageformat": "12.2.1",
     "lit": "^3.3.3",
@@ -109,7 +109,7 @@
     "material-icon-theme": "5.41.0",
     "pi-web-typebox": "npm:typebox@1.4.9",
     "undici": "^8.14.1",
-    "ws": "^8.23.2"
+    "ws": "8.23.3"
   },
   "optionalDependencies": {
     "node-pty": "^1.1.0"
@@ -121,9 +121,9 @@
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "6.44.3",
-    "@earendil-works/pi-agent-core": "^1.10.0",
-    "@earendil-works/pi-ai": "^1.10.0",
-    "@earendil-works/pi-coding-agent": "^1.10.0",
+    "@earendil-works/pi-agent-core": "^1.11.0",
+    "@earendil-works/pi-ai": "^1.11.0",
+    "@earendil-works/pi-coding-agent": "^1.11.0",
     "@playwright/test": "1.66.0",
     "@types/css-tree": "^3.2.0",
     "@types/node": "^26.6.12",
@@ -134,7 +134,7 @@
     "dompurify": "^3.5.0",
     "happy-dom": "^21.0.4",
     "highlight.js": "^11.13.0",
-    "knip": "^6.56.0",
+    "knip": "6.56.2",
     "mermaid": "^12.4.1",
     "oxlint": "^1.97.0",
     "oxlint-tsgolint": "^7.0.2009",
