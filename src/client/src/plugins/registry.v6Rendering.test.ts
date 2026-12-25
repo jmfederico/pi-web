@@ -24,11 +24,12 @@ async function register(registry: PluginRegistry, id: string, contributions: Plu
   } finally { fetch.mockRestore(); }
 }
 
-it("checks the calling registration on the destination before explicit file or prompt lookup", async () => {
+it("checks live machine eligibility for explicit lookups and retained session commands", async () => {
   const host = testCallbackHost();
   const resolveFiles = vi.spyOn(host, "resolveFiles");
   const prompt = vi.spyOn(host, "prompt");
-  const registry = new PluginRegistry({ callbackHost: host, isContributionEnabled: (_id, machine) => machine !== "blocked" });
+  let activeMachine = "local";
+  const registry = new PluginRegistry({ callbackHost: host, isContributionEnabled: (_id, machine) => machine === activeMachine });
   const capture = vi.fn<(helpers: PluginCallbackHelpers) => void>();
   try {
     await register(registry, "probe", { syntaxHighlighters: [{
@@ -42,6 +43,14 @@ it("checks the calling registration on the destination before explicit file or p
     expect(() => helpers.promptFor({ ...target, sessionId: "session" })).toThrow(/unavailable on the requested machine/);
     expect(resolveFiles).not.toHaveBeenCalled();
     expect(prompt).not.toHaveBeenCalled();
+    const sessions = helpers.machine?.sessions;
+    if (sessions === undefined) throw new Error("Missing session helpers");
+    activeMachine = "other";
+    const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected request"));
+    try {
+      await expect(sessions.archive({ projectId: "project", workspaceId: "workspace", sessionId: "session" })).rejects.toThrow(/unavailable on the requested machine/);
+      expect(fetch).not.toHaveBeenCalled();
+    } finally { fetch.mockRestore(); }
   } finally { await registry.dispose(); }
 });
 

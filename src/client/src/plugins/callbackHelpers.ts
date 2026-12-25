@@ -107,7 +107,7 @@ export function createCallbackHelpers(
     ...(machineId === undefined ? {} : { machine: Object.freeze({
       catalog: createPluginCatalog(machineId, signal),
       projects: createPluginProjects(projectsApi, machineId, signal),
-      sessions: createPluginSessionLifecycle(machineId, signal),
+      sessions: createPluginSessionLifecycle(machineId, signal, undefined, requireDestination),
       lifecycle: Object.freeze<MachineLifecycle>({
         async requestRestart(options) {
           signal.throwIfAborted();

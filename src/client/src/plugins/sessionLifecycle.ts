@@ -10,6 +10,7 @@ export function createPluginSessionLifecycle(
   machineId: string,
   lifetimeSignal?: AbortSignal,
   requester: PluginSessionLifecycleRequester = (path, options) => request(path, (value) => value, options),
+  requireDestination?: (machineId: string) => void,
 ): Required<PluginSessionLifecycle> {
   if (machineId === "") throw new Error("Session lifecycle machine id is required");
   const prefix = `api/machines/${encodeURIComponent(machineId)}/plugin-sessions/projects`;
@@ -19,6 +20,7 @@ export function createPluginSessionLifecycle(
     const signal = lifetimeSignal === undefined ? options?.signal
       : options?.signal === undefined ? lifetimeSignal : AbortSignal.any([lifetimeSignal, options.signal]);
     signal?.throwIfAborted();
+    requireDestination?.(machineId);
     const result = await requester(path, { method, cache: "no-store", ...(signal === undefined ? {} : { signal }) });
     signal?.throwIfAborted();
     return result;
