@@ -161,11 +161,12 @@ it("offers activation helpers only once the plugin is running", async () => {
   let during: Promise<unknown> | undefined;
   await registry.register({ id: "background", plugin: adaptPublicPlugin({ apiVersion: 6, name: "Background", activate(context) {
     activation = context;
-    during = context.helpersFor({ machineId: "local" }).catch((error: unknown) => error);
+    during = Promise.all([{}, { machineId: "local" }].map((target) => context.helpersFor(target).catch((error: unknown) => error)));
     return { contributions: {} };
   } } satisfies PiWebPluginV6) });
   if (activation === undefined) throw new Error("Plugin did not activate");
-  expect(await during).toMatchObject({ code: "unavailable" });
+  expect(await during).toMatchObject([{ code: "unavailable" }, { code: "unavailable" }]);
+  expect((await activation.helpersFor({})).machine).toBeUndefined();
   expect(activation.apiMinor).toBe(BROWSER_PLUGIN_API_V6_MINOR);
   const helpers = await activation.helpersFor({ machineId: "local" });
   expect(helpers.machine.catalog.machineId).toBe("local");

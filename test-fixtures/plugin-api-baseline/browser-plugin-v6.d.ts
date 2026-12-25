@@ -155,8 +155,8 @@ export interface PluginSessionsV6 {
     /** Stop work and unload the runtime, preserving any saved conversation. */
     readonly close: (target: PluginSessionSelection, options?: PluginSessionLifecycleOptions) => Promise<void>;
     /**
-     * Current activity and unread state of a catalog row, for display. Read it while rendering a sidebar panel, which the
-     * host rerenders as attention changes; other contributions are not rerendered for it.
+     * Current activity and unread state of a catalog row, for display. Read it during render: the host rerenders panels
+     * and labels as it changes.
      */
     readonly attention: (session: PluginSessionSnapshot) => PluginSessionAttention;
 }
@@ -184,7 +184,7 @@ export interface PluginNavigationOrder {
     readonly load: (scope: PluginNavigationOrderScope) => Promise<void>;
     /**
      * The last loaded order, or undefined before the first load. Put these IDs first and keep catalog order for the rest;
-     * IDs can outlive their rows. The host rerenders sidebar panels when an order changes.
+     * IDs can outlive their rows. The host rerenders panels and labels when an order changes.
      */
     readonly ids: (scope: PluginNavigationOrderScope) => readonly string[] | undefined;
 }

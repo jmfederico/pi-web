@@ -498,7 +498,7 @@ export class PiWebApp extends LitElement {
     isContributionEnabled: (pluginId, machineId) => this.pluginContributionAvailable(pluginId, machineId),
     getSelection: () => publicPluginSelection(this.state),
     callbackHost: {
-      machineLifecycle: (machineId) => this.machineLifecycle(machineId),
+      machineLifecycle: (machineId, signal) => this.machineLifecycle(machineId, signal),
       workspaceFiles: (target, signal, verifiedWorkspace) => {
         const workspace = verifiedWorkspace ?? this.callbackWorkspace(target);
         const machine = this.callbackMachine(target.machineId);
@@ -1204,20 +1204,25 @@ export class PiWebApp extends LitElement {
     },
   });
 
-  private async requestRestart(machineId: string, options: RestartRequest = {}): Promise<RestartResult> {
+  private async requestRestart(machineId: string, options: RestartRequest = {}, signal?: AbortSignal): Promise<RestartResult> {
+    // The host dialog owns a confirmed restart: the operator, not the callback, authorizes it.
+    const cancelled = options.confirm === false ? signal : undefined;
     try {
       const machine = this.state.machines.find((candidate) => candidate.id === machineId);
       if (machine === undefined) throw new Error(restartMessages.t("machineUnavailable"));
       const selection = selectedMachineId(this.state);
       const navigation = this.beginNavigationOperation(WORKSPACE_SURFACE_SCOPE);
-      return await this.restarts.request(machine, options, () => selectedMachineId(this.state) === selection && navigation.isCurrent());
+      return await this.restarts.request(machine, options, () => {
+        cancelled?.throwIfAborted();
+        return selectedMachineId(this.state) === selection && navigation.isCurrent();
+      });
     } catch (error) {
-      this.setState({ error: error instanceof Error ? error.message : String(error) });
+      if (cancelled?.aborted !== true) this.setState({ error: error instanceof Error ? error.message : String(error) });
       throw error;
     }
   }
 
-  private machineLifecycle(machineId: string): MachineLifecycle {
+  private machineLifecycle(machineId: string, signal?: AbortSignal): MachineLifecycle {
     return Object.freeze({
       requestRestart: async (options?: RestartRequest) => {
         if (selectedMachineId(this.state) !== machineId) {
@@ -1225,7 +1230,7 @@ export class PiWebApp extends LitElement {
           this.setState({ error: error.message });
           throw error;
         }
-        return await this.requestRestart(machineId, options);
+        return await this.requestRestart(machineId, options, signal);
       },
     });
   }

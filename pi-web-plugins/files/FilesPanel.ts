@@ -74,7 +74,7 @@ export class WorkspaceFilesPanel extends LitElement {
   private boundContext: FilesPanelContext | undefined;
   private scrollRestorePending = true;
   private navigationModeKey = "";
-  private modeStore: WorkspaceFileViewModeStore = createWorkspaceFileViewModeStore(undefined);
+  private modeStore: WorkspaceFileViewModeStore = createWorkspaceFileViewModeStore(() => undefined);
   private uploadReturnFocus: HTMLElement | undefined;
   private visibilityObserver: ResizeObserver | undefined;
 
@@ -86,7 +86,7 @@ export class WorkspaceFilesPanel extends LitElement {
     const nextNavigationModeKey = workspaceNavigationModeKey(this.context);
     if (nextNavigationModeKey !== this.navigationModeKey) {
       this.navigationModeKey = nextNavigationModeKey;
-      this.modeStore = createWorkspaceFileViewModeStore(this.context?.navigation);
+      this.modeStore = createWorkspaceFileViewModeStore(() => this.context?.navigation);
     }
   }
 
