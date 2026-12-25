@@ -104,7 +104,7 @@ interface ScopeRecord extends FilesScopeState {
   selectedRequestGeneration: number;
   selectedAbort: AbortController | undefined;
   selectedNeedsRestore: boolean;
-  pendingUpload?: { path: string; previous: string | undefined };
+  panelLifetime: symbol;
   treeRequestGeneration: number;
   treeAbort: AbortController | undefined;
   expandedAborts: Map<string, AbortController>;
@@ -202,6 +202,7 @@ export class FilesRuntime {
       scope.listeners.delete(listener);
       if (scope.listeners.size === 0) {
         scope.suspended = true;
+        scope.panelLifetime = Symbol();
         if (scope.selectedAbort !== undefined) {
           this.cancelSelectedRequest(scope);
           scope.selectedNeedsRestore = scope.selectedFilePath !== undefined;
@@ -457,6 +458,7 @@ export class FilesRuntime {
         expandedAborts: new Map(),
         initialized: false,
         suspended: false,
+        panelLifetime: Symbol(),
         lastUsed: 0,
         uploadTasks: new Map(),
         cancelledUploads: new Set(),
@@ -489,16 +491,7 @@ export class FilesRuntime {
 
   private async restoreNavigationSelection(scope: ScopeRecord): Promise<void> {
     if (scope.capabilityError !== undefined) return;
-    let selectedPath = firstQueryString(scope.navigationSnapshot?.query["file"]);
-    const pending = scope.pendingUpload;
-    if (pending !== undefined) {
-      if (selectedPath === pending.previous && scope.suspended) return;
-      delete scope.pendingUpload;
-      if (selectedPath === pending.previous && scope.navigationSnapshot !== undefined) {
-        selectedPath = pending.path;
-        scope.navigationSnapshot.set("file", selectedPath);
-      }
-    }
+    const selectedPath = firstQueryString(scope.navigationSnapshot?.query["file"]);
     const destinationChanged = selectedPath !== scope.selectedFilePath;
     if (scope.suspended) {
       if (destinationChanged) {
@@ -609,7 +602,7 @@ export class FilesRuntime {
     batch: WorkspaceUploadBatchState,
     options: StartWorkspaceUploadOptions,
   ): Promise<void> {
-    const previous = firstQueryString(scope.context.navigation?.query["file"]);
+    const origin = { lifetime: scope.panelLifetime, file: firstQueryString(scope.context.navigation?.query["file"]) };
     const successful: WriteWorkspaceFileResponse[] = [];
     try {
       for (let index = 0; index < filesToUpload.length; index += 1) {
@@ -671,7 +664,7 @@ export class FilesRuntime {
 
       if (scope.uploadBatches[batch.id] !== batch) return;
       if (batch.status === "cancelled") {
-        await this.refreshAfterUploadSuccess(scope, batch, successful, options, previous);
+        await this.refreshAfterUploadSuccess(scope, batch, successful, options, origin);
         return;
       }
       const failed = batch.files.filter((file) => file.status === "error");
@@ -688,7 +681,7 @@ export class FilesRuntime {
       this.recalculateUploadProgress(batch, true);
       this.notify(scope);
 
-      await this.refreshAfterUploadSuccess(scope, batch, successful, options, previous);
+      await this.refreshAfterUploadSuccess(scope, batch, successful, options, origin);
     } finally {
       scope.uploadTasks.delete(batch.id);
       scope.cancelledUploads.delete(batch.id);
@@ -701,30 +694,22 @@ export class FilesRuntime {
     batch: WorkspaceUploadBatchState,
     successful: readonly WriteWorkspaceFileResponse[],
     options: StartWorkspaceUploadOptions,
-    previous: string | undefined,
+    origin: { lifetime: symbol; file: string | undefined },
   ): Promise<void> {
     if (successful.length === 0 || scope.uploadBatches[batch.id] !== batch) return;
     if (!scope.suspended) await this.refreshFiles(scope.context);
     if (scope.uploadBatches[batch.id] !== batch) return;
-    const firstPath = successful[0]?.path;
     if (scope.suspended) {
       scope.initialized = false;
       scope.treeStale = true;
-      if (options.selectUploadedFile !== false && firstPath !== undefined) {
-        this.cancelSelectedRequest(scope);
-        scope.pendingUpload = { path: firstPath, previous };
-        scope.selectedFilePath = firstPath;
-        this.lastSelections.set(scope.key, firstPath);
-        void this.revealFile(scope, firstPath);
-        delete scope.selectedFileContent;
-        delete scope.selectedFileLoadError;
-        scope.selectedNeedsRestore = true;
-      }
-      return;
     }
-    if (options.selectUploadedFile !== false && firstPath !== undefined) {
-      await this.selectFile(scope.context, firstPath, "reveal");
-    }
+    const firstPath = successful[0]?.path;
+    if (options.selectUploadedFile === false || firstPath === undefined) return;
+    if (origin.file !== firstQueryString(scope.context.navigation?.query["file"])) return;
+    // A reconnected panel can have the same query after intervening navigation.
+    // Reveal the upload in the tree without replaying a selection into that route.
+    if (scope.suspended || scope.panelLifetime !== origin.lifetime) await this.revealFile(scope, firstPath);
+    else await this.selectFile(scope.context, firstPath, "reveal");
   }
 
   private isLiveUploadingBatch(scope: ScopeRecord, batch: WorkspaceUploadBatchState): boolean {

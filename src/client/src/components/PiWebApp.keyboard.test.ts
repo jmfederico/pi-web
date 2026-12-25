@@ -54,6 +54,13 @@ describe("PiWebApp global shortcut modality boundary", () => {
     const restore: unknown = Reflect.get(app, "routeRestoreSeq");
     dispatchShortcutThroughApp(app, appendKeyTarget(), { key: "C", ctrlKey: true, shiftKey: true });
     expect(Reflect.get(app, "routeRestoreSeq")).toBe(restore);
+
+    const shell: unknown = Reflect.get(app, "appShell");
+    if (!(shell instanceof AppShellController)) throw new Error("Expected app shell");
+    window.history.replaceState(null, "", "/app?view=unknown");
+    shell.isMobileNavigationLayout = true;
+    dispatchShortcutThroughApp(app, appendKeyTarget(), { key: "C", ctrlKey: true, shiftKey: true });
+    expect(new URL(window.location.href).searchParams.get("view")).toBe("chat");
   });
 
   it("restores the selected archived session with an assigned shortcut, but not a current session", async () => {

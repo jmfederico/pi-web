@@ -154,6 +154,9 @@ export class PromptEditor extends LitElement {
   private commandCompletionActive = false;
   private editor: EditorView | undefined;
   private editorDraftKey: string | undefined;
+  private draftLifetime = Symbol();
+
+  get pluginDraftLifetime(): symbol { return this.draftLifetime; }
   private syncingEditorDoc = false;
   private editorLabelsDirty = true;
   private readonly editorLabelsCompartment = new Compartment();
@@ -168,8 +171,10 @@ export class PromptEditor extends LitElement {
   private mountedModelControls: HTMLElement[] = [];
 
   protected override willUpdate(changed: PropertyValues<this>) {
-    this.mountedModelControls = this.modelControlMounts.update(this.modelControlTarget(), this.modelControls);
     const conversationChanged = changed.has("sessionId") || changed.has("machineId");
+    // Controls bind before CodeMirror mounts. Ordinary edits keep this identity.
+    if (conversationChanged || changed.has("projectId") || changed.has("workspaceId")) this.draftLifetime = Symbol();
+    this.mountedModelControls = this.modelControlMounts.update(this.modelControlTarget(), this.modelControls);
     if (this.busy || conversationChanged) this.attachSourceOpen = false;
     const cwdChanged = changed.has("cwd");
     const workspaceChanged = changed.has("machineId") || changed.has("projectId") || changed.has("workspaceId") || cwdChanged;
@@ -254,6 +259,7 @@ export class PromptEditor extends LitElement {
     this.editor?.destroy();
     this.editor = undefined;
     this.editorDraftKey = undefined;
+    this.draftLifetime = Symbol();
     super.disconnectedCallback();
   }
 

@@ -170,6 +170,13 @@ describe("plugin context → composer → server submission", () => {
     expect(actionContext).not.toHaveProperty("prompt");
     const { prompt } = actionContext.helpers;
     prompt.insertText("First draft");
+    expect(prompt.getText()).toBe("First draft");
+    const replacement = await host.remount();
+    replacement.replaceText("Replacement draft");
+    expect(() => prompt.getText()).toThrow();
+    expect(() => prompt.getSelection()).toThrow();
+    expect(() => { prompt.insertText("Late result"); }).toThrow();
+    expect(replacement.view?.state.doc.toString()).toBe("Replacement draft");
     const navigation = host.root.querySelector("app-navigation-panel");
     if (!(navigation instanceof AppNavigationPanel)) throw new Error("Session label rendering unavailable");
     navigation.sessionLabelItems({ ...session, id: "row-conversation", archived: true });

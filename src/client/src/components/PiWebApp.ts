@@ -477,7 +477,9 @@ export class PiWebApp extends LitElement {
         configureAuth: () => this.auth.openLogin(),
         logoutAuth: () => this.auth.openLogout(),
         addProject: () => { this.setState({ projectDialogOpen: true }); },
-        selectMainView: (view) => { this.selectMainView(view); },
+        selectMainView: (view) => {
+          if (view !== this.effectiveMainView()) this.selectMainView(view);
+        },
         reloadPage: () => { this.hardReloadApp(); },
         refreshAppData: () => this.refreshAppData(),
       },
@@ -3787,9 +3789,11 @@ export class PiWebApp extends LitElement {
         throw new Error("The requested conversation no longer owns the active prompt");
       }
     };
+    const lifetime = this.promptEditor?.pluginDraftLifetime;
     const view = () => {
       requireTarget();
-      const editor = this.promptEditor?.viewForPluginConversation(target);
+      if (lifetime === undefined || this.promptEditor?.pluginDraftLifetime !== lifetime) throw new Error("The prompt editor was replaced");
+      const editor = this.promptEditor.viewForPluginConversation(target);
       if (editor === undefined) throw new Error("The requested conversation's prompt editor is not ready");
       return editor;
     };

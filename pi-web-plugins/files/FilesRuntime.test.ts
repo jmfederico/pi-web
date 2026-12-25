@@ -522,28 +522,26 @@ describe("FilesRuntime uploads", () => {
     expect(runtime.snapshot(context).uploadBatches).toEqual({});
   });
 
-  it.each(["old.txt", "new.txt"])("defers uploaded file navigation until reconnect with query %s", async (file) => {
+  it.each(["old.txt", "new.txt"])("keeps the current file %s on reconnect after a detached upload", async (file) => {
     const uploads = controllableUploads();
     const set = vi.fn();
-    const context = createContext({ files: createFiles({ uploadFile: uploads.fn }), navigation: createNavigation({ file: "old.txt" }, set) });
+    const listFiles = (path: string) => Promise.resolve(treeResponse(path, path === "" ? [directoryEntry("uploads")] : [fileEntry("uploads/a.txt")]));
+    const context = createContext({ files: createFiles({ uploadFile: uploads.fn, listFiles }), navigation: createNavigation({ file: "old.txt" }, set) });
     const runtime = new FilesRuntime();
     const unsubscribe = runtime.subscribe(context, vi.fn());
+    runtime.prepare(context);
     const run = runtime.startWorkspaceUpload(context, [new File(["a"], "a.txt")], { destinationFolder: "uploads" });
     unsubscribe();
     uploads.resolve(0, writeResponse("uploads/a.txt", 1));
     await run?.done;
     expect(set).not.toHaveBeenCalled();
-    expect(runtime.snapshot(context).selectedFilePath).toBe("uploads/a.txt");
+    expect(runtime.snapshot(context).selectedFilePath).toBe("old.txt");
     const current = { ...context, navigation: createNavigation({ file }, set) };
     runtime.subscribe(current, vi.fn());
     const scope = runtime.prepare(current);
-    if (file === "old.txt") {
-      expect(set).toHaveBeenCalledExactlyOnceWith("file", "uploads/a.txt");
-      expect(scope.selectedFilePath).toBe("uploads/a.txt");
-    } else {
-      expect(set).not.toHaveBeenCalled();
-      expect(scope.selectedFilePath).toBe(file);
-    }
+    if (file === "old.txt") await vi.waitFor(() => { expect(scope.revealRequest?.path).toBe("uploads/a.txt"); });
+    expect(set).not.toHaveBeenCalled();
+    expect(scope.selectedFilePath).toBe(file);
   });
 
   it("never evicts an inactive scope while its upload is in flight", async () => {

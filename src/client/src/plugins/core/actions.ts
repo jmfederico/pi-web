@@ -137,7 +137,7 @@ export function createCoreActions(): PluginAction[] {
       run: (context) => {
         const { target, browser, selection } = helpers(context);
         if (target.sessionId !== undefined) selection.focusPrompt();
-        else if (context.state.mainView !== "chat") browser.selectMainView("chat");
+        else browser.selectMainView("chat");
       },
     },
     {
