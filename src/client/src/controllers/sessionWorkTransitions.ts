@@ -15,6 +15,12 @@ export class SessionWorkTransitions {
   private readonly revisions = new Map<string, number>();
   private generation = 0;
 
+  /** Undefined until the browser has observed this runtime. */
+  isActive(machineId: string, sessionId: string): boolean | undefined {
+    const key = JSON.stringify([machineId, sessionId]);
+    return this.revisions.has(key) ? this.active.has(key) : undefined;
+  }
+
   /** Return the session whose observed work became idle (including aborts/errors). */
   observe(machineId: string, event: SessionWorkEvent): string | undefined {
     const sessionId = event.type === "status.update" ? event.status.sessionId : event.activity.sessionId;

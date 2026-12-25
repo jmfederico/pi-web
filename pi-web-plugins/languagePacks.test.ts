@@ -86,6 +86,7 @@ const sourcePaths: Record<string, string> = {
   "plugin:updates:panel": "./updates/updates.messages.ts",
   "plugin:mermaid:preview": "./mermaid/mermaid.messages.ts",
   "plugin:info:panel": "./info/info.messages.ts",
+  "plugin:pi-web.standard-sidebar:sidebar": "./standard-sidebar/standardSidebar.messages.ts",
   "plugin:pi-web.terminal:terminal": "./terminal/terminal.messages.ts",
   "plugin:relays:browser": "../pi-packages/relays/relays.messages.ts",
   "plugin:workflows:worktree": "../pi-packages/workflows/browser/workflows.messages.ts",

@@ -8,6 +8,7 @@ import { sessionLabel } from "../sessionLabels";
 import { unarchivedDescendantCounts } from "../sessionDescendants";
 import type { SessionLabelItem } from "../plugins/types";
 import { renderSessionLabelItems } from "./sessionLabel";
+import { sessionLabelStyles } from "../theme/base/sessionLabelStyles";
 import { isArchivableSessionInfo, isTransientNewSessionInfo } from "../sessionPersistence";
 import { normalizeSessionPath } from "../sessionPaths";
 import { isSessionActive } from "../../../shared/activity";
@@ -54,6 +55,7 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
   }
 
   @property({ attribute: false }) sessions: SessionInfo[] = [];
+  @property({ attribute: false }) actionsFor?: string;
   @property({ attribute: false }) machineId = "local";
   @property({ attribute: false }) projectId = "";
   @property({ attribute: false }) workspaceId = "";
@@ -85,7 +87,7 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
   @property({ attribute: false }) onArchive?: (session: SessionInfo) => void;
   @property({ attribute: false }) onArchiveWithDescendants?: (session: SessionInfo) => void;
   @property({ attribute: false }) onArchiveMany?: (sessions: SessionInfo[]) => void | Promise<void>;
-  @property({ attribute: false }) onRestore?: (session: SessionInfo) => void;
+  @property({ attribute: false }) onRestore?: (session: SessionInfo) => void | Promise<void>;
   @property({ attribute: false }) onRename?: (session: SessionInfo) => void;
   @property({ attribute: false }) onDelete?: (session: SessionInfo) => void;
   @property({ attribute: false }) onDeleteArchived?: (session: SessionInfo) => void | Promise<void>;
@@ -337,6 +339,14 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
   }
 
   override render() {
+    if (this.actionsFor !== undefined) {
+      const session = this.sessions.find(({ id }) => id === this.actionsFor);
+      if (session === undefined) return nothing;
+      const row = sessionRows(this.sessions.filter((candidate) => (candidate.archived === true) === (session.archived === true))).find((candidate) => candidate.session === session);
+      return row === undefined ? nothing : html`<div class="ui-menu--grouped" data-ui-context="session-actions">
+        ${this.renderSessionActionGroups(row, unarchivedDescendantCounts(this.sessions))}
+      </div>`;
+    }
     const tree = this.sessionTree();
     const { currentRows, archivedRows, currentAgentOffsets, archivedAgentOffsets, pinnedRowCount, pinnedGroupIds } = this.visibleSessionTree();
     // The collapsed heading still needs tree counts, but never descendant actions.
@@ -550,7 +560,7 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
           ${showsCheckbox ? html`<input class="session-checkbox" type="checkbox" aria-label=${sessionNavigationMessages.t("selectSession", { label: sessionLabel(session) })} .checked=${bulkSelected} @click=${(event: MouseEvent) => { event.stopPropagation(); }} @change=${() => { this.toggleSelected(session.id); }}>` : null}
           <span class="action-name-line"><span class="action-name ui-nav-row-label" dir="auto" title=${sessionLabel(session)}>${this.renderRowMarker(row)}${sessionLabel(session)}</span>${this.renderRowBadges(row)}</span>
           <small class="session-secondary ui-nav-row-meta"><span class="session-meta">${indicatorKind === "intervention-required" ? html`${interventionRequiredLabel()} · ` : null}${sessionNavigationMessages.t("sessionMeta", { state: this.sessionMetaState(session, status, activity), count: session.messageCount })}</span>${labelItems.length === 0 ? null : html`<span class="session-label-separator" aria-hidden="true">·</span><span class="session-labels">${renderSessionLabelItems(labelItems)}</span>`}</small>
-          ${this.renderActivity(indicatorKind, unread)}
+          ${renderSessionActivity(indicatorKind, unread)}
         </div>
         <div class="action-menu ui-nav-row-actions">
           <button class="ui-button ui-button--icon action-menu-toggle ui-nav-row-action ui-popup-trigger" aria-expanded=${String(this.openMenuSessionId === session.id)} aria-controls=${sessionMenuId(session.id)} title=${sessionNavigationMessages.t("actions")} @click=${(event: MouseEvent) => { event.stopPropagation(); this.toggleMenu(session.id); }}>⋯</button>
@@ -582,23 +592,28 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
       ?? (this.archivedExpanded ? archivedRows.find((candidate) => candidate.session.id === this.openMenuSessionId) : undefined);
     if (row === undefined) return null;
     const { session } = row;
+    // Keep the panel beside the row scroller; the shared popup uses the top layer.
+    return html`
+      <div popover="auto" class="action-menu-panel ui-menu ui-menu--grouped ui-nav-row-menu ui-popup-panel" data-ui-context="session-actions" id=${sessionMenuId(session.id)}
+        @focusin=${(event: FocusEvent) => { this.focusedMenuControl = event.target instanceof HTMLElement ? event.target : undefined; }}
+        @focusout=${() => { this.focusedMenuControl = undefined; }}
+      >${this.renderSessionActionGroups(row, descendantCounts)}</div>`;
+  }
+
+  private renderSessionActionGroups(row: SessionRow, descendantCounts: ReadonlyMap<string, number> | undefined) {
+    const { session } = row;
     const status = this.statuses[session.id];
     const canArchive = isArchivableSessionInfo(session, status);
     const isWorking = sessionRowIsWorking(session, status, this.activities[session.id], this.sessionFlags);
     const canDeleteTransient = isTransientNewSessionInfo(session, status);
     const descendantCount = descendantCounts?.get(session.id) ?? 0;
     const linkCopy = sessionLinkCopyTarget(session, this.machineId, status);
-    // Keep the panel beside the row scroller; the shared popup uses the top layer.
     return html`
-      <div popover="auto" class="action-menu-panel ui-menu ui-menu--grouped ui-nav-row-menu ui-popup-panel" data-ui-context="session-actions" id=${sessionMenuId(session.id)}
-        @focusin=${(event: FocusEvent) => { this.focusedMenuControl = event.target instanceof HTMLElement ? event.target : undefined; }}
-        @focusout=${() => { this.focusedMenuControl = undefined; }}
-      >
         <div class="ui-menu-group" data-menu-group="actions">
           ${this.renderPinActions(row)}
           ${session.archived === true
             ? html`
-              <button class="ui-button ui-menu-item" title=${sessionNavigationMessages.t("restoreTitle")} @click=${() => { this.openMenuSessionId = undefined; this.onRestore?.(session); }}>${sessionNavigationMessages.t("restore")}</button>
+              <button class="ui-button ui-menu-item" title=${sessionNavigationMessages.t("restoreTitle")} @click=${() => { this.openMenuSessionId = undefined; void this.onRestore?.(session); }}>${sessionNavigationMessages.t("restore")}</button>
               <button class="danger ui-button ui-menu-item" title=${sessionNavigationMessages.t("deleteArchivedTitle")} @click=${() => { this.openMenuSessionId = undefined; this.confirmDeleteArchived(session); }}>${sessionNavigationMessages.t("deleteArchived")}</button>
             `
             : canDeleteTransient
@@ -620,7 +635,6 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
             ${renderCopyIdAction("session", session.id, this.detailCopy)}
           </div>
         `}
-      </div>
     `;
   }
 
@@ -632,8 +646,9 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
     if (index < 0) return html`<button class="ui-button ui-menu-item" @click=${() => { this.changePin(session, () => this.onPin?.(session)); }}>${sessionNavigationMessages.t("pin")}</button>`;
     return html`
       <button class="ui-button ui-menu-item" @click=${() => { this.changePin(session, () => this.onUnpin?.(session)); }}>${sessionNavigationMessages.t("unpin")}</button>
-      <button class="ui-button ui-menu-item" data-pin-move ?disabled=${index === 0} @click=${() => { this.onMovePin?.(session, -1); }}>${sessionNavigationMessages.t("moveUp")}</button>
-      <button class="ui-button ui-menu-item" data-pin-move ?disabled=${index === pins.length - 1} @click=${() => { this.onMovePin?.(session, 1); }}>${sessionNavigationMessages.t("moveDown")}</button>
+      ${this.onMovePin === undefined ? nothing : html`
+        <button class="ui-button ui-menu-item" data-pin-move ?disabled=${index === 0} @click=${() => { this.onMovePin?.(session, -1); }}>${sessionNavigationMessages.t("moveUp")}</button>
+        <button class="ui-button ui-menu-item" data-pin-move ?disabled=${index === pins.length - 1} @click=${() => { this.onMovePin?.(session, 1); }}>${sessionNavigationMessages.t("moveDown")}</button>`}
     `;
   }
 
@@ -826,12 +841,7 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
     return "other";
   }
 
-  private renderActivity(kind: ActivityIndicatorKind | undefined, unread: boolean) {
-    const label = kind === "sending" ? sessionNavigationMessages.t("sending") : sessionNavigationMessages.t("active");
-    return renderActionActivityIndicator(kind, label, unread ? sessionNavigationMessages.t("unreadActivity") : undefined);
-  }
-
-  static override styles = [listStyles, sidebarListStyles, css`
+  static override styles = [listStyles, sidebarListStyles, sessionLabelStyles, css`
     @layer pi-web-base {
     /* Keep positioned/animated session content in the scroller's paint hierarchy. */
     .list-body { isolation: isolate; }
@@ -851,8 +861,6 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
     .session-meta, .session-label-separator { flex: 0 0 auto; }
     .session-labels { min-width: 0; display: inline-flex; align-items: baseline; gap: 5px; max-width: 100%; overflow: hidden; white-space: nowrap; }
     .session-label-item, .session-label-render { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-    a.session-label-item { color: var(--pi-accent); text-decoration: none; }
-    a.session-label-item:hover, a.session-label-item:focus { text-decoration: underline; }
     .session-label-render > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .action-name-line { min-width: 0; display: flex; align-items: flex-start; gap: 6px; }
     .action-name-line .action-name { flex: 1 1 auto; min-width: 0; }
@@ -1015,7 +1023,19 @@ export function sessionRowActivityKind(
   sending: boolean,
   sessionFlags?: Readonly<Record<string, StatusFlags>>,
 ): ActivityIndicatorKind | undefined {
-  if (isCachedNewSessionInfo(session) || session.archived === true) return undefined;
+  if (isCachedNewSessionInfo(session)) return undefined;
+  return resolveSessionRowActivity(session, status, activity, sending, sessionFlags);
+}
+
+export function resolveSessionRowActivity(
+  session: Pick<SessionInfo, "id" | "archived" | "interventionRequired">,
+  status: SessionStatus | undefined,
+  activity: SessionActivity | undefined,
+  sending: boolean,
+  sessionFlags: Readonly<Record<string, StatusFlags>> | undefined,
+  catalogBusy = false,
+): ActivityIndicatorKind | undefined {
+  if (session.archived === true) return undefined;
   // Complete snapshots own navigation state, including absent/cleared flags.
   // Live status and persisted listings support daemons without that projection.
   const intervention = sessionFlags !== undefined
@@ -1023,11 +1043,16 @@ export function sessionRowActivityKind(
     : (status?.sessionId === session.id ? status.interventionRequired : undefined) ?? session.interventionRequired;
   if (intervention === true) return "intervention-required";
   if (sending) return "sending";
-  return sessionRowIsWorking(session, status, activity, sessionFlags) ? "session" : undefined;
+  return (sessionRowIsWorking(session, status, activity, sessionFlags) || (sessionFlags === undefined && catalogBusy)) ? "session" : undefined;
+}
+
+export function renderSessionActivity(kind: ActivityIndicatorKind | undefined, unread: boolean) {
+  const label = kind === "sending" ? sessionNavigationMessages.t("sending") : sessionNavigationMessages.t("active");
+  return renderActionActivityIndicator(kind, label, unread ? sessionNavigationMessages.t("unreadActivity") : undefined);
 }
 
 function sessionRowIsWorking(
-  session: SessionInfo,
+  session: Pick<SessionInfo, "id">,
   status: SessionStatus | undefined,
   activity: SessionActivity | undefined,
   sessionFlags?: Readonly<Record<string, StatusFlags>>,

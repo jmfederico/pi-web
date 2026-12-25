@@ -106,6 +106,7 @@ export interface PluginContributions {
   messageActions?: import("../../../plugin-api").MessageActionContribution[];
   actions?: PluginAction[];
   applicationPanels?: ApplicationPanelContribution[];
+  sidebarPanels?: import("../../../plugin-api").SidebarPanelContribution[];
   workspacePanels?: WorkspacePanelContribution[];
   workspaceLabels?: WorkspaceLabelContribution[];
   sessionLabels?: SessionLabelContribution[];
@@ -466,6 +467,7 @@ export interface QualifiedSessionLabelContribution extends SessionLabelContribut
   pluginId: PluginId;
   localId: LocalContributionId;
   machineId?: string;
+  sourcePluginId?: string;
 }
 
 export type { FileIconAsset, FileIconThemeContribution } from "../../../plugin-api";
@@ -517,4 +519,5 @@ export interface QualifiedWorkspaceLabelContribution extends WorkspaceLabelContr
   pluginId: PluginId;
   localId: LocalContributionId;
   machineId?: string;
+  sourcePluginId?: string;
 }

@@ -6,7 +6,7 @@ import { initialAppState, type AppState } from "../appState";
 import type { BrowserRealtimeEvent } from "../sessionSocket";
 import type { AppMobileMainTab } from "./appShell/AppMobileMainTabs";
 // Template inspection is retained here because the existing unmounted harness
-// verifies only PiWebApp's unread-state property wiring into navigation.
+// verifies only PiWebApp's unread-state property wiring into the sidebar session list.
 import { templateValueAfterMarker } from "../templateInspection.testSupport";
 import { PiWebApp } from "./PiWebApp";
 
@@ -273,7 +273,7 @@ describe("PiWebApp session unread wiring", () => {
     enableUnread(app);
     setAppState(app, { ...initialAppState(), sessions: [selected, other], selectedSession: selected, mainView: "chat" });
     exposeSelectedChat(app);
-    const mark = navigationPanelValue(app, ".onMarkSessionUnread=");
+    const mark = sessionListValue(app, ".onMarkUnread=");
     if (!isMarkSessionRead(mark)) throw new Error("Expected mark-unread callback");
     mark(selected);
     // Socket delivery precedes the HTTP response and must not trigger auto-read.
@@ -341,7 +341,7 @@ describe("PiWebApp session unread wiring", () => {
   });
 });
 
-type RenderNavigationPanel = (this: PiWebApp) => TemplateResult;
+type RenderSidebarNavigationList = (this: PiWebApp, section: "sessions") => TemplateResult;
 type SetAppState = (this: PiWebApp, patch: Partial<AppState>) => void;
 type HandleRealtimeEvent = (this: PiWebApp, machineId: string, event: BrowserRealtimeEvent) => void;
 type MobileMainTabs = (this: PiWebApp) => AppMobileMainTab[];
@@ -491,7 +491,7 @@ function mobileNavigationTab(app: PiWebApp): AppMobileMainTab {
 }
 
 function navigationUnreadSessionIds(app: PiWebApp): ReadonlySet<string> {
-  const value = navigationPanelValue(app, ".unreadSessionIds=");
+  const value = sessionListValue(app, ".unreadSessionIds=");
   if (!(value instanceof Set) || ![...value].every((entry: unknown) => typeof entry === "string")) {
     throw new Error("Expected unread session ids in navigation");
   }
@@ -499,21 +499,21 @@ function navigationUnreadSessionIds(app: PiWebApp): ReadonlySet<string> {
 }
 
 function navigationMarkSessionRead(app: PiWebApp): MarkSessionRead {
-  const value = navigationPanelValue(app, ".onMarkSessionRead=");
+  const value = sessionListValue(app, ".onMarkRead=");
   if (!isMarkSessionRead(value)) throw new Error("Expected mark-session-read callback in navigation");
   return value;
 }
 
 function navigationMarkSessionsRead(app: PiWebApp): MarkSessionsRead {
-  const value = navigationPanelValue(app, ".onMarkSessionsRead=");
+  const value = sessionListValue(app, ".onMarkReadMany=");
   if (!isMarkSessionsRead(value)) throw new Error("Expected mark-sessions-read callback in navigation");
   return value;
 }
 
-function navigationPanelValue(app: PiWebApp, marker: string): unknown {
-  const method: unknown = Reflect.get(app, "renderNavigationPanel");
-  if (!isRenderNavigationPanel(method)) throw new Error("PiWebApp.renderNavigationPanel is not callable");
-  return templateValueAfterMarker(method.call(app), marker);
+function sessionListValue(app: PiWebApp, marker: string): unknown {
+  const method: unknown = Reflect.get(app, "renderSidebarNavigationList");
+  if (!isRenderSidebarNavigationList(method)) throw new Error("PiWebApp.renderSidebarNavigationList is not callable");
+  return templateValueAfterMarker(method.call(app, "sessions"), marker);
 }
 
 function machine(id: string): Machine {
@@ -587,7 +587,7 @@ function stubJsonFetch(body: unknown) {
   return fetchMock;
 }
 
-function isRenderNavigationPanel(value: unknown): value is RenderNavigationPanel {
+function isRenderSidebarNavigationList(value: unknown): value is RenderSidebarNavigationList {
   return typeof value === "function";
 }
 

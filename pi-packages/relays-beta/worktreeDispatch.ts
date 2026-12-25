@@ -1,7 +1,7 @@
 import { lstat, mkdir, realpath, rmdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { digest, moveDraftPacket, readDraft, saveCharterReview, verifyCharterReview } from "./packet.js";
+import { digest, moveDraftPacket, readDraft, RelayPacketTransferError, saveCharterReview, verifyCharterReview } from "./packet.js";
 import { relayApprovalForm, requireRelayApproval, type RelayApprovalForm } from "./relayApproval.js";
 
 const channel = "pi-web:session-dispatch:v1";
@@ -162,11 +162,10 @@ export async function dispatchRelayWorktree(
     signal?.throwIfAborted();
     await mkdir(destinationPacket); // Reserve the name exclusively, even if a tracked packet there is empty.
     try {
-      // Atomic within the filesystem; only the empty directory we reserved can be replaced.
-      await moveDraftPacket(plan.sourcePacket, destinationPacket, signal);
+      await moveDraftPacket(plan.sourcePacket, destinationPacket, plan.charterHash, signal);
     } catch (error) {
+      if (error instanceof RelayPacketTransferError) packetLocation = error.packetLocation;
       await removeEmptyReservation(destinationPacket);
-      if (hasFsError(error, "EXDEV")) throw new Error("The source packet and worktree must be on the same filesystem to move the packet safely.", { cause: error });
       throw error;
     }
     packetLocation = destinationPacket;

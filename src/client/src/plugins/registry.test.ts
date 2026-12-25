@@ -1610,6 +1610,35 @@ describe("PluginRegistry", () => {
     ]);
   });
 
+  it("advertises workspace labels only on machines with an active contribution", async () => {
+    let enabled = true;
+    const registry = new PluginRegistry({ isContributionEnabled: () => enabled });
+    const visible = vi.fn(() => true);
+    expect(registry.hasWorkspaceLabels("remote-1")).toBe(false);
+    await registry.register({
+      id: machineScopedPluginId("remote-1", "shared-tools"),
+      machineId: "remote-1",
+      sourcePluginId: "shared-tools",
+      plugin: {
+        apiVersion: 4,
+        name: "Remote Shared Tools",
+        activate: () => ({ contributions: { workspaceLabels: [{ id: "label", visible, items: () => [] }] } }),
+      },
+    });
+    expect(registry.hasWorkspaceLabels("local")).toBe(false);
+    expect(registry.hasWorkspaceLabels("remote-1")).toBe(true);
+    expect(visible).not.toHaveBeenCalled();
+
+    enabled = false;
+    expect(registry.hasWorkspaceLabels("remote-1")).toBe(false);
+    enabled = true;
+    await registry.register({
+      id: "shared-tools",
+      plugin: { apiVersion: 4, name: "Gateway Shared Tools", activate: () => ({ contributions: {} }) },
+    });
+    expect(registry.hasWorkspaceLabels("remote-1")).toBe(false);
+  });
+
   it("collects workspace label items in contribution order", async () => {
     const registry = new PluginRegistry();
     const workspace = testWorkspace();

@@ -7,7 +7,7 @@ import { useDeferredContent, settleDeferredContent } from "../formatting/deferre
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initialAppState, type AppState } from "../appState";
 import type { SessionInfo, SessionStatus, SessionWarning, Workspace } from "../api";
-import { configApi } from "../api";
+import { api, configApi } from "../api";
 import { SessionController } from "../controllers/sessionController";
 import { reportBrowserError, sessionBrowserErrorScope, workspaceBrowserErrorScope, type BrowserErrorRecovery } from "../browserErrors";
 import { machineSessionKey } from "../machineKeys";
@@ -17,7 +17,7 @@ import { PromptEditor } from "./PromptEditor";
 import { StatusBar } from "./StatusBar";
 import { PluginRegistry } from "../plugins/registry";
 import type { ExternalPluginLoadResult } from "../plugins/external";
-import type { ContentRendererInput } from "../../../plugin-api";
+import type { ContentRendererInput, SidebarPanelContribution } from "../../../plugin-api";
 import * as core from "../plugins/core";
 import type { WorkspacePanelContext } from "../plugins/types";
 import { PiWebApp } from "./PiWebApp";
@@ -37,7 +37,7 @@ import { NavigationDialog } from "./appShell/NavigationDialog";
 import type { AppMobileMainTabs } from "./appShell/AppMobileMainTabs";
 import { deepActiveElement } from "./modalLayerRegistry";
 import { AppShellController } from "../appShell/appShellController";
-import { configResponse } from "./SettingsDialog.testSupport";
+import { configResponse, deferred } from "./SettingsDialog.testSupport";
 import { localization } from "../localization/browser";
 import { appFeedbackMessages } from "../appFeedbackMessages";
 
@@ -70,7 +70,7 @@ beforeEach(() => {
 useDeferredContent();
 
 function panelToggle(app: PiWebApp, label: string): HTMLButtonElement {
-  for (const host of app.renderRoot.querySelectorAll("app-navigation-panel, workspace-panel, app-mobile-main-tabs")) {
+  for (const host of app.renderRoot.querySelectorAll("app-sidebar-header, workspace-panel, app-mobile-main-tabs")) {
     const button = host.shadowRoot?.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
     if (button !== undefined && button !== null) return button;
   }
@@ -87,6 +87,174 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   expect(unexpectedRequest).not.toHaveBeenCalled();
+});
+
+describe("primary sidebar", () => {
+  it.each([false, true])("switches and remembers the panel outside navigation state (mobile: %s)", async (mobile) => {
+    const url = "/?project=project&workspace=workspace&session=session";
+    window.history.replaceState(null, "", url);
+    const push = vi.spyOn(window.history, "pushState");
+    const replace = vi.spyOn(window.history, "replaceState");
+    const patch: Partial<AppState> = { selectedWorkspace: workspace, selectedSession: session, sessions: [session], mainView: "navigation" };
+    const mount = async () => {
+      const app = mobile ? (await mountMobileNavigationApp(patch)).app : await mountApp(patch);
+      await settle(app);
+      return app;
+    };
+    let count = 0;
+    const panel: SidebarPanelContribution = {
+      id: "custom", title: "Custom",
+      render: ({ selection, requestRender }) => html`
+        <button type="button" @click=${() => { count += 1; requestRender(); }}>
+          ${selection.selectedSession?.name}: ${count}
+        </button>
+      `,
+    };
+    const app = await mount();
+    const frame = app.shadowRoot?.querySelector(mobile ? ".mobile-navigation-panel" : "aside");
+    expect(frame?.querySelector(".sidebar-panel-switcher")).toBeNull();
+    expect(frame?.querySelector("pi-web-standard-sidebar")).not.toBeNull();
+    const sharedHeader = frame?.querySelector("app-sidebar-header");
+    await registerSidebar(app, panel);
+    const custom = sidebarButton(app, "Custom");
+    custom.focus();
+    custom.click();
+    await settle(app);
+    expect(frame?.querySelector("app-sidebar-header")).toBe(sharedHeader);
+    expect(frame?.querySelector("pi-web-standard-sidebar")).toBeNull();
+    expect(namedButton(sharedHeader?.shadowRoot, "Show Actions").disabled).toBe(false);
+    expect(deepActiveElement(document)).toBe(custom);
+    namedButton(frame, "Current chat: 0").click();
+    await settle(app);
+    expect(namedButton(frame, "Current chat: 1")).toBeDefined();
+    custom.blur();
+    app.remove();
+
+    const reloaded = await mount();
+    expect(reloaded.shadowRoot?.querySelector("pi-web-standard-sidebar")).not.toBeNull();
+    await registerSidebar(reloaded, panel);
+    expect(sidebarButton(reloaded, "Custom").getAttribute("aria-pressed")).toBe("true");
+    sidebarButton(reloaded, "Standard").click();
+    await settle(reloaded);
+    const standard = reloaded.shadowRoot?.querySelector("pi-web-standard-sidebar");
+    expect(standard?.shadowRoot?.querySelector("session-list")?.shadowRoot?.textContent).toContain("Current chat");
+    expect(window.location.pathname + window.location.search).toBe(url);
+    expect(push).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("invalidates a cached sidebar row after the delete shortcut stops its transient session", async () => {
+    const transient = { ...session, persisted: false, messageCount: 0 };
+    const stop = deferred<{ stopped: true }>();
+    const stopSession = vi.spyOn(api, "stop").mockReturnValue(stop.promise);
+    const app = await mountApp({ selectedWorkspace: workspace, selectedSession: transient, sessions: [transient] });
+    Reflect.set(app, "shortcutConfig", { "core:session.delete": "mod+shift+d" });
+    const invalidate = vi.fn<(sessionId?: string) => void>();
+    const sidebar = vi.fn<SidebarPanelContribution["render"]>(() => html`<p>Cached sidebar</p>`);
+    await registerSidebar(app, { id: "cached", title: "Cached", render: sidebar });
+    sidebarButton(app, "Cached").click();
+    await settle(app);
+    const unsubscribe = sidebar.mock.lastCall?.[0].subscribeSessionCatalogChanges?.(invalidate);
+    expect(unsubscribe).toBeDefined();
+
+    try {
+      const dispatch: unknown = Reflect.get(app, "onKeyDown");
+      if (typeof dispatch !== "function") throw new Error("Expected keyboard dispatcher");
+      const event = new KeyboardEvent("keydown", { key: "D", ctrlKey: true, shiftKey: true, cancelable: true });
+      Reflect.apply(dispatch, app, [event]);
+      expect(event.defaultPrevented).toBe(true);
+      expect(stopSession).toHaveBeenCalledExactlyOnceWith(transient, "local");
+      await settle(app);
+      expect(invalidate).not.toHaveBeenCalled();
+
+      stop.resolve({ stopped: true });
+      await vi.waitFor(() => { expect(invalidate).toHaveBeenCalledExactlyOnceWith(transient.id); });
+    } finally {
+      unsubscribe?.();
+    }
+  });
+
+  it("lets a panel reorder a stock widget without changing the host order", async () => {
+    const projects = ["alpha", "beta"].map((id) => ({ id, name: id, path: `/${id}`, createdAt: "now" }));
+    const app = await mountApp({ projects });
+    let ids = ["beta", "alpha"];
+    await registerSidebar(app, { id: "local-order", title: "Local order", render: ({ navigationLists, requestRender }) =>
+      navigationLists?.render("projects", { order: { ids, move: () => { ids = [...ids].reverse(); requestRender(); } } }) ?? html``,
+    });
+    sidebarButton(app, "Local order").click();
+    await settle(app);
+    const list = app.shadowRoot?.querySelector(".sidebar-panel-body project-list");
+    if (!(list instanceof ProjectList)) throw new Error("Missing contributed project widget");
+    expect(list.projects.map(({ id }) => id)).toEqual(["beta", "alpha"]);
+    const beta = list.projects.find(({ id }) => id === "beta");
+    const alpha = list.projects.find(({ id }) => id === "alpha");
+    if (alpha === undefined || beta === undefined) throw new Error("Missing contributed project rows");
+    list.onMove?.(beta, 1);
+    await settle(app);
+    expect(list.projects.map(({ id }) => id)).toEqual(["alpha", "beta"]);
+    list.onMove?.(alpha, 1);
+    sidebarButton(app, "Standard").click();
+    await settle(app);
+    const standardList = app.shadowRoot?.querySelector("pi-web-standard-sidebar")?.shadowRoot?.querySelector("project-list");
+    if (!(standardList instanceof ProjectList)) throw new Error("Missing Standard project widget");
+    expect(standardList.projects.map(({ id }) => id)).toEqual(["alpha", "beta"]);
+  });
+
+  it("shows local machine status in the stock lists before a machine is selected", async () => {
+    const localStatus = {
+      epochId: "local", revision: 1, generatedAt: "now", machine: {}, projects: {}, workspaces: {}, sessions: {}, unattributed: {},
+    };
+    const app = await mountApp({ machineStatusSnapshots: { local: localStatus } });
+    await settle(app);
+    const sidebar = app.shadowRoot?.querySelector("pi-web-standard-sidebar")?.shadowRoot;
+    expect(sidebar?.querySelector("project-list")).toHaveProperty("statusSnapshot", localStatus);
+    expect(sidebar?.querySelector("workspace-list")).toHaveProperty("statusSnapshot", localStatus);
+    expect(sidebar?.querySelector("session-list")).toHaveProperty("sessionFlags", localStatus.sessions);
+  });
+
+  it("falls back when the selected machine no longer offers the panel and restores it when available again", async () => {
+    const app = await mountApp({});
+    await registerSidebar(app, { id: "global", title: "Global", render: () => html`<p>Global panel</p>` });
+    await registerSidebar(app, { id: "local", title: "Local only", render: () => html`<p>Local panel</p>` }, "local");
+    sidebarButton(app, "Local only").click();
+    await settle(app);
+    expect(app.shadowRoot?.querySelector("aside p")?.textContent).toBe("Local panel");
+
+    patchState(app, { selectedMachine: { id: "remote", name: "Remote", kind: "remote", createdAt: "now", updatedAt: "now" } });
+    await settle(app);
+    expect(sidebarButton(app, "Standard").getAttribute("aria-pressed")).toBe("true");
+    expect(app.shadowRoot?.querySelector("pi-web-standard-sidebar")).not.toBeNull();
+
+    patchState(app, { selectedMachine: undefined });
+    await settle(app);
+    expect(sidebarButton(app, "Local only").getAttribute("aria-pressed")).toBe("true");
+    expect(app.shadowRoot?.querySelector("aside p")?.textContent).toBe("Local panel");
+  });
+
+  it("keeps Standard and the picker usable when a plugin throws while rendering", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const error = new Error("Broken panel");
+    const app = await mountApp({});
+    const render = vi.fn<SidebarPanelContribution["render"]>(() => { throw error; });
+    await registerSidebar(app, { id: "broken", title: "Broken", render });
+    sidebarButton(app, "Broken").click();
+    await settle(app);
+    expect(app.shadowRoot?.querySelector("aside [role=status]")).not.toBeNull();
+    expect(app.shadowRoot?.querySelector('aside [role="region"][aria-label="Standard"] pi-web-standard-sidebar')).not.toBeNull();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("sidebar-test:broken"), error);
+    expect(sidebarButton(app, "Standard").getAttribute("aria-pressed")).toBe("true");
+
+    const failedContext = render.mock.lastCall?.[0];
+    if (failedContext === undefined) throw new Error("Expected the failing panel to receive a context");
+    const attempts = render.mock.calls.length;
+    failedContext.requestRender();
+    await settle(app);
+    expect(render).toHaveBeenCalledTimes(attempts);
+
+    sidebarButton(app, "Standard").click();
+    await settle(app);
+    expect(app.shadowRoot?.querySelector("aside [role=status]")).toBeNull();
+  });
 });
 
 describe("application rendering boundaries", () => {
@@ -128,7 +296,7 @@ describe("application rendering boundaries", () => {
     expect(app.shadowRoot?.querySelector("chat-view")).toBeNull();
     expect(app.shadowRoot?.querySelector("prompt-editor")).toBeNull();
     expect(load).not.toHaveBeenCalled();
-    expect(app.shadowRoot?.querySelector("app-navigation-panel")?.shadowRoot?.querySelector("session-list")?.shadowRoot?.textContent).toContain("Current chat");
+    expect(app.shadowRoot?.querySelector("pi-web-standard-sidebar")?.shadowRoot?.querySelector("session-list")?.shadowRoot?.textContent).toContain("Current chat");
 
     const selectTab = async (title: string) => {
       const tab = app.shadowRoot?.querySelector("app-mobile-main-tabs")?.shadowRoot?.querySelector<HTMLButtonElement>(`.mobile-tabs button[title="${title}"]`);
@@ -174,7 +342,7 @@ describe("application rendering boundaries", () => {
     await settle(app);
     expect(app.shadowRoot?.querySelector("chat-view")).toBeNull();
     expect(app.shadowRoot?.querySelector("prompt-editor")).toBeNull();
-    expect(app.shadowRoot?.querySelector("app-navigation-panel")?.shadowRoot?.querySelector("session-list")?.shadowRoot?.textContent).toContain("Current chat");
+    expect(app.shadowRoot?.querySelector("pi-web-standard-sidebar")?.shadowRoot?.querySelector("session-list")?.shadowRoot?.textContent).toContain("Current chat");
     expect(load).not.toHaveBeenCalled();
 
     if (mobile) {
@@ -634,7 +802,7 @@ describe("application rendering boundaries", () => {
     await settle(app);
     frame();
     await settle(app);
-    const list = app.shadowRoot?.querySelector("app-navigation-panel")?.shadowRoot?.querySelector("session-list");
+    const list = app.shadowRoot?.querySelector("pi-web-standard-sidebar")?.shadowRoot?.querySelector("session-list");
     expect(list?.shadowRoot?.activeElement).toBeTruthy();
     expect(editor.view?.state.doc.toString()).toBe("unfinished");
     const dispatch: unknown = Reflect.get(app, "onKeyDown");
@@ -1294,7 +1462,7 @@ describe("application rendering boundaries", () => {
     expect(panelRender).toHaveBeenCalledOnce();
     expect(app.shadowRoot?.querySelector("workspace-panel")?.shadowRoot?.textContent).toContain("Refreshed: no session");
     expect(app.shadowRoot?.querySelector("app-mobile-main-tabs")?.shadowRoot?.querySelector(".tab-badge")?.textContent).toBe("Refreshed");
-    const navigation = app.shadowRoot?.querySelector("app-navigation-panel");
+    const navigation = app.shadowRoot?.querySelector("pi-web-standard-sidebar");
     expect(navigation?.shadowRoot?.querySelector("workspace-list")?.shadowRoot?.textContent).toContain("Refreshed");
 
     panelRender.mockClear();
@@ -1490,7 +1658,7 @@ it.each([false, true])("hides only folder workspace UI and retains its workspace
   shell.isMobileNavigationLayout = mobile;
   app.requestUpdate();
   await settle(app);
-  const navigation = () => app.shadowRoot?.querySelector("app-navigation-panel");
+  const navigation = () => app.shadowRoot?.querySelector("pi-web-standard-sidebar");
   expect(navigation()?.shadowRoot?.querySelector("workspace-list")).toBeNull();
   if (mobile) expect(app.shadowRoot?.querySelector("app-context-bar")?.shadowRoot?.querySelector('button[aria-label^="Workspace:"]')).toBeNull();
   expect(app.shadowRoot?.querySelector("workspace-panel")?.shadowRoot?.textContent).toContain("/repo/subdir");
@@ -1563,6 +1731,25 @@ async function mountApp(patch: Partial<AppState>, panelRender?: (context: Worksp
   Reflect.set(app, "state", { ...initialAppState(), ...patch });
   document.body.append(app);
   return app;
+}
+
+function sidebarButton(app: PiWebApp, label: string): HTMLButtonElement {
+  const button = app.shadowRoot?.querySelector(`.sidebar-panel-buttons button[aria-label="${label}"]`);
+  if (!(button instanceof HTMLButtonElement)) throw new Error(`Expected sidebar panel button ${label}`);
+  return button;
+}
+
+async function registerSidebar(app: PiWebApp, panel: SidebarPanelContribution, machineId?: string): Promise<void> {
+  const registry: unknown = Reflect.get(app, "plugins");
+  if (!(registry instanceof PluginRegistry)) throw new Error("Expected plugin registry");
+  Reflect.set(app, "verifiedPluginModeByMachine", new Map([["local", "recovery-disabled"], ["remote", "recovery-disabled"]]));
+  await registry.register({
+    id: machineId === undefined ? "sidebar-test" : `sidebar-${machineId}`,
+    ...(machineId === undefined ? {} : { machineId, machineSpecific: true }),
+    plugin: { apiVersion: 5, name: panel.title, activate: () => ({ contributions: { sidebarPanels: [panel] } }) },
+  });
+  app.requestUpdate();
+  await settle(app);
 }
 
 function manualAnimationFrames(): () => void {

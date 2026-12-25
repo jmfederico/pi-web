@@ -31,6 +31,7 @@ export class ProjectList extends LitElement implements KeyboardNavigableSection 
   }
 
   @property({ attribute: false }) projects: Project[] = [];
+  @property({ attribute: false }) actionsFor?: string;
   @property({ attribute: false }) machineId = "local";
   @property({ attribute: false }) selected?: Project;
   @property({ type: Boolean }) selectionLoading = false;
@@ -78,6 +79,10 @@ export class ProjectList extends LitElement implements KeyboardNavigableSection 
   }
 
   protected override updated(changed: PropertyValues<this>): void {
+    if (this.actionsFor !== undefined && changed.has("actionsFor")) {
+      const project = this.projects.find(({ id }) => id === this.actionsFor);
+      if (project !== undefined) void this.loadRootTrust(project);
+    }
     if (changed.has("projects") && this.focusAfterReorder?.isConnected === true) {
       const control = this.focusAfterReorder;
       const target = control instanceof HTMLButtonElement && control.disabled
@@ -96,6 +101,11 @@ export class ProjectList extends LitElement implements KeyboardNavigableSection 
   }
 
   override render() {
+    if (this.actionsFor !== undefined) {
+      const index = this.projects.findIndex(({ id }) => id === this.actionsFor);
+      const project = this.projects[index];
+      return project === undefined ? nothing : html`<div class="ui-menu--grouped" data-ui-context="project-actions">${this.renderProjectActions(project, index)}</div>`;
+    }
     return html`
       <span class="list-reorder-status" role="status">${this.reorder.announcement}</span>
       <section data-ui-context="projects" data-collapsed=${String(this.collapsed)}>
@@ -139,24 +149,7 @@ export class ProjectList extends LitElement implements KeyboardNavigableSection 
                     <button class="ui-button ui-button--icon action-menu-toggle ui-nav-row-action ui-popup-trigger" aria-expanded=${String(this.openMenuProjectId === project.id)} aria-controls=${`project-menu-${encodeURIComponent(project.id)}`} title=${messages.t("projectActions")} aria-label=${messages.t("actionsFor", { name: project.name })} @click=${(event: MouseEvent) => { event.stopPropagation(); this.toggleMenu(project); }}>⋯</button>
                     ${this.openMenuProjectId === project.id ? html`
                       <div popover="auto" class="action-menu-panel ui-menu ui-menu--grouped ui-nav-row-menu ui-popup-panel" data-ui-context="project-actions" id=${`project-menu-${encodeURIComponent(project.id)}`} @click=${(event: MouseEvent) => { event.stopPropagation(); }}>
-                        <div class="ui-menu-group" data-menu-group="actions">
-                          ${this.onMove === undefined ? null : html`
-                            <button class="ui-button ui-menu-item" data-move ?disabled=${index === 0} @click=${() => { this.onMove?.(project, -1); }}>${messages.t("moveUp")}</button>
-                            <button class="ui-button ui-menu-item" data-move ?disabled=${index === this.projects.length - 1} @click=${() => { this.onMove?.(project, 1); }}>${messages.t("moveDown")}</button>
-                          `}
-                          ${this.onProjectSettings === undefined ? null : html`<button class="ui-button ui-menu-item" data-project-settings @click=${(event: MouseEvent) => { this.openProjectSettings(project, event); }}>${messages.t("projectSettingsAction")}</button>`}
-                          <button class="ui-button ui-menu-item" title=${messages.t("closeProject")} @click=${() => { this.close(project); }}>${messages.t("closeProject")}</button>
-                        </div>
-                        ${this.renderRootTrust(project)}
-                        <div class="ui-menu-group" data-menu-group="details">
-                          <dl class="workspace-menu-details ui-menu-details">
-                            <div class="workspace-detail-row ui-menu-detail">
-                              <dt>${messages.t("path")}</dt>
-                              <dd title=${project.path}><bdi dir="ltr" id=${`project-menu-${encodeURIComponent(project.id)}-path`}>${project.path}</bdi>${this.detailCopy.render({ key: this.trustScope(project, this.machineId), text: () => project.path }, messages.t("copyPath"))}</dd>
-                            </div>
-                          </dl>
-                          ${renderCopyIdAction("project", project.id, this.detailCopy)}
-                        </div>
+                        ${this.renderProjectActions(project, index)}
                       </div>
                     ` : null}
                   </div>
@@ -167,6 +160,28 @@ export class ProjectList extends LitElement implements KeyboardNavigableSection 
         `}
       </section>
     `;
+  }
+
+  private renderProjectActions(project: Project, index: number) {
+    return html`
+      <div class="ui-menu-group" data-menu-group="actions">
+        ${this.onMove === undefined ? null : html`
+          <button class="ui-button ui-menu-item" data-move ?disabled=${index === 0} @click=${() => { this.onMove?.(project, -1); }}>${messages.t("moveUp")}</button>
+          <button class="ui-button ui-menu-item" data-move ?disabled=${index === this.projects.length - 1} @click=${() => { this.onMove?.(project, 1); }}>${messages.t("moveDown")}</button>
+        `}
+        ${this.onProjectSettings === undefined ? null : html`<button class="ui-button ui-menu-item" data-project-settings @click=${(event: MouseEvent) => { this.openProjectSettings(project, event); }}>${messages.t("projectSettingsAction")}</button>`}
+        <button class="ui-button ui-menu-item" title=${messages.t("closeProject")} @click=${() => { this.close(project); }}>${messages.t("closeProject")}</button>
+      </div>
+      ${this.renderRootTrust(project)}
+      <div class="ui-menu-group" data-menu-group="details">
+        <dl class="workspace-menu-details ui-menu-details">
+          <div class="workspace-detail-row ui-menu-detail">
+            <dt>${messages.t("path")}</dt>
+            <dd title=${project.path}><bdi dir="ltr" id=${`project-menu-${encodeURIComponent(project.id)}-path`}>${project.path}</bdi>${this.detailCopy.render({ key: this.trustScope(project, this.machineId), text: () => project.path }, messages.t("copyPath"))}</dd>
+          </div>
+        </dl>
+        ${renderCopyIdAction("project", project.id, this.detailCopy)}
+      </div>`;
   }
 
   private handleProjectKeydown(event: KeyboardEvent, project: Project): void {

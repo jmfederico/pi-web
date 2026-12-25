@@ -33,6 +33,7 @@ export class WorkspaceList extends LitElement implements KeyboardNavigableSectio
   }
 
   @property({ attribute: false }) workspaces: Workspace[] = [];
+  @property({ attribute: false }) actionsFor?: string;
   @property({ attribute: false }) selected?: Workspace;
   /** Machine the listed workspaces belong to; targets the trust API. */
   @property({ attribute: false }) machineId = "local";
@@ -82,6 +83,10 @@ export class WorkspaceList extends LitElement implements KeyboardNavigableSectio
   }
 
   protected override updated(changed: PropertyValues<this>): void {
+    if (this.actionsFor !== undefined && changed.has("actionsFor")) {
+      const workspace = this.workspaces.find(({ id }) => id === this.actionsFor);
+      if (workspace !== undefined) void this.loadTrust(workspace);
+    }
     if (changed.has("workspaces") && this.focusAfterReorder?.isConnected === true) {
       const control = this.focusAfterReorder;
       const target = control instanceof HTMLButtonElement && control.disabled
@@ -113,6 +118,13 @@ export class WorkspaceList extends LitElement implements KeyboardNavigableSectio
   }
 
   override render() {
+    if (this.actionsFor !== undefined) {
+      const index = this.workspaces.findIndex(({ id }) => id === this.actionsFor);
+      const workspace = this.workspaces[index];
+      return workspace === undefined ? nothing : html`<div class="ui-menu--grouped" data-ui-context="workspace-actions">
+        ${this.renderWorkspaceActionGroups(workspacePrimaryLabel(workspace), this.workspaceLabelItems(workspace), workspace, index)}
+      </div>`;
+    }
     return html`
       <section data-ui-context="workspaces" data-collapsed=${String(this.collapsed)}>
         <h2 class="ui-toolbar">
@@ -210,16 +222,21 @@ export class WorkspaceList extends LitElement implements KeyboardNavigableSectio
         >⋯</button>
         ${open ? html`
           <div popover="auto" class="action-menu-panel workspace-menu-panel ui-menu ui-menu--grouped ui-nav-row-menu ui-popup-panel" data-ui-context="workspace-actions" id=${menuId} @click=${(event: MouseEvent) => { event.stopPropagation(); }}>
-            ${this.renderWorkspaceActions(workspace, index)}
-            ${this.renderTrustToggle(workspace)}
-            <div class="ui-menu-group" data-menu-group="details">
-              ${this.renderWorkspaceDetails(label, items, workspace)}
-              ${renderCopyIdAction("workspace", workspace.id, this.detailCopy)}
-            </div>
+            ${this.renderWorkspaceActionGroups(label, items, workspace, index)}
           </div>
         ` : null}
       </div>
     `;
+  }
+
+  private renderWorkspaceActionGroups(label: string, items: WorkspaceLabelItem[], workspace: Workspace, index: number) {
+    return html`
+      ${this.renderWorkspaceActions(workspace, index)}
+      ${this.renderTrustToggle(workspace)}
+      <div class="ui-menu-group" data-menu-group="details">
+        ${this.renderWorkspaceDetails(label, items, workspace)}
+        ${renderCopyIdAction("workspace", workspace.id, this.detailCopy)}
+      </div>`;
   }
 
   private renderWorkspaceActions(workspace: Workspace, index: number): TemplateResult | null {

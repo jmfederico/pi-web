@@ -32,7 +32,6 @@ import type { PiWebPlugin, PiWebPluginRegistration, PiWebPluginRegistrationDecla
 import { PiWebApp } from "./PiWebApp";
 import { html, LitElement, render } from "lit";
 import { WorkspacePanel } from "./WorkspacePanel";
-import { AppNavigationPanel } from "./appShell/AppNavigationPanel";
 import { SessionList } from "./SessionList";
 
 async function expectWorkspaceContentError(app: PiWebApp, message: string): Promise<void> {
@@ -1025,11 +1024,11 @@ describe("PiWebApp plugin host", () => {
     Reflect.set(app, "withChatScrollTransition", async (action: () => Promise<void>) => { await action(); });
     const host = document.createElement("div");
     document.body.append(host);
-    render(callAppMethod(app, "renderNavigationPanel"), host);
-    const panel = host.querySelector("app-navigation-panel");
-    if (!(panel instanceof AppNavigationPanel)) throw new Error("Navigation panel was not rendered");
+    render(callAppMethod(app, "renderSidebarNavigationList", "sessions"), host);
+    const list = host.querySelector("session-list");
+    if (!(list instanceof SessionList)) throw new Error("Session list was not rendered");
 
-    await panel.onRestoreSession?.(archived);
+    await list.onRestore?.(archived);
 
     expect(restore).toHaveBeenCalledWith(archived);
     if (outcome === "success") {
@@ -2269,13 +2268,10 @@ describe("PiWebApp plugin host", () => {
     } }) }) });
     const host = document.createElement("div");
     document.body.append(host);
-    render(callAppMethod(app, "renderNavigationPanel"), host);
-    const panel = host.querySelector("app-navigation-panel");
-    if (!(panel instanceof AppNavigationPanel)) throw new Error("Navigation panel not rendered");
-    panel.sessionsCollapsed = false;
-    await panel.updateComplete;
-    const list = panel.shadowRoot?.querySelector("session-list");
+    render(callAppMethod(app, "renderSidebarNavigationList", "sessions"), host);
+    const list = host.querySelector("session-list");
     if (!(list instanceof SessionList)) throw new Error("Session list not rendered");
+    list.collapsed = false;
     await list.updateComplete;
     expect(list.shadowRoot?.querySelector(".session-labels")?.textContent).toContain("Leg 2");
     const context = contexts.at(-1);
@@ -2338,13 +2334,10 @@ describe("PiWebApp plugin host", () => {
     const selectWorkspace = vi.spyOn(workspaces, "selectWorkspace");
     const host = document.createElement("div");
     document.body.append(host);
-    render(callAppMethod(app, "renderNavigationPanel"), host);
-    const navigation = host.querySelector("app-navigation-panel");
-    if (!(navigation instanceof AppNavigationPanel)) throw new Error("Navigation panel missing");
-    navigation.sessionsCollapsed = false;
-    await navigation.updateComplete;
-    const list = navigation.shadowRoot?.querySelector("session-list");
+    render(callAppMethod(app, "renderSidebarNavigationList", "sessions"), host);
+    const list = host.querySelector("session-list");
     if (!(list instanceof SessionList)) throw new Error("Session list missing");
+    list.collapsed = false;
     await list.updateComplete;
     const button = list.shadowRoot?.querySelector<HTMLButtonElement>('button[aria-label="Open Relay workflow & notes, leg 2"]');
     expect(button).not.toBeNull();
