@@ -10,13 +10,7 @@ Normal approval requires a completed review of the current commit, resolved requ
 
 ## Responding to findings
 
-The goal is a CodeRabbit approval, not adoption of every suggestion. Treat findings as review input and judge each one against [the architecture skill](../.agents/skills/code-quality-architecture/SKILL.md), especially its proportionality and edge-case guidance.
-
-- **Fix** findings that identify a real defect, a broken contract, or a risk worth handling now.
-- **Push back** on suggestions that add speculative abstraction, defensive handling for unlikely cases, or complexity out of proportion to the risk. For many edge cases, ordinary observable failure is better than special handling.
-- **Do not push back** on findings with a credible risk of corrupting durable state, weakening a security or authorization boundary, or failing silently without a practical recovery path.
-
-To push back, reply in the finding's thread with the concrete reason, such as how unlikely the case is and what happens when it fails. Then resolve the thread. If CodeRabbit answers with a new substantive argument, reconsider before resolving. Do not resolve a thread without either a fix or a stated reason.
+Agents follow the [PR handling skill](../.agents/skills/pr-handling/SKILL.md#judge-findings) to decide what to fix and what to decline. Every thread needs either a fix or a stated reason before it is resolved.
 
 Resolving threads counts toward approval. CodeRabbit approves once the remaining requirements pass, without needing a new commit. If approval does not arrive, its review summary explains what is pending. `@coderabbitai review` only reviews new commits, so it does not help here.
 

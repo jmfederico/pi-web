@@ -56,7 +56,7 @@ The project Pi prompt `/reassess-tests` lives in [`.pi/prompts/reassess-tests.md
 
 Follow `docs/coderabbit.md` when managing CodeRabbit reviews or automatic merging. Use actual current-head GitHub reviews as approval evidence, not summary comments or a green CodeRabbit check. Do not use blanket approval/resolution commands or administrator bypass to clear a blocked PR.
 
-An approval is required, but CodeRabbit findings are review input, not instructions. Fix real defects. Push back, with reasons in the thread, on over-engineered suggestions and edge cases that are better left to fail visibly. Then resolve the thread.
+On our own PRs, follow [the PR handling skill](.agents/skills/pr-handling/SKILL.md).
 
 ## Verification reporting
 
