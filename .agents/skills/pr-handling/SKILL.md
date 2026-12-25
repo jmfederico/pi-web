@@ -19,7 +19,8 @@ A PR task is not finished when the PR is opened or pushed. Follow it until CodeR
 
 ## Watch
 
-- Call `pr_watch_subscribe` after opening the PR, or before pushing to an existing one if this session is not subscribed. Handle the activity it returns, then end the turn. Do not poll.
+- Call `pr_watch_subscribe` after opening the PR. On an existing PR, subscribe first if this session is not subscribed, then push.
+- Handle the activity the subscription returns, then end the turn. Do not poll.
 - On each wake, read the reviews, inline threads, and comments, not only the wake message.
 - Without PR watch, say that nothing is monitoring the PR.
 

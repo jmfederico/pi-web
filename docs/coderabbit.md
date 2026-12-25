@@ -10,7 +10,7 @@ Normal approval requires a completed review of the current commit, resolved requ
 
 ## Responding to findings
 
-Agents follow the [PR handling skill](../.agents/skills/pr-handling/SKILL.md#judge-findings) to decide what to fix and what to decline. Every thread needs either a fix or a stated reason before it is resolved.
+On any PR, agents decide what to fix and what to decline by the [criteria in the PR handling skill](../.agents/skills/pr-handling/SKILL.md#judge-findings); the rest of that skill covers our own PRs. Every thread needs either a fix or a stated reason before it is resolved.
 
 Resolving threads counts toward approval. CodeRabbit approves once the remaining requirements pass, without needing a new commit. If approval does not arrive, its review summary explains what is pending. `@coderabbitai review` only reviews new commits, so it does not help here.
 
