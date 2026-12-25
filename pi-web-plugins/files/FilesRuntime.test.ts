@@ -522,6 +522,20 @@ describe("FilesRuntime uploads", () => {
     expect(runtime.snapshot(context).uploadBatches).toEqual({});
   });
 
+  it("finishes an upload without changing navigation after the panel disconnects", async () => {
+    const uploads = controllableUploads();
+    const set = vi.fn();
+    const context = createContext({ files: createFiles({ uploadFile: uploads.fn }), navigation: { ...createNavigation(), set } });
+    const runtime = new FilesRuntime();
+    const unsubscribe = runtime.subscribe(context, vi.fn());
+    const run = runtime.startWorkspaceUpload(context, [new File(["a"], "a.txt")], { destinationFolder: "uploads" });
+    unsubscribe();
+    uploads.resolve(0, writeResponse("uploads/a.txt", 1));
+    await run?.done;
+    expect(set).not.toHaveBeenCalled();
+    expect(runtime.snapshot(context).selectedFilePath).toBe("uploads/a.txt");
+  });
+
   it("never evicts an inactive scope while its upload is in flight", async () => {
     const uploads = controllableUploads({ rejectOnCancel: true });
     const context = createContext({ files: createFiles({ uploadFile: uploads.fn }) });

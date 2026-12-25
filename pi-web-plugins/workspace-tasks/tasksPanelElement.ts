@@ -193,7 +193,7 @@ export class PiWebTasksPanel extends HTMLElement {
     this.render();
 
     const state = await refreshWorkspaceConfig(context);
-    if (!this.isCurrentContext(context)) return;
+    if (context.helpers.signal.aborted || !this.isCurrentContext(context)) return;
     this.status = state.kind === "loaded"
       ? { kind: "success", message: () => this.messages.t("loaded", { count: state.config.tasks.length }) }
       : undefined;
@@ -264,10 +264,16 @@ function getOrLoadWorkspaceConfig(context: WorkspacePanelContextV6): ConfigState
 
 async function refreshWorkspaceConfig(context: WorkspacePanelContextV6): Promise<ConfigState> {
   const key = cacheKeyForContext(context);
+  const loading = configCache.get(key);
   const state = await loadWorkspaceTasksConfig(context.helpers.files).catch((error: unknown): ConfigState => ({
     kind: "unavailable",
     detail: { kind: "unexpected", error: error instanceof Error ? error.message : String(error) },
   }));
+  if (configCache.get(key) !== loading) return state;
+  if (context.helpers.signal.aborted) {
+    configCache.delete(key);
+    return state;
+  }
   configCache.set(key, state);
   context.helpers.requestRender();
   window.dispatchEvent(new Event(configChangedEvent));

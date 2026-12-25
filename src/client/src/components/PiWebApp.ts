@@ -1261,8 +1261,11 @@ export class PiWebApp extends LitElement {
       const workspaceToolPatch = destination.tool != null && destination.view === "workspace" && destination.sessionId === undefined
         && destination.machineId === target.machineId && destination.projectId === target.projectId
         && target.workspaceId !== undefined && destination.workspaceId === target.workspaceId;
+      const implicitWorkspace = workspaceToolPatch && route.workspaceId === undefined && !this.routeRestoreInProgress
+        && target.machineId === selectedMachineId(this.state) && target.projectId === this.state.selectedWorkspace?.projectId
+        && target.workspaceId === this.state.selectedWorkspace?.id;
       if (target.machineId !== (route.machineId ?? "local") || target.projectId !== route.projectId
-        || target.workspaceId !== route.workspaceId || (!workspaceToolPatch && target.sessionId !== route.sessionId)) {
+        || (!implicitWorkspace && target.workspaceId !== route.workspaceId) || (!workspaceToolPatch && target.sessionId !== route.sessionId)) {
         throw new Error("Cannot patch a route that no longer represents this plugin callback's target");
       }
     } else if (target.machineId === undefined && destination.machineId === undefined) {

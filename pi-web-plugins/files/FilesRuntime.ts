@@ -692,12 +692,13 @@ export class FilesRuntime {
     options: StartWorkspaceUploadOptions,
   ): Promise<void> {
     if (successful.length === 0 || scope.uploadBatches[batch.id] !== batch) return;
+    if (!scope.suspended) await this.refreshFiles(scope.context);
+    if (scope.uploadBatches[batch.id] !== batch) return;
     const firstPath = successful[0]?.path;
     if (scope.suspended) {
       scope.initialized = false;
       scope.treeStale = true;
       if (options.selectUploadedFile !== false && firstPath !== undefined) {
-        scope.context.navigation?.set("file", firstPath);
         this.cancelSelectedRequest(scope);
         scope.selectedFilePath = firstPath;
         this.lastSelections.set(scope.key, firstPath);
@@ -708,8 +709,7 @@ export class FilesRuntime {
       }
       return;
     }
-    await this.refreshFiles(scope.context);
-    if (options.selectUploadedFile !== false && firstPath !== undefined && scope.uploadBatches[batch.id] === batch) {
+    if (options.selectUploadedFile !== false && firstPath !== undefined) {
       await this.selectFile(scope.context, firstPath, "reveal");
     }
   }

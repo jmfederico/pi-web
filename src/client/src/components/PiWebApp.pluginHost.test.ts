@@ -2303,12 +2303,16 @@ describe("PiWebApp plugin host", () => {
     { machineId: "local", archived: false, omitSession: false },
     { machineId: remoteMachine.id, archived: false, omitSession: false },
     { machineId: "local", archived: true, omitSession: false },
-    { machineId: "local", archived: false, omitSession: true },
-  ])("opens a Relay label without resetting the current chat ($machineId, archived: $archived, omitted: $omitSession)", async ({ machineId, archived, omitSession }) => {
+    { machineId: "local", archived: false, omitSession: true, omitWorkspace: false },
+    { machineId: "local", archived: false, omitSession: true, omitWorkspace: true },
+  ])("opens a Relay label without resetting the current chat ($machineId, archived: $archived, omitted: $omitSession, implicit workspace: $omitWorkspace)", async ({ machineId, archived, omitSession, omitWorkspace }) => {
     const selected = { ...runtimeRecoverySession(workspace), id: "conversation-12345", archived };
     const sessionRoute = omitSession ? undefined : selected.id;
-    const params = new URLSearchParams({ project: project.id, workspace: workspace.id,
-      view: "chat", "files.workspace.files--file": "keep.ts" });
+    const params = new URLSearchParams({ project: project.id, view: "chat" });
+    if (omitWorkspace !== true) {
+      params.set("workspace", workspace.id);
+      params.set("files.workspace.files--file", "keep.ts");
+    }
     if (sessionRoute !== undefined) params.set("session", sessionRoute);
     if (machineId !== "local") params.set("machine", machineId);
     const browser = installBrowserWindow(`http://localhost/nested/pi/?${params}#anchor`);
@@ -2355,7 +2359,8 @@ describe("PiWebApp plugin host", () => {
     expect(browser.url.pathname).toBe("/nested/pi/");
     expect(browser.url.hash).toBe("#anchor");
     expect(browser.url.searchParams.get("session")).toBe(sessionRoute ?? null);
-    expect(browser.url.searchParams.get("files.workspace.files--file")).toBe("keep.ts");
+    expect(browser.url.searchParams.get("workspace")).toBe(workspace.id);
+    expect(browser.url.searchParams.get("files.workspace.files--file")).toBe(omitWorkspace === true ? null : "keep.ts");
     expect(browser.url.searchParams.get("relay.workspace.relays--relay")).toBe("custom packets/workflow & notes");
     expect(browser.url.searchParams.get("view")).toBe("workspace");
     expect(browser.pushed).toHaveLength(1);

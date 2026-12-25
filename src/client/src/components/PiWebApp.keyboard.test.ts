@@ -44,6 +44,15 @@ describe("PiWebApp global shortcut modality boundary", () => {
     expect(targetKeyDown).not.toHaveBeenCalled();
   });
 
+  it("opens Chat with an assigned shortcut even without a selected session", async () => {
+    const app = new PiWebApp();
+    await waitForBuiltInPlugins(app);
+    Reflect.set(app, "shortcutConfig", { "core:view.chat": "mod+shift+c" });
+    setAppState(app, { mainView: "navigation" });
+    dispatchShortcutThroughApp(app, appendKeyTarget(), { key: "C", ctrlKey: true, shiftKey: true });
+    expect(Reflect.get(app, "state")).toMatchObject({ mainView: "chat" });
+  });
+
   it("restores the selected archived session with an assigned shortcut, but not a current session", async () => {
     const app = new PiWebApp();
     await waitForBuiltInPlugins(app);

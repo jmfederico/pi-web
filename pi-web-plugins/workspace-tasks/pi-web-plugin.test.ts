@@ -162,6 +162,18 @@ describe("Workspace Tasks localization", () => {
     expect(root(panel).querySelector("img")).toBeNull();
   });
 
+  it("does not request a render when the plugin stops during a config read", async () => {
+    const lifetime = new AbortController();
+    const context = workspaceContext();
+    const panel = createPanel();
+    panel.context = { ...context, helpers: { ...context.helpers, signal: lifetime.signal } };
+    document.body.append(panel);
+    expect(context.helpers.files.readFile).toHaveBeenCalledOnce();
+    lifetime.abort();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(context.helpers.requestRender).not.toHaveBeenCalled();
+  });
+
   it("cleans up, replaces and reconnects child localization subscriptions", async () => {
     const first = localizationFixture();
     const panel = createPanel(createTasksLocalization(first.localization));

@@ -134,8 +134,11 @@ export function createCoreActions(): PluginAction[] {
       id: "view.chat",
       get title() { return m.t("view_chat_title"); },
       get group() { return m.t("groupNavigation"); },
-      enabled: (context) => helpers(context).target.sessionId !== undefined,
-      run: (context) => { helpers(context).selection.focusPrompt(); },
+      run: (context) => {
+        const { target, browser, selection } = helpers(context);
+        if (target.sessionId === undefined) browser.selectMainView("chat");
+        else selection.focusPrompt();
+      },
     },
     {
       id: "workspace.delete",
