@@ -183,7 +183,7 @@ export class NotificationArea extends LitElement {
     return html`
       <article class=${`notification-row ${item.severity}`} data-notification-id=${item.id} tabindex="-1">
         <div class="notification-metadata">
-          ${renderSessionWarningIcon(item.severity, "notification-icon notification-severity-icon")}
+          ${item.severity === "info" ? null : renderSessionWarningIcon(item.severity, "notification-icon notification-severity-icon")}
           <strong class="notification-severity">${notificationSeverityLabel(item.severity)}</strong>
           <span aria-hidden="true">·</span><span class="notification-source">${messages.t(sourceKeys[item.source])}</span>
           ${item.scopeLabel === undefined ? null : html`<span aria-hidden="true">·</span><span dir="auto">${item.scopeLabel}</span>`}
