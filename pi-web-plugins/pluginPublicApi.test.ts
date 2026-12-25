@@ -36,11 +36,8 @@ describe("PI WEB plugin packages", () => {
     expect(violations).toEqual([]);
   });
 
-  it.each([
-    { packagePath: "git/browser", name: "Git", implementation: "git-panel.ts", dependencies: [] },
-    { packagePath: "standard-sidebar", name: "Standard", implementation: "StandardSidebar.ts", dependencies: ["lit"] },
-  ])("keeps the $name browser graph on the public API and package-local modules", async ({ packagePath, name, implementation, dependencies }) => {
-    const root = resolve("pi-web-plugins", packagePath);
+  it("keeps the bundled Git browser graph on the public API and package-local modules", async () => {
+    const root = resolve("pi-web-plugins/git/browser");
     const entry = resolve(root, "pi-web-plugin.ts");
     const pending = [entry];
     const visited = new Set<string>();
@@ -52,14 +49,14 @@ describe("PI WEB plugin packages", () => {
       visited.add(file);
       const source = await readFile(file, "utf8");
       for (const specifier of moduleSpecifiers(source)) {
-        if (specifier === "@jmfederico/pi-web/plugin-api" || dependencies.includes(specifier)) continue;
+        if (specifier === "@jmfederico/pi-web/plugin-api") continue;
         if (!specifier.startsWith("./")) {
           violations.push(`${relative(process.cwd(), file)}: browser import ${specifier}`);
           continue;
         }
         const dependency = resolve(dirname(file), specifier.replace(/\.js$/u, ".ts"));
         if (dependency !== root && !dependency.startsWith(`${root}${sep}`)) {
-          violations.push(`${relative(process.cwd(), file)}: browser import escapes the ${name} package (${specifier})`);
+          violations.push(`${relative(process.cwd(), file)}: browser import escapes the Git package (${specifier})`);
           continue;
         }
         pending.push(dependency);
@@ -67,7 +64,7 @@ describe("PI WEB plugin packages", () => {
     }
 
     expect(violations).toEqual([]);
-    expect([...visited].map((file) => relative(root, file))).toContain(implementation);
+    expect([...visited].map((file) => relative(root, file)).sort()).toContain("git-panel.ts");
   });
 });
 

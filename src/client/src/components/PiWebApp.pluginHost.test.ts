@@ -1024,7 +1024,7 @@ describe("PiWebApp plugin host", () => {
     Reflect.set(app, "withChatScrollTransition", async (action: () => Promise<void>) => { await action(); });
     const host = document.createElement("div");
     document.body.append(host);
-    render(callAppMethod(app, "renderSidebarNavigationList", "sessions"), host);
+    render(callAppMethod(app, "renderSidebarNavigationList", "sessions", { id: "navigation-sessions" }), host);
     const list = host.querySelector("session-list");
     if (!(list instanceof SessionList)) throw new Error("Session list was not rendered");
 
@@ -2268,7 +2268,7 @@ describe("PiWebApp plugin host", () => {
     } }) }) });
     const host = document.createElement("div");
     document.body.append(host);
-    render(callAppMethod(app, "renderSidebarNavigationList", "sessions"), host);
+    render(callAppMethod(app, "renderSidebarNavigationList", "sessions", { id: "navigation-sessions" }), host);
     const list = host.querySelector("session-list");
     if (!(list instanceof SessionList)) throw new Error("Session list not rendered");
     list.collapsed = false;
@@ -2334,7 +2334,7 @@ describe("PiWebApp plugin host", () => {
     const selectWorkspace = vi.spyOn(workspaces, "selectWorkspace");
     const host = document.createElement("div");
     document.body.append(host);
-    render(callAppMethod(app, "renderSidebarNavigationList", "sessions"), host);
+    render(callAppMethod(app, "renderSidebarNavigationList", "sessions", { id: "navigation-sessions" }), host);
     const list = host.querySelector("session-list");
     if (!(list instanceof SessionList)) throw new Error("Session list missing");
     list.collapsed = false;

@@ -241,7 +241,8 @@ export class WorkspaceList extends LitElement implements KeyboardNavigableSectio
 
   private renderWorkspaceActions(workspace: Workspace, index: number): TemplateResult | null {
     const canViewOutput = this.workspaceRemovalStatuses.has(workspace.id) && this.onViewRemovalOutput !== undefined;
-    if (this.onMove === undefined && !canDeleteWorkspace(workspace) && !canViewOutput) return null;
+    const canDelete = this.onDelete !== undefined && canDeleteWorkspace(workspace);
+    if (this.onMove === undefined && !canDelete && !canViewOutput) return null;
     const deleting = this.isDeleting(workspace);
     const actionLabel = workspaceRemovalActionLabel(workspace) ?? messages.t("removeWorkspace");
     return html`
@@ -256,7 +257,7 @@ export class WorkspaceList extends LitElement implements KeyboardNavigableSectio
             this.onViewRemovalOutput?.(workspace);
           }}>${messages.t("viewRemovalOutput")}</button>
         ` : null}
-        ${canDeleteWorkspace(workspace) ? html`
+        ${canDelete ? html`
           <button class="danger ui-button ui-menu-item" title=${deleting ? messages.t("removalProgress") : actionLabel} ?disabled=${deleting} @click=${() => { this.delete(workspace); }}>${deleting ? messages.t("removing") : actionLabel}</button>
         ` : null}
       </div>

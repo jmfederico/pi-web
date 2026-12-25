@@ -1,4 +1,4 @@
-import type { PluginCatalog, PluginCatalogProject, PluginCatalogWorkspace, PluginSelectionSnapshot, PluginSessionLifecycle, PluginSessionSnapshot, PluginWorkspaceSelection } from "@jmfederico/pi-web/plugin-api";
+import type { PluginCatalog, PluginCatalogProject, PluginCatalogWorkspace, PluginRuntimeState, PluginSessionSnapshot, PluginSessionsV6, PluginWorkspaceSelection } from "@jmfederico/pi-web/plugin-api";
 
 export class TreeList<Row> {
   rows: readonly Row[] | undefined;
@@ -57,7 +57,7 @@ export interface BatchResult {
 
 export class ProjectTreeState {
   private readonly lifetime = new AbortController();
-  private previous: PluginSelectionSnapshot | undefined;
+  private previous: PluginRuntimeState | undefined;
   private readonly branches = new Map<string, ProjectBranch>();
   readonly projects: TreeList<PluginCatalogProject>;
   selection: Batch | undefined;
@@ -97,7 +97,7 @@ export class ProjectTreeState {
     return branch;
   }
 
-  reveal(next: PluginSelectionSnapshot, openingWorkspace?: PluginWorkspaceSelection): void {
+  reveal(next: PluginRuntimeState, openingWorkspace?: PluginWorkspaceSelection): void {
     const previous = this.previous;
     this.previous = next;
     const projectId = next.selectedProject?.id;
@@ -182,7 +182,7 @@ export class ProjectTreeState {
     this.result = undefined;
   }
 
-  async updateChecked(service: PluginSessionLifecycle, changedMessage: string): Promise<void> {
+  async updateChecked(service: Pick<PluginSessionsV6, "machineId" | "archive" | "restore">, changedMessage: string): Promise<void> {
     const batch = this.selection;
     const { signal } = this.lifetime;
     if (batch === undefined || batch.saving || batch.checked.size === 0 || this.isDisposed() || service.machineId !== this.catalog.machineId) return;
@@ -194,7 +194,8 @@ export class ProjectTreeState {
     let updated = 0;
     let failed = 0;
     let firstError: string | undefined;
-    for (const sessionId of checked) {
+    // A refresh can prune `checked` meanwhile; still account for every submitted row.
+    for (const sessionId of [...checked]) {
       if (this.isDisposed()) return;
       try {
         const sessionTarget = { ...target, sessionId };

@@ -18,7 +18,7 @@ export interface PluginLocalization extends LocalizationReader {
 import type { DeleteWorkspaceDirectoryOptions, DeleteWorkspaceFileResponse, FileContentResponse, FileTreeResponse, MachineKind, PluginBackend, PluginPeer, MoveWorkspaceDirectoryResponse, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, PiWebStatusResponse, PluginCapability, PluginCapabilityProvision, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, WorkspaceTerminalCommandRunHandle, WorkspaceProviderMetadata, WorkspaceRemovalPresentation, WorkspaceTreeMetadataMode, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse } from "./shared/pluginApiTypes.js";
 export type { FileContentMediaType, FileContentResponse, FileTreeEntry, FileTreeResponse, JsonObject, JsonPrimitive, JsonValue, PluginBackend, PluginBackendScope, PluginPeer, PluginPeerRequestOptions, PluginPeerChannelOptions, PluginPeerChannelClose, PluginPeerChannel, MachineKind, PiWebComponentStatus, PiWebRuntimeIdentity, PiWebDockerMode, PiWebInstallationInfo, PiWebInstallationKind, PiWebReleaseStatus, PiWebServiceComponent, PiWebStatusMessage, PiWebStatusResponse, PiWebStatusSeverity, PiWebVersionResponse, PluginCapability, PluginCapabilityProvision, SessionUiMetadata, AnyTerminalCommandRun, MaintenanceTerminalCommandRun, TerminalCommandRun, TerminalCommandRunHandle, WorkspaceTerminalCommandRunHandle, TerminalCommandRunStatus, WorkspaceProviderCapabilities, WorkspaceProviderMetadata, WorkspaceRemovalPresentation, WorkspaceTreeMetadataMode, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse, DeleteWorkspaceDirectoryOptions, DeleteWorkspaceFileResponse, MoveWorkspaceDirectoryResponse, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, } from "./shared/pluginApiTypes.js";
 export type { PluginCatalogV1, PluginCatalogProject, PluginCatalogWorkspace, PluginSessionSnapshot, PluginWorkspaceSelection, PluginSessionSelection, PluginCatalogReadOptions } from "./shared/pluginCatalogTypes.js";
-import type { PluginCatalogReadOptions, PluginCatalogV1, PluginSessionSnapshot, PluginWorkspaceSelection } from "./shared/pluginCatalogTypes.js";
+import type { PluginCatalogV1 } from "./shared/pluginCatalogTypes.js";
 export type { PluginSessionLifecycleV1, PluginSessionLifecycleV2, PluginSessionLifecycleState, PluginSessionLifecycleOptions } from "./shared/pluginSessionLifecycleTypes.js";
 import type { PluginSessionLifecycleV1, PluginSessionLifecycleV2 } from "./shared/pluginSessionLifecycleTypes.js";
 export type * from "./browser-plugin-v6.js";
@@ -88,7 +88,6 @@ export interface PluginContributionsV5 extends Omit<PluginContributions, "action
     fileIconThemes?: FileIconThemeContribution[];
     actions?: PluginActionV5[];
     applicationPanels?: ApplicationPanelContributionV5[];
-    sidebarPanels?: SidebarPanelContribution[];
     workspacePanels?: WorkspacePanelContributionV5[];
     workspaceLabels?: WorkspaceLabelContributionV5[];
     sessionLabels?: SessionLabelContributionV5[];
@@ -922,116 +921,6 @@ export interface ApplicationPanelContribution {
     /** Refreshes the panel after navigation restore or manual invalidation. */
     onInvalidate?: (context: ApplicationPanelContext) => void | Promise<void>;
     render: (context: ApplicationPanelContext) => TemplateResult;
-}
-export type SidebarRowTarget = {
-    kind: "project";
-    projectId: string;
-} | ({
-    kind: "workspace";
-} & PluginWorkspaceSelection) | ({
-    kind: "session";
-    sessionId: string;
-} & PluginWorkspaceSelection);
-export type SidebarNavigationListSection = "projects" | "workspaces" | "sessions";
-export interface SidebarNavigationListOrder {
-    readonly ids: readonly string[];
-    readonly move?: (id: string, direction: -1 | 1) => void;
-    readonly reorder?: (id: string, neighborId: string, position: "before" | "after") => void;
-}
-/** Optional stock list widgets. A panel decides how to compose them, or can render its own rows. */
-export interface SidebarNavigationLists {
-    readonly compact: boolean;
-    readonly visible: (section: SidebarNavigationListSection) => boolean;
-    readonly collapsed: (section: SidebarNavigationListSection) => boolean;
-    /** Choose host order explicitly to reuse shared persistence. Otherwise use natural order or supply panel order. */
-    readonly render: (section: SidebarNavigationListSection, options?: {
-        readonly id?: string;
-        readonly order?: "host" | SidebarNavigationListOrder;
-        readonly height?: number;
-    }) => TemplateResult;
-    /** Focus a widget rendered directly inside the supplied element or its shadow root. */
-    readonly focus: (section: SidebarNavigationListSection, body: HTMLElement) => Promise<boolean>;
-    readonly renderResizeHandle: (options: {
-        readonly label: string;
-        readonly controls: string;
-        readonly height: number;
-        readonly maxHeight: number;
-        readonly resize: (height: number) => void;
-        readonly reset: () => void;
-    }) => TemplateResult;
-}
-/** The context for the active primary sidebar panel, even without a selected workspace. */
-export interface SidebarPanelContext extends PluginDiscoveryContext {
-    readonly machine: Readonly<PluginMachine>;
-    readonly selection: PluginSelectionSnapshot;
-    /** Open a normal host destination. Call from event handlers, not from render. */
-    readonly navigate: PluginNavigate;
-    /** Start a session in the given workspace on this machine and open Chat. Omitted by older hosts.
-     * Call from an event handler. Resolves after dispatch, not backend creation.
-     * Ignored if this panel's machine or selection of the panel is no longer current.
-     */
-    readonly startSession?: (target: PluginWorkspaceSelection) => Promise<void>;
-    /** Observe session catalog invalidation on this panel's machine. Omitted by older hosts.
-     * The listener receives the affected ID when known, or undefined for a machine-wide refresh.
-     * Subscribe from a component's lifecycle, and call the returned unsubscribe on teardown.
-     */
-    readonly subscribeSessionCatalogChanges?: (listener: (sessionId?: string) => void) => () => void;
-    /** Current host activity and unread state for a catalog row on this machine. Omitted by older hosts.
-     * Read during render. The host rerenders the panel as attention changes.
-     */
-    readonly sessionAttention?: (session: PluginSessionSnapshot) => {
-        readonly unread: boolean;
-        /** Primary activity state for custom presentation. Omitted by hosts that only supply the indicator. */
-        readonly activity?: "idle" | "working" | "sending" | "needs-input";
-        /** Host-rendered mark for panels using shared UI styles. */
-        readonly indicator?: TemplateResult;
-    };
-    /** Resolve the workspace for contributed session labels without selecting it. Omitted on older hosts
-     * or when no session labels are registered for this machine. Call from an event handler or lifecycle,
-     * then call the returned renderer during render with a catalog row from that workspace.
-     */
-    readonly resolveSessionLabels?: (target: PluginWorkspaceSelection, options?: PluginCatalogReadOptions) => Promise<(session: PluginSessionSnapshot) => readonly TemplateResult[]>;
-    /** Resolve contributed labels for a workspace on this panel's machine without selecting it.
-     * Omitted on older hosts or when no workspace labels are active on this machine. Call from an event
-     * handler or lifecycle; call the returned renderer during render. It returns no templates if the
-     * panel is no longer current or the supplied signal has been aborted.
-     */
-    readonly resolveWorkspaceLabels?: (target: PluginWorkspaceSelection, options?: PluginCatalogReadOptions) => Promise<() => readonly TemplateResult[]>;
-    /** Workspace-scoped pins on this panel’s machine. Omitted by older hosts.
-     * Load from an event handler or component lifecycle. Read during render; undefined means
-     * no snapshot is available. The host rerenders the panel as saved pins change.
-     * Use the session lifecycle capability to pin or unpin an individual session.
-     */
-    readonly sessionPins?: {
-        readonly load: (target: PluginWorkspaceSelection) => Promise<void>;
-        readonly ids: (target: PluginWorkspaceSelection) => readonly string[] | undefined;
-    };
-    /** Toggle the host's actions for this row, anchored to the row's action button. The host updates the button's aria-expanded state. Call from an event handler. Omitted by older hosts. */
-    readonly openRowActions?: (target: SidebarRowTarget, anchor: HTMLButtonElement, options?: {
-        readonly order?: "host";
-    }) => void;
-    /** Optional host-provided project or workspace order. A panel can reuse it or choose its own order. */
-    readonly rowOrder?: {
-        readonly load: (projectId?: string) => Promise<void>;
-        readonly ids: (projectId?: string) => readonly string[];
-    };
-    /** Observe project/workspace catalog changes on this panel’s machine. Omitted by older hosts. */
-    readonly subscribeTreeChanges?: (listener: () => void) => () => void;
-    /** Optional stock navigation widgets for the current host selection. */
-    readonly navigationLists?: SidebarNavigationLists;
-    /** Request another render if this panel is still selected. */
-    readonly requestRender: () => void;
-}
-/** A selectable primary sidebar panel. Its ID is a browser preference, not a route. */
-export interface SidebarPanelContribution {
-    id: LocalContributionId;
-    title: string;
-    /** Optional switcher icon. The title still names the control; the host supplies a fallback when omitted. */
-    icon?: TemplateResult;
-    /** Render the panel body synchronously. The host owns the switcher and sidebar chrome. */
-    render: (context: SidebarPanelContext) => TemplateResult;
-    /** Choose a target inside the mounted body. Section-specific host commands may supply a target. Return false to focus the body itself. */
-    focus?: (body: HTMLElement, target?: SidebarNavigationListSection) => boolean | Promise<boolean>;
 }
 export type WorkspacePanelIcon = TemplateResult;
 export type WorkspaceResource = "workspace.files";

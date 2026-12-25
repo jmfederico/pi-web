@@ -5,7 +5,8 @@ function text<Values extends MessageValues = Record<string, never>>(message: str
 }
 
 const definitions = {
-  projectTree: text("Project Tree", "Sidebar panel picker option"),
+  panelTitle: text("Project Tree (beta)", "Sidebar panel picker option"),
+  projectTree: text("Project Tree", "Accessible name of the tree"),
   projects: text("Projects", "Project Tree navigation heading"),
   refresh: text("Refresh tree", "Refresh visible branches"),
   retry: text("Retry", "Load branch again"),

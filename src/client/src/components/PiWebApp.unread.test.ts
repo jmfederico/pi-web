@@ -341,7 +341,7 @@ describe("PiWebApp session unread wiring", () => {
   });
 });
 
-type RenderSidebarNavigationList = (this: PiWebApp, section: "sessions") => TemplateResult;
+type RenderSidebarNavigationList = (this: PiWebApp, section: "sessions", options: { id: string }) => TemplateResult;
 type SetAppState = (this: PiWebApp, patch: Partial<AppState>) => void;
 type HandleRealtimeEvent = (this: PiWebApp, machineId: string, event: BrowserRealtimeEvent) => void;
 type MobileMainTabs = (this: PiWebApp) => AppMobileMainTab[];
@@ -513,7 +513,7 @@ function navigationMarkSessionsRead(app: PiWebApp): MarkSessionsRead {
 function sessionListValue(app: PiWebApp, marker: string): unknown {
   const method: unknown = Reflect.get(app, "renderSidebarNavigationList");
   if (!isRenderSidebarNavigationList(method)) throw new Error("PiWebApp.renderSidebarNavigationList is not callable");
-  return templateValueAfterMarker(method.call(app, "sessions"), marker);
+  return templateValueAfterMarker(method.call(app, "sessions", { id: "navigation-sessions" }), marker);
 }
 
 function machine(id: string): Machine {

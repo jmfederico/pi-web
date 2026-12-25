@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 
-import type { SidebarNavigationLists, SidebarNavigationListSection, SidebarPanelContext } from "@jmfederico/pi-web/plugin-api";
-import { html, LitElement, nothing, render, svg } from "lit";
+import { html, LitElement, nothing, render } from "lit";
 import { afterEach, expect, it, vi } from "vitest";
-import { LocalizationService } from "../../src/client/src/localization/service.js";
-import { createPluginLocalization } from "../../src/client/src/plugins/localization.js";
-import plugin from "./pi-web-plugin.js";
+import type { SidebarFocusTarget } from "../../../../plugin-api";
+import { LocalizationService } from "../../localization/service";
+import { PluginRegistry } from "../registry";
+import { createStandardSidebarPlugin } from "./index";
+import type { SidebarNavigationLists } from "./navigationLists";
 
 const legacyKey = "pi-web:navigation-section-sizes:v1";
 const heightsKey = "pi-web:standard-sidebar:section-heights:v1";
@@ -21,14 +22,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("uses host order and renders handles only after visible expanded desktop lists", async () => {
+it("renders handles only after visible expanded desktop lists", async () => {
   localStorage.setItem(legacyKey, JSON.stringify({ version: 1, projects: 180, workspaces: 220 }));
   const { root, update } = await mount();
   const sequence = () => [...root.querySelectorAll("[data-section], [aria-controls]")].map((element) =>
     element.hasAttribute("data-section") ? element.id : `handle:${required(element.getAttribute("aria-controls"))}`);
   expect(sequence()).toEqual(["navigation-projects", "handle:navigation-projects", "navigation-workspaces", "handle:navigation-workspaces", "navigation-sessions"]);
   const heights = () => [...root.querySelectorAll("[data-section]")].map((element) => element.getAttribute("data-height"));
-  expect([...root.querySelectorAll("[data-section]")].map((element) => element.getAttribute("data-order"))).toEqual(["host", "host", "host"]);
   expect(heights()).toEqual(["180", "220", null]);
 
   await update({ compact: true });
@@ -57,7 +57,7 @@ it("measures the lists against the space available to sessions and observes repl
   }
   vi.stubGlobal("ResizeObserver", LayoutObserver);
   const { body, panel, root, handle, update } = await mount();
-  const widget = (section: SidebarNavigationListSection) => required(root.querySelector(`#navigation-${section}`));
+  const widget = (section: SidebarFocusTarget) => required(root.querySelector(`#navigation-${section}`));
   const projects = widget("projects");
   const workspaces = widget("workspaces");
   const sessions = widget("sessions");
@@ -133,19 +133,15 @@ it("can resize and reset in memory when writing storage fails", async () => {
   expect(height("projects")).toBeNull();
 });
 
-it("passes default and explicit focus targets to the stock widgets even from a second bundle copy", async () => {
-  const { body, context, focus, update } = await mount();
+it("passes default and explicit focus targets to the lists", async () => {
+  const { body, lists, focus, update } = await mount();
   expect(await focus(body)).toBe(true);
-  expect(context.navigationLists.focus).toHaveBeenLastCalledWith("projects", expect.any(HTMLElement));
-  await update({}, { selectedSession: { id: "session", cwd: "/repo", archived: false, pending: false } });
+  expect(lists.focus).toHaveBeenLastCalledWith("projects", expect.any(HTMLElement));
+  await update({}, true);
   expect(await focus(body)).toBe(true);
-  expect(context.navigationLists.focus).toHaveBeenLastCalledWith("sessions", expect.any(HTMLElement));
-
-  // Re-evaluate the package module, but retain the first copy's browser custom-element registration.
-  vi.resetModules();
-  const { focusStandardSidebar } = await import("./StandardSidebar.js");
-  expect(await focusStandardSidebar(body, "workspaces")).toBe(true);
-  expect(context.navigationLists.focus).toHaveBeenLastCalledWith("workspaces", expect.any(HTMLElement));
+  expect(lists.focus).toHaveBeenLastCalledWith("sessions", expect.any(HTMLElement));
+  expect(await focus(body, "workspaces")).toBe(true);
+  expect(lists.focus).toHaveBeenLastCalledWith("workspaces", expect.any(HTMLElement));
 });
 
 type ResizeOptions = Parameters<SidebarNavigationLists["renderResizeHandle"]>[0];
@@ -154,42 +150,42 @@ async function mount() {
   const service = new LocalizationService();
   lifetime ??= new AbortController();
   const signal = lifetime.signal;
-  const context = {
-    machine: { id: "local", name: "Local", kind: "local" },
-    catalog: { version: 1, machineId: "local", projects: { list: unexpected, get: unexpected }, workspaces: { list: unexpected, get: unexpected }, sessions: { list: unexpected, get: unexpected } },
-    selection: {},
-    navigate: unexpected,
-    requestRender: vi.fn(),
-    navigationLists: {
-      compact: false,
-      visible: () => true,
-      collapsed: () => false,
-      render: (section, options) => html`<div id=${options?.id} data-section=${section} data-order=${options?.order} data-height=${options?.height ?? nothing}></div>`,
-      focus: vi.fn<SidebarNavigationLists["focus"]>((section, container) => Promise.resolve(container.querySelector(`:scope > #navigation-${section}`) !== null)),
-      renderResizeHandle: (handle) => {
-        handles.set(handle.controls, handle);
-        return html`<button aria-controls=${handle.controls}>${handle.label}</button>`;
-      },
-    },
-  } satisfies SidebarPanelContext;
   const handles = new Map<string, ResizeOptions>();
-  const activation = plugin.activate({ apiVersion: 5, pluginId, runtimePluginId: pluginId, html, svg, signal, lifetimeSignal: signal,
-    localization: createPluginLocalization(service, pluginId, pluginId, signal),
-  });
-  const contribution = required(activation.contributions.sidebarPanels[0]);
+  const lists = {
+    compact: false,
+    visible: () => true,
+    collapsed: () => false,
+    render: (section, options) => html`<div id=${options.id} data-section=${section} data-height=${options.height ?? nothing}></div>`,
+    focus: vi.fn<SidebarNavigationLists["focus"]>((section, container) => Promise.resolve(container.querySelector(`:scope > #navigation-${section}`) !== null)),
+    renderResizeHandle: (handle) => {
+      handles.set(handle.controls, handle);
+      return html`<button aria-controls=${handle.controls}>${handle.label}</button>`;
+    },
+  } satisfies SidebarNavigationLists;
+  let current: SidebarNavigationLists = lists;
+  const registry = new PluginRegistry({ localization: service });
+  await registry.register({ id: pluginId, plugin: createStandardSidebarPlugin(() => current) });
+  const contribution = required(registry.getSidebarPanels("local")[0]);
+  const renderPanel = (hasSession: boolean) => required(contribution.render({
+    machine: { id: "local", name: "Local", kind: "local" },
+    state: hasSession ? { selectedSession: { id: "session", cwd: "/repo", archived: false, pending: false } } : {},
+    startSession: unexpected,
+    openRowActions: () => { throw new Error("Unexpected row actions"); },
+  }, signal));
   const body = document.createElement("div");
   document.body.append(body);
-  render(contribution.render(context), body);
+  render(renderPanel(false), body);
   const panel = body.querySelector("pi-web-standard-sidebar");
   if (!(panel instanceof LitElement)) throw new Error("Missing Standard sidebar");
   await panel.updateComplete;
   const root = required(panel.shadowRoot);
   return {
-    body, panel, root, context, focus: contribution.focus,
-    height: (section: SidebarNavigationListSection) => required(root.querySelector(`#navigation-${section}`)).getAttribute("data-height"),
-    handle: (section: SidebarNavigationListSection) => required(handles.get(`navigation-${section}`)),
-    update: async (lists: Partial<SidebarNavigationLists> = {}, selection: SidebarPanelContext["selection"] = {}) => {
-      render(contribution.render({ ...context, selection, navigationLists: { ...context.navigationLists, ...lists } }), body);
+    body, panel, root, lists, focus: required(contribution.focus),
+    height: (section: SidebarFocusTarget) => required(root.querySelector(`#navigation-${section}`)).getAttribute("data-height"),
+    handle: (section: SidebarFocusTarget) => required(handles.get(`navigation-${section}`)),
+    update: async (overrides: Partial<SidebarNavigationLists> = {}, hasSession = false) => {
+      current = { ...lists, ...overrides };
+      render(renderPanel(hasSession), body);
       await panel.updateComplete;
     },
   };

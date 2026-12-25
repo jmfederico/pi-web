@@ -3,7 +3,12 @@
   "private": true,
   "piWeb": {
     "plugins": [
-      { "id": "project-tree", "browserRoot": "browser", "module": "browser/pi-web-plugin.js" }
+      {
+        "id": "project-tree",
+        "browserRoot": "browser",
+        "module": "browser/pi-web-plugin.js",
+        "defaultEnabled": false
+      }
     ]
   }
 }

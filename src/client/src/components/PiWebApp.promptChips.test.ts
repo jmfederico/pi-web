@@ -184,13 +184,13 @@ describe("plugin context → composer → server submission", () => {
     const sessionList = navigation?.querySelector("session-list");
     const workspaceList = navigation?.querySelector("workspace-list");
     if (!(sessionList instanceof SessionList) || !(workspaceList instanceof WorkspaceList)) throw new Error("Row label rendering unavailable");
-    sessionList.sessionLabelItems?.({ ...session, id: "row-conversation", archived: true });
+    sessionList.sessionLabelItems({ ...session, id: "row-conversation", archived: true });
     if (rowHelpers?.files === undefined) throw new Error("Missing row workspace files");
     expect(rowHelpers.target).toEqual({ machineId: local.id, projectId: workspace.projectId, workspaceId: workspace.id, sessionId: "row-conversation" });
     expect(rowHelpers.prompt).toBeUndefined();
     await expect(rowHelpers.selection.focusPrompt()).rejects.toMatchObject({ code: "not-selected" });
     expect(Object.keys(actionContext).sort()).toEqual(["helpers", "state"]);
-    workspaceList.workspaceLabelItems?.(workspace);
+    workspaceList.workspaceLabelItems(workspace);
     if (treeHelpers === undefined) throw new Error("Missing workspace label");
     // The open chat is irrelevant to a workspace command, but a conversation command still needs one.
     expect(treeHelpers.target).not.toHaveProperty("sessionId");

@@ -52,6 +52,19 @@ it("reports a partial batch and refuses to archive a checked session that became
   expect(state.selection?.checked.size).toBe(0);
 });
 
+it("still accounts for a submitted session that a refresh prunes during the batch", async () => {
+  const busy = { ...idle, id: "became-busy", runtime: "busy" } satisfies PluginSessionSnapshot;
+  const get = vi.fn<PluginCatalog["sessions"]["get"]>().mockImplementation(({ sessionId }) => {
+    // What a background refresh does once the row is no longer eligible.
+    state.selection?.checked.delete(busy.id);
+    return Promise.resolve(sessionId === busy.id ? busy : idle);
+  });
+  const { state, service } = setup(get);
+  state.selection?.checked.add(idle.id).add(busy.id);
+  await state.updateChecked(service, "Session changed");
+  expect(state.result).toMatchObject({ updated: 1, failed: 1 });
+});
+
 it("does not start a mutation if the machine changes while the eligibility read is pending", async () => {
   let resolve: ((session: PluginSessionSnapshot) => void) | undefined;
   const pending = new Promise<PluginSessionSnapshot>((fulfill) => { resolve = fulfill; });

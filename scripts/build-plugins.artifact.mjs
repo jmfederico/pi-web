@@ -450,7 +450,10 @@ describe("plugin delivery artifacts", () => {
     expect(loader.getPrompts().prompts.map(({ name }) => name)).toEqual(["worktree"]);
   });
 
-  it.each(["code-highlight", "project-tree"])("ships %s as a self-contained, enabled portable browser plugin", async (id) => {
+  it.each([
+    { id: "code-highlight", enabled: true },
+    { id: "project-tree", enabled: false },
+  ])("ships $id as a self-contained portable browser plugin (enabled: $enabled)", async ({ id, enabled }) => {
     const target = join(repoRoot, "dist/pi-web-plugins", id);
     expect(await recursiveFiles(target)).toEqual(["browser/pi-web-plugin.js", "browser/pi-web-plugin.licenses.md", "package.json"]);
     const entry = await readFile(join(target, "browser/pi-web-plugin.js"), "utf8");
@@ -463,7 +466,7 @@ describe("plugin delivery artifacts", () => {
     const snapshot = await catalog.snapshot();
     expect(snapshot.diagnostics).toEqual([]);
     expect(snapshot.plugins).toContainEqual(expect.objectContaining({
-      id, enabled: true, machineSpecific: false,
+      id, enabled, machineSpecific: false,
     }));
   });
 

@@ -330,6 +330,7 @@ describe("workspace-list removal actions", () => {
     } });
     const list = await mountWorkspaceList([target]);
     list.onSelect = vi.fn();
+    list.onDelete = vi.fn();
     list.onViewRemovalOutput = vi.fn();
     list.workspaceRemovalStatuses = new Map([[target.id, "removing"]]);
     openMenu(list, target.label);

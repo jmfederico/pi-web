@@ -14,7 +14,7 @@ import { createPluginSessionLifecycle } from "./sessionLifecycle";
 import { stylesheetIntegrationCapability, stylesheetIntegrationCapabilityToken } from "./styles";
 import type { QualifiedStylesheetContribution, StylesheetContribution } from "./types";
 import { createPluginBackend } from "./pluginPeer";
-import type { ContentRenderRequest, DisplayedMessageActionAvailabilityContext, DisplayedMessageActionContext, MessageActionAvailabilityContext, MessageActionContext, MessageActionContribution, MessageActionResult, PluginDiscoveryContext, PluginSelectionSnapshot, SidebarPanelContext, SidebarPanelContribution } from "../../../plugin-api";
+import type { ContentRenderRequest, DisplayedMessageActionAvailabilityContext, DisplayedMessageActionContext, MessageActionAvailabilityContext, MessageActionContext, MessageActionContribution, MessageActionResult, PluginSelectionSnapshot, SidebarPanelContextV6, SidebarPanelContributionV6 } from "../../../plugin-api";
 import { availableDisplayedMessageActions, availableMessageActions, type RegisteredMessageAction } from "./messageActions";
 import { PluginSelectionHost } from "./selection";
 import { PromptChipStore, type PromptChipTarget } from "../promptChips";
@@ -97,12 +97,13 @@ type RegisteredPluginAction = Omit<PluginAction, "id"> & {
   sourcePluginId?: string;
 };
 
-type RegisteredSidebarPanel = Readonly<Pick<SidebarPanelContribution, "title" | "icon" | "focus">> & {
+type RegisteredSidebarPanel = Readonly<Pick<SidebarPanelContributionV6, "title" | "icon" | "focus">> & {
   readonly id: QualifiedContributionId;
   readonly pluginId: string;
   readonly machineId?: string;
   readonly sourcePluginId?: string;
-  readonly render: (context: Omit<SidebarPanelContext, keyof PluginDiscoveryContext>) => ReturnType<SidebarPanelContribution["render"]> | undefined;
+  /** The signal ends with this panel's time on screen for one machine. */
+  readonly render: (context: Omit<SidebarPanelContextV6, "helpers">, mount: AbortSignal) => ReturnType<SidebarPanelContributionV6["render"]> | undefined;
 };
 
 interface NormalizedPluginDeclaration {
@@ -755,17 +756,18 @@ export class PluginRegistry {
       }
       const id = this.qualify(runtimePluginId, localId, contributionIds);
       const { machineId, sourcePluginId } = registration;
-      const binding = workspacePluginBinding(runtimePluginId, sourcePluginId, backendRevision, pairedRequestVersion, pairedChannelVersion, pairedResourceVersion);
       return Object.freeze(snapshotDisplayMetadata<RegisteredSidebarPanel>(panel, {
         id, title, pluginId: runtimePluginId,
         ...(panel.icon === undefined ? {} : { icon: panel.icon }),
         ...(focus === undefined ? {} : { focus: (body, target) => !lifetimeSignal.aborted && focus.call(panel, body, target) }),
         ...(machineId === undefined ? {} : { machineId }),
         ...(sourcePluginId === undefined ? {} : { sourcePluginId }),
-        render: (context) => {
-          const { id: selectedMachineId } = context.machine;
-          if (lifetimeSignal.aborted || !this.isContributionActive(runtimePluginId, machineId, selectedMachineId, sourcePluginId)) return undefined;
-          return render.call(panel, { ...context, ...createDiscoveryContext(registration, binding, selectedMachineId, lifetimeSignal) });
+        render: (context, mount) => {
+          const target = { machineId: context.machine.id };
+          if (lifetimeSignal.aborted || !this.isContributionActive(runtimePluginId, machineId, target.machineId, sourcePluginId)) return undefined;
+          const helpers = callbackHelpers(target, mount);
+          if (helpers.machine === undefined) throw new Error("Sidebar panels require machine helpers");
+          return render.call(panel, { ...context, helpers: { ...helpers, target, machine: helpers.machine } });
         },
       }));
     });
@@ -1685,14 +1687,14 @@ function sameDeclaration(left: NormalizedPluginDeclaration, right: NormalizedPlu
 
 /** Freeze legacy entrypoint shapes; independently versioned capabilities remain available to both versions. */
 function contributionsForVersion(contributions: PluginContributions, apiVersion: BrowserPluginApiVersion): PluginContributions {
+  if (apiVersion !== 6 && contributions.sidebarPanels !== undefined) {
+    throw new BrowserPluginIncompatibleError("Sidebar panel contributions require browser API v6");
+  }
   if (apiVersion !== 4) {
     if (contributions.themes?.some((theme) => theme.tokens !== undefined) === true) {
       throw new BrowserPluginIncompatibleError(`Browser API v${String(apiVersion)} themes use stylesheets, not tokens`);
     }
     return contributions;
-  }
-  if (contributions.sidebarPanels !== undefined) {
-    throw new BrowserPluginIncompatibleError("Sidebar panel contributions require browser API v5");
   }
   if (contributions.transcriptRenderers !== undefined) {
     throw new BrowserPluginIncompatibleError("Transcript renderer contributions require browser API v5");
@@ -1738,21 +1740,6 @@ function contributionsForVersion(contributions: PluginContributions, apiVersion:
   };
 }
 
-function createDiscoveryContext(
-  registration: PiWebPluginRegistration,
-  binding: WorkspacePluginBinding,
-  machineId: string,
-  lifetimeSignal: AbortSignal,
-): PluginDiscoveryContext {
-  const ownerMachineId = registration.machineId ?? (registration.machineSpecific === true ? "local" : undefined);
-  const backend = ownerMachineId === machineId ? createPluginBackend(binding, machineId, lifetimeSignal) : undefined;
-  return {
-    catalog: createPluginCatalog(machineId, lifetimeSignal),
-    sessions: createPluginSessionLifecycle(machineId, lifetimeSignal),
-    ...(backend === undefined ? {} : { backend }),
-  };
-}
-
 /** Wrap invocation callbacks, not availability probes or activation: portable plugins may change machines. */
 function withV5Services(
   contributions: PluginContributions,
@@ -1764,11 +1751,12 @@ function withV5Services(
     machine?: { id: string } | undefined;
     state?: { selectedMachine?: { id: string } | undefined } | undefined;
   }
+  const ownerMachineId = registration.machineId ?? (registration.machineSpecific === true ? "local" : undefined);
   const services = <Context extends MachineContext>(context: Context): Context => {
     const machineId = context.machine?.id ?? context.state?.selectedMachine?.id ?? "local";
-    const discovery = createDiscoveryContext(registration, binding, machineId, lifetimeSignal);
+    const backend = ownerMachineId === machineId ? createPluginBackend(binding, machineId, lifetimeSignal) : undefined;
     // Never reuse a context's backend: it may belong to another plugin or machine.
-    return { ...context, ...discovery, backend: discovery.backend };
+    return { ...context, catalog: createPluginCatalog(machineId, lifetimeSignal), sessions: createPluginSessionLifecycle(machineId, lifetimeSignal), backend };
   };
   const wrap = <Context extends MachineContext, Args extends unknown[], Result>(callback: (context: Context, ...args: Args) => Result) =>
     (context: Context, ...args: Args): Result => callback(services(context), ...args);

@@ -106,7 +106,8 @@ export interface PluginContributions {
   messageActions?: import("../../../plugin-api").MessageActionContribution[];
   actions?: PluginAction[];
   applicationPanels?: ApplicationPanelContribution[];
-  sidebarPanels?: import("../../../plugin-api").SidebarPanelContribution[];
+  /** v6 only. */
+  sidebarPanels?: import("../../../plugin-api").SidebarPanelContributionV6[];
   workspacePanels?: WorkspacePanelContribution[];
   workspaceLabels?: WorkspaceLabelContribution[];
   sessionLabels?: SessionLabelContribution[];

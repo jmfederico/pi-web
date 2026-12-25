@@ -1,7 +1,8 @@
-import type { PluginLocalization, SidebarNavigationLists, SidebarNavigationListSection, SidebarPanelContext } from "@jmfederico/pi-web/plugin-api";
 import { LitElement, css, html, nothing, type PropertyValues } from "lit";
-import { MIN_SECTION_HEIGHT, normalizeHeight, readSectionHeights, saveSectionHeights, type ResizableSection } from "./sectionHeights.js";
-import type { StandardSidebarMessages } from "./standardSidebar.messages.js";
+import type { PluginLocalization, SidebarFocusTarget } from "../../../../plugin-api";
+import type { SidebarNavigationLists } from "./navigationLists";
+import { MIN_SECTION_HEIGHT, normalizeHeight, readSectionHeights, saveSectionHeights, type ResizableSection } from "./sectionHeights";
+import type { StandardSidebarMessages } from "./standardSidebar.messages";
 
 const tag = "pi-web-standard-sidebar";
 const sections = ["projects", "workspaces", "sessions"] as const;
@@ -17,28 +18,25 @@ export function defineStandardSidebar(): void {
   if (!customElements.get(tag)) customElements.define(tag, StandardSidebar);
 }
 
-export function focusStandardSidebar(body: HTMLElement, target?: SidebarNavigationListSection): boolean | Promise<boolean> {
+export function focusStandardSidebar(body: HTMLElement, target?: SidebarFocusTarget): boolean | Promise<boolean> {
   const panel = body.querySelector(tag);
-  return isStandardSidebar(panel) && panel.focusSection(target);
+  return panel instanceof StandardSidebar && panel.focusSection(target);
 }
 
-function isStandardSidebar(element: Element | null): element is HTMLElement & Pick<StandardSidebar, "focusSection"> {
-  // The registry can already hold the same element from another plugin bundle.
-  return element instanceof HTMLElement && "focusSection" in element && typeof element.focusSection === "function";
-}
-
-function sectionId(section: SidebarNavigationListSection): string {
+function sectionId(section: SidebarFocusTarget): string {
   return `navigation-${section}`;
 }
 
 class StandardSidebar extends LitElement {
   static override properties = {
-    context: { attribute: false },
+    lists: { attribute: false },
+    hasSession: { attribute: false },
     messages: { attribute: false },
     localization: { attribute: false },
   };
 
-  declare context?: SidebarPanelContext;
+  declare lists?: SidebarNavigationLists;
+  declare hasSession?: boolean;
   declare messages?: StandardSidebarMessages;
   declare localization?: PluginLocalization;
   private releaseLocalization: (() => void) | undefined;
@@ -67,13 +65,12 @@ class StandardSidebar extends LitElement {
     super.disconnectedCallback();
   }
 
-  async focusSection(target?: SidebarNavigationListSection): Promise<boolean> {
+  async focusSection(target?: SidebarFocusTarget): Promise<boolean> {
     await this.updateComplete;
-    const context = this.context;
-    const lists = context?.navigationLists;
+    const lists = this.lists;
     const body = this.renderRoot.querySelector<HTMLElement>(".navigation-sections");
-    if (!this.isConnected || context === undefined || lists === undefined || body === null) return false;
-    const section = target ?? (context.selection.selectedSession === undefined ? "projects" : "sessions");
+    if (!this.isConnected || lists === undefined || body === null) return false;
+    const section = target ?? (this.hasSession === true ? "sessions" : "projects");
     return await lists.focus(section, body);
   }
 
@@ -91,7 +88,7 @@ class StandardSidebar extends LitElement {
     this.observed = widgets;
   }
 
-  private widget(section: SidebarNavigationListSection): HTMLElement | null {
+  private widget(section: SidebarFocusTarget): HTMLElement | null {
     return this.renderRoot.querySelector(`#${sectionId(section)}`);
   }
 
@@ -117,13 +114,13 @@ class StandardSidebar extends LitElement {
     this.requestUpdate();
   }
 
-  private renderSection(lists: SidebarNavigationLists, section: SidebarNavigationListSection) {
+  private renderSection(lists: SidebarNavigationLists, section: SidebarFocusTarget) {
     if (!lists.visible(section)) return nothing;
     const id = sectionId(section);
     const resizable = section !== "sessions" && !lists.compact && !lists.collapsed(section);
     const height = resizable ? this.heights[section] : undefined;
     return html`
-      ${lists.render(section, { id, order: "host", ...(height === undefined ? {} : { height }) })}
+      ${lists.render(section, { id, ...(height === undefined ? {} : { height }) })}
       ${resizable && this.messages !== undefined ? lists.renderResizeHandle({
         label: this.messages.t(section),
         controls: id,
@@ -135,7 +132,7 @@ class StandardSidebar extends LitElement {
   }
 
   protected override render() {
-    const lists = this.context?.navigationLists;
+    const lists = this.lists;
     if (lists === undefined) return nothing;
     return html`
       <div class="navigation-sections"

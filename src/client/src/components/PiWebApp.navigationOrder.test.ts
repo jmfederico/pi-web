@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { initialAppState, type AppState } from "../appState";
 import type { Project, SessionInfo, Workspace } from "../api";
 import { NavigationOrderController, type NavigationOrderPort, type NavigationOrderScope } from "../controllers/navigationOrderController";
+import { PluginRegistry } from "../plugins/registry";
 import { PiWebApp } from "./PiWebApp";
 import { RealtimeSocket } from "../sessionSocket";
 import { ProjectList } from "./ProjectList";
@@ -204,7 +205,16 @@ it("reloads cached pins for the captured machine on socket opens without followi
   const onOpen = connect.mock.calls[0]?.[1];
   if (onOpen === undefined) throw new Error("Missing socket open handler");
   Reflect.set(app, "state", { ...initialAppState(), selectedMachine: { id: "remote", name: "Remote", kind: "remote", createdAt: "now", updatedAt: "now" } });
+  const plugins: unknown = Reflect.get(app, "plugins");
+  const options: unknown = plugins instanceof PluginRegistry ? Reflect.get(plugins, "options") : undefined;
+  const host: unknown = typeof options === "object" && options !== null ? Reflect.get(options, "callbackHost") : undefined;
+  const subscribe: unknown = typeof host === "object" && host !== null ? Reflect.get(host, "onCatalogChange") : undefined;
+  if (typeof subscribe !== "function") throw new Error("Missing catalog change host");
+  const changed = vi.fn();
+  Reflect.apply(subscribe, host, ["local", changed]);
   onOpen();
+  // Changes during the gap were never broadcast, so both kinds of read are suspect.
+  expect(changed.mock.calls).toEqual([[{ kind: "projects" }], [{ kind: "sessions" }]]);
   onOpen();
   expect(refreshPins.mock.calls).toEqual([["local"], ["local"]]);
 });

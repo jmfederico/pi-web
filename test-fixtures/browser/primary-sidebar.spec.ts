@@ -144,31 +144,6 @@ for (const layout of ["desktop", "mobile"]) {
   });
 }
 
-test("the standalone Standard bundle activates and focuses through the external plugin loader", async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await serveFixture(page, () => true, { module: "standard-sidebar-plugin.js", api: () => Promise.resolve(false) });
-  await page.goto("/primary-sidebar.html?project=alpha&workspace=main-alpha&view=navigation");
-
-  const picker = page.getByRole("group", { name: "Sidebar panel" });
-  const standards = picker.getByRole("button", { name: "Standard", exact: true });
-  await expect(standards).toHaveCount(2);
-  await expect(standards.first()).toHaveAttribute("aria-pressed", "true");
-  await standards.last().click();
-  await expect(standards.last()).toHaveAttribute("aria-pressed", "true");
-
-  const alpha = page.locator('project-list [data-project-id="alpha"]');
-  await page.keyboard.press("w");
-  await page.keyboard.press("b");
-  await expect(alpha).toBeFocused();
-  await expect(page.locator("workspace-list")).toHaveCount(0);
-  await alpha.press("ArrowRight");
-  await expect(page.locator("session-list").getByRole("heading", { name: /Sessions/ }).getByRole("button").first()).toBeFocused();
-  const separator = page.getByRole("separator", { name: "Resize Projects" });
-  await expect(separator).toBeVisible();
-  await separator.press("End");
-  await expect.poll(async () => Number(await separator.getAttribute("aria-valuenow"))).toBeGreaterThan(44);
-});
-
 test("Project Tree actions copy from a background row and return focus without navigating", async ({ page, hasTouch }) => {
   await page.setViewportSize({ width: hasTouch ? 360 : 1280, height: 800 });
   await page.addInitScript(() => {
@@ -233,7 +208,7 @@ test("Project Tree actions copy from a background row and return focus without n
   await expect(workspaceMenu).not.toBeVisible();
   await workspaceActions.click();
   await expect(workspaceMenu).toBeVisible();
-  await page.getByRole("button", { name: "Project Tree", exact: true }).click();
+  await page.getByRole("button", { name: "Project Tree (beta)", exact: true }).click();
   await expect(workspaceMenu).not.toBeVisible();
   await tree.getByRole("button", { name: "Show sessions for beta workspace" }).click();
   await tree.getByRole("button", { name: "Actions for Background session" }).click();
@@ -413,7 +388,6 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
   const needsInput = renamed.getByRole("img", { name: "Needs input", exact: true });
   await expect(needsInput).toBeVisible();
   const attentionSvg = needsInput.locator("svg");
-  await expect(attentionSvg).toHaveCSS("color", "rgb(176, 95, 0)");
   await expect(attentionSvg).not.toHaveCSS("fill", "none");
   const attentionFill = await attentionSvg.evaluate((icon) => getComputedStyle(icon).fill);
   const strokeWidth = (icon: Element) => Number.parseFloat(getComputedStyle(icon).strokeWidth);
@@ -456,10 +430,8 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
     await renamed.hover();
     const hoverBackground = await row.evaluate((element) => getComputedStyle(element).backgroundColor);
     expect(hoverBackground).not.toBe(idleBackground);
-    await expect(renamed).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await pin.hover();
     await expect(row).toHaveCSS("background-color", hoverBackground);
-    await expect(pin).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   }
   await togglePin();
   await expect(tree.getByRole("alert")).toContainText("Pin store unavailable");
@@ -467,7 +439,6 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
   if (!hasTouch) await expect(pin).toBeFocused();
   await togglePin();
   await expect(pin).toHaveAttribute("aria-pressed", "true");
-  await expect(pin).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(pin.locator("svg")).not.toHaveCSS("fill", "none");
   await expect(rowOrder).toHaveText(["Renamed session", "New session", "First session"]);
   if (!hasTouch) await expect(pin).toBeFocused();

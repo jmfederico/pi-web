@@ -1,3 +1,5 @@
+import { deepActiveElement } from "./components/modalLayerRegistry";
+
 export interface ClipboardTextWriteHost {
   readonly isSecureContext: boolean;
   readonly writeText?: (text: string) => Promise<void>;
@@ -40,7 +42,7 @@ function browserClipboardWriteText(): ((text: string) => Promise<void>) | undefi
 function writeClipboardTextWithSelectionFallback(text: string): boolean {
   if (typeof document === "undefined") return false;
 
-  const activeElement = document.activeElement;
+  const activeElement = deepActiveElement(document);
   const selection = document.getSelection();
   const selectedRanges = selection === null ? [] : selectionRanges(selection);
   const textarea = document.createElement("textarea");

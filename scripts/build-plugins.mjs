@@ -19,8 +19,6 @@ const codeHighlightSourceDir = resolve(bundledPluginsSourceDir, "code-highlight"
 const codeHighlightOutputDir = resolve(bundledPluginsOutputDir, "code-highlight");
 const projectTreeSourceDir = resolve(bundledPluginsSourceDir, "project-tree");
 const projectTreeOutputDir = resolve(bundledPluginsOutputDir, "project-tree");
-// Standard ships in the client bootstrap so it also works in plugin recovery.
-const standardSidebarSourceDir = resolve(bundledPluginsSourceDir, "standard-sidebar");
 // elkjs 0.12 and later, bundled by Mermaid; PI WEB uses the EPL-2.0 option.
 const ELKJS_DUAL_LICENSE = "EPL-2.0 OR GPL-3.0-or-later";
 
@@ -61,7 +59,6 @@ async function buildAll() {
           await realpath(mermaidPluginSourceDir),
           await realpath(codeHighlightSourceDir),
           await realpath(projectTreeSourceDir),
-          await realpath(standardSidebarSourceDir),
         ])
       : new Set();
     const result = target.label === "package"

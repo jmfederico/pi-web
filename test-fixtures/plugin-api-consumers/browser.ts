@@ -68,6 +68,25 @@ export const sharedHelpersPlugin: PiWebPluginV6 = {
         });
       },
     }],
+    sidebarPanels: [{
+      id: "summary", title: "Summary",
+      render({ helpers, startSession }) {
+        const { catalog, order, sessions, onCatalogChange } = helpers.machine;
+        const stop: () => void = onCatalogChange((change) => {
+          if (change.kind === "sessions") { const id: string | undefined = change.sessionId; void id; }
+        });
+        void order.load({ kind: "workspaces", projectId: "p" }).then(async () => {
+          const pins: readonly string[] | undefined = order.ids({ kind: "session-pins", projectId: "p", workspaceId: "w" });
+          const [row] = await catalog.sessions.list({ projectId: "p", workspaceId: "w" });
+          if (row !== undefined && pins !== undefined && sessions.attention(row).activity === "idle") await startSession({ projectId: "p", workspaceId: "w" });
+          stop();
+        });
+        // @ts-expect-error A sidebar panel targets its machine, not the selected workspace.
+        void helpers.files.listFiles("");
+        throw new Error("Type fixture only");
+      },
+      focus: (_body, target) => target === "projects",
+    }],
     filePreviewers: [{
       id: "preview", title: "Preview", fileExtensions: ["demo"],
       render({ file, helpers }) {
@@ -431,6 +450,8 @@ export const modernContributions: PluginContributionsV5 = { themes: [modernTheme
 export function checkVersionBoundaries(legacy: PluginContributions, modern: PluginContributionsV5,
   renderer: ContentRendererContribution, modernRenderer: ContentRendererContributionV5,
   availability: MessageActionAvailabilityContext, modernAvailability: MessageActionAvailabilityContextV5): void {
+  // @ts-expect-error Sidebar panels belong to v6.
+  modern.sidebarPanels;
   // @ts-expect-error New contribution kinds belong to v5.
   legacy.stylesheets;
   // @ts-expect-error New contribution kinds belong to v5.

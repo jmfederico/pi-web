@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, expect, it, vi } from "vitest";
 import { writeClipboardText } from "./clipboard";
 
@@ -42,5 +43,23 @@ describe("writeClipboardText", () => {
     expect(copied).toBe(true);
     expect(writeText).toHaveBeenCalledWith("hello");
     expect(fallbackWriteText).toHaveBeenCalledWith("hello");
+  });
+
+  it("returns focus to a control inside a shadow root after the selection fallback", async () => {
+    const host = document.createElement("div");
+    const button = document.createElement("button");
+    host.attachShadow({ mode: "open" }).append(button);
+    document.body.append(host);
+    button.focus();
+    Reflect.set(document, "execCommand", () => true);
+    vi.stubGlobal("isSecureContext", false);
+    try {
+      expect(await writeClipboardText("hello")).toBe(true);
+      expect(host.shadowRoot?.activeElement).toBe(button);
+    } finally {
+      Reflect.deleteProperty(document, "execCommand");
+      vi.unstubAllGlobals();
+      host.remove();
+    }
   });
 });

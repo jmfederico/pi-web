@@ -1,4 +1,4 @@
-import type { MessageDefinition, PluginLocalization } from "@jmfederico/pi-web/plugin-api";
+import type { MessageDefinition, PluginLocalization } from "../../../../plugin-api";
 
 type SidebarMessageKey = "standardSidebar" | "projects" | "workspaces";
 

@@ -1,4 +1,4 @@
-import type { PiWebPluginV5, PluginCapability, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
+import type { PiWebPluginV6, PluginCapability, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
 import { defineProjectTree, focusProjectTree } from "./ProjectTree.js";
 import { projectTreeMessages } from "./projectTree.messages.js";
 import { treeIcon } from "./treeIcons.js";
@@ -19,11 +19,10 @@ function isUiStyles(value: unknown): value is StylesheetIntegrationCapabilityV1 
 }
 
 export default {
-  apiVersion: 5,
-  name: "Project Tree",
+  apiVersion: 6,
+  name: "Project Tree (beta)",
   requires: [uiStyles],
   activate({ html, localization }) {
-    if (localization === undefined) throw new Error("Project Tree requires a localization-capable PI WEB host");
     const messages = projectTreeMessages(localization);
     defineProjectTree();
     let styles: StylesheetIntegrationCapabilityV1 | undefined;
@@ -32,7 +31,7 @@ export default {
       contributions: {
         sidebarPanels: [{
           id: "tree",
-          get title() { return messages.t("projectTree"); },
+          get title() { return messages.t("panelTitle"); },
           icon: treeIcon("tree"),
           focus: focusProjectTree,
           render(context) {
@@ -42,4 +41,4 @@ export default {
       },
     };
   },
-} satisfies PiWebPluginV5;
+} satisfies PiWebPluginV6;
