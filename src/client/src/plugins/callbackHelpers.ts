@@ -22,7 +22,8 @@ const targetDepths = ["machineId", "projectId", "workspaceId", "sessionId"] as c
 
 /** App-owned facilities supplied without giving the registry access to shell state. */
 export interface BrowserCallbackHost {
-  machineLifecycle(machineId: string): MachineLifecycle;
+  /** The signal cancels a direct restart that has not launched yet. */
+  machineLifecycle(machineId: string, signal: AbortSignal): MachineLifecycle;
   workspaceFiles(target: PluginWorkspaceTarget, signal: AbortSignal, workspace?: Workspace): PluginWorkspaceFilesV6 | undefined;
   /** Find a registered workspace, or reject. */
   resolveWorkspace(target: PluginWorkspaceTarget, signal: AbortSignal): Promise<Workspace>;
@@ -107,13 +108,14 @@ function snapshotTarget(value: PluginCallbackTarget): PluginCallbackTarget {
 
 export function createHelpersFor(
   host: BrowserCallbackHost | undefined,
-  canContribute: (machineId: string) => boolean,
+  /** Without a machine, whether the plugin is running at all. */
+  canContribute: (machineId: string | undefined) => boolean,
   signal: AbortSignal,
   factory: CallbackHelpersFactory,
 ): PluginHelpersFor {
-  const requireDestination = (machineId: string) => {
+  const requireDestination = (machineId: string | undefined) => {
     signal.throwIfAborted();
-    if (!canContribute(machineId)) throw helperError("unavailable", "This plugin is unavailable on the requested machine");
+    if (!canContribute(machineId)) throw helperError("unavailable", machineId === undefined ? "This plugin has not started" : "This plugin is unavailable on the requested machine");
   };
   function helpersFor(target: PluginConversationTarget): Promise<PluginConversationCallbackHelpers>;
   function helpersFor(target: PluginWorkspaceTarget): Promise<PluginWorkspaceCallbackHelpers>;
@@ -123,9 +125,8 @@ export function createHelpersFor(
     signal.throwIfAborted();
     const target = snapshotTarget(value);
     const { machineId, projectId, workspaceId } = target;
-    if (machineId === undefined) return factory(target, signal);
     requireDestination(machineId);
-    if (projectId === undefined || workspaceId === undefined) return factory(target, signal);
+    if (machineId === undefined || projectId === undefined || workspaceId === undefined) return factory(target, signal);
     const workspace = await requireHost(host).resolveWorkspace({ machineId, projectId, workspaceId }, signal);
     // Machine eligibility can change while the lookup is in flight.
     requireDestination(machineId);
@@ -153,7 +154,7 @@ function createMachineHelpers(
     lifecycle: Object.freeze<MachineLifecycle>({
       async requestRestart(options) {
         signal.throwIfAborted();
-        return requireHost(host).machineLifecycle(machineId).requestRestart(options);
+        return requireHost(host).machineLifecycle(machineId, signal).requestRestart(options);
       },
     }),
     ...(backend === undefined ? {} : { backend }),
@@ -192,7 +193,7 @@ export function createCallbackHelpers(
       signal.throwIfAborted();
       requireHost(host).requestRender();
     },
-    for: createHelpersFor(host, canContribute, signal, (nextTarget, _signal, nextWorkspace) =>
+    for: createHelpersFor(host, (id) => id === undefined || canContribute(id), signal, (nextTarget, _signal, nextWorkspace) =>
       createCallbackHelpers(host, binding, ownerMachineId, nextTarget, signal, canContribute, nextWorkspace)),
     ...(machineId === undefined ? {} : { machine: createMachineHelpers(host, binding, ownerMachineId, machineId, signal, canContribute) }),
     ...(files === undefined ? {} : { files }),

@@ -50,14 +50,18 @@ describe("workspace file view mode", () => {
 
   it("binds mode restoration and replacement to scoped host navigation", () => {
     const set = vi.fn();
-    const store = createWorkspaceFileViewModeStore({
-      query: { mode: "preview" },
-      set,
-    }, fakeStorage());
+    const query = { mode: "preview" };
+    let navigation = { query, set: vi.fn().mockImplementation(() => { throw new Error("Superseded navigation used"); }) };
+    const storage = fakeStorage();
+    const store = createWorkspaceFileViewModeStore(() => navigation, storage);
+    navigation = { query, set };
 
     expect(store.adopt()).toBe("preview");
     store.publish("raw");
     expect(set).toHaveBeenCalledWith("mode", "raw", { replace: true });
+    set.mockImplementationOnce(() => { throw Object.assign(new Error("Stale"), { code: "not-selected" }); });
+    store.publish("preview");
+    expect(readStoredWorkspaceFileViewMode(storage)).toBe("preview");
   });
 
   it("publishes the displayed mode to both the address bar and storage", () => {

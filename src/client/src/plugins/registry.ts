@@ -600,7 +600,7 @@ export class PluginRegistry {
           selection: this.selection.forPlugin(registration.id, lifetimeController.signal),
           ...(plugin.apiVersion !== 6 ? {} : {
             apiMinor: BROWSER_PLUGIN_API_V6_MINOR,
-            helpersFor: createHelpersFor(this.options.callbackHost, (machineId) => this.hasPlugin(registration.id) && canContribute(machineId),
+            helpersFor: createHelpersFor(this.options.callbackHost, (machineId) => this.hasPlugin(registration.id) && (machineId === undefined || canContribute(machineId)),
               lifetimeController.signal, helpers),
           }),
         })),

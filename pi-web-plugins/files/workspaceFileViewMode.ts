@@ -63,12 +63,20 @@ export function writeStoredWorkspaceFileViewMode(mode: WorkspaceFileViewMode, st
 }
 
 export function createWorkspaceFileViewModeStore(
-  navigation: Pick<PluginPanelNavigationV6, "query" | "set"> | undefined,
+  /** Read on use: other query changes replace the panel's navigation without changing the mode. */
+  currentNavigation: () => Pick<PluginPanelNavigationV6, "query" | "set"> | undefined,
   storage: WorkspaceFileViewModeStorage | undefined = browserStorage(),
 ): WorkspaceFileViewModeStore {
   const route: WorkspaceFileViewModeRoute = {
-    read: () => firstQueryString(navigation?.query[WORKSPACE_FILE_VIEW_MODE_QUERY_KEY]),
-    write: (mode) => { navigation?.set(WORKSPACE_FILE_VIEW_MODE_QUERY_KEY, mode, { replace: true }); },
+    read: () => firstQueryString(currentNavigation()?.query[WORKSPACE_FILE_VIEW_MODE_QUERY_KEY]),
+    write: (mode) => {
+      try {
+        currentNavigation()?.set(WORKSPACE_FILE_VIEW_MODE_QUERY_KEY, mode, { replace: true });
+      } catch (error) {
+        // The preference is already saved. A panel being replaced has no URL left to update.
+        if (!(error instanceof Error && "code" in error && error.code === "not-selected")) throw error;
+      }
+    },
   };
   return {
     adopt: () => adoptWorkspaceFileViewMode(route, storage),
@@ -77,7 +85,7 @@ export function createWorkspaceFileViewModeStore(
 }
 
 /** Test/default store used when no scoped host navigation is supplied. */
-export const workspaceFileViewModeStore: WorkspaceFileViewModeStore = createWorkspaceFileViewModeStore(undefined);
+export const workspaceFileViewModeStore: WorkspaceFileViewModeStore = createWorkspaceFileViewModeStore(() => undefined);
 
 function firstQueryString(value: string | readonly string[] | undefined): string | undefined {
   return typeof value === "string" ? value : value?.[0];

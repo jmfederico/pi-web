@@ -14,10 +14,15 @@ describe("Terminal application context", () => {
     const maintenancePeer: PluginPeer = { request: vi.fn() };
     const forScope = vi.fn((scope: PluginBackendScope) => scope.kind === "machine" ? maintenancePeer : workspacePeer);
     const context = applicationTerminalContext({ machine, workspace, navigation, helpers: { ...base, machine: { ...base.machine, backend: { machineId: machine.id, forScope } } } });
-    expect(context.workspace?.navigation).toBe(navigation);
+    expect(context.workspace?.navigation).toMatchObject({ contributionId: navigation.contributionId, query: navigation.query });
+    expect(context.workspace?.navigation?.set("terminal", "next")).toBe(true);
+    navigation.set.mockImplementationOnce(() => { throw Object.assign(new Error("Stale"), { code: "not-selected" }); });
+    expect(context.workspace?.navigation?.set("terminal", "late")).toBe(false);
+    navigation.set.mockImplementationOnce(() => { throw new Error("Broken"); });
+    expect(() => context.workspace?.navigation?.set("terminal", "late")).toThrow("Broken");
     expect(forScope.mock.calls).toEqual([[{ kind: "machine" }], [{ kind: "workspace", projectId: "project", workspaceId: "workspace" }]]);
     expect(terminalBinding(context, "maintenance")).toEqual({ scope: "maintenance", peer: maintenancePeer });
-    expect(terminalBinding(context, "workspace")).toEqual({ scope: "workspace", workspace, peer: workspacePeer, navigation });
+    expect(terminalBinding(context, "workspace")).toEqual({ scope: "workspace", workspace, peer: workspacePeer, navigation: context.workspace?.navigation });
     expect(terminalBindings(context).map((binding) => binding.scope)).toEqual(["workspace", "maintenance"]);
   });
 

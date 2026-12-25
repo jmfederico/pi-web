@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
+import type { MachineLifecycle } from "../../../plugin-api";
 import { initialAppState } from "../appState";
 import { piWebApi, type Machine, type PiWebStatusResponse } from "../api";
 import type { ApplicationPanelContext, MaintenanceTerminal, PluginRuntimeContext } from "../plugins/types";
@@ -21,6 +22,10 @@ const status: PiWebStatusResponse = {
 
 function isRuntimeContext(value: unknown): value is PluginRuntimeContext {
   return typeof value === "object" && value !== null && "state" in value && "piWebUnstable" in value;
+}
+
+function isLifecycle(value: unknown): value is MachineLifecycle {
+  return typeof value === "object" && value !== null && "requestRestart" in value;
 }
 
 function isPanelContext(value: unknown): value is ApplicationPanelContext {
@@ -116,6 +121,26 @@ it("rejects retained machine capabilities after selection changes rather than ta
   await expect(lifecycle?.requestRestart({ services: "web", confirm: false })).rejects.toThrow();
   expect(load).not.toHaveBeenCalled();
   expect(runCommand).not.toHaveBeenCalled();
+});
+
+it.each([true, false])("lets a retired callback cancel only a restart the operator did not confirm (confirm: %s)", async (confirm) => {
+  const { app, root, load, runCommand } = setup();
+  const dialog = new RestartDialog();
+  root.append(dialog);
+  vi.spyOn(dialog, "show").mockImplementation(async (request) => { await request.run("web", await request.loadCommands()); return "launched"; });
+  const mount = new AbortController();
+  load.mockImplementation(() => { mount.abort(); return Promise.resolve(status); });
+  const factory: unknown = Reflect.get(app, "machineLifecycle");
+  if (typeof factory !== "function") throw new Error("Missing lifecycle factory");
+  const lifecycle: unknown = Reflect.apply(factory, app, [remote.id, mount.signal]);
+  if (!isLifecycle(lifecycle)) throw new Error("Invalid lifecycle");
+  if (confirm) {
+    await expect(lifecycle.requestRestart({ services: "web" })).resolves.toBe("launched");
+    expect(runCommand).toHaveBeenCalledOnce();
+  } else {
+    await expect(lifecycle.requestRestart({ services: "web", confirm: false })).rejects.toMatchObject({ name: "AbortError" });
+    expect(runCommand).not.toHaveBeenCalled();
+  }
 });
 
 it.each([true, false])("Settings targets its explicit machine and respects cancelled navigation (selected: %s)", async (selected) => {
