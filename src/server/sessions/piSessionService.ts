@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { sessionNotificationSources, type SessionNotificationPresentation } from "../../shared/sessionNotificationPresentation.js";
 import { randomUUID } from "node:crypto";
-import { statSync } from "node:fs";
+import { closeSync, openSync, readSync, statSync, type BigIntStats } from "node:fs";
 import { join } from "node:path";
 import { readFile, writeFile } from "node:fs/promises";
 import type { ImageContent } from "@earendil-works/pi-ai";
@@ -65,7 +65,7 @@ import type { PluginSessionSnapshot } from "../../shared/pluginCatalogTypes.js";
 import type { PiWebHostPiSessionConnection } from "../../server-plugin-api.js";
 import { PiSessionEventConnections } from "./piSessionEventConnections.js";
 import { requireInitialSessionName } from "./sessionNameGenerator.js";
-import { createExtensionSessionDispatch } from "./extensionSessionDispatch.js";
+import { createExtensionSessionDispatch, parseInitialExtensionCommand } from "./extensionSessionDispatch.js";
 import { computeEditPreview, type EditPreviewResult } from "./editPreview.js";
 import { attachmentsToInlineImages, saveAttachmentsToWorkspace } from "./attachmentService.js";
 import { loadEffectiveProjectAttachmentsConfig } from "../workspaces/projectPiWebConfig.js";
@@ -116,7 +116,7 @@ import { ExtensionDialogWaiters, effectiveExtensionDialogTimeoutMs, extensionDia
 import { DEFAULT_EXTENSION_DIALOGS_TIMEOUT_MS } from "../../config.js";
 import { createSpawnSessionToolDefinition, type SpawnSessionInvocation, type SpawnSessionResult } from "./spawnSessionTool.js";
 import type { SessionUiMetadata } from "../../shared/pluginApiTypes.js";
-import { readSessionUiMetadata, requireSessionUiMetadata, SESSION_UI_METADATA_CUSTOM_TYPE } from "./sessionMetadata.js";
+import { createExtensionSessionMetadata, readSessionUiMetadata, requireSessionUiMetadata, SESSION_UI_METADATA_CUSTOM_TYPE, sessionUiMetadataFromEntry } from "./sessionMetadata.js";
 import { createSubsessionToolDefinitions, type SpawnSubsessionInvocation, type SpawnSubsessionResult, type SubsessionCheckResult, type SubsessionJoinResult, type SubsessionReadQuery, type SubsessionReadResult, type SubsessionStatus, type SubsessionSummary, type SubsessionToolDeps } from "./spawnSubsessionTool.js";
 import { buildTranscriptView, type TranscriptView } from "./subsessionTranscript.js";
 import { createSendSessionMessageToolDefinition, type SendSessionMessageInvocation, type SendSessionMessageResult, type SendSessionMessageToolDeps } from "./sendSessionMessageTool.js";
@@ -536,6 +536,8 @@ export interface PiAgentSession {
   pendingMessageCount: number;
   extensionRunner: {
     getRegisteredCommands(): readonly ({ invocationName: string; description?: string; sourceInfo?: { path: string } } & Pick<RegisteredCommand, "getArgumentCompletions">)[];
+    getCommand(name: string): Pick<RegisteredCommand, "handler"> | undefined;
+    createCommandContext(): Parameters<RegisteredCommand["handler"]>[1];
     getMarkdownTransformers(): MarkdownTransformer[];
     getUIContext(): ExtensionUIContext;
     setUIContext(uiContext?: ExtensionUIContext, mode?: "rpc"): void;
@@ -1087,7 +1089,7 @@ function createDefaultRuntimeFactory(
       resourceLoaderOptions: {
         ...resourceLoaderOptions, eventBus,
         extensionFactories: [
-          ...builtinFactories, sessionDispatch, ...(subsessions === undefined ? [] : [createSubsessionCompletionDelivery(subsessions)]),
+          ...builtinFactories, sessionDispatch, createExtensionSessionMetadata, ...(subsessions === undefined ? [] : [createSubsessionCompletionDelivery(subsessions)]),
         ],
       },
       ...(projectTrustRequiring
@@ -1962,7 +1964,15 @@ export class PiSessionService implements SessionRouteService {
       ...(input.thinkingLevel === undefined ? {} : { initialThinkingLevel: input.thinkingLevel }),
     });
     const modelUsed = this.active.get(created.id)?.runtime.session.model;
-    await this.prompt(created, input.prompt);
+    if (input.awaitCommand === true) {
+      try {
+        await this.runDispatchedInitialCommand(created, input.prompt);
+      } catch (error) {
+        throw new Error(`Created session ${created.id} in ${decision.cwd}, but its initial command failed: ${errorMessage(error)}`, { cause: error });
+      }
+    } else {
+      await this.prompt(created, input.prompt);
+    }
     this.logger.info(
       { spawningCwd: input.spawningCwd, sessionId: created.id, cwd: decision.cwd, promptLength: input.prompt.length },
       "spawn_session started a new session",
@@ -1972,6 +1982,26 @@ export class PiSessionService implements SessionRouteService {
       cwd: decision.cwd,
       ...(modelUsed === undefined ? {} : { model: modelSpecOf(modelUsed) }),
     };
+  }
+
+  private async runDispatchedInitialCommand(ref: PiSessionRef, text: string): Promise<void> {
+    await this.assertWritable(ref);
+    const session = await this.getOrOpen(ref);
+    const invocation = parseInitialExtensionCommand(text);
+    if (invocation === undefined) throw new Error("Expected a /command invocation");
+    const command = session.extensionRunner.getCommand(invocation.name);
+    if (command === undefined) throw new Error(`Extension command /${invocation.name} is not registered in the destination session`);
+    if (session.isStreaming || session.isCompacting) throw new Error("Destination session is busy");
+    // Pi's prompt() reports command exceptions as extension events and resolves.
+    // A dispatch receipt must reject on those exceptions, and never fall back to a model prompt.
+    const submission: ExtensionCommandSubmission = { session, active: true };
+    try {
+      await this.runSessionEntryMutation(session, "run the initial extension command", () => this.extensionCommandExecution.run({ submission }, async () => {
+        await command.handler(invocation.args, session.extensionRunner.createCommandContext());
+      }));
+    } finally {
+      submission.active = false;
+    }
   }
 
   /**
@@ -3676,7 +3706,8 @@ export class PiSessionService implements SessionRouteService {
     // may enter this runtime until Pi's potentially asynchronous summary settles.
     this.treeNavigations.add(session);
     try {
-      const oldLeafId = session.sessionManager.getLeafId();
+      const manager = session.sessionManager;
+      const oldLeafId = manager.getLeafId();
       if (oldLeafId !== expectedLeafId) {
         throw new Error("The session changed since /tree was opened. Reopen /tree and try again.");
       }
@@ -3689,19 +3720,47 @@ export class PiSessionService implements SessionRouteService {
       if (retainCustomMessage && options.summarize === true) {
         throw new Error("Retaining a custom-message checkpoint requires navigation without a branch summary");
       }
-      // Pi treats selecting the current custom message as an edit. A retained
-      // checkpoint is already in context and must not emit a native tree event.
-      if (retainCustomMessage && targetId === oldLeafId) return { cancelled: false };
-      const activeEditableTargetParentId = retainCustomMessage ? undefined : activeEditableTreeTargetParentId(
-        session.sessionManager,
-        targetId,
-        oldLeafId,
-      );
+      const activeEditableTargetParentId = retainCustomMessage ? undefined : activeEditableTreeTargetParentId(manager, targetId, oldLeafId);
+      const sessionFile = manager.getSessionFile();
+      const appendCheckpoint = retainCheckpoint && options.summarize !== true && sessionFile !== undefined
+        ? manager.appendCustomEntry?.bind(manager) : undefined;
+      let anchor: (() => void) | undefined;
+      if (appendCheckpoint !== undefined && sessionFile !== undefined) {
+        const changedFileMessage = "The session file changed outside PI WEB. Use Reload from disk before going back.";
+        const revision = historyFileRevision(sessionFile);
+        const originalEntries = manager.getEntries?.();
+        const diskBranch = await this.sessionManager.readBranch?.(sessionFile);
+        if (diskBranch !== undefined && entryIdOf(diskBranch.at(-1)) !== entryIdOf(originalEntries?.at(-1))) {
+          throw new Error(changedFileMessage);
+        }
+        anchor = () => {
+          const entries = manager.getEntries?.();
+          if ((entryIdOf(entries?.at(-1)) ?? null) !== manager.getLeafId()) {
+            // Before moving the leaf, Pi may await a hook that appends its own entries.
+            if (!historyFileMatchesRuntime(sessionFile, revision, originalEntries?.length, entries)) {
+              throw new Error(changedFileMessage);
+            }
+            appendCheckpoint("pi-web.history-checkpoint", { version: 1 });
+          }
+          this.unpersistedTreeBranchLeaves.delete(session);
+        };
+      }
+      // Pi treats the current custom message as an edit, but a retained
+      // checkpoint is already in context and needs no native tree event.
+      if (retainCustomMessage && targetId === oldLeafId) {
+        if (anchor !== undefined && this.unpersistedTreeBranchLeaves.has(session)) {
+          anchor();
+          this.events.publish(session.sessionId, { type: "session.tree.changed" });
+        }
+        return { cancelled: false };
+      }
+      const navigate = () => retainCustomMessage || anchor !== undefined
+        ? navigateTreeWithCheckpoint(manager, () => navigateTree(targetId, options),
+          retainCustomMessage ? { id: targetId, parentId: checkpointTail["parentId"] } : undefined, anchor)
+        : navigateTree(targetId, options);
       this.publishActivity(session, options.summarize === true ? { kind: "summarizingBranch" } : { kind: "navigatingTree" }, "active");
       this.publishStatus(session);
-      let result = retainCustomMessage
-        ? await navigateTreeRetainingCustomMessage(session.sessionManager, targetId, checkpointTail["parentId"], () => navigateTree(targetId, options))
-        : await navigateTree(targetId, options);
+      let result = await navigate();
       if (
         activeEditableTargetParentId !== undefined
         && !result.cancelled
@@ -3715,7 +3774,7 @@ export class PiSessionService implements SessionRouteService {
         // extraction, agent-context rebuilding, and tree extension events.
         setSessionTreeLeaf(session.sessionManager, activeEditableTargetParentId);
         try {
-          result = await navigateTree(targetId, options);
+          result = await navigate();
         } catch (error: unknown) {
           session.sessionManager.branch(targetId);
           throw error;
@@ -3729,17 +3788,16 @@ export class PiSessionService implements SessionRouteService {
         return { cancelled: true, ...(result.aborted === undefined ? {} : { aborted: result.aborted }) };
       }
 
+      const selectedLeafId = manager.getLeafId();
+      if (selectedLeafId === oldLeafId && this.unpersistedTreeBranchLeaves.has(session)) {
+        // A prior bare /tree selection can already be at this checkpoint.
+        anchor?.();
+      }
       if (result.summaryEntry !== undefined) {
-        // A summary entry durably identifies the selected branch as the file's
-        // newest leaf, superseding any earlier bare selection.
         this.unpersistedTreeBranchLeaves.delete(session);
-      } else {
-        const selectedLeafId = session.sessionManager.getLeafId();
-        if (selectedLeafId !== oldLeafId) {
-          // SessionManager.branch()/resetLeaf() only move Pi's in-memory leaf.
-          // Keep that branch authoritative until a later append makes disk agree.
-          this.unpersistedTreeBranchLeaves.set(session, selectedLeafId);
-        }
+      } else if (anchor === undefined && selectedLeafId !== oldLeafId) {
+        // A bare /tree selection only moves Pi's in-memory leaf.
+        this.unpersistedTreeBranchLeaves.set(session, selectedLeafId);
       }
 
       this.setSuggestedInput(session.sessionId, result.editorText);
@@ -5362,6 +5420,7 @@ export class PiSessionService implements SessionRouteService {
     this.interventionStates.set(session, sessionInterventionRequired(session.sessionManager.getEntries?.() ?? session.sessionManager.getBranch()));
     this.publishedSessionNames.set(session, { sessionId: session.sessionId, name: session.sessionName });
     this.statistics.initialize(session);
+    let publicMetadata = metadataFromActiveSession(session);
     const unsubscribe = session.subscribe((event) => {
       const eventType = getString(event, "type");
       if (eventType === "agent_start" || eventType === "entry_appended" || eventType === "agent_settled") this.idleTracker.observe(session, false);
@@ -5372,6 +5431,13 @@ export class PiSessionService implements SessionRouteService {
         this.restoreSubsessionReceipts(session, false);
       }
       const entry = getProperty(event, "entry");
+      if (eventType === "entry_appended") {
+        const metadata = sessionUiMetadataFromEntry(entry, publicMetadata);
+        if (metadata !== undefined) {
+          publicMetadata = metadata;
+          this.events.publishGlobal({ type: "session.metadata", sessionId: session.sessionId, metadata });
+        }
+      }
       // Regular message_end precedes persistence; boundary drafts instead emit
       // entry_appended. Only message entries contribute to the transcript count.
       const role = getString(message, "role");
@@ -6689,19 +6755,20 @@ function activeEditableTreeTargetParentId(
 }
 
 /**
- * Pi edits custom messages from their parent. For a retained checkpoint, remap
- * that single leaf movement instead, before Pi rebuilds context/restores tools
- * and emits session_tree. Restore the manager methods before extension handlers
- * run: their appended history must not be overwritten by a post-event repair.
- * The caller holds the tree-navigation gate and excludes branch summarization.
+ * Anchor the native leaf movement before Pi rebuilds context and emits
+ * session_tree, so a failed append can restore the old leaf without a second
+ * navigation. Pi edits custom messages from their parent; remap that movement
+ * when the shortcut is retaining one. The caller excludes branch summaries.
  */
-async function navigateTreeRetainingCustomMessage(
+async function navigateTreeWithCheckpoint(
   manager: PiSessionManager,
-  targetId: string,
-  parentId: unknown,
   navigate: () => ReturnType<NonNullable<PiAgentSession["navigateTree"]>>,
+  custom: { id: string; parentId: unknown } | undefined,
+  anchor: (() => void) | undefined,
 ): ReturnType<NonNullable<PiAgentSession["navigateTree"]>> {
-  if (parentId !== null && typeof parentId !== "string") throw new Error("This checkpoint has no valid history parent");
+  if (custom !== undefined && custom.parentId !== null && typeof custom.parentId !== "string") {
+    throw new Error("This checkpoint has no valid history parent");
+  }
   // oxlint-disable-next-line typescript/unbound-method -- Restore exact identities; calls below explicitly bind the manager.
   const { branch, resetLeaf } = manager;
   let pending = true;
@@ -6711,21 +6778,22 @@ async function navigateTreeRetainingCustomMessage(
     manager.branch = branch;
     manager.resetLeaf = resetLeaf;
   };
+  const moveLeaf = (leafId: string | null) => {
+    restore();
+    const previousLeafId = manager.getLeafId();
+    setSessionTreeLeaf(manager, leafId === custom?.parentId ? custom.id : leafId);
+    try {
+      anchor?.();
+    } catch (error: unknown) {
+      setSessionTreeLeaf(manager, previousLeafId);
+      throw error;
+    }
+  };
   try {
-    manager.branch = (entryId) => {
-      if (entryId === parentId) {
-        restore();
-        branch.call(manager, targetId);
-      } else branch.call(manager, entryId);
-    };
-    manager.resetLeaf = () => {
-      if (parentId === null) {
-        restore();
-        branch.call(manager, targetId);
-      } else resetLeaf.call(manager);
-    };
+    manager.branch = moveLeaf;
+    manager.resetLeaf = () => { moveLeaf(null); };
     const result = await navigate();
-    if (result.cancelled) return result;
+    if (result.cancelled || custom === undefined) return result;
     // The retained notice is context, not text to restore into the editor.
     const { editorText, ...retainedResult } = result;
     void editorText;
@@ -6738,6 +6806,44 @@ async function navigateTreeRetainingCustomMessage(
 function setSessionTreeLeaf(manager: PiSessionManager, leafId: string | null): void {
   if (leafId === null) manager.resetLeaf();
   else manager.branch(leafId);
+}
+
+function historyFileRevision(path: string): BigIntStats | undefined {
+  return statSync(path, { bigint: true, throwIfNoEntry: false });
+}
+
+function sameHistoryFileRevision(a: BigIntStats | undefined, b: BigIntStats | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
+}
+
+function historyFileMatchesRuntime(path: string, before: BigIntStats | undefined, entryCount: number | undefined, entries: readonly unknown[] | undefined): boolean {
+  const after = historyFileRevision(path);
+  if (sameHistoryFileRevision(before, after)) return true;
+  if (before === undefined || after === undefined || before.dev !== after.dev || before.ino !== after.ino
+    || entryCount === undefined || entries === undefined || entryCount >= entries.length) return false;
+
+  // Compare only the new JSONL bytes. Matching the tip alone would miss an
+  // external append immediately followed by an append from this runtime.
+  const expected = Buffer.from(entries.slice(entryCount).map((entry) => `${JSON.stringify(entry)}\n`).join(""));
+  if (after.size - before.size !== BigInt(expected.length)) return false;
+  const fd = openSync(path, "r");
+  try {
+    const actual = Buffer.alloc(expected.length);
+    let offset = 0;
+    while (offset < actual.length) {
+      const count = readSync(fd, actual, offset, actual.length - offset, before.size + BigInt(offset));
+      if (count === 0) return false;
+      offset += count;
+    }
+    return actual.equals(expected) && sameHistoryFileRevision(after, historyFileRevision(path));
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function entryIdOf(entry: unknown): string | undefined {
+  return isRecord(entry) && typeof entry["id"] === "string" ? entry["id"] : undefined;
 }
 
 function transcriptBranchIncludesEntry(entries: readonly unknown[], entryId: string): boolean {

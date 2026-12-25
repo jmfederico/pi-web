@@ -1,6 +1,11 @@
-import type { Machine, MachineKind, PiPackageInfo, PiPackageMutationAction, PiPackageMutationResponse, PiPackagesResponse } from "../../api";
+import type { Machine, MachineKind, PiPackageInfo, PiPackageMutationAction, PiPackageMutationResponse, PiPackagesResponse, PiPackageUpdatesResponse } from "../../api";
 
-export type PiPackageOperationKind = PiPackageMutationAction | "update-all";
+export type PiPackageOperationKind = PiPackageMutationAction;
+
+export type PiPackageUpdateCheck =
+  | { kind: "checking" }
+  | { kind: "checked"; updates: PiPackageUpdatesResponse["updates"] }
+  | { kind: "failed"; detail: string };
 
 export interface PiPackageOperationState {
   kind: PiPackageOperationKind;
@@ -20,10 +25,6 @@ export function piPackageTargetContext(machine: Pick<Machine, "id" | "name" | "k
 
 export function piPackageTargetLabel(target: PiPackageTargetContext): string {
   return target.kind === "local" ? `${target.name} (local gateway)` : `${target.name} (remote machine)`;
-}
-
-export function shouldRefreshGatewayPluginsAfterPiPackageMutation(target: PiPackageTargetContext): boolean {
-  return target.kind === "local";
 }
 
 export function normalizePiPackageSource(source: string): string {
@@ -47,7 +48,7 @@ export function piPackageFilteredLabel(packageInfo: Pick<PiPackageInfo, "filtere
  * Carries a mutation response's refreshed package list, and the refreshed
  * installable-known-package suggestions if the server reported any, forward
  * into panel state — so a one-click (re)install or removal updates the
- * "Available packages" suggestions without a separate reload.
+ * available-package rows without a separate reload.
  */
 export function piPackagesResponseAfterMutation(response: Pick<PiPackageMutationResponse, "packages" | "installableKnownPackages">): PiPackagesResponse {
   return {
@@ -65,27 +66,19 @@ export function piPackageUpdateDisabledReason(packageInfo: Pick<PiPackageInfo, "
   return "Update this project package from its project folder using Pi’s package manager. This view updates user packages only.";
 }
 
-export function canUpdateAllPiPackages(packages: readonly Pick<PiPackageInfo, "scope">[]): boolean {
-  return packages.length > 0 && packages.every(canUpdatePiPackage);
-}
-
-export function updateAllPiPackagesDisabledReason(packages: readonly Pick<PiPackageInfo, "scope">[]): string | undefined {
-  if (packages.length === 0) return "No Pi packages are configured yet.";
-  if (canUpdateAllPiPackages(packages)) return undefined;
-  return "Update all is disabled while project-scope Pi packages are listed; update user-scope packages individually.";
-}
-
 export function isPiPackageOperationPending(operation: PiPackageOperationState | undefined, kind: PiPackageOperationKind, source?: string): boolean {
   if (operation?.kind !== kind) return false;
   return source === undefined || operation.source === source;
 }
 
 export function piPackageMutationFollowUpMessage(action: PiPackageMutationAction, target = piPackageTargetContext(undefined)): string {
-  const verb = action === "install" ? "installed" : action === "remove" ? "removed" : "updated";
   const targetSuffix = target.kind === "local" ? "" : ` on ${target.name}`;
+  const outcome = action === "update"
+    ? `Pi finished the update request${targetSuffix}. Check for updates again to verify the result.`
+    : `Pi package ${action === "install" ? "installed" : "removed"}${targetSuffix}.`;
   const sessionScope = target.kind === "local" ? "each idle PI WEB session" : `each idle PI WEB session on ${target.name}`;
   const pluginScope = target.kind === "local" ? "PI WEB browser plugin changes" : `PI WEB browser plugin changes served by ${target.name}`;
-  return `Pi package ${verb}${targetSuffix}. Type /reload in ${sessionScope} to refresh extensions, skills, prompts, and themes. Reload this browser tab for ${pluginScope}. Server-plugin changes may also need a session daemon restart; restarting interrupts active sessions.`;
+  return `${outcome} Type /reload in ${sessionScope} to refresh extensions, skills, prompts, and themes. Reload this browser tab for ${pluginScope}. Server-plugin changes may also need a session daemon restart; restarting interrupts active sessions.`;
 }
 
 export function friendlyPiPackageErrorMessage(message: string, target: PiPackageTargetContext): string {

@@ -19,6 +19,19 @@ describe("SessionController live events", () => {
     expect(revisions).toEqual([4]);
   });
 
+  it("updates public metadata for the matching session row and selection without changing session names", () => {
+    const other = { ...oldSession, id: "other" };
+    let state: AppState = { ...initialAppState(), selectedSession: oldSession, sessions: [oldSession, other] };
+    const controller = new SessionController(() => state, (patch) => { state = { ...state, ...patch }; },
+      () => undefined, undefined, { socket: new FakeSocket() });
+    const metadata = { example: { active: true } };
+    controller.applyGlobalEvent({ type: "session.metadata", sessionId: oldSession.id, metadata });
+    expect(state.sessions).toEqual([{ ...oldSession, metadata }, other]);
+    expect(state.selectedSession).toEqual({ ...oldSession, metadata });
+    controller.applyGlobalEvent({ type: "session.metadata", sessionId: oldSession.id, metadata: {} });
+    expect(state.selectedSession?.metadata).toEqual({});
+  });
+
   it("coalesces rapid status updates into a single state write per frame", () => {
     const setStateCalls: Partial<AppState>[] = [];
     let state: AppState = { ...initialAppState(), selectedSession: oldSession, sessions: [oldSession] };

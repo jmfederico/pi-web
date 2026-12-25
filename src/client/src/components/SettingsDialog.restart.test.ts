@@ -162,11 +162,11 @@ describe("Settings direct restart shortcuts", () => {
   });
 
   it("offers plugin restart only for restart-required runtime feedback and targets the Settings machine", async () => {
-    const dialog = await mount("plugins");
+    const dialog = await mount("packages");
     await selectMachine(dialog, secondRemoteMachine.id);
     expect(findAction(required(dialog.shadowRoot))).toBeUndefined();
     pluginRestartRequired = true;
-    const panel = required(dialog.shadowRoot?.querySelector("settings-plugins-panel"));
+    const panel = required(dialog.shadowRoot?.querySelector("settings-packages-panel"));
     required(panel.shadowRoot?.querySelector<HTMLInputElement>('input[aria-label="Enable info"]')).click();
     await settle(dialog);
     expect(configApi.updateConfig).toHaveBeenCalledExactlyOnceWith({ set: { plugins: { info: { enabled: false } } } }, "remote-b");
@@ -312,7 +312,7 @@ describe("Settings direct restart shortcuts", () => {
     const pending = deferred<undefined>();
     dialog.onRestart = vi.fn(() => pending.promise);
     restartButton(dialog).click();
-    dialog.section = "plugins";
+    dialog.section = "packages";
     await settle(dialog);
     expect(restartButton(dialog).disabled).toBe(true);
     restartButton(dialog).click();
@@ -326,7 +326,7 @@ describe("Settings direct restart shortcuts", () => {
     expect(restartButton(dialog).disabled).toBe(false);
   });
 
-  it.each(["network", "sessiond", "plugins"] as const)("offers no %s restart control without the launch callback", async (section) => {
+  it.each(["network", "sessiond", "packages"] as const)("offers no %s restart control without the launch callback", async (section) => {
     gatewayConfig.activeHostAccess = null;
     pluginRestartRequired = true;
     const dialog = await mount(section, false);

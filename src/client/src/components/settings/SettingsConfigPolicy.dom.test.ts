@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SettingsGeneralPanel } from "./SettingsGeneralPanel";
 import { SettingsThemePanel } from "./SettingsThemePanel";
-import { SettingsPluginsPanel } from "./SettingsPluginsPanel";
+import { SettingsPackagesPanel } from "./SettingsPackagesPanel";
 import { SettingsLocalizationPanel } from "./SettingsLocalizationPanel";
 import { localization } from "../../localization/browser";
 import { configResponse, pluginInfo, pluginsResponse } from "../SettingsDialog.testSupport";
@@ -91,7 +91,7 @@ describe("Settings source, enforcement and reset controls", () => {
   });
 
   it("locks escaped plugin enablement and emits a leaf reset for an editable plugin", async () => {
-    const panel = new SettingsPluginsPanel();
+    const panel = new SettingsPackagesPanel();
     const id = "plugin/~id";
     panel.configResponse = { ...configResponse({ plugins: { [id]: { enabled: false }, editable: { enabled: true } } }), effectiveConfig: { plugins: { [id]: { enabled: true }, editable: { enabled: true } } }, enforcedSettings: { "/plugins/plugin~1~0id/enabled": "PI_WEB_PLUGINS" } };
     panel.pluginsResponse = pluginsResponse([pluginInfo(id, true), pluginInfo("editable", true)]);

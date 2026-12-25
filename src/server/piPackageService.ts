@@ -1,5 +1,5 @@
 import { DefaultPackageManager, SettingsManager } from "../piSdk.js";
-import type { PiPackageInfo, PiPackageInstallableSuggestion, PiPackageMutationAction, PiPackageMutationResponse, PiPackageScope, PiPackagesResponse } from "../shared/apiTypes.js";
+import type { PiPackageInfo, PiPackageInstallableSuggestion, PiPackageMutationAction, PiPackageMutationResponse, PiPackageScope, PiPackagesResponse, PiPackageUpdatesResponse } from "../shared/apiTypes.js";
 import { requireActiveAgentProfile, type ActiveAgentProfileProvider } from "./activeAgentProfileProvider.js";
 import {
   defaultPiWebPackageRoot,
@@ -15,11 +15,13 @@ export interface PiPackageManagerPort {
   installAndPersist(source: string, options?: { local?: boolean }): Promise<void>;
   removeAndPersist(source: string, options?: { local?: boolean }): Promise<boolean>;
   update(source?: string): Promise<void>;
+  checkForAvailableUpdates?(): Promise<PiPackageUpdatesResponse["updates"]>;
   flush?(): Promise<void>;
 }
 
 export interface PiPackageService {
   list(): Promise<PiPackagesResponse>;
+  checkUpdates(): Promise<PiPackageUpdatesResponse>;
   install(source: string): Promise<PiPackageMutationResponse>;
   remove(source: string, scope?: PiPackageScope): Promise<PiPackageMutationResponse>;
   update(source?: string): Promise<PiPackageMutationResponse>;
@@ -47,6 +49,7 @@ const defaultIdentityResolver: PiPackageIdentityResolver = {
 
 export class ActiveProfilePiPackageService implements PiPackageService {
   private mutationQueue: Promise<void> = Promise.resolve();
+  private readonly inFlightUpdateChecks = new Map<string, Promise<PiPackageUpdatesResponse>>();
 
   constructor(
     private readonly activeAgentProfile: ActiveAgentProfileProvider,
@@ -59,6 +62,21 @@ export class ActiveProfilePiPackageService implements PiPackageService {
 
   async list(): Promise<PiPackagesResponse> {
     return await this.withActiveService(async (service) => this.withInstallableKnownPackages(await service.list()));
+  }
+
+  async checkUpdates(): Promise<PiPackageUpdatesResponse> {
+    const { dir } = await requireActiveAgentProfile(this.activeAgentProfile);
+    const existing = this.inFlightUpdateChecks.get(dir);
+    if (existing !== undefined) return await existing;
+
+    // Share Pi's network work across callers, even if a proxy stops waiting.
+    const check = this.serviceForAgentDir(dir).checkUpdates();
+    this.inFlightUpdateChecks.set(dir, check);
+    try {
+      return await check;
+    } finally {
+      this.inFlightUpdateChecks.delete(dir);
+    }
   }
 
   install(source: string): Promise<PiPackageMutationResponse> {
@@ -87,7 +105,19 @@ export class ActiveProfilePiPackageService implements PiPackageService {
    */
   private async withInstallableKnownPackages<T extends PiPackagesResponse>(response: T): Promise<T> {
     if (this.knownPackages.length === 0) return response;
-    const installedIds = await this.resolveInstalledKnownPackageIds(response.packages);
+    const installedIds = new Set<string>();
+    const packages: PiPackageInfo[] = [];
+    for (const configured of response.packages) {
+      const declaredName = configured.installedPath === undefined ? undefined
+        : await this.identityResolver.resolveDeclaredName(configured.installedPath);
+      if (declaredName === undefined) {
+        packages.push(configured);
+        continue;
+      }
+      installedIds.add(declaredName);
+      const known = this.knownPackages.find(({ id }) => id === declaredName);
+      packages.push({ ...configured, declaredName, ...(known && { label: known.label, description: known.description }) });
+    }
     const installableKnownPackages: PiPackageInstallableSuggestion[] = this.knownPackages
       .filter((known) => !installedIds.has(known.id))
       .map((known) => ({
@@ -96,17 +126,7 @@ export class ActiveProfilePiPackageService implements PiPackageService {
         description: known.description,
         source: resolveShippedPiPackagePath(known, this.packageRoot),
       }));
-    return installableKnownPackages.length === 0 ? response : { ...response, installableKnownPackages };
-  }
-
-  private async resolveInstalledKnownPackageIds(packages: readonly PiPackageInfo[]): Promise<Set<string>> {
-    const ids = new Set<string>();
-    for (const configured of packages) {
-      if (configured.installedPath === undefined) continue;
-      const declaredName = await this.identityResolver.resolveDeclaredName(configured.installedPath);
-      if (declaredName !== undefined) ids.add(declaredName);
-    }
-    return ids;
+    return { ...response, packages, ...(installableKnownPackages.length > 0 && { installableKnownPackages }) };
   }
 
   /** Resolves the removed package's declared identity, if any, before the removal makes it unavailable. */
@@ -148,6 +168,14 @@ export class DefaultPiPackageService implements PiPackageService {
 
   list(): Promise<PiPackagesResponse> {
     return Promise.resolve({ packages: this.listPackages() });
+  }
+
+  async checkUpdates(): Promise<PiPackageUpdatesResponse> {
+    if (this.manager.checkForAvailableUpdates === undefined) {
+      throw new Error("This Pi version does not support checking for package updates");
+    }
+    const updates = await this.manager.checkForAvailableUpdates();
+    return { updates: updates.map(({ source, scope }) => ({ source, scope })) };
   }
 
   install(source: string): Promise<PiPackageMutationResponse> {
@@ -237,6 +265,8 @@ export function createDefaultPiPackageService(cwd: string, agentDir: string): Pi
       return true;
     },
     update: (source) => manager.update(source),
+    // Older Pi versions may lack the read-only check, while manual update still works.
+    ...(typeof manager.checkForAvailableUpdates === "function" ? { checkForAvailableUpdates: () => manager.checkForAvailableUpdates() } : {}),
     flush: () => settingsManager.flush(),
   });
 }

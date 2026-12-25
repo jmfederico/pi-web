@@ -201,8 +201,13 @@ describe("session summary scanner public metadata", () => {
     for (let i = 0; i < 2; i++) {
       expect(await scanner.scanSessionSummariesInDir(sessionDir)).toMatchObject([{ metadata: { example: { leg: 2 } }, messageCount: 1 }]);
     }
-    await appendFile(path, `${JSON.stringify(publicEntry(4))}\n`);
-    expect(await scanner.scanSessionSummariesInDir(sessionDir)).toMatchObject([{ metadata: { example: { leg: 4 } } }]);
+    const update = (namespace: string, value: unknown) => JSON.stringify({ ...publicEntry(4), data: { version: 2, namespace, value } });
+    await appendFile(path, `${update("second", { phase: "active" })}\n`);
+    const [updated] = await scanner.scanSessionSummariesInDir(sessionDir);
+    expect(updated?.metadata).toEqual({ example: { leg: 2 }, second: { phase: "active" } });
+    await appendFile(path, `${update("example", null)}\n${update("third", { phase: "paused" })}\n`);
+    const [cleared] = await scanner.scanSessionSummariesInDir(sessionDir);
+    expect(cleared?.metadata).toEqual({ second: { phase: "active" }, third: { phase: "paused" } });
   });
 });
 

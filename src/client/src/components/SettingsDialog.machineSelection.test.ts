@@ -12,7 +12,6 @@ import { SettingsDialog } from "./SettingsDialog";
 import { configResponse, deferred, packageInfo, pluginInfo, pluginsResponse, remoteMachine, secondRemoteMachine } from "./SettingsDialog.testSupport";
 import type { SettingsGeneralPanel } from "./settings/SettingsGeneralPanel";
 import type { SettingsPackagesPanel } from "./settings/SettingsPackagesPanel";
-import type { SettingsPluginsPanel } from "./settings/SettingsPluginsPanel";
 import type { SettingsSessiondPanel } from "./settings/SettingsSessiondPanel";
 import type { SettingsShortcutsPanel } from "./settings/SettingsShortcutsPanel";
 import type { SettingsThemePanel } from "./settings/SettingsThemePanel";
@@ -169,16 +168,14 @@ describe("settings-only machine selection DOM", () => {
     await settle(dialog);
     expect(configApi.updateConfig).toHaveBeenLastCalledWith({ set: { spawnSessions: false }, unset: [] }, "remote-b");
 
-    await navigate(dialog, "plugins", "PI WEB plugins");
-    const plugins = query<SettingsPluginsPanel>(root(dialog), "settings-plugins-panel");
+    await navigate(dialog, "packages", "Packages");
+    const plugins = query<SettingsPackagesPanel>(root(dialog), "settings-packages-panel");
     query<HTMLInputElement>(root(plugins), 'input[aria-label="Enable info"]').click();
     await settle(dialog);
     expect(configApi.updateConfig).toHaveBeenLastCalledWith({ set: { plugins: { info: { enabled: false } } } }, "remote-b");
 
-    await navigate(dialog, "packages", "Pi packages");
-    const packages = query<SettingsPackagesPanel>(root(dialog), "settings-packages-panel");
-    expect(packages.packagesResponse?.packages[0]?.source).toBe("npm:remote-b");
-    await packages.onInstallPackage?.("npm:test-package");
+    expect(plugins.packagesResponse?.packages[0]?.source).toBe("npm:remote-b");
+    await plugins.onInstallPackage?.("npm:test-package");
     await settle(dialog);
     expect(piPackagesApi.install).toHaveBeenCalledWith("npm:test-package", "remote-b");
     expect(dialog.machine).toBe(remoteMachine);
@@ -240,15 +237,15 @@ describe("settings-only machine selection DOM", () => {
     vi.mocked(pluginsApi.plugins).mockClear();
     await selectMachine(dialog, "remote-b");
     expect(pluginsApi.plugins).not.toHaveBeenCalled();
-    await navigate(dialog, "plugins", "PI WEB plugins");
-    const panel = query<SettingsPluginsPanel>(root(dialog), "settings-plugins-panel");
-    expect(panel.error).toContain("Plugin lifecycle diagnostics are not available on Build Box");
+    await navigate(dialog, "packages", "Packages");
+    const panel = query<SettingsPackagesPanel>(root(dialog), "settings-packages-panel");
+    expect(panel.pluginError).toContain("Plugin lifecycle diagnostics are not available on Build Box");
     expect(panel.configResponse).toBeDefined();
     expect(panel.recoveryCommandsSupported).toBe(false);
     dialog.machineRuntimes = { "remote-b": { machineId: "remote-b", ok: true, checkedAt: "later", capabilities: [PI_WEB_CAPABILITIES.pluginLifecycle] } };
     await settle(dialog);
     expect(pluginsApi.plugins).toHaveBeenCalledWith("remote-b");
-    expect(panel.error).toBe("");
+    expect(panel.pluginError).toBe("");
     expect(panel.recoveryCommandsSupported).toBe(true);
   });
 
@@ -291,7 +288,7 @@ describe("settings-only machine selection DOM", () => {
     await edit(general(dialog), hostInput(general(dialog)), "unsaved.gateway.local");
     await navigate(dialog, "files", "Files and folders");
     await edit(general(dialog), uploadInput(general(dialog)), "unsaved/uploads");
-    await navigate(dialog, "packages", "Pi packages");
+    await navigate(dialog, "packages", "Packages");
     vi.mocked(configApi.config).mockClear();
     await selectMachine(dialog, "remote-b");
     expect(selector(dialog).value).toBe("remote-a");
@@ -305,7 +302,7 @@ describe("settings-only machine selection DOM", () => {
     await navigate(dialog, "network", "Network");
     expect(hostInput(general(dialog)).value).toBe("unsaved.gateway.local");
 
-    await navigate(dialog, "packages", "Pi packages");
+    await navigate(dialog, "packages", "Packages");
     await selectMachine(dialog, "remote-b");
     button(dialog, "Discard edits and switch").click();
     await settle(dialog);
@@ -340,10 +337,10 @@ describe("settings-only machine selection DOM", () => {
     expect(uploadInput(general(dialog)).value).toBe("current/uploads");
     await navigate(dialog, "sessiond", "Agent permissions");
     expect(query<SettingsSessiondPanel>(root(dialog), "settings-sessiond-panel").configResponse?.config.uploads?.defaultFolder).toBe("current/uploads");
-    await navigate(dialog, "plugins", "PI WEB plugins");
-    expect(query<SettingsPluginsPanel>(root(dialog), "settings-plugins-panel").pluginsResponse?.plugins.map((plugin) => plugin.id)).toEqual(["current"]);
-    await navigate(dialog, "packages", "Pi packages");
-    expect(query<SettingsPackagesPanel>(root(dialog), "settings-packages-panel").packagesResponse?.packages.map((pkg) => pkg.source)).toEqual(["npm:current"]);
+    await navigate(dialog, "packages", "Packages");
+    const panel = query<SettingsPackagesPanel>(root(dialog), "settings-packages-panel");
+    expect(panel.pluginsResponse?.plugins.map((plugin) => plugin.id)).toEqual(["current"]);
+    expect(panel.packagesResponse?.packages.map((pkg) => pkg.source)).toEqual(["npm:current"]);
     expect(selector(dialog).value).toBe("remote-a");
   });
 });

@@ -4,7 +4,8 @@ import { render } from "lit";
 import type { PiWebConfigResponse, PiWebPluginsResponse } from "../../api";
 import { localization } from "../../localization/browser";
 import { PI_WEB_PLUGIN_RECOVERY_COMMANDS } from "../../../../shared/pluginRecoveryCommands";
-import { SettingsPluginsPanel, pluginsMessages as messages } from "./SettingsPluginsPanel";
+import { SettingsPackagesPanel, packagesMessages } from "./SettingsPackagesPanel";
+import { pluginsMessages as messages } from "./settingsPluginPresentation";
 import type { SettingsPanelFrame } from "./SettingsPanelFrame";
 
 const releases: (() => void)[] = [];
@@ -30,16 +31,16 @@ function response(): PiWebPluginsResponse {
 function config(): PiWebConfigResponse {
   return { path: "/raw/config", exists: true, config: { plugins: { "raw-<img>-العربية": { enabled: false } } }, effectiveConfig: {}, envOverrides: { host: false, port: false, allowedHosts: false, spawnSessions: false, subsessions: false, sessionMessages: false, askUser: false } };
 }
-function frame(panel: SettingsPluginsPanel): SettingsPanelFrame {
+function frame(panel: SettingsPackagesPanel): SettingsPanelFrame {
   return required(panel.renderRoot.querySelector("settings-panel-frame"));
 }
-async function settle(panel: SettingsPluginsPanel): Promise<void> {
+async function settle(panel: SettingsPackagesPanel): Promise<void> {
   await panel.updateComplete;
   await frame(panel).updateComplete;
 }
-async function mount(): Promise<SettingsPluginsPanel> {
-  const panel = new SettingsPluginsPanel();
-  panel.targetLabel = "Raw target <img> العربية";
+async function mount(): Promise<SettingsPackagesPanel> {
+  const panel = new SettingsPackagesPanel();
+  panel.targetMachine = { id: "raw", kind: "remote", name: "Raw target <img> العربية" };
   panel.configResponse = config();
   panel.pluginsResponse = response();
   panel.onReload = vi.fn();
@@ -48,11 +49,11 @@ async function mount(): Promise<SettingsPluginsPanel> {
   await settle(panel);
   return panel;
 }
-async function language(panel: SettingsPluginsPanel, language: string): Promise<void> {
+async function language(panel: SettingsPackagesPanel, language: string): Promise<void> {
   await localization.setPreferences({ language, formatLocale: "ar-EG" });
   await settle(panel);
 }
-function text(panel: SettingsPluginsPanel): string {
+function text(panel: SettingsPackagesPanel): string {
   return `${panel.renderRoot.textContent} ${frame(panel).renderRoot.textContent}`;
 }
 function plainRich(value: unknown): string {
@@ -62,31 +63,31 @@ function plainRich(value: unknown): string {
 }
 
 it("updates loaded plugin controls/notices live without losing focus, checked state or action origin", async () => {
-  releases.push(localization.registerCatalog({ id: "plugins-test", namespace: "core.settingsPlugins", locale: "de", load: () => Promise.resolve({ heading: "Plugins verwalten", refresh: "Aktualisieren", enable: "Plugin aktivieren", enableAria: "{id} aktivieren" }) }));
+  releases.push(localization.registerCatalog({ id: "plugins-test", namespace: "core.settingsPlugins", locale: "de", load: () => Promise.resolve({ enableAria: "{id} aktivieren" }) }));
   const panel = await mount();
   panel.savedMessage = "Raw saved <img>";
-  panel.error = "Raw error <img>";
+  panel.pluginError = "Raw error <img>";
   await settle(panel);
-  const toggle = required(panel.renderRoot.querySelector("input"));
+  const toggle = required(panel.renderRoot.querySelector<HTMLInputElement>('input[type="checkbox"]'));
   const row = panel.renderRoot.querySelector("article");
   toggle.focus();
   for (const locale of ["de", "en-XA", "ar-XB"]) {
     await language(panel, locale);
-    expect(panel.renderRoot.querySelector("input")).toBe(toggle);
+    expect(panel.renderRoot.querySelector('input[type="checkbox"]')).toBe(toggle);
     expect(panel.renderRoot.querySelector("article")).toBe(row);
     expect(panel.shadowRoot?.activeElement).toBe(toggle);
     expect(toggle.checked).toBe(false);
     expect(toggle.getAttribute("aria-label")).toBe(messages.t("enableAria", { id: "raw-<img>-العربية" }));
-    expect(frame(panel).heading).toBe(messages.t("heading"));
-    expect(frame(panel).actionLabel).toBe(messages.t("refresh"));
-    expect(frame(panel).actionTitle).toBe(messages.t("refreshTitle", { target: panel.targetLabel }));
+    expect(frame(panel).heading).toBe(packagesMessages.t("heading"));
+    expect(frame(panel).actionLabel).toBe(packagesMessages.t("refresh"));
+    expect(frame(panel).actionTitle).toBe(packagesMessages.t("refreshTitle", { target: packagesMessages.t("target", { name: "Raw target <img> العربية", kind: "remote" }) }));
     expect(panel.renderRoot.querySelector(".status-list")?.getAttribute("aria-label")).toBe(messages.t("statesAria", { id: "raw-<img>-العربية" }));
     expect(panel.renderRoot.querySelector("aside")?.getAttribute("aria-label")).toBe(messages.t("recoveryAria"));
-    for (const key of ["disabledState", "conflict", "updatePending", "restartRequired", "enable", "pendingTitle", "pendingOff", "safeTitle", "restartTitle"] as const) expect(text(panel)).toContain(messages.t(key));
+    for (const key of ["disabledState", "conflict", "updatePending", "restartRequired", "pendingTitle", "pendingOff", "safeTitle", "restartTitle"] as const) expect(text(panel)).toContain(messages.t(key));
     expect(text(panel)).toContain(messages.t("serverState", { state: "failed" }));
     expect(text(panel)).toContain(messages.t("health", { status: "degraded" }));
-    expect(text(panel)).toContain(messages.t("savedRestart", { saved: panel.savedMessage }));
-    for (const raw of ["Raw saved <img>", "Raw error <img>", "Raw <img> failed", "Raw <img> health", "Raw <img> duplicate", "raw command <img> --disable", panel.targetLabel, ...Object.values(PI_WEB_PLUGIN_RECOVERY_COMMANDS)]) expect(text(panel)).toContain(raw);
+    expect(text(panel)).toContain(messages.t("savedBrowser", { saved: panel.savedMessage }));
+    for (const raw of ["Raw saved <img>", "Raw error <img>", "Raw <img> failed", "Raw <img> health", "Raw <img> duplicate", "raw command <img> --disable", "Raw target <img> العربية", ...Object.values(PI_WEB_PLUGIN_RECOVERY_COMMANDS)]) expect(text(panel)).toContain(raw);
     expect(panel.renderRoot.querySelector("img")).toBeNull();
     expect(frame(panel).renderRoot.querySelector("img")).toBeNull();
     expect(panel.onTogglePlugin).not.toHaveBeenCalled();
@@ -102,14 +103,14 @@ it("keeps pending saves disabled through locale changes and reconnect, without r
   const panel = await mount();
   panel.saving = true;
   await language(panel, "ar-XB");
-  expect(panel.renderRoot.querySelector("input")?.disabled).toBe(true);
+  expect(panel.renderRoot.querySelector<HTMLInputElement>('input[type="checkbox"]')?.disabled).toBe(true);
   expect(frame(panel).actionDisabled).toBe(true);
   panel.remove();
   await language(panel, "en-XA");
   document.body.append(panel);
   await settle(panel);
-  expect(panel.renderRoot.querySelector("input")?.disabled).toBe(true);
-  expect(frame(panel).heading).toBe(messages.t("heading"));
+  expect(panel.renderRoot.querySelector<HTMLInputElement>('input[type="checkbox"]')?.disabled).toBe(true);
+  expect(frame(panel).heading).toBe(packagesMessages.t("heading"));
   expect(panel.onTogglePlugin).not.toHaveBeenCalled();
   expect(panel.onReload).not.toHaveBeenCalled();
 });
@@ -118,21 +119,22 @@ it("localizes unavailable/loading/empty/config-unavailable states and fallback t
   const panel = await mount();
   panel.pluginsResponse = undefined;
   panel.configResponse = undefined;
-  panel.targetLabel = "";
+  panel.targetMachine = undefined;
   for (const locale of ["en-XA", "ar-XB"]) {
     await language(panel, locale);
-    expect(text(panel)).toContain(messages.t("unavailableList", { target: messages.t("localTarget") }));
-    panel.loading = true;
+    const target = packagesMessages.t("target", { name: "local", kind: "local" });
+    expect(text(panel)).toContain(messages.t("unavailableList", { target }));
+    panel.pluginLoading = true;
     await settle(panel);
     expect(text(panel)).toContain(messages.t("loading"));
-    panel.loading = false;
+    panel.pluginLoading = false;
     panel.pluginsResponse = { ...response(), plugins: [], diagnostics: [] };
     await settle(panel);
-    expect(text(panel)).toContain(messages.t("empty", { target: messages.t("localTarget") }));
+    expect(text(panel)).toContain(messages.t("empty", { target }));
     panel.pluginsResponse = response();
     await settle(panel);
     expect(text(panel)).toContain(messages.t("unavailableConfig"));
-    expect(panel.renderRoot.querySelector("input")?.disabled).toBe(true);
+    expect(panel.renderRoot.querySelector<HTMLInputElement>('input[type="checkbox"]')?.disabled).toBe(true);
     panel.pluginsResponse = undefined;
   }
 });
@@ -175,11 +177,11 @@ it("localizes all lifecycle/health states and required/config-only/browser-only 
     delete browserPlugin.server;
     panel.pluginsResponse = { ...response(), plugins: [{ ...browserPlugin, required: true }, { ...browserPlugin, id: "runtime-only", discovered: false }] };
     await settle(panel);
-    const toggle = required(panel.renderRoot.querySelector("input"));
+    const toggle = required(panel.renderRoot.querySelector<HTMLInputElement>('input[type="checkbox"]'));
     expect(toggle.disabled).toBe(true);
     expect(toggle.checked).toBe(true);
     expect(toggle.getAttribute("aria-label")).toBe(messages.t("requiredAria", { id: plugin.id }));
-    for (const key of ["requiredState", "required", "missingState", "browserOnly"] as const) expect(text(panel)).toContain(messages.t(key));
+    for (const key of ["requiredState", "missingState", "browserOnly"] as const) expect(text(panel)).toContain(messages.t(key));
     panel.pluginsResponse = { ...response(), plugins: [] };
     await settle(panel);
     expect(text(panel)).toContain(messages.t("configuredOnly"));

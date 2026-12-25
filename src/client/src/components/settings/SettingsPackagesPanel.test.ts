@@ -35,6 +35,21 @@ it("keeps loaded packages and trust guidance after a refresh failure, with error
   ]);
 });
 
+it("distinguishes an update check failure from a check with no confirmed updates", async () => {
+  const panel = new SettingsPackagesPanel();
+  panel.packagesResponse = { packages: [{ source: "npm:tools", scope: "user", filtered: false }] };
+  panel.updateCheck = { kind: "failed", detail: "Registry unavailable" };
+  document.body.append(panel);
+  await panel.updateComplete;
+  expect(panel.renderRoot.querySelector(".update-check-error[role=alert]")?.textContent).toContain("Registry unavailable");
+  expect(panel.renderRoot.querySelector(".update-check-status")?.textContent).toBe("");
+
+  panel.updateCheck = { kind: "checked", updates: [] };
+  await panel.updateComplete;
+  expect(panel.renderRoot.querySelector(".update-check-error")).toBeNull();
+  expect(panel.renderRoot.querySelector(".update-check-status")?.textContent).toContain("No updates confirmed");
+});
+
 function frame(panel: SettingsPackagesPanel): SettingsPanelFrame {
   const element = panel.shadowRoot?.querySelector("settings-panel-frame");
   if (!(element instanceof SettingsPanelFrame)) throw new Error("Missing settings frame");

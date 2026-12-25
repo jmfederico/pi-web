@@ -343,6 +343,9 @@ export interface PiWebPluginsResponse {
 export type PiPackageScope = "user" | "project";
 
 export interface PiPackageInfo {
+  declaredName?: string;
+  label?: string;
+  description?: string;
   source: string;
   scope: PiPackageScope;
   filtered: boolean;
@@ -359,6 +362,11 @@ export interface PiPackagesResponse {
    * path typing for a package the user dismissed or never installed.
    */
   installableKnownPackages?: PiPackageInstallableSuggestion[];
+}
+
+export interface PiPackageUpdatesResponse {
+  /** Updates confirmed by Pi. Missing entries may have been skipped or could not be checked. */
+  updates: Pick<PiPackageInfo, "source" | "scope">[];
 }
 
 export interface PiPackageInstallableSuggestion {
@@ -1584,6 +1592,7 @@ export interface SessionPinsChangedEvent {
 
 export type GlobalSessionEvent =
   | Extract<SessionUiEventBody, { type: "status.update" | "activity.update" | "session.name" | "session.created" }>
+  | { type: "session.metadata"; sessionId: string; metadata: NonNullable<SessionInfo["metadata"]> }
   | SessionNotificationSummaryEvent
   | SessionUnreadEvent
   | SessionStartupProgressEvent

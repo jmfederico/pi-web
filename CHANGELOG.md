@@ -1,5 +1,40 @@
 # @jmfederico/pi-web
 
+## 1.202612.6
+
+### Patch Changes
+
+- f1e3901: Browse Relay packet files in the read-only **Relays (beta)** workspace panel, with the newest packets first. Open an active Relay directly from its session row. Use `/relay-worktree` to review a charter and its destination before starting the Relay in a new Git worktree. All later legs stay in that new conversation.
+- df14be4: Show CLI help without running service commands, and reject unexpected arguments before they can trigger a service action.
+- 54d8555: Find installed and available packages in one searchable list, with readable names, update actions and inline PI WEB plugin switches. Rows stay in place while you install or remove packages.
+- b1f35db: Update bundled code highlighting to highlight.js 11.13.0.
+- b1f35db: Update Markdown rendering to marked 18.4.2.
+
+## 1.202612.5
+
+### Patch Changes
+
+- 4ff4043: Run Jump to top and Jump to end from the Actions palette, or assign keyboard shortcuts to them in Settings.
+- afa37cf: Browser plugins can add model-specific controls beside the model and reasoning controls in the composer. In narrow panes, the model button stacks the provider above the model name to leave room for nearby actions.
+- 3e87797: Add opt-in idle runtime eviction to reclaim memory and stop session-owned MCP processes without archiving conversations. Saved sessions reopen on demand.
+- 7c4058d: Check for Pi package updates on demand from Packages & plugins. Confirmed updates appear next to the affected packages, and manual updates remain available under Manage package.
+- 56c1b54: Open sessions with transcripts too large to read as a single string, including after a session daemon restart.
+- 868127b: Expose the last observed agent progress time in the session status API so clients can see how long a running session has been quiet.
+- 4ff4043: Pin or unpin the selected session from the Actions palette, or assign one keyboard shortcut to do both.
+- fbf8a14: Show the full Codemode script above its result when you open the tool call’s details in chat.
+- 7326140: Add an optional single-session Relay beta in Settings → Packages & plugins. Review the charter and select **Approve and start** without typing the packet name. Each leg starts with a fresh context in the same conversation, using the saved charter and baton. Chat marks each new leg and shows when the Relay finishes or needs help.
+- 113119a: Prevent xterm cursor and keypad controls from leaving stray digits and symbols in tool output.
+- 93e6a8e: Find settings by what you want to change, and see whether each change applies to the selected machine, the UI server, or this browser. Use one theme picker for both your browser choice and the server default. Rename a PI WEB installation from its machine’s Details, separately from its local display name. Dropdowns look like editable controls. Config files, active values, and saved defaults are shown as labeled, read-only details.
+- 7c4058d: Manage Pi packages and PI WEB plugins from one Settings page. See which plugins a package provides, change plugin settings, and check runtime status alongside package actions.
+- 3eca26b: Update the HTTP server to Fastify 5.12.9.
+- 9efafd2: Update response compression to `@fastify/compress` 9.4.2.
+- 660a972: Update WebSocket support to `@fastify/websocket` 11.3.8.
+- 97ab8c5: Update marked to 18.4.1, including its fixes for HTML blocks, emphasis near tildes, and some autolinks.
+- 660a972: Update the bundled Mermaid diagram renderer to 12.4.1.
+- 58dee42: Update server schema validation to TypeBox 1.4.9, and the message editor to CodeMirror view 6.44.3.
+- 660a972: Update the HTTP client to undici 8.14.1.
+- 29abd91: Update ws to 8.23.2, fixing remote denial-of-service vulnerabilities GHSA-rx28-c24h-x234 and GHSA-w7p6-25gg-jppr.
+
 ## 1.202612.4
 
 ### Patch Changes

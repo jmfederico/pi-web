@@ -1,5 +1,21 @@
 import { expect, test } from "@playwright/test";
 
+test("a question context can link to a workspace file without closing the form", async ({ page }) => {
+  await page.goto("/questions.html");
+  const chat = page.locator("chat-view");
+  await chat.evaluate((element) => {
+    element.addEventListener("workspace-file-open", (event) => {
+      event.preventDefault();
+      element.setAttribute("data-file-open-requested", "");
+    }, { once: true });
+  });
+  const proposal = page.getByRole("link", { name: "current proposal", exact: true });
+  await expect(proposal).toHaveAttribute("data-workspace-file", "proposal.md");
+  await proposal.click();
+  await expect(chat).toHaveAttribute("data-file-open-requested", "");
+  await expect(page.getByRole("button", { name: "Send answers", exact: true })).toBeVisible();
+});
+
 for (const short of [false, true]) {
   test(`question actions remain reachable and exclusive with chat${short ? " in a short viewport" : ""}`, async ({ page }, testInfo) => {
     if (short) await page.setViewportSize({ width: 390, height: 430 });

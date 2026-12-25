@@ -8,6 +8,7 @@ import {
   type AgentSession, type ExtensionCommandContext,
 } from "../../piSdk.js";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { createPiSessionManagerGateway } from "./piSessionManagerGateway.js";
 import { PiSessionEventConnections } from "./piSessionEventConnections.js";
 import { PiSessionService } from "./piSessionService.js";
 import {
@@ -43,7 +44,7 @@ async function fixture(options: { rootUser?: boolean; notificationsDisabled?: bo
   const directory = await mkdtemp(join(tmpdir(), "pi-web-extension-commands-"));
   const agentDir = join(directory, "agent");
   const sessionDir = join(directory, "sessions");
-  const controls: { input?: ReturnType<typeof gate>; tree?: ReturnType<typeof gate>; fork?: ReturnType<typeof gate>; cancelTree: boolean; cancelFork: boolean; forkStartupDialog: boolean; reloadStartupDialog: boolean; appendTreeEntry?: boolean; treeLabel?: string } = {
+  const controls: { input?: ReturnType<typeof gate>; tree?: ReturnType<typeof gate>; fork?: ReturnType<typeof gate>; cancelTree: boolean; cancelFork: boolean; forkStartupDialog: boolean; reloadStartupDialog: boolean; appendBeforeTreeEntry?: boolean; appendTreeEntry?: boolean; treeLabel?: string } = {
     cancelTree: false, cancelFork: false, forkStartupDialog: false, reloadStartupDialog: false,
   };
   const cleanup: { service?: PiSessionService } = {};
@@ -89,6 +90,9 @@ async function fixture(options: { rootUser?: boolean; notificationsDisabled?: bo
   let current: AgentSession | undefined;
   let pending: { action: CommandAction; complete: (outcome: CommandOutcome) => void } | undefined;
   const list = () => SessionManager.list(directory, sessionDir);
+  const diskGateway = createPiSessionManagerGateway({ agentDir, env: {} });
+  const readBranch = diskGateway.readBranch?.bind(diskGateway);
+  if (readBranch === undefined) throw new Error("Fixture requires persisted branch reads");
   const hosted = new PiSessionService(hub, {
     agentDir, modelRuntime, sessionEvents, heartbeatIntervalMs: 60_000,
     archiveStore: {
@@ -97,6 +101,7 @@ async function fixture(options: { rootUser?: boolean; notificationsDisabled?: bo
     },
     sessionManager: {
       ...sessionGateway([]), create: () => manager, open: (path) => SessionManager.open(path, sessionDir),
+      readBranch,
       list, listAll: list, resolveSessionFile: resolveSessionFileFromList(list),
     },
     createRuntime: async ({ cwd, sessionManager, sessionStartEvent }) => {
@@ -125,6 +130,7 @@ async function fixture(options: { rootUser?: boolean; notificationsDisabled?: bo
               const held = controls.tree;
               held?.entered.resolve();
               await held?.release.promise;
+              if (controls.appendBeforeTreeEntry === true) pi.appendEntry("navigation-audit", { retained: true });
               return { cancel: controls.cancelTree, ...(controls.treeLabel === undefined ? {} : { label: controls.treeLabel }) };
             });
             pi.on("session_tree", (event, ctx) => {
@@ -269,11 +275,15 @@ describe("message history shortcuts with native Pi", () => {
         targetId: selectedId, expectedLeafId: laterId, summary: { mode: "none" }, ...boundary,
       })).resolves.toEqual({ cancelled: false });
       const expectedLeafId = retainCheckpoint ? checkpointEndId : selectedId;
-      expect(f.manager.getLeafId()).toBe(expectedLeafId);
+      if (retainCheckpoint) {
+        expect(f.manager.getLeafEntry()).toMatchObject({ type: "custom", parentId: expectedLeafId });
+      } else {
+        expect(f.manager.getLeafId()).toBe(expectedLeafId);
+      }
       // Observe the native event and context inside the extension handler, not
       // just the host's final state after native navigation has returned.
       expect(f.treeEvents).toEqual([expect.objectContaining({
-        oldLeafId: laterId, newLeafId: expectedLeafId, leafId: expectedLeafId,
+        oldLeafId: laterId, newLeafId: f.manager.getLeafId(), leafId: f.manager.getLeafId(),
         messages: f.session().messages,
       })]);
       if (retainCheckpoint) expect(f.treeEvents[0]?.branchIds).toContain(checkpointEndId);
@@ -294,8 +304,14 @@ describe("message history shortcuts with native Pi", () => {
     }
     expect(f.session().messages).not.toContainEqual(later);
     expect(f.session().agent.state.messages).toEqual(f.session().sessionManager.buildSessionContext().messages);
-    expect(await readFile(f.originalFile, "utf8")).toBe(originalBytes);
-    expect(f.manager.getEntries()).toEqual(originalEntries);
+    if (action === "back" && retainCheckpoint) {
+      const persisted = await readFile(f.originalFile, "utf8");
+      expect(persisted.startsWith(originalBytes)).toBe(true);
+      expect(f.manager.getEntries().slice(0, -1)).toEqual(originalEntries);
+    } else {
+      expect(await readFile(f.originalFile, "utf8")).toBe(originalBytes);
+      expect(f.manager.getEntries()).toEqual(originalEntries);
+    }
   });
 
   it("preserves cancellation and extension-added history when a checkpoint ends in a custom message", async () => {
@@ -330,10 +346,12 @@ describe("message history shortcuts with native Pi", () => {
     f.controls.appendTreeEntry = true;
     await expect(f.service.navigateTree(f.ref(), request)).resolves.toEqual({ cancelled: false });
     const extensionEntry = f.manager.getLeafEntry();
-    expect(extensionEntry).toMatchObject({ type: "custom", customType: "navigation-proof", parentId: noticeId });
+    expect(extensionEntry).toMatchObject({ type: "custom", customType: "navigation-proof" });
+    const anchorId = extensionEntry?.parentId;
+    expect(f.manager.getBranch().at(-2)).toMatchObject({ id: anchorId, parentId: noticeId });
     expect(f.manager.getBranch().map((entry) => entry.id)).toContain(noticeId);
     expect(f.manager.getLeafId()).not.toBe(noticeId);
-    expect(f.treeEvents).toEqual([expect.objectContaining({ oldLeafId: laterId, newLeafId: noticeId, leafId: noticeId })]);
+    expect(f.treeEvents).toEqual([expect.objectContaining({ oldLeafId: laterId, newLeafId: anchorId, leafId: anchorId })]);
     expect(f.treeEvents[0]?.messages).toContainEqual(expect.objectContaining({ role: "custom", customType: "checkpoint-tail" }));
     expect(f.session().messages).not.toContainEqual(later);
     expect(f.session().agent.state.messages).toEqual(f.manager.buildSessionContext().messages);
@@ -355,7 +373,8 @@ describe("message history shortcuts with native Pi", () => {
       targetId: selectedId, expectedLeafId: laterId, retainCheckpoint: true, summary: { mode: "none" },
     })).resolves.toEqual({ cancelled: false });
     const labelEntry = f.manager.getLeafEntry();
-    expect(labelEntry).toMatchObject({ type: "label", parentId: noticeId, targetId: noticeId, label: "Extension bookmark" });
+    expect(labelEntry).toMatchObject({ type: "label", targetId: noticeId, label: "Extension bookmark" });
+    expect(f.manager.getBranch().at(-2)).toMatchObject({ id: labelEntry?.parentId, parentId: noticeId });
     expect(f.manager.getLabel(noticeId)).toBe("Extension bookmark");
     expect(f.treeEvents).toEqual([expect.objectContaining({
       oldLeafId: laterId, newLeafId: labelEntry?.id, leafId: labelEntry?.id, messages: f.session().messages,
@@ -374,19 +393,130 @@ describe("message history shortcuts with native Pi", () => {
     // oxlint-disable-next-line typescript/unbound-method -- Capture identity for restoration assertions, never invoke these methods.
     const { branch, resetLeaf } = f.manager;
 
-    for (const expectedLeafId of [laterId, noticeId]) {
+    for (const expectedLeafId of [laterId, undefined]) {
       await expect(f.service.navigateTree(f.ref(), {
-        targetId: noticeId, expectedLeafId, retainCheckpoint: true, summary: { mode: "none" },
+        targetId: noticeId, expectedLeafId: expectedLeafId ?? f.manager.getLeafId(), retainCheckpoint: true, summary: { mode: "none" },
       })).resolves.toEqual({ cancelled: false });
-      expect(f.manager.getLeafId()).toBe(noticeId);
-      expect(f.manager.getBranch().map((entry) => entry.id)).toEqual([noticeId]);
+      expect(f.manager.getLeafEntry()).toMatchObject({ type: "custom", parentId: noticeId });
+      expect(f.manager.getBranch()).toHaveLength(2);
       expect(f.manager).toHaveProperty("branch", branch);
       expect(f.manager).toHaveProperty("resetLeaf", resetLeaf);
     }
+    const anchorId = f.manager.getLeafId();
     expect(f.treeEvents).toEqual([expect.objectContaining({
-      oldLeafId: laterId, newLeafId: noticeId, leafId: noticeId, branchIds: [noticeId], messages: f.session().messages,
+      oldLeafId: laterId, newLeafId: anchorId, leafId: anchorId, branchIds: [noticeId, anchorId], messages: f.session().messages,
     })]);
     expect(f.session().messages).toEqual([expect.objectContaining({ role: "custom", customType: "root-checkpoint" })]);
+  });
+
+  it.each(["user", "custom"] as const)("keeps the original context and lets Go back retry after a checkpoint write fails (%s)", async (role) => {
+    const f = await fixture();
+    const target = role === "user" ? f.draft : f.manager.appendCustomMessageEntry("checkpoint-notice", "Checkpoint", true);
+    if (role === "custom") f.manager.appendMessage(assistant("Later reply"));
+    f.session().refreshContext();
+    const originalContext = f.session().messages;
+    const expectedLeafId = f.manager.getLeafId();
+    const originalBytes = await readFile(f.originalFile, "utf8");
+    vi.spyOn(f.manager, "appendCustomEntry").mockImplementationOnce(() => { throw new Error("Disk full"); });
+    const request = { targetId: target, expectedLeafId, retainCheckpoint: true, summary: { mode: "none" as const } };
+
+    await expect(f.service.navigateTree(f.ref(), request)).rejects.toThrow("Disk full");
+    expect(f.manager.getLeafId()).toBe(expectedLeafId);
+    expect(f.session().messages).toEqual(originalContext);
+    expect(f.treeEvents).toEqual([]);
+    expect(f.hub.sessionEvents.some(({ event }) => event.type === "session.tree.changed")).toBe(false);
+    expect(await readFile(f.originalFile, "utf8")).toBe(originalBytes);
+
+    await expect(f.service.navigateTree(f.ref(), request)).resolves.toEqual(role === "user"
+      ? { cancelled: false, editorText: f.draftText } : { cancelled: false });
+    expect(SessionManager.open(f.originalFile).getLeafId()).toBe(f.manager.getLeafId());
+  });
+
+  it("allows a before-tree hook to append its own history before the rewind saves", async () => {
+    const f = await fixture();
+    f.controls.appendBeforeTreeEntry = true;
+    await expect(f.service.navigateTree(f.ref(), {
+      targetId: f.draft, expectedLeafId: f.latest, retainCheckpoint: true, summary: { mode: "none" },
+    })).resolves.toEqual({ cancelled: false, editorText: f.draftText });
+
+    const reloaded = SessionManager.open(f.originalFile);
+    expect(reloaded.getEntries()).toContainEqual(expect.objectContaining({ customType: "navigation-audit", parentId: f.latest }));
+    expect(reloaded.getBranch().map((entry) => entry.id)).not.toContain(f.latest);
+    expect(reloaded.getLeafId()).toBe(f.manager.getLeafId());
+  });
+
+  it.each(["before navigation", "inside a tree hook", "before a write by the same runtime"] as const)("keeps an external append made %s", async (when) => {
+    const f = await fixture();
+    const navigate = () => f.service.navigateTree(f.ref(), {
+      targetId: f.draft, expectedLeafId: f.latest, retainCheckpoint: true, summary: { mode: "none" },
+    });
+    const held = when === "before navigation" ? undefined : gate();
+    if (held !== undefined) f.controls.tree = held;
+    const hookWrites = when === "before a write by the same runtime";
+    f.controls.appendBeforeTreeEntry = hookWrites;
+    const pending = held === undefined ? undefined : expect(navigate()).rejects.toThrow("The session file changed outside PI WEB");
+    await held?.entered.promise;
+
+    const external = SessionManager.open(f.originalFile);
+    const externalId = external.appendMessage(assistant("Written by terminal Pi"));
+    const externalBytes = await readFile(f.originalFile, "utf8");
+    held?.release.resolve();
+    await (pending ?? expect(navigate()).rejects.toThrow("The session file changed outside PI WEB"));
+    expect(f.treeEvents).toEqual([]);
+    if (hookWrites) {
+      const reloaded = SessionManager.open(f.originalFile);
+      expect(reloaded.getEntries()).toContainEqual(expect.objectContaining({ id: externalId }));
+      expect(reloaded.getLeafEntry()).toMatchObject({ customType: "navigation-audit", parentId: f.latest });
+      expect(f.manager.getLeafId()).toBe(reloaded.getLeafId());
+    } else {
+      expect(f.manager.getLeafId()).toBe(f.latest);
+      expect(await readFile(f.originalFile, "utf8")).toBe(externalBytes);
+      expect((await f.service.messages(f.ref())).messages).toContainEqual(expect.objectContaining({ entryId: externalId }));
+    }
+  });
+
+  it.each(["assistant", "custom"] as const)("saves a current %s checkpoint previously selected only in memory", async (role) => {
+    const f = await fixture();
+    const checkpointId = role === "assistant" ? f.earlier : f.manager.appendCustomMessageEntry("checkpoint-notice", "Checkpoint", true);
+    const displacedId = role === "assistant" ? f.draft : f.manager.appendMessage({ role: "user", content: "Later prompt", timestamp: 3 });
+    const originalLeaf = f.manager.getLeafId();
+    f.session().refreshContext();
+    await f.service.navigateTree(f.ref(), {
+      targetId: displacedId, expectedLeafId: originalLeaf, summary: { mode: "none" },
+    });
+    expect(f.manager.getLeafId()).toBe(checkpointId);
+    expect(SessionManager.open(f.originalFile).getLeafId()).toBe(originalLeaf);
+
+    await expect(f.service.navigateTree(f.ref(), {
+      targetId: checkpointId, expectedLeafId: checkpointId, retainCheckpoint: true, summary: { mode: "none" },
+    })).resolves.toEqual({ cancelled: false });
+    const reloaded = SessionManager.open(f.originalFile);
+    expect(reloaded.getBranch().map((entry) => entry.id)).toContain(checkpointId);
+    expect(reloaded.getBranch().map((entry) => entry.id)).not.toContain(displacedId);
+    expect(reloaded.getLeafId()).toBe(f.manager.getLeafId());
+  });
+
+  it("keeps a rewound fork's history when another fork replaces its runtime", async () => {
+    const f = await fixture();
+    const source = f.ref();
+    const sourceBytes = await readFile(f.originalFile, "utf8");
+    await expect(f.service.forkFromTree(source, { entryId: f.latest, expectedLeafId: f.latest })).resolves.toMatchObject({ cancelled: false });
+    const fork = f.ref();
+    expect(fork.id).not.toBe(source.id);
+    const manager = f.session().sessionManager;
+    await expect(f.service.navigateTree(fork, {
+      targetId: f.draft, expectedLeafId: manager.getLeafId(), retainCheckpoint: true, summary: { mode: "none" },
+    })).resolves.toEqual({ cancelled: false, editorText: f.draftText });
+
+    await expect(f.service.forkFromTree(fork, {
+      entryId: f.earlier, expectedLeafId: manager.getLeafId(), retainCheckpoint: true,
+    })).resolves.toMatchObject({ cancelled: false });
+    expect(f.ref().id).not.toBe(fork.id);
+    const { messages } = await f.service.messages(fork);
+    expect(messages).toContainEqual(expect.objectContaining({ entryId: f.earlier }));
+    expect(messages).not.toContainEqual(expect.objectContaining({ entryId: f.draft }));
+    expect(messages).not.toContainEqual(expect.objectContaining({ entryId: f.latest }));
+    expect(await readFile(f.originalFile, "utf8")).toBe(sourceBytes);
   });
 
   it.each([false, true])("keeps exact-entry custom-message editing separate from checkpoint retention (%s)", async (retainCheckpoint) => {
@@ -401,8 +531,10 @@ describe("message history shortcuts with native Pi", () => {
       targetId: noticeId, expectedLeafId: laterId, retainCheckpoint, summary: { mode: "none" },
     })).resolves.toEqual(retainCheckpoint ? { cancelled: false } : { cancelled: false, editorText: noticeText });
     const leafId = retainCheckpoint ? noticeId : selectedId;
-    expect(f.manager.getLeafId()).toBe(leafId);
-    expect(f.treeEvents).toEqual([expect.objectContaining({ oldLeafId: laterId, newLeafId: leafId, leafId, messages: f.session().messages })]);
+    if (retainCheckpoint) expect(f.manager.getLeafEntry()).toMatchObject({ type: "custom", parentId: leafId });
+    else expect(f.manager.getLeafId()).toBe(leafId);
+    const nativeLeafId = f.manager.getLeafId();
+    expect(f.treeEvents).toEqual([expect.objectContaining({ oldLeafId: laterId, newLeafId: nativeLeafId, leafId: nativeLeafId, messages: f.session().messages })]);
   });
 
   it.each(["fork", "back"] as const)("%s still restores a selected user message as editable text", async (action) => {

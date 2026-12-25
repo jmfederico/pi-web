@@ -59,13 +59,20 @@ function emptyDocumentContentAttributes(state: EditorState): Record<string, stri
 }
 
 type PromptSendArgs = [text: string, streamingBehavior?: "steer" | "followUp", attachments?: PromptAttachment[], delivery?: PromptAttachmentDelivery, folder?: string, chips?: readonly StagedPromptChip[]];
-// Existing composer consumers may still send fire-and-forget; only a boolean
-// promise confirms the new chip-bearing submission path.
-type PromptSendHandler = ((...args: PromptSendArgs) => void | Promise<void>) | ((...args: PromptSendArgs) => Promise<boolean>);
+// Returning `true` (synchronously or via Promise) confirms that the submission
+// was accepted and the composer may clear the draft and staged attachments.
+type PromptSendHandler = (...args: PromptSendArgs) => boolean | Promise<boolean>;
 
 function isPlainEscape(event: KeyboardEvent): boolean {
   return event.key === "Escape" && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
 }
+
+// Shared across PromptEditor instances so a composer remount (for example,
+// switching workspaces and returning before a request settles) keeps the
+// duplicate-submit guard and reconciles accepted drafts with the replacement
+// editor.
+const pendingSubmissionKeys = new Set<string>();
+const mountedPromptEditors = new Set<PromptEditor>();
 
 @customElement("prompt-editor")
 export class PromptEditor extends LitElement {
@@ -127,7 +134,6 @@ export class PromptEditor extends LitElement {
   @state() private attachments: readonly PendingAttachment[] = [];
   @state() private attachmentDelivery: PromptAttachmentDelivery = loadAttachmentDelivery();
   @state() private attachmentError: true | undefined = undefined;
-  @state() private chipSendingKey: string | undefined = undefined;
   @state() private chipError: { kind: "retry" } | { kind: "failed"; error: string } | undefined = undefined;
   @state() private attachSourceOpen = false;
   private readonly attachPopup = new AnchoredPopupController(this, () => {
@@ -147,6 +153,7 @@ export class PromptEditor extends LitElement {
   private commandCompletionLookup: CommandCompletionLookup | undefined;
   private commandCompletionActive = false;
   private editor: EditorView | undefined;
+  private syncingEditorDoc = false;
   private editorLabelsDirty = true;
   private readonly editorLabelsCompartment = new Compartment();
   private readonly editableCompartment = new Compartment();
@@ -204,7 +211,7 @@ export class PromptEditor extends LitElement {
   }
 
   private get submitting(): boolean {
-    return this.sending || this.chipSendingKey === this.composerKey();
+    return this.sending || pendingSubmissionKeys.has(this.composerKey());
   }
 
   private get busy(): boolean {
@@ -213,6 +220,7 @@ export class PromptEditor extends LitElement {
 
   override connectedCallback(): void {
     super.connectedCallback();
+    mountedPromptEditors.add(this);
     this.mobilePromptEnterMedia?.addEventListener("change", this.handleShortcutMediaChange);
     this.requestUpdate();
   }
@@ -231,6 +239,9 @@ export class PromptEditor extends LitElement {
   }
 
   override disconnectedCallback(): void {
+    mountedPromptEditors.delete(this);
+    const key = draftStorageKey(this.machineId, this.sessionId);
+    if (key !== undefined) saveStagedAttachments(key, this.attachments);
     this.modelControlMounts.clear();
     this.mobilePromptEnterMedia?.removeEventListener("change", this.handleShortcutMediaChange);
     this.attachSourceOpen = false;
@@ -298,10 +309,13 @@ export class PromptEditor extends LitElement {
     else this.editor.focus();
   }
 
-  replaceText(text: string): void {
+  replaceText(text: string, options?: { reloadAttachments?: boolean }): void {
     this.draft = text;
     const key = draftStorageKey(this.machineId, this.sessionId);
-    if (key !== undefined) saveDraft(key, text);
+    if (key !== undefined) {
+      saveDraft(key, text);
+      if (options?.reloadAttachments === true) this.attachments = loadStagedAttachments(key);
+    }
 
     const editor = this.editor;
     if (editor !== undefined) {
@@ -414,6 +428,8 @@ export class PromptEditor extends LitElement {
 
   private removeAttachment(id: string) {
     this.attachments = this.attachments.filter((attachment) => attachment.id !== id);
+    const key = draftStorageKey(this.machineId, this.sessionId);
+    if (key !== undefined) saveStagedAttachments(key, this.attachments);
   }
 
   private async handlePaste(event: ClipboardEvent) {
@@ -459,12 +475,20 @@ export class PromptEditor extends LitElement {
   }
 
   private async addAttachmentFiles(files: File[]) {
+    const originComposerKey = this.composerKey();
+    const originStorageKey = draftStorageKey(this.machineId, this.sessionId);
     this.attachmentError = undefined;
     const { attachments, error } = await capturePromptAttachments(files, readFileAsBase64);
     if (attachments.length > 0) {
-      this.attachments = [...this.attachments, ...attachments.map((attachment) => ({ id: `attachment-${String(++this.attachmentSeq)}`, ...attachment }))];
+      const captured = attachments.map((attachment) => ({ id: `attachment-${String(++this.attachmentSeq)}`, ...attachment }));
+      if (this.composerKey() === originComposerKey) {
+        this.attachments = [...this.attachments, ...captured];
+        if (originStorageKey !== undefined) saveStagedAttachments(originStorageKey, this.attachments);
+      } else if (originStorageKey !== undefined) {
+        saveStagedAttachments(originStorageKey, [...loadStagedAttachments(originStorageKey), ...captured]);
+      }
     }
-    if (error !== undefined) this.attachmentError = true;
+    if (error !== undefined && this.composerKey() === originComposerKey) this.attachmentError = true;
   }
 
   private currentAttachments(): PromptAttachment[] {
@@ -503,7 +527,7 @@ export class PromptEditor extends LitElement {
           this.editableCompartment.of(EditorView.editable.of(!this.disabled)),
           this.readOnlyCompartment.of(EditorState.readOnly.of(this.disabled)),
           EditorView.updateListener.of((update) => {
-            if (update.docChanged) this.updateDraft(update.state.doc.toString());
+            if (update.docChanged && !this.syncingEditorDoc) this.updateDraft(update.state.doc.toString());
             else if (!update.startState.selection.eq(update.state.selection) && this.hasFileCompletions()) this.closeCompletions();
           }),
           keymap.of([
@@ -531,10 +555,15 @@ export class PromptEditor extends LitElement {
     if (!editor) return;
     const current = editor.state.doc.toString();
     if (current === this.draft) return;
-    editor.dispatch({
-      changes: { from: 0, to: current.length, insert: this.draft },
-      selection: EditorSelection.cursor(this.draft.length),
-    });
+    this.syncingEditorDoc = true;
+    try {
+      editor.dispatch({
+        changes: { from: 0, to: current.length, insert: this.draft },
+        selection: EditorSelection.cursor(this.draft.length),
+      });
+    } finally {
+      this.syncingEditorDoc = false;
+    }
   }
 
   private updateEditorDisabledState() {
@@ -796,11 +825,14 @@ export class PromptEditor extends LitElement {
   }
 
   private send(streamingBehavior?: "steer" | "followUp") {
-    if (this.disabled || this.sending || this.chipSendingKey === this.composerKey()) return;
+    const key = this.composerKey();
+    if (this.disabled || this.sending || pendingSubmissionKeys.has(key)) return;
     const text = this.draft.trim();
     const pending = this.attachments;
     const chips = this.promptChips;
     if (text === "" && pending.length === 0 && chips.length === 0) return;
+    const onSend = this.onSend;
+    if (onSend === undefined) return;
     const behavior = this.canSteer || this.isCompacting ? streamingBehavior : undefined;
     const attachments = pending.length > 0 ? this.currentAttachments() : undefined;
     const delivery = this.effectiveAttachmentDelivery();
@@ -808,55 +840,96 @@ export class PromptEditor extends LitElement {
     // (the uploads pattern): the save lands exactly where the label pointed,
     // independent of how the session cwd would resolve its own project config.
     const folder = attachments !== undefined && delivery === "folder" ? this.attachmentsFolder : undefined;
-    if (chips.length > 0) {
-      void this.sendWithChips(text, behavior, attachments, attachments === undefined ? undefined : delivery, folder, chips);
+    const draft = this.draft;
+    const storageKey = draftStorageKey(this.machineId, this.sessionId);
+    const hasChips = chips.length > 0;
+    if (hasChips) this.chipError = undefined;
+    const attachmentDelivery = attachments === undefined ? undefined : delivery;
+    let result: boolean | Promise<boolean>;
+    try {
+      result = hasChips
+        ? onSend(text, behavior, attachments, attachmentDelivery, folder, chips)
+        : onSend(text, behavior, attachments, attachmentDelivery, folder);
+    } catch (error) {
+      if (hasChips && key === this.composerKey()) this.chipError = { kind: "failed", error: String(error) };
       return;
     }
-    this.resetComposer();
-    // Sending is owned by the controller (it drives the chat activity dock and,
-    // for folder mode, orchestrates the upload + reference rewrite), so this is
-    // fire-and-forget here.
-    void this.onSend?.(text, behavior, attachments, attachments === undefined ? undefined : delivery, folder);
+    if (typeof result === "boolean") {
+      this.applySendOutcome(key, storageKey, draft, pending, hasChips, result);
+      return;
+    }
+    void this.awaitSend(key, storageKey, draft, pending, hasChips, result);
   }
 
   private composerKey(): string {
     return machineSessionKey(this.machineId, this.sessionId ?? "");
   }
 
-  private async sendWithChips(text: string, behavior: "steer" | "followUp" | undefined, attachments: PromptAttachment[] | undefined, delivery: PromptAttachmentDelivery | undefined, folder: string | undefined, chips: readonly StagedPromptChip[]): Promise<void> {
-    const key = this.composerKey();
-    const draft = this.draft;
-    const pending = this.attachments;
-    this.chipSendingKey = key;
-    this.chipError = undefined;
-    try {
-      const accepted = await this.onSend?.(text, behavior, attachments, delivery, folder, chips);
-      if (key !== this.composerKey() || !this.isConnected) return;
-      if (accepted === true) {
-        // Do not erase edits made during delivery, or the next conversation.
-        if (draft === this.draft && pending === this.attachments) this.resetComposer();
-      } else {
-        this.chipError = { kind: "retry" };
-      }
-    } catch (error) {
-      if (key === this.composerKey()) this.chipError = { kind: "failed", error: String(error) };
-    } finally {
-      if (this.chipSendingKey === key) this.chipSendingKey = undefined;
+  private setKeySending(key: string, sending: boolean): void {
+    if (sending) {
+      if (pendingSubmissionKeys.has(key)) return;
+      pendingSubmissionKeys.add(key);
+    } else {
+      if (!pendingSubmissionKeys.has(key)) return;
+      pendingSubmissionKeys.delete(key);
+    }
+    for (const editor of mountedPromptEditors) {
+      if (editor.composerKey() === key) editor.requestUpdate();
     }
   }
 
-  private resetComposer() {
-    this.draft = "";
-    this.currentInputMode = { kind: "normal" };
+  private async awaitSend(key: string, storageKey: string | undefined, draft: string, pending: readonly PendingAttachment[], hasChips: boolean, pendingResult: Promise<boolean>): Promise<void> {
+    this.setKeySending(key, true);
+    try {
+      const accepted = await pendingResult;
+      this.applySendOutcome(key, storageKey, draft, pending, hasChips, accepted);
+    } catch (error) {
+      if (hasChips && key === this.composerKey() && this.isConnected) this.chipError = { kind: "failed", error: String(error) };
+    } finally {
+      this.setKeySending(key, false);
+    }
+  }
+
+  private applySendOutcome(key: string, storageKey: string | undefined, draft: string, pending: readonly PendingAttachment[], hasChips: boolean, accepted: boolean): void {
+    if (accepted) {
+      let reconciled = false;
+      for (const editor of mountedPromptEditors) {
+        if (editor.composerKey() !== key) continue;
+        reconciled = true;
+        // Do not erase edits made during delivery, or the next conversation.
+        if (editor.draft === draft && samePendingAttachments(editor.attachments, pending)) editor.resetComposer(draft);
+      }
+      if (!reconciled && storageKey !== undefined) {
+        if (loadDraft(storageKey) === draft && samePendingAttachments(loadStagedAttachments(storageKey), pending)) {
+          clearDraft(storageKey);
+          clearStagedAttachments(storageKey);
+        }
+      }
+      return;
+    }
+    if (hasChips && key === this.composerKey() && this.isConnected) this.chipError = { kind: "retry" };
+  }
+
+  private resetComposer(expectedStoredDraft?: string) {
     const key = draftStorageKey(this.machineId, this.sessionId);
+    let nextDraft = "";
     if (key !== undefined) {
-      clearDraft(key);
+      const storedDraft = expectedStoredDraft === undefined ? undefined : loadDraft(key);
+      if (storedDraft === undefined || storedDraft === expectedStoredDraft || storedDraft === "") {
+        clearDraft(key);
+      } else {
+        // Another tab saved a newer draft while this send was in flight; adopt
+        // it so a subsequent session switch cannot overwrite it with "".
+        nextDraft = storedDraft;
+      }
       clearStagedAttachments(key);
     }
+    this.draft = nextDraft;
+    this.currentInputMode = inputModeForDraft(nextDraft);
     this.closeCompletions();
     this.attachments = [];
     this.attachmentError = undefined;
-    // `draft` is not reactive, so the cleared text will not flow to CodeMirror
+    // `draft` is not reactive, so the updated text will not flow to CodeMirror
     // via `updated()`; push it to the editor document explicitly.
     this.syncEditorDoc();
   }
@@ -882,6 +955,10 @@ function draftStorageKey(machineId: unknown, sessionId: unknown): string | undef
   if (typeof machineId !== "string" || machineId === "") return undefined;
   if (typeof sessionId !== "string" || sessionId === "") return undefined;
   return machineSessionKey(machineId, sessionId);
+}
+
+function samePendingAttachments(a: readonly PendingAttachment[], b: readonly PendingAttachment[]): boolean {
+  return a === b || (a.length === 0 && b.length === 0);
 }
 
 function emptySessionModels(): SessionModel[] {
