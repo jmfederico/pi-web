@@ -18,6 +18,7 @@ root.append(style);
 const layout = new ConversationLayout();
 const chat = new ChatView();
 chat.sessionId = "question-fixture";
+chat.workspaceContext = { machineId: "local", projectId: "project", workspaceId: "workspace", root: "/workspace" };
 chat.askDraftSessionId = "local:question-fixture";
 chat.onQuestionActionsChange = (actions) => { layout.questionActions = actions; };
 const editor = new PromptEditor();
@@ -26,7 +27,7 @@ editor.slot = "composer";
 layout.onChatMode = () => { editor.focusInput(); };
 const ask: AskUserRequest = {
   askId: "tall-questions", askedAt: "2026-07-20T10:00:00.000Z",
-  context: "### Proposal context\n\nReview the **current approach** before answering.",
+  context: "### Proposal context\n\nReview the [current proposal](file://./proposal.md) before answering.",
   questions: Array.from({ length: 12 }, (_, index) => ({
     id: `q${String(index)}`, question: `Question ${String(index + 1)}: Which approach would you prefer for this part of the work?`,
     options: index === 0 ? [{ value: "a", label: "Keep the current approach" }] : [],

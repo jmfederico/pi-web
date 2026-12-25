@@ -3,9 +3,13 @@ import type { FileTreeResponse, WorkspacePanelContextV5 } from "@jmfederico/pi-w
 import { html, render } from "lit";
 import { expect, it, vi } from "vitest";
 import { LocalizationService } from "../../../src/client/src/localization/service.js";
+import type { ContentRenderingBoundary } from "../../../src/client/src/components/ContentRenderingBoundary.js";
+import { settleDeferredContent, useDeferredContent } from "../../../src/client/src/formatting/deferredContent.testSupport.js";
 import { loadExternalPlugins } from "../../../src/client/src/plugins/external.js";
 import { PluginRegistry } from "../../../src/client/src/plugins/registry.js";
 import plugin from "./pi-web-plugin.js";
+
+useDeferredContent();
 
 it("registers the Relay panel with host localization enabled", async () => {
   const registry = new PluginRegistry({ localization: new LocalizationService() });
@@ -73,26 +77,85 @@ it("opens deep-linked packets omitted from a partial root listing on launch and 
   }
 });
 
-it("marks legs and terminal checkpoints outside collapsed activity without replacing the report", () => {
+it("marks legs and formats terminal checkpoint reports as Markdown without replacing the report", async () => {
+  const registry = new PluginRegistry();
   const signal = new AbortController().signal;
-  const { contributions } = plugin.activate({
+  const activation = plugin.activate({
     apiVersion: 5, pluginId: "relays-beta", runtimePluginId: "relays-beta", signal, lifetimeSignal: signal, html, svg: html,
   });
-  const [start] = contributions.transcriptRenderers;
+  const [start] = activation.contributions.transcriptRenderers;
   if (!start) throw new Error("Missing Relay renderer");
-  expect(contributions.transcriptRenderers.map((item) => item.target)).toEqual(["custom-message"]);
-  const context = { signal, scope: { machineId: "local", sessionId: "demo" }, fail: (error: unknown) => { throw error; } };
+  expect(activation.contributions.transcriptRenderers.map((item) => item.target)).toEqual(["custom-message"]);
+  const context = { signal, scope: { machineId: "remote-1", sessionId: "demo" }, fail: (error: unknown) => { throw error; } };
   const details = { kind: "relay-beta.v1", name: "catalog-smoke", phase: "active", leg: 1 };
   const container = document.createElement("div");
-  const message = { customType: start.customType, content: "Bootstrap" };
-  render(start.render({ ...context, entry: { ...message, details } }), container);
-  expect(container.textContent).toContain("Leg 1");
-  expect(container.textContent).toContain(details.name);
-  expect(start.render({ ...context, entry: message })).toBeUndefined();
-  for (const [phase, label] of [["blocked", "Relay needs help"], ["complete", "Relay complete"]] as const) {
-    const entry = { ...message, content: "Checkpoint report", details: { ...details, phase } };
-    render(start.render({ ...context, entry }), container);
-    expect(container.textContent).toContain(label);
-    expect(container.textContent).toContain(entry.content);
+  document.body.append(container);
+  try {
+    const message = { customType: start.customType, content: "Bootstrap" };
+    // Before start() resolves markdown-rendering, terminal reports still display as plain text.
+    for (const [phase, label] of [["blocked", "Relay needs help"], ["complete", "Relay complete"]] as const) {
+      const entry = { ...message, content: "Fallback checkpoint report", details: { ...details, phase } };
+      render(start.render({ ...context, entry }), container);
+      expect(container.textContent).toContain(label);
+      expect(container.textContent).toContain(entry.content);
+    }
+
+    await registry.register({
+      id: "remote-1-highlight", machineId: "remote-1", sourcePluginId: "highlight",
+      plugin: {
+        apiVersion: 5, name: "Remote highlight",
+        activate: () => ({
+          contributions: {
+            markdownExtensions: [{
+              id: "highlight", level: "inline",
+              start: (source) => { const i = source.indexOf("=="); return i < 0 ? undefined : i; },
+              tokenize: (source) => {
+                const match = /^==([^=\n]+)==/u.exec(source);
+                return match === null ? undefined : { raw: match[0], text: match[1] ?? "" };
+              },
+              render: ({ text }) => `<mark>${text}</mark>`,
+            }],
+          },
+        }),
+      },
+    });
+    activation.start({ signal, capabilities: { resolve: (token) => token.parse(registry.markdownRendering) } });
+
+    render(start.render({ ...context, entry: { ...message, details } }), container);
+    expect(container.textContent).toContain("Leg 1");
+    expect(container.textContent).toContain(details.name);
+    expect(container.textContent).not.toContain("Bootstrap");
+    expect(start.render({ ...context, entry: message })).toBeUndefined();
+    const report = [
+      "Split into ==two PRs==.",
+      "",
+      "| Order | PR |",
+      "|---|---|",
+      "| 1 | [#1567](https://example.test/pull/1567) |",
+      "",
+      "**How to merge**",
+      "1. Sync `main`.",
+      "",
+      "<script>alert(1)</script>",
+    ].join("\n");
+    for (const [phase, label] of [["blocked", "Relay needs help"], ["complete", "Relay complete"]] as const) {
+      const entry = { ...message, content: report, details: { ...details, phase } };
+      render(start.render({ ...context, entry }), container);
+      const boundary = container.querySelector<ContentRenderingBoundary>("pi-web-content-rendering-boundary");
+      if (boundary === null) throw new Error("Missing Markdown boundary for Relay report");
+      await settleDeferredContent(boundary);
+      expect(container.textContent).toContain(label);
+      expect(boundary.querySelector("mark")?.textContent).toBe("two PRs");
+      expect(boundary.querySelector(".table-scroll table tbody tr")).not.toBeNull();
+      const link = boundary.querySelector("a");
+      expect(link?.getAttribute("href")).toBe("https://example.test/pull/1567");
+      expect(link?.getAttribute("rel")).toBe("noopener noreferrer");
+      expect(boundary.querySelector("strong")?.textContent).toBe("How to merge");
+      expect(boundary.querySelector("ol li code")?.textContent).toBe("main");
+      expect(boundary.querySelector("script")).toBeNull();
+    }
+  } finally {
+    container.remove();
+    await registry.dispose();
   }
 });

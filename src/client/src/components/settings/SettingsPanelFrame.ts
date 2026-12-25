@@ -108,6 +108,7 @@ export class SettingsPanelFrame extends LitElement {
     :host { display: block; }
     .panel { display: block; }
     .section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 16px; border-bottom: 1px solid var(--pi-border-muted); background: var(--pi-surface); }
+    :host([compact]) .section-heading { display: flex; flex-wrap: wrap; align-items: center; padding-block: 8px; gap: 8px; }
     .heading-copy { display: grid; gap: 6px; min-width: 0; }
     .heading-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; }
     h2 { margin: 0; font-size: 17px; line-height: 1.25; }

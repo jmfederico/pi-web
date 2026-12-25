@@ -168,4 +168,27 @@ describe("shared plugin Markdown rendering", () => {
       contributions: { markdownExtensions: [extension()] },
     }) } })).rejects.toThrow("require browser API v5");
   });
+
+  it("signals content-layout-changing on the body before deferred replacement and content-layout-changed after", async () => {
+    const host = registry();
+    const root = document.createElement("div");
+    const events: { type: string; hasTable: boolean; isBody: boolean }[] = [];
+    document.body.append(root);
+    render(host.markdownRendering.render({ machineId: "local", text: "| A |\n|---|\n| 1 |" }), root);
+    const boundary = root.querySelector<ContentRenderingBoundary>("pi-web-content-rendering-boundary");
+    if (boundary === null) throw new Error("Missing Markdown boundary");
+    root.addEventListener("content-layout-changing", (event) => {
+      const detail: unknown = event instanceof CustomEvent ? event.detail : undefined;
+      events.push({ type: "changing", hasTable: boundary.querySelector("table") !== null, isBody: detail === boundary.querySelector(".content-rendering-body") });
+    });
+    root.addEventListener("content-layout-changed", () => {
+      events.push({ type: "changed", hasTable: boundary.querySelector("table") !== null, isBody: false });
+    });
+    await settleDeferredContent(boundary);
+    await Promise.resolve();
+    expect(events).toEqual([
+      { type: "changing", hasTable: false, isBody: true },
+      { type: "changed", hasTable: true, isBody: false },
+    ]);
+  });
 });

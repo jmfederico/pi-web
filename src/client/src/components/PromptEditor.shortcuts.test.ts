@@ -21,7 +21,7 @@ async function mount(shortcut: string | null | undefined, coarse = false) {
   });
   const editor = new PromptEditor();
   editor.shortcuts = shortcut === undefined ? {} : { [COMPOSER_SEND_DESKTOP]: shortcut, [COMPOSER_SEND_MOBILE]: shortcut };
-  editor.onSend = vi.fn();
+  editor.onSend = vi.fn(() => true);
   document.body.append(editor);
   await editor.updateComplete;
   editor.replaceText("Hello");

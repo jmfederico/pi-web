@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { link, lstat, open, realpath, rename, unlink } from "node:fs/promises";
-import { join } from "node:path";
+import { cp, link, lstat, mkdir, mkdtemp, open, realpath, rename, rm, rmdir, unlink } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
 export const validName = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
 const documentLimit = 256 * 1024;
@@ -63,7 +63,7 @@ async function saveDocument(path: string, content: string, publish: (temporary: 
   }
 }
 
-// Linking within the packet never replaces an existing claim or handoff.
+// Linking within the packet never replaces an existing claim or saved copy.
 async function saveOnce(path: string, content: string, conflict: string, signal?: AbortSignal): Promise<void> {
   await saveDocument(path, content, async (temporary) => {
     try {
@@ -84,36 +84,118 @@ async function readPacket(cwd: string, name: string) {
   return { directory, status, log, charter };
 }
 
-export async function readDraft(cwd: string, name: string): Promise<{ directory: string; charter: string }> {
+async function readReviewableDraft(cwd: string, name: string, sessionId?: string): Promise<{ directory: string; charter: string }> {
   const { directory, charter } = await readPacket(cwd, name);
+  const claimPath = join(directory, ".session");
   try {
-    await lstat(join(directory, ".session"));
+    await lstat(claimPath);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") return { directory, charter };
     throw error;
   }
-  throw new Error("This packet already belongs to a session. Only an unclaimed draft can move to a new worktree.");
+  if (sessionId === undefined) throw new Error("This packet already belongs to a session. Only an unclaimed draft can move to a new worktree.");
+  if (await document(claimPath, 64) !== digest(sessionId)) throw new Error("This packet belongs to another session or a dispatch is in progress.");
+  return { directory, charter };
+}
+
+export function readDraft(cwd: string, name: string): Promise<{ directory: string; charter: string }> {
+  return readReviewableDraft(cwd, name);
+}
+
+/** An interrupted in-place start can leave a claim in the original session. */
+export function readInPlaceDraft(cwd: string, name: string, sessionId: string): Promise<{ directory: string; charter: string }> {
+  return readReviewableDraft(cwd, name, sessionId);
+}
+
+export function charterReviewFile(charterHash: string): string {
+  return `.review-${charterHash}.md`;
+}
+
+export function saveCharterReview(directory: string, charter: string, signal?: AbortSignal): Promise<void> {
+  return saveOnce(join(directory, charterReviewFile(digest(charter))), charter, "The saved charter for review has changed.", signal);
+}
+
+export async function verifyCharterReview(directory: string, charterHash: string): Promise<void> {
+  const path = join(directory, charterReviewFile(charterHash));
+  if (digest(await document(path)) !== charterHash) throw new Error("The saved charter for review has changed.");
 }
 
 function claimPacket(directory: string, sessionId: string, signal?: AbortSignal): Promise<void> {
   return saveOnce(join(directory, ".session"), digest(sessionId), "This packet belongs to another session or a dispatch is in progress. Resume there or choose a new Relay name.", signal);
 }
 
+async function removeTransferDirectory(path: string): Promise<void> {
+  try { await rm(path, { recursive: true, force: true }); }
+  catch (error) { console.warn("[relays-beta] Could not clean up Relay packet transfer:", path, error); }
+}
+
+async function restoreRetiredDraft(retired: string, source: string): Promise<void> {
+  // Refuse to replace another draft, even if its creator hasn't written files yet.
+  await mkdir(source);
+  try { await rename(retired, source); }
+  catch (error) {
+    try { await rmdir(source); }
+    catch (cleanupError) { console.warn("[relays-beta] Could not release restore directory:", source, cleanupError); }
+    throw error;
+  }
+}
+
+export class RelayPacketTransferError extends Error {
+  constructor(readonly packetLocation: string, transferError: unknown, restoreError: unknown) {
+    super(`Could not restore the original draft after transfer failed (${String(transferError)}). Restore it from the reported packet path.`, { cause: restoreError });
+  }
+}
+
 /** Use the same exclusive claim as normal starts so neither can pass the other. */
-export async function moveDraftPacket(source: string, destination: string, signal?: AbortSignal): Promise<void> {
+export async function moveDraftPacket(source: string, destination: string, charterHash: string, signal?: AbortSignal): Promise<void> {
   // Distinct from a session digest; the same length keeps conflict reads bounded.
   const reservation = `!${digest(randomUUID()).slice(1)}`;
   await saveOnce(join(source, ".session"), reservation, "The Relay draft is already claimed or being dispatched.", signal);
   let location = source;
+  let stagingDirectory: string | undefined;
   try {
+    stagingDirectory = await mkdtemp(join(dirname(destination), ".transfer-"));
+    const staged = join(stagingDirectory, "packet");
+    const retired = source + ".transfer-" + randomUUID();
     signal?.throwIfAborted();
-    await rename(source, destination);
-    location = destination;
-  } finally {
+    // Take the draft out of its editable path before copying, so edits saved
+    // there up to this point travel with it. Keep the original until publication.
+    await rename(source, retired);
+    location = retired;
     try {
-      await unlink(join(location, ".session"));
+      const retiredClaim = join(retired, ".session");
+      await cp(retired, staged, {
+        recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true,
+        filter: (entry) => { signal?.throwIfAborted(); return entry !== retiredClaim; },
+      });
+      // Make the destination reservation the same way a session will claim the
+      // packet. If the mount doesn't support claims, restore the original now.
+      await saveOnce(join(staged, ".session"), reservation, "The staged Relay packet is already claimed.", signal);
+      const [charter] = await Promise.all([
+        document(join(staged, "charter.md")), document(join(staged, "log.md")), document(join(staged, "status.md")),
+        verifyCharterReview(staged, charterHash),
+      ]);
+      if (digest(charter) !== charterHash) throw new Error("The Relay charter changed after approval.");
+      signal?.throwIfAborted();
+      await rename(staged, destination);
+      location = destination;
     } catch (error) {
-      // Do not hide the rename result, which determines the recovery path.
+      try {
+        await restoreRetiredDraft(retired, source);
+        location = source;
+      } catch (restoreError) {
+        throw new RelayPacketTransferError(retired, error, restoreError);
+      }
+      throw error;
+    }
+    await removeTransferDirectory(retired);
+  } finally {
+    if (stagingDirectory !== undefined) await removeTransferDirectory(stagingDirectory);
+    try {
+      const claim = join(location, ".session");
+      if (await document(claim, 64) === reservation) await unlink(claim);
+    } catch (error) {
+      // Report the cleanup failure without hiding where the packet ended up.
       console.warn("[relays-beta] Could not release packet reservation:", location, error);
     }
   }
@@ -139,9 +221,12 @@ export async function startDispatchedPacket(cwd: string, name: string, sessionId
 }
 
 /** Keep the packet with its session across pauses, restarts and context replacements. */
-export async function checkPacket(cwd: string, name: string, sessionId: string, options: { previous?: Snapshot; handoff?: boolean; signal?: AbortSignal | undefined } = {}): Promise<Snapshot> {
-  const { previous, handoff, signal } = options;
+export async function checkPacket(cwd: string, name: string, sessionId: string, options: {
+  previous?: Snapshot; handoff?: boolean; signal?: AbortSignal | undefined; approvedCharterHash?: string | undefined;
+} = {}): Promise<Snapshot> {
+  const { previous, handoff, signal, approvedCharterHash } = options;
   const { directory, status, log, charter } = await readPacket(cwd, name);
+  if (approvedCharterHash !== undefined && digest(charter) !== approvedCharterHash) throw new Error("The Relay charter changed after approval.");
   await claimPacket(directory, sessionId, signal);
   const snapshot = snapshotOf(status, log);
   if (previous) {

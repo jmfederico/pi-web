@@ -79,7 +79,7 @@ it("keeps draft, focus, rows and provider values while every panel-owned surface
     expect(field.placeholder).toBe(messages.t("placeholder"));
     expect(panel.renderRoot.querySelector("label")?.textContent).toBe(messages.t("source"));
     const text = panel.renderRoot.textContent;
-    for (const key of ["available", "configured", "community", "projectUpdate", "checkUpdates", "manage", "pathUnknown", "relayDescription", "workflowsDescription"] as const) expect(text).toContain(messages.t(key));
+    for (const key of ["available", "installed", "community", "projectUpdate", "checkUpdates", "copy", "pathUnknown", "relayDescription", "workflowsDescription"] as const) expect(text).toContain(messages.t(key));
     expect(text).toContain(messages.t("metadata", { scope: "project", filtered: "yes" }));
     for (const value of [raw, required(packages[0]).installedPath, "pi install <source>"]) expect(text).toContain(value);
     expect(panel.renderRoot.querySelector("img")).toBeNull();
@@ -138,7 +138,7 @@ it("localizes absent, loading, empty and refreshing states and fallback machine 
     panel.loading = false;
     await settle(panel);
     expect(panel.renderRoot.textContent).toContain(messages.t("empty", { target }));
-    expect(panel.renderRoot.querySelector(".package-toolbar button")).toBeNull();
+    expect(panel.renderRoot.querySelector(".package-toolbar button.check")).toBeNull();
     panel.packagesResponse = { packages: [required(packages[0])] };
     panel.loading = true;
     await settle(panel);
@@ -156,7 +156,7 @@ it("localizes pending operations without replay and retains parent feedback on r
       await language(panel, locale);
       expect(frame(panel).actionDisabled).toBe(true);
       expect(panel.renderRoot.textContent).toContain(messages.t(key));
-      expect([...panel.renderRoot.querySelectorAll("button")].every((button) => button.disabled)).toBe(true);
+      expect([...panel.renderRoot.querySelectorAll<HTMLButtonElement>("button.ui-button--action")].every((button) => button.disabled)).toBe(true);
     }
   }
   panel.remove();

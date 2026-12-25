@@ -173,13 +173,13 @@ A hosted Pi extension can prepare a metadata update by emitting `pi-web:session-
 
 The bundled `@jmfederico/pi-mcp-manager` package (`pi-packages/mcp-manager`) provides the **MCP** tab through plugin ID `mcp-manager`. It is enabled by default and follows the selected machine. Its thin Pi extension loads configured servers in standalone Pi TUI sessions and PI WEB without a web runtime dependency. Management controls exist only in the web plugin; the package adds no TUI management commands.
 
-The package follows [one-time provisioning](#one-time-package-provisioning). Remove it through **Settings → Packages & plugins** and reload idle sessions to stop loading its servers; reinstall from **Available packages** to restore it. Disabling only the PI WEB plugin hides management while the installed extension continues loading servers. Native Pi MCP configuration and authentication remain Pi-owned.
+The package follows [one-time provisioning](#one-time-package-provisioning). Remove it through **Settings → Packages** and reload idle sessions to stop loading its servers; reinstall it from the same page to restore it. Disabling only the PI WEB plugin hides management while the installed extension continues loading servers. Native Pi MCP configuration and authentication remain Pi-owned.
 
 See [managed MCP configuration](config.md#managed-mcp) for package-owned global/project files, environment enforcement, trust, and manual migration.
 
 ### Automatic session naming
 
-The bundled **Session naming** Pi extension (`@jmfederico/pi-session-naming`) names each new conversation from its first prompt in PI WEB and the TUI. Remove it through **Settings → Packages & plugins** to use another naming extension; reinstall it from **Available packages** to restore naming.
+The bundled **Session naming** Pi extension (`@jmfederico/pi-session-naming`) names each new conversation from its first prompt in PI WEB and the TUI. Remove it through **Settings → Packages** to use another naming extension; reinstall it from the same page to restore naming.
 
 See [Session naming configuration](config.md#session-naming) for model, token-budget, thinking-level, and timeout settings, plus migration from the old core settings.
 
@@ -633,11 +633,13 @@ pi-web workspaces notify --project ID --plugin git
 
 ## Install and manage
 
-Open **Settings → Packages & plugins** and choose the machine to manage. Install, update, or remove Pi packages there. To install, enter an npm package name, Git URL, or local path. Each configured package lists the PI WEB plugins it provides when known. Use the plugin controls to change saved enablement and see whether a plugin is running or needs a restart. Bundled plugins and plugins without a matching package appear under **Other PI WEB plugins**.
+Open **Settings → Packages** and choose the machine to manage. Install, update, or remove Pi packages there. Installed packages and the optional packages shipped with PI WEB share one list, which you can search or filter by status. To install another package, choose **+ Install** and enter an npm package name, Git URL, or local path.
 
-Choose **Check for updates** to ask Pi to look for updates without installing anything. This action appears when the selected machine has user-scope packages, and Settings shows confirmed updates for those packages only. Pi may skip sources it can’t check; no confirmed updates does not mean every package is current. To update a user-scope package manually, open **Manage package** beside it. Update project-scope packages from the project folder using Pi’s package manager.
+The **PI WEB** switch on a package turns its web plugin on or off. A package with several plugins shows a count instead; select it to change each one. Switches show saved settings, not whether a plugin is running. Failures and required restarts replace the package status. Select a row to see its source, runtime status, and other details. Bundled plugins and plugins without a matching package appear under **Other PI WEB plugins**.
 
-Relays, Workflows, Session naming, MCP manager, and Private input ship with PI WEB and are automatically provisioned once per agent profile. At session-daemon startup, configured copies follow the running PI WEB installation while preserving resource filters. Once provisioning is recorded, removing a package through **Settings → Packages & plugins**, `pi remove`, or manual removal from Pi's package settings keeps it absent across daemon restarts. Reinstall explicitly from **Available packages** if you change your mind; reinstalling does not reset the provisioning record.
+Choose **Check for updates** to ask Pi to look for updates without installing anything. This action appears when the selected machine has user-scope packages, and Settings shows confirmed updates for those packages only. Pi may skip sources it can’t check; no confirmed updates does not mean every package is current. To update a user-scope package manually, select its row and choose **Update**. Update project-scope packages from the project folder using Pi’s package manager.
+
+Relays, Workflows, Session naming, MCP manager, and Private input ship with PI WEB and are automatically provisioned once per agent profile. At session-daemon startup, configured copies follow the running PI WEB installation while preserving resource filters. Once provisioning is recorded, removing a package through **Settings → Packages**, `pi remove`, or manual removal from Pi's package settings keeps it absent across daemon restarts. Reinstall explicitly from **Settings → Packages** if you change your mind; reinstalling does not reset the provisioning record.
 
 ### One-time package provisioning
 
@@ -682,7 +684,7 @@ Generic plugin settings are visible through the authenticated configuration API;
 
 Rebuild and reload the tab to try browser changes. Use a dedicated `browserRoot` for browser output, including chunks and stylesheets, and keep backend code outside it. With a package-wide browser root (`.`), PI WEB can recognize the declared browser module as browser-only, but treats other package files as potential backend inputs.
 
-For packages installed from a local directory, including linked checkouts and local-path Pi packages, a browser reload picks up the new UI even if the backend build on disk changed. The previous backend keeps running. If the UI needs a new request or response format, it may fail until you restart the target session daemon. **Settings → Packages & plugins** shows when a backend update needs a restart. Restart from outside the daemon’s hosted sessions: this interrupts active sessions and terminals.
+For packages installed from a local directory, including linked checkouts and local-path Pi packages, a browser reload picks up the new UI even if the backend build on disk changed. The previous backend keeps running. If the UI needs a new request or response format, it may fail until you restart the target session daemon. **Settings → Packages** shows when a backend update needs a restart. Restart from outside the daemon’s hosted sessions: this interrupts active sessions and terminals.
 
 The `npm run dev:web` launcher also allows mixed builds for distributed packages by default. Set `PI_WEB_DEV_PLUGIN_PAIRING=0` when launching it to test the normal distributed-package behavior. This does not disable automatic pairing for local directories.
 
@@ -721,15 +723,33 @@ Keep gateways and targets compatible. During this plugin API transition, upgrade
 
 ### Single-session Relay beta
 
-To try the beta, remove the older **Relays** package (it provides the same commands), then install **Single-session Relay (beta)** from **Available packages**. Enable its web plugin to browse packet files in the read-only **Relays (beta)** workspace panel. Relays are listed by packet modification date, newest first. The **Relay** link on an active session opens its packet directly, even if the session has been renamed.
+To try the beta, remove the older **Relays** package (it provides the same commands), then install **Single-session Relay (beta)** from **Settings → Packages**. Enable its web plugin to browse packet files in the read-only **Relays (beta)** workspace panel. Relays are listed by packet modification date, newest first. The **Relay** link on an active session opens its packet directly, even if the session has been renamed.
 
-Use `/relay` to draft a Relay for the current conversation, or `/relay-worktree <goal>` in a registered Git project to draft one for a new conversation. The worktree command shows the charter, target path, branch, and starting commit before it does anything beyond saving the draft. It proposes `<main-checkout>-worktrees/<name>` and `relay/<name>` from the current checkout’s `HEAD`.
+Use `/relay` to draft a Relay for the current conversation, or `/relay-worktree <goal>` in a registered Git project to draft one for a new conversation. Both approval forms link to a saved copy of the draft charter instead of pasting it into the conversation. If the draft changes, generate a fresh form and approve it again. The saved copies are workspace files, not isolated from users or tools that can write to the packet. The human can also type `/relay-start <name>` to approve the current charter and start in place without a form.
 
-Only **Approve and start** creates the worktree, moves the packet, and starts the Relay. The original conversation stays put, and all later legs stay in the new conversation. The packet move requires both checkouts to be on the same filesystem. If dispatch fails, check the reported packet path and destination for partial results before trying again.
+The worktree form also shows the target path, branch, and starting commit. The proposal can follow the project’s conventions or your requested path, branch, and starting revision. The defaults are `<main-checkout>-worktrees/<name>`, `relay/<name>`, and the current checkout’s `HEAD`.
+
+Only **Approve and start** creates the worktree, moves the packet, and starts the Relay. The draft link in the original conversation stops working when the packet moves. Open the charter from the new conversation, where all later legs run. The worktree can be on a different filesystem from the draft. A late dispatch failure can still leave a worktree and branch at the approved destination, even if the packet did not move. Check the reported paths before trying again. If the process stops mid-transfer, the original may be in a `<name>.transfer-…` directory beside the draft. Check whether the destination packet was published before recovering the original. If dispatch has stopped and the destination packet was not published, remove the stale `.session` reservation from the retired packet and restore it to its original name without replacing another draft. If the destination packet was published, recover it there instead: only remove a stale transfer reservation (a `.session` value starting with `!`) after confirming dispatch has stopped. Keep any retired copy until the destination is verified.
+
+#### Handoff limit
+
+A Relay hands off to a fresh context when the current one is nearly full. On a model with a 1M-token window, that is at 850,000 tokens. To hand off sooner, set a token limit in `<active-agent-profile>/relays-beta/config.json` (normally `~/.pi/agent/relays-beta/config.json`):
+
+```json
+{ "handoffTokens": 250000 }
+```
+
+The Relay hands off at this limit or when its context is nearly full, whichever comes first. The limit applies to every Relay that uses the profile. It is checked after each completed turn, so usage can pass it slightly.
+
+Leave enough room for real work. Each leg starts by loading instructions and the Relay packet, so a very low limit can cause repeated handoffs with little progress.
+
+Edits apply from the next turn, including in an active Relay. Remove `handoffTokens`, or set it to `null` or `""`, to use only the nearly-full rule. An invalid value shows an error notification and is ignored until you fix it.
+
+To override the file, set `PI_WEB_RELAY_HANDOFF_TOKENS` to a whole number and restart the session daemon. An empty variable is treated as unset.
 
 ### Language packs
 
-Enable `language-spanish` or `language-swedish` in **Settings → Packages & plugins** on the gateway machine, then reload the browser. These are browser-only plugins; no session-daemon restart is needed.
+Enable `language-spanish` or `language-swedish` in **Settings → Packages** on the gateway machine, then reload the browser. These are browser-only plugins; no session-daemon restart is needed.
 
 In **Settings → Language and region**, select **Spanish** (`es`) or **Swedish** (`sv`) as the interface language and apply it to this browser. Language names follow the current interface language. You can enable both packs and switch between them. Browser or gateway language defaults can also select an enabled pack.
 
@@ -779,7 +799,7 @@ You can also use `/worktree` directly in a conversation with the free-form hint 
 
 The prompt asks the agent to create a worktree named for your purpose, using the requested base or the current worktree's HEAD. If you give no purpose or description, the agent asks for one.
 
-Workflows follows the [one-time package provisioning](#one-time-package-provisioning) rules for the active agent profile. Its web plugin is enabled by default. After installing or updating its server-backed web plugin, restart the target session daemon when safe and reload the browser. Disable **Workflows** in **Settings → Packages & plugins** and restart the target daemon when safe to hide the shortcut while keeping `/worktree`. To remove its prompts as well, remove the package in **Settings → Packages & plugins** and run `/reload` in each idle conversation. Removal is remembered across daemon restarts; reinstall from **Available packages** if you change your mind, then reload idle conversations and the browser.
+Workflows follows the [one-time package provisioning](#one-time-package-provisioning) rules for the active agent profile. Its web plugin is enabled by default. After installing or updating its server-backed web plugin, restart the target session daemon when safe and reload the browser. Disable **Workflows** in **Settings → Packages** and restart the target daemon when safe to hide the shortcut while keeping `/worktree`. To remove its prompts as well, remove the package in **Settings → Packages** and run `/reload` in each idle conversation. Removal is remembered across daemon restarts; reinstall from **Settings → Packages** if you change your mind, then reload idle conversations and the browser.
 
 ### Relays
 
@@ -787,7 +807,7 @@ The shipped Relay package adds `/relay` for the current checkout and `/relay-wor
 
 The read-only **Relays** tab lists saved packets under `.pi-web/relays/` and shows their goal, current baton, history, and any recorded decisions. It does not start or edit a relay. A session-list indicator opens the associated packet on that conversation's machine and workspace, including custom packet locations inside the workspace. Older sessions without public Relay metadata have no indicator.
 
-Relay follows the [one-time package provisioning](#one-time-package-provisioning) rules for the active agent profile. Once recorded, removal through **Settings → Packages & plugins**, `pi remove`, or manual package-settings edits persists across daemon restarts. Reinstall from **Available packages** if you change your mind. Disabling just the Relays plugin hides its tab and row indicators but leaves its agent resources available.
+Relay follows the [one-time package provisioning](#one-time-package-provisioning) rules for the active agent profile. Once recorded, removal through **Settings → Packages**, `pi remove`, or manual package-settings edits persists across daemon restarts. Reinstall from **Settings → Packages** if you change your mind. Disabling just the Relays plugin hides its tab and row indicators but leaves its agent resources available.
 
 ## Pi extension dialogs
 
@@ -1290,7 +1310,7 @@ Upgrade/restart the web/API process **before** starting the updated session daem
 
 **Install only trusted plugins.** Browser entries run in your page. Server entries run inside the session daemon with its filesystem, environment, and process permissions. They are not sandboxed; blocking or faulty server code can affect every session on that daemon. Timeouts help with cooperative work but cannot stop blocking code.
 
-If a plugin is missing or fails, first check **Settings → Packages & plugins** on the affected machine. Confirm it is installed, enabled, compatible, and active. Check the browser console for browser failures and `pi-web logs` on the target for server failures. A restart-required or stale state usually needs a session-daemon restart followed by a browser reload.
+If a plugin is missing or fails, first check **Settings → Packages** on the affected machine. Confirm it is installed, enabled, compatible, and active. Check the browser console for browser failures and `pi-web logs` on the target for server failures. A restart-required or stale state usually needs a session-daemon restart followed by a browser reload.
 
 When the UI cannot recover, run these commands on the affected machine:
 

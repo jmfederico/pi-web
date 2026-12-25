@@ -4,6 +4,7 @@ import type { TranscriptMessageEntry, TranscriptRendererScope, TranscriptToolEnt
 import { defaultTranscriptToolRenderer, selectTranscriptToolRenderer, type RegisteredTranscriptRenderer, type TranscriptToolRendererSelection } from "../plugins/transcriptRenderers";
 import { stylesheetIntegrationCapability } from "../plugins/styles";
 import { localization, LocalizationController } from "../localization/browser";
+import { markdownContentStyles } from "./formattedTextStyles";
 import definitions from "./transcriptRenderer.messages";
 
 const messages = localization.registerMessages("core.transcript-renderer", definitions);
@@ -123,12 +124,12 @@ export class TranscriptRendererHost extends LitElement {
     this.dispatchEvent(new CustomEvent("content-layout-changed", { bubbles: true, composed: true }));
   }
 
-  static override styles = css`
+  static override styles = [markdownContentStyles, css`
     @layer pi-web-base {
       :host { display: block; min-width: 0; max-width: 100%; color: var(--pi-text); }
       .controls { display: flex; justify-content: flex-end; margin-block-end: 4px; }
     }
-  `;
+  `];
 }
 
 function rendererSelection(request: TranscriptRenderRequest | undefined): unknown {

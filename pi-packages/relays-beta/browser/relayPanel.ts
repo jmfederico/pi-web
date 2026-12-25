@@ -228,7 +228,7 @@ export function createRelayPanel({ html, svg, localization, lifetimeSignal }: Pl
           ${state.partial ? html`<p role="status" style="margin: 12px; color: var(--pi-muted)">${text("partial")}</p>` : null}
           ${typeof files === "object" && files.partial ? html`<p role="status" style="margin: 12px; color: var(--pi-muted)">${text("filesPartial")}</p>` : null}
           ${fileNotice === undefined ? null : html`<p role="status" style="margin: 12px; color: var(--pi-muted)">${text(fileNotice)}</p>`}
-          ${document === undefined ? null : html`<article aria-label=${fileLabel(document)} style="box-sizing: border-box; inline-size: min(100%, 74ch); margin-inline: auto; padding: 8px 16px 16px; overflow-wrap: anywhere">
+          ${document === undefined ? null : html`<article aria-label=${fileLabel(document)} style="box-sizing: border-box; inline-size: 100%; min-inline-size: 0; padding: 8px 16px 16px; overflow-wrap: anywhere">
             ${contents === undefined || contents === "error" || contents.binary ? html`<p role="status">${text(contents === undefined ? "reading" : contents === "error" ? "readFailed" : "binary")}</p>` : html`
               ${contents.truncated ? html`<p role="status">${text("truncated")}</p>` : null}
               ${(/\.(md|markdown)$/iu.test(document) ? markdown()?.render({ machineId: context.machine.id, text: contents.content, truncated: contents.truncated }) : undefined) ??

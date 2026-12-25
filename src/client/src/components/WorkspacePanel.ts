@@ -9,6 +9,7 @@ import { repeat } from "lit/directives/repeat.js";
 import type { Workspace } from "../api";
 import type { QualifiedContributionId } from "../plugins/types";
 import { renderNavigationMenuIcon } from "./tabIcons";
+import { markdownContentStyles } from "./formattedTextStyles";
 import { workspacePanelStyles } from "./shared";
 import { orderedNavigationTabs, pinnedNavigationTabs } from "../navigationPreferences";
 import { renderPanelToggleButton } from "./appShell/panelToggleButton";
@@ -198,5 +199,5 @@ export class WorkspacePanel extends LitElement {
     return strip instanceof HTMLElement ? strip : undefined;
   }
 
-  static override styles = workspacePanelStyles;
+  static override styles = [workspacePanelStyles, markdownContentStyles];
 }

@@ -11,7 +11,7 @@ export default {
   files: message("Files and folders", "Filesystem settings section"),
   network: message("Network", "UI server network settings section"),
   sessiond: message("Agent permissions", "Agent permissions settings section"),
-  packages: message("Packages & plugins", "Combined Pi packages and PI WEB plugins settings tab"),
+  packages: message("Packages", "Combined Pi packages and PI WEB plugins settings tab"),
   mcp: message("MCP", "MCP tab"),
   shortcuts: message("Keyboard shortcuts", "Keyboard settings section"),
   uiServer: message("UI server", "Server serving this PI WEB interface"),

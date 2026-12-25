@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,7 +28,6 @@ import { relayNameFromSession } from "./browser/sessionLink.js";
 const exec = promisify(execFile);
 const name = "reviewed-relay";
 const charter = "# Reviewed goal\n\nKeep this exact scope.\n";
-const questionId = "relay-worktree-approval";
 const marker = "relay-beta.v1";
 const askId = "test-approval-1";
 const formSchema = Type.Object({ context: Type.String(), questions: Type.Array(Type.Object({
@@ -53,11 +52,23 @@ function stream(part: AssistantMessage["content"][number]) {
   return Promise.resolve(result);
 }
 
-it.each(["approved", "revise", "cancel", "skipped", "unanswered", "prose", "edited charter", "edited base", "changed review", "existing packet", "missing command", "throwing command", "provider failure"])(
+it.each([
+  "approved", "project conventions", "revise", "cancel", "skipped", "unanswered", "prose", "edited charter", "edited base",
+  "changed branch", "changed path", "changed review", "changed snapshot", "linked ancestor", "existing packet", "missing command",
+  "throwing command", "provider failure",
+])(
   "dispatches through the hosted command from a real form only (%s)", async (scenario) => {
     const directory = await realpath(await mkdtemp(join(tmpdir(), "relay-beta-dispatch-")));
     const cwd = join(directory, "repo");
-    const target = join(directory, "repo-worktrees", name);
+    const projectTarget = scenario === "project conventions";
+    const projectPath = join("..", "project worktrees", "team", name);
+    const redirected = join(directory, "redirected");
+    const linked = join(directory, "linked");
+    const linkedPath = join(linked, "team", name);
+    const target = projectTarget ? join(cwd, projectPath) : scenario === "linked ancestor" ? linkedPath : join(directory, "repo-worktrees", name);
+    const branch = projectTarget ? `feat/${name}` : `relay/${name}`;
+    const request = projectTarget ? { name, branch, path: projectPath, base: "HEAD^" }
+      : scenario === "linked ancestor" ? { name, path: linkedPath } : { name };
     const packet = join(cwd, ".pi-web", "relays", name);
     const destinationPacket = join(target, ".pi-web", "relays", name);
     const cleanup: { service?: PiSessionService } = {};
@@ -65,6 +76,10 @@ it.each(["approved", "revise", "cancel", "skipped", "unanswered", "prose", "edit
       try { await cleanup.service?.dispose(); } finally { await rm(directory, { recursive: true, force: true }); }
     });
     await mkdir(packet, { recursive: true });
+    if (scenario === "linked ancestor") {
+      await mkdir(redirected);
+      await symlink(redirected, linked, "junction");
+    }
     await git(cwd, "init", "-q");
     await git(cwd, "config", "core.hooksPath", join(directory, "no-hooks"));
     await git(cwd, "config", "user.name", "Relay Test");
@@ -78,6 +93,7 @@ it.each(["approved", "revise", "cancel", "skipped", "unanswered", "prose", "edit
       await writeFile(join(packet, "existing.md"), "Source copy");
     }
     const base = (await git(cwd, "rev-parse", "HEAD")).trim();
+    if (projectTarget) await git(cwd, "commit", "-q", "--allow-empty", "-m", "Source HEAD beyond the requested base");
     await writeFile(join(packet, "charter.md"), charter);
     await writeFile(join(packet, "status.md"), "Draft");
     await writeFile(join(packet, "log.md"), "Draft saved");
@@ -159,37 +175,52 @@ it.each(["approved", "revise", "cancel", "skipped", "unanswered", "prose", "edit
     function call(tool: string, args: ToolArguments) {
       steps.push({ type: "toolCall", name: tool, arguments: args, id: tool });
     }
-    call("review_relay_worktree", { name });
+    call("review_relay_worktree", request);
     await origin.prompt("/relay-worktree Prepare the worktree Relay");
-    const request = origin.messages.find((message) => message.role === "user");
-    expect(JSON.stringify(request)).toContain("<relay_task>\\nPrepare the worktree Relay\\n</relay_task>");
+    const prompt = origin.messages.find((message) => message.role === "user");
+    expect(JSON.stringify(prompt)).toContain("<relay_task>\\nPrepare the worktree Relay\\n</relay_task>");
     const preview = origin.messages.find((message) => message.role === "toolResult" && message.toolName === "review_relay_worktree");
     const formText = preview?.role === "toolResult" ? preview.content.find((part) => part.type === "text")?.text : undefined;
     if (preview?.role !== "toolResult" || preview.isError || formText === undefined) throw new Error("The extension did not return a review form: " + (formText ?? ""));
     // Feed the actual generated form back through the genuine ask_user tool.
     const form: unknown = JSON.parse(formText);
     if (!Value.Check(formSchema, form)) throw new Error("Invalid review form");
-    expect(form.context).toContain(charter);
+    const question = form.questions[0];
+    if (question === undefined) throw new Error("Missing worktree approval question");
+    const reviewLink = /file:\/\/\.\/(\.pi-web\/relays\/[^/)]+\/[^/)]+\.md)/u.exec(form.context)?.[1];
+    if (reviewLink === undefined) throw new Error("Missing charter review link");
+    const reviewFile = join(cwd, reviewLink);
+    expect(reviewFile).not.toBe(join(packet, "charter.md"));
+    expect(await readFile(reviewFile, "utf8")).toBe(charter);
+    expect(form.context).not.toContain(charter.trim());
     expect(form.context).toContain(target);
+    expect(form.context).toContain(branch);
     expect(form.context).toContain(base);
     const before = await git(cwd, "worktree", "list", "--porcelain");
-    call("ask_user", scenario === "changed review" ? { ...form, context: form.context.replace(charter, "Unreviewed charter") } : form);
+    call("ask_user", scenario === "changed review" ? { ...form, context: form.context.replace(reviewLink, `.pi-web/relays/${name}/status.md`) } : form);
     await origin.prompt("Show the form");
     const ask = resolveAskUserRequest(origin.sessionManager.getBranch(), askId);
-    expect(ask.questions[0]?.id).toBe(questionId);
+    expect(ask.questions[0]?.id).toBe(question.id);
     expect(await git(cwd, "worktree", "list", "--porcelain")).toBe(before);
     expect(sessions.size).toBe(1);
-    if (scenario === "edited charter") await writeFile(join(packet, "charter.md"), "Changed after review");
+    if (scenario === "edited charter") {
+      await writeFile(join(packet, "charter.md"), "Changed after review");
+      expect(await readFile(reviewFile, "utf8")).toBe(charter);
+    }
+    if (scenario === "changed snapshot") await writeFile(reviewFile, "Changed review copy");
     if (scenario === "edited base") await git(cwd, "commit", "-q", "--allow-empty", "-m", "New base");
-    const started = scenario === "approved" || scenario === "provider failure";
-    call("dispatch_relay_worktree", { name });
+    const beforeDispatch = await git(cwd, "worktree", "list", "--porcelain");
+    const started = scenario === "approved" || projectTarget || scenario === "provider failure";
+    const alternateTarget = join(directory, "unreviewed-worktree");
+    call("dispatch_relay_worktree", scenario === "changed branch" ? { ...request, branch: "feat/unreviewed" }
+      : scenario === "changed path" ? { ...request, path: alternateTarget } : request);
     if (scenario === "prose") {
       await origin.prompt("Approve and start");
     } else if (scenario === "skipped") {
       await service.cancelAsk({ id: source.id, cwd }, ask.askId);
     } else {
       const choice = scenario === "revise" || scenario === "cancel" ? scenario : "start";
-      await service.submitAsk({ id: source.id, cwd }, ask.askId, { answers: scenario === "unanswered" ? [] : [{ id: questionId, values: [choice] }] });
+      await service.submitAsk({ id: source.id, cwd }, ask.askId, { answers: scenario === "unanswered" ? [] : [{ id: question.id, values: [choice] }] });
     }
     await vi.waitFor(() => {
       expect(origin.messages.find((message) => message.role === "toolResult" && message.toolName === "dispatch_relay_worktree")).toMatchObject({ isError: !started });
@@ -207,6 +238,7 @@ it.each(["approved", "revise", "cancel", "skipped", "unanswered", "prose", "edit
       if (targetSession === undefined) throw new Error("Expected a destination session");
       expect(await realpath(targetSession.sessionManager.getCwd())).toBe(await realpath(target));
       expect((await git(target, "rev-parse", "HEAD")).trim()).toBe(base);
+      expect((await git(target, "symbolic-ref", "--short", "HEAD")).trim()).toBe(branch);
       expect(await readFile(join(destinationPacket, "notes.md"), "utf8")).toBe("Extra notes travel with the packet.");
       await expect(realpath(packet)).rejects.toMatchObject({ code: "ENOENT" });
       if (started) {
@@ -216,7 +248,9 @@ it.each(["approved", "revise", "cancel", "skipped", "unanswered", "prose", "edit
         const sessionFile = targetSession.sessionManager.getSessionFile();
         if (sessionFile === undefined) throw new Error("Destination conversation has no session file");
         const history = SessionManager.open(sessionFile).getBranch();
-        expect(history.find((entry) => entry.type === "custom_message" && entry.customType === marker)).toMatchObject({ details: { phase: "active", leg: 1 } });
+        const firstLeg = history.find((entry) => entry.type === "custom_message" && entry.customType === marker);
+        expect(firstLeg).toMatchObject({ details: { phase: "active", leg: 1 } });
+        expect(firstLeg?.type === "custom_message" ? firstLeg.content : undefined).toContain(`file://./.pi-web/relays/${name}/charter.md`);
         const metadata = readSessionUiMetadata(history);
         if (metadata === undefined) throw new Error("Active Relay metadata was not saved");
         expect(relayNameFromSession({ id: targetSession.sessionId, metadata })).toBe(name);
@@ -283,7 +317,10 @@ it.each(["approved", "revise", "cancel", "skipped", "unanswered", "prose", "edit
         expect(await readFile(join(destinationPacket, "existing.md"), "utf8")).toBe("Tracked in the base");
         expect(await readFile(join(packet, "existing.md"), "utf8")).toBe("Source copy");
       } else {
+        expect(await git(cwd, "worktree", "list", "--porcelain")).toBe(beforeDispatch);
         await expect(realpath(target)).rejects.toMatchObject({ code: "ENOENT" });
+        if (scenario === "changed path") await expect(realpath(alternateTarget)).rejects.toMatchObject({ code: "ENOENT" });
+        if (scenario === "linked ancestor") await expect(realpath(join(redirected, "team"))).rejects.toMatchObject({ code: "ENOENT" });
       }
     }
   }, 30_000,
