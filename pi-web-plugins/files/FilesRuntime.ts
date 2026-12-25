@@ -105,6 +105,7 @@ interface ScopeRecord extends FilesScopeState {
   selectedAbort: AbortController | undefined;
   selectedNeedsRestore: boolean;
   panelLifetime: symbol;
+  navigationGeneration: number;
   treeRequestGeneration: number;
   treeAbort: AbortController | undefined;
   expandedAborts: Map<string, AbortController>;
@@ -286,8 +287,15 @@ export class FilesRuntime {
   /** Tree clicks open in place; uploads and other explicit destinations also reveal. */
   async selectFile(context: FilesPanelContext, path: string, intent: "open" | "reveal" = "open"): Promise<void> {
     const scope = this.bindContext(context);
+    try {
+      context.navigation?.set("file", path);
+    } catch (error) {
+      // A committed upload can outlive the host route even while the panel is mounted.
+      if (intent !== "reveal") throw error;
+      return this.revealFile(scope, path);
+    }
+    scope.navigationGeneration++;
     this.cancelReveal(scope);
-    context.navigation?.set("file", path);
     const reveal = intent === "reveal" ? this.revealFile(scope, path) : Promise.resolve();
     await Promise.all([this.restoreFile(scope, path), reveal]);
   }
@@ -337,6 +345,7 @@ export class FilesRuntime {
   clearSelection(context: FilesPanelContext): void {
     const scope = this.bindContext(context);
     context.navigation?.set("file", undefined);
+    scope.navigationGeneration++;
     this.cancelReveal(scope);
     this.lastSelections.set(scope.key, undefined);
     this.cancelSelectedRequest(scope);
@@ -459,6 +468,7 @@ export class FilesRuntime {
         initialized: false,
         suspended: false,
         panelLifetime: Symbol(),
+        navigationGeneration: 0,
         lastUsed: 0,
         uploadTasks: new Map(),
         cancelledUploads: new Set(),
@@ -493,6 +503,7 @@ export class FilesRuntime {
     if (scope.capabilityError !== undefined) return;
     const selectedPath = firstQueryString(scope.navigationSnapshot?.query["file"]);
     const destinationChanged = selectedPath !== scope.selectedFilePath;
+    if (destinationChanged) scope.navigationGeneration++;
     if (scope.suspended) {
       if (destinationChanged) {
         this.cancelReveal(scope);
@@ -602,7 +613,7 @@ export class FilesRuntime {
     batch: WorkspaceUploadBatchState,
     options: StartWorkspaceUploadOptions,
   ): Promise<void> {
-    const origin = { lifetime: scope.panelLifetime, file: firstQueryString(scope.context.navigation?.query["file"]) };
+    const origin = { lifetime: scope.panelLifetime, generation: scope.navigationGeneration };
     const successful: WriteWorkspaceFileResponse[] = [];
     try {
       for (let index = 0; index < filesToUpload.length; index += 1) {
@@ -694,7 +705,7 @@ export class FilesRuntime {
     batch: WorkspaceUploadBatchState,
     successful: readonly WriteWorkspaceFileResponse[],
     options: StartWorkspaceUploadOptions,
-    origin: { lifetime: symbol; file: string | undefined },
+    origin: { lifetime: symbol; generation: number },
   ): Promise<void> {
     if (successful.length === 0 || scope.uploadBatches[batch.id] !== batch) return;
     if (!scope.suspended) await this.refreshFiles(scope.context);
@@ -705,7 +716,7 @@ export class FilesRuntime {
     }
     const firstPath = successful[0]?.path;
     if (options.selectUploadedFile === false || firstPath === undefined) return;
-    if (origin.file !== firstQueryString(scope.context.navigation?.query["file"])) return;
+    if (origin.generation !== scope.navigationGeneration) return;
     // A reconnected panel can have the same query after intervening navigation.
     // Reveal the upload in the tree without replaying a selection into that route.
     if (scope.suspended || scope.panelLifetime !== origin.lifetime) await this.revealFile(scope, firstPath);
