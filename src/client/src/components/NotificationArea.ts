@@ -137,11 +137,12 @@ export class NotificationArea extends LitElement {
     const items = this.items;
     const counts = { error: 0, warning: 0, info: 0 };
     for (const item of items) counts[item.severity] += 1;
+    const headerSeverity = counts.error > 0 ? "error" : counts.warning > 0 ? "warning" : "info";
     const toggleLabel = messages.t(this.collapsed ? "expand" : "collapse");
     return html`
       ${!this.hasContent ? null : html`
         <section class=${`notification-tray${this.collapsed ? " collapsed" : ""}`} role="region" aria-labelledby="notifications-heading" @focusout=${this.handleFocusOut}>
-          <header class="notification-header" data-notification-focus="header" tabindex="-1">
+          <header class=${`notification-header ${headerSeverity}`} data-notification-focus="header" tabindex="-1">
             <div class="notification-labels" id="notifications-heading">
               <strong class="notification-heading">${notificationTrayHeading({ retainedCount: items.length, discardedCount: this.discardedCount })}</strong>
               <div class="notification-summary">
@@ -182,6 +183,7 @@ export class NotificationArea extends LitElement {
     return html`
       <article class=${`notification-row ${item.severity}`} data-notification-id=${item.id} tabindex="-1">
         <div class="notification-metadata">
+          ${item.severity === "info" ? null : renderSessionWarningIcon(item.severity, "notification-icon notification-severity-icon")}
           <strong class="notification-severity">${notificationSeverityLabel(item.severity)}</strong>
           <span aria-hidden="true">·</span><span class="notification-source">${messages.t(sourceKeys[item.source])}</span>
           ${item.scopeLabel === undefined ? null : html`<span aria-hidden="true">·</span><span dir="auto">${item.scopeLabel}</span>`}
