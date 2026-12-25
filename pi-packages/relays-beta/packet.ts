@@ -129,37 +129,9 @@ async function removeTransferDirectory(path: string): Promise<void> {
   catch (error) { console.warn("[relays-beta] Could not clean up Relay packet transfer:", path, error); }
 }
 
-async function transferClaimedDraft(source: string, destination: string, charterHash: string, signal?: AbortSignal): Promise<void> {
-  const stagingDirectory = await mkdtemp(join(dirname(destination), ".transfer-"));
-  const staged = join(stagingDirectory, "packet");
-  try {
-    // Copy the claim too, so no start can use either packet during the transfer.
-    await cp(source, staged, { recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true });
-    const [charter] = await Promise.all([
-      document(join(staged, "charter.md")), document(join(staged, "log.md")), document(join(staged, "status.md")),
-      verifyCharterReview(staged, charterHash),
-    ]);
-    if (digest(charter) !== charterHash) throw new Error("The Relay charter changed after approval.");
-    signal?.throwIfAborted();
-
-    // Retire the source before publishing the copy, without deleting the original
-    // until the destination is ready. Both renames stay within their own mount.
-    const retired = source + ".transfer-" + randomUUID();
-    await rename(source, retired);
-    try {
-      await rename(staged, destination);
-    } catch (error) {
-      try { await rename(retired, source); }
-      catch (restoreError) {
-        throw new Error(`Could not restore the Relay draft after transfer failed (${String(error)}). Original packet: ${retired}`, {
-          cause: restoreError,
-        });
-      }
-      throw error;
-    }
-    await removeTransferDirectory(retired);
-  } finally {
-    await removeTransferDirectory(stagingDirectory);
+export class RelayPacketTransferError extends Error {
+  constructor(readonly packetLocation: string, transferError: unknown, restoreError: unknown) {
+    super(`Could not restore the original draft after transfer failed (${String(transferError)}). Restore it from the reported packet path.`, { cause: restoreError });
   }
 }
 
@@ -169,15 +141,47 @@ export async function moveDraftPacket(source: string, destination: string, chart
   const reservation = `!${digest(randomUUID()).slice(1)}`;
   await saveOnce(join(source, ".session"), reservation, "The Relay draft is already claimed or being dispatched.", signal);
   let location = source;
+  let stagingDirectory: string | undefined;
   try {
+    stagingDirectory = await mkdtemp(join(dirname(destination), ".transfer-"));
+    const staged = join(stagingDirectory, "packet");
+    const retired = source + ".transfer-" + randomUUID();
     signal?.throwIfAborted();
-    await transferClaimedDraft(source, destination, charterHash, signal);
-    location = destination;
-  } finally {
+    // Take the draft out of its editable path before copying, so edits saved
+    // there up to this point travel with it. Keep the original until publication.
+    await rename(source, retired);
+    location = retired;
     try {
-      await unlink(join(location, ".session"));
+      // Copy the claim too: the published packet remains reserved until released below.
+      await cp(retired, staged, {
+        recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true,
+        filter: () => { signal?.throwIfAborted(); return true; },
+      });
+      const [charter] = await Promise.all([
+        document(join(staged, "charter.md")), document(join(staged, "log.md")), document(join(staged, "status.md")),
+        verifyCharterReview(staged, charterHash),
+      ]);
+      if (digest(charter) !== charterHash) throw new Error("The Relay charter changed after approval.");
+      signal?.throwIfAborted();
+      await rename(staged, destination);
+      location = destination;
     } catch (error) {
-      // Do not hide the rename result, which determines the recovery path.
+      try {
+        await rename(retired, source);
+        location = source;
+      } catch (restoreError) {
+        throw new RelayPacketTransferError(retired, error, restoreError);
+      }
+      throw error;
+    }
+    await removeTransferDirectory(retired);
+  } finally {
+    if (stagingDirectory !== undefined) await removeTransferDirectory(stagingDirectory);
+    try {
+      const claim = join(location, ".session");
+      if (await document(claim, 64) === reservation) await unlink(claim);
+    } catch (error) {
+      // Report the cleanup failure without hiding where the packet ended up.
       console.warn("[relays-beta] Could not release packet reservation:", location, error);
     }
   }

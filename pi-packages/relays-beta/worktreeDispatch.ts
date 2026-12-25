@@ -1,7 +1,7 @@
 import { lstat, mkdir, realpath, rmdir } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { digest, moveDraftPacket, readDraft, saveCharterReview, verifyCharterReview } from "./packet.js";
+import { digest, moveDraftPacket, readDraft, RelayPacketTransferError, saveCharterReview, verifyCharterReview } from "./packet.js";
 import { relayApprovalForm, requireRelayApproval, type RelayApprovalForm } from "./relayApproval.js";
 
 const channel = "pi-web:session-dispatch:v1";
@@ -164,6 +164,7 @@ export async function dispatchRelayWorktree(
     try {
       await moveDraftPacket(plan.sourcePacket, destinationPacket, plan.charterHash, signal);
     } catch (error) {
+      if (error instanceof RelayPacketTransferError) packetLocation = error.packetLocation;
       await removeEmptyReservation(destinationPacket);
       throw error;
     }

@@ -2,7 +2,7 @@ import { appendFile, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { checkPacket, digest, moveDraftPacket, saveCharterReview, startDispatchedPacket } from "./packet.js";
+import { checkPacket, digest, moveDraftPacket, RelayPacketTransferError, saveCharterReview, startDispatchedPacket } from "./packet.js";
 import { reviewRelayDraft } from "./relayApproval.js";
 
 vi.mock("node:fs/promises", { spy: true });
@@ -69,12 +69,17 @@ it("transfers an approved draft and lets the destination session claim it", asyn
   const destination = join(target, ".pi-web", "relays", "test");
   await mkdir(destination, { recursive: true });
   await saveCharterReview(directory, "Original");
+  const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  vi.mocked(rename).mockImplementationOnce(async (from, to) => {
+    await appendFile(join(directory, "log.md"), "\nSaved just before retirement");
+    await fs.rename(from, to);
+  });
 
   await moveDraftPacket(directory, destination, digest("Original"));
 
   await expect(readdir(directory)).rejects.toMatchObject({ code: "ENOENT" });
   await expect(startDispatchedPacket(target, "test", "destination", digest("Original"))).resolves.toBeDefined();
-  expect(await readFile(join(destination, "log.md"), "utf8")).toMatch(/^Original\n/);
+  expect(await readFile(join(destination, "log.md"), "utf8")).toMatch(/^Original\nSaved just before retirement\n/);
 });
 
 it("restores the original draft if publishing the staged packet fails", async () => {
@@ -89,6 +94,28 @@ it("restores the original draft if publishing the staged packet fails", async ()
   expect(await readdir(destination)).toEqual([]);
   expect(await readdir(cwd)).not.toContainEqual(expect.stringMatching(/^\.transfer-/));
   await expect(checkPacket(cwd, "test", "owner")).resolves.toBeDefined();
+});
+
+it("reports the retired draft and does not clear a successor's claim when restoration fails", async () => {
+  const destination = join(cwd, "destination");
+  await mkdir(destination);
+  await saveCharterReview(directory, "Original");
+  const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  vi.mocked(rename).mockImplementation(async (from, to) => {
+    if (to !== destination) return fs.rename(from, to);
+    await mkdir(directory);
+    for (const name of ["charter.md", "status.md", "log.md"]) await writeFile(join(directory, name), "Successor");
+    await checkPacket(cwd, "test", "successor");
+    throw new Error("Destination unavailable");
+  });
+
+  const failure: unknown = await moveDraftPacket(directory, destination, digest("Original")).catch((error: unknown) => error);
+
+  if (!(failure instanceof RelayPacketTransferError)) throw new Error("Missing recovery location", { cause: failure });
+  expect(failure.packetLocation.startsWith(directory + ".transfer-")).toBe(true);
+  expect(await readFile(join(failure.packetLocation, "charter.md"), "utf8")).toBe("Original");
+  await expect(readFile(join(failure.packetLocation, ".session"))).rejects.toMatchObject({ code: "ENOENT" });
+  await expect(checkPacket(cwd, "test", "unrelated")).rejects.toThrow("belongs to another session");
 });
 
 it("keeps the original draft if its charter no longer matches the approval", async () => {
