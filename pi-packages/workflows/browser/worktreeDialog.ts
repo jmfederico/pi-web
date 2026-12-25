@@ -1,9 +1,10 @@
-import type { JsonObject, JsonValue, LocalizedMessages, PluginLocalization, PluginPeer, PluginRuntimeContextV5, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
+import type { JsonObject, JsonValue, LocalizedMessages, PluginLocalization, PluginPeer, PluginRuntimeContextV6, PluginMachineHelpers, PluginSelectionControls, PluginNavigate, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
 
 import type definitions from "./workflows.messages.js";
 
 export type WorktreeMode = "manual" | "agent";
-type DialogContext = Pick<PluginRuntimeContextV5, "state" | "catalog" | "navigate" | "projects" | "refreshAppData" | "refreshProjectWorkspaces">;
+type DialogContext = Pick<PluginRuntimeContextV6, "state"> & Pick<PluginMachineHelpers, "projects" | "catalog">
+  & Pick<PluginSelectionControls, "refreshProjectWorkspaces"> & { navigate: PluginNavigate };
 
 /** Plugin-owned UI; all machine operations go through the captured public context. */
 export function openWorktreeDialog(context: DialogContext, peer: PluginPeer, initialMode: WorktreeMode, localization: PluginLocalization, messages: LocalizedMessages<typeof definitions>, styles: StylesheetIntegrationCapabilityV1, onClose: () => void): () => void {
@@ -185,7 +186,6 @@ export function openWorktreeDialog(context: DialogContext, peer: PluginPeer, ini
     changeLocation.hidden = !showLocation || defaultParent === undefined;
     changeLocation.textContent = t(editingLocation ? "hideLocation" : "changeLocation");
     changeLocation.setAttribute("aria-expanded", String(!locationEditor.hidden));
-    browse.hidden = context.projects === undefined;
     browse.textContent = t(folders.hidden === true ? "browse" : "hideFolders");
     browse.setAttribute("aria-expanded", String(folders.hidden === false));
     error.hidden = error.textContent === "";
@@ -208,7 +208,7 @@ export function openWorktreeDialog(context: DialogContext, peer: PluginPeer, ini
     render();
   }
   async function listFolders(query: string) {
-    if (!context.projects || folders.hidden === true) return;
+    if (folders.hidden === true) return;
     const sequence = ++folderQuery;
     const isCurrent = () => sequence === folderQuery && !controller.signal.aborted;
     folderOptions.replaceChildren();
@@ -269,7 +269,7 @@ export function openWorktreeDialog(context: DialogContext, peer: PluginPeer, ini
     folderLoading = true;
     render();
     try {
-      const folder = await context.projects?.getWorktreeFolder?.(projectId);
+      const folder = await context.projects.getWorktreeFolder?.(projectId);
       if (isClosed()) return;
       defaultParent = folder?.path;
       configuredParent = folder?.configured === true ? folder.path : undefined;
@@ -317,7 +317,7 @@ export function openWorktreeDialog(context: DialogContext, peer: PluginPeer, ini
     if (controller.signal.aborted) return;
     render();
     try {
-      await (context.refreshProjectWorkspaces ?? context.refreshAppData)();
+      await context.refreshProjectWorkspaces();
     } catch (cause) {
       errorText = () => [creationWarning(), t("refreshFailed", { error: errorMessage(cause) })].filter(Boolean).join("\n");
     }

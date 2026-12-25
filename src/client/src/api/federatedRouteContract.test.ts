@@ -288,7 +288,6 @@ describe("federated route contract", () => {
 
     for (const operation of ["abort", "close"] as const) {
       const command = sessions[operation];
-      if (command === undefined) throw new Error(`Expected browser ${operation} support`);
       await command(selection);
       const path = `/plugin-sessions/projects/:projectId/workspaces/:workspaceId/sessions/:sessionId/${operation}`;
       expect(FEDERATED_HTTP_ROUTES.find((route) => route.path === path))

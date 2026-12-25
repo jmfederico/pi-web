@@ -1,11 +1,11 @@
 import { css, html, LitElement, nothing, type PropertyValues } from "lit";
 import { property, state } from "lit/decorators.js";
-import type { StylesheetIntegrationCapabilityV1, TranscriptToolRendererInput } from "@jmfederico/pi-web/plugin-api";
+import type { StylesheetIntegrationCapabilityV1, TranscriptToolRendererInputV6 } from "@jmfederico/pi-web/plugin-api";
 import { isFinished, MAX_SECRET_BYTES, parseRecord, recordObject, type PrivateInputRecord } from "../protocol.js";
 
 /** Only the native field and the in-flight request hold the value; never a Lit property or draft. */
 export class PrivateInputForm extends LitElement {
-  @property({ attribute: false }) context: TranscriptToolRendererInput | undefined;
+  @property({ attribute: false }) context: TranscriptToolRendererInputV6 | undefined;
   @property({ attribute: false }) stylesIntegration: StylesheetIntegrationCapabilityV1 | undefined;
   @state() private record: PrivateInputRecord | undefined;
   @state() private busy = false;
@@ -167,8 +167,8 @@ export class PrivateInputForm extends LitElement {
     this.notice = "";
     try {
       const { projectId, workspaceId } = context.scope;
-      if (projectId === undefined || workspaceId === undefined || !context.backend) throw new Error("Backend unavailable");
-      const peer = context.backend.forScope({ kind: "workspace", projectId, workspaceId });
+      if (projectId === undefined || workspaceId === undefined || !context.helpers.machine.backend) throw new Error("Backend unavailable");
+      const peer = context.helpers.machine.backend.forScope({ kind: "workspace", projectId, workspaceId });
       if (!peer.request) throw new Error("Backend unavailable");
       const response = await peer.request(operation, {
         sessionId: record.sessionId, requestId: record.requestId,

@@ -58,7 +58,7 @@ import { serverNoticeMessage } from "../serverNoticeMessages";
 import { ServerNoticesController, visibleServerNotices } from "../serverNotices";
 import type { NotificationGroup, NotificationItem } from "../notificationArea";
 import { sessionNotificationGroup as adaptSessionNotifications } from "../notificationAdapters";
-import type { ApplicationPanelContext, MaintenanceTerminal, PluginNavigationPatchDestination, PluginNavigationOptions, PiWebPluginRegistration, PluginMachine, PluginPromptEditor, QualifiedContributionId, QualifiedThemeContribution, PluginRuntimeContext, SessionLabelContext, SessionLabelItem, WorkspaceFilesCapabilityV1, WorkspaceHost, WorkspaceInvalidation, WorkspaceLabelContext, WorkspaceLabelItem, WorkspacePanelContext, WorkspacePanelNavigationV1, WorkspacePanelTerminal, WorkspacePluginBinding, WorkspaceTerminalCommandInput } from "../plugins/types";
+import type { ApplicationPanelContext, MaintenanceTerminal, PluginNavigationPatchDestination, PluginNavigationOptions, PiWebPluginRegistration, PluginMachine, PluginPromptEditor, QualifiedContributionId, QualifiedThemeContribution, PluginRuntimeContext, SessionLabelContext, SessionLabelItem, WorkspaceHost, WorkspaceInvalidation, WorkspaceLabelContext, WorkspaceLabelItem, WorkspacePanelContext, WorkspacePanelNavigationV1, WorkspacePanelTerminal, WorkspacePluginBinding, WorkspaceTerminalCommandInput } from "../plugins/types";
 import { applyPiWebTheme, clearPiWebTheme, clearStoredThemePreference, configureThemePolicy, effectiveThemePreference, getThemePolicy, readStoredThemePreference, resolveThemePreference, writeStoredThemePreference, type ThemePreference, type ThemePreferenceResolution } from "../theme";
 import { createCorePlugin } from "../plugins/core";
 import { localizeBuiltInThemeMetadata, themePackPlugin } from "../plugins/themes";
@@ -70,14 +70,16 @@ import { pluginStyles, PluginStyleRuntime, stylesheetIntegrationCapability } fro
 import { addThemeStylesheets } from "../plugins/styleSources";
 import { loadExternalPlugins, type ExternalPluginLoadResult } from "../plugins/external";
 import { publicPluginSelection, publicPluginSession } from "../plugins/publicContext";
-import type { DisplayedMessageActionAvailabilityContext, MachineLifecycle, RestartRequest, RestartResult, RestartServices, MessageActionAvailabilityContext, MessageActionContext, MessageActionResult } from "../../../plugin-api";
-import { messageActionMessage } from "../plugins/messageActions";
+import type { DisplayedMessageActionAvailabilityContext, MachineLifecycle, RestartRequest, RestartResult, RestartServices, MessageActionAvailabilityContext, MessageActionContext, MessageActionResult, PluginCallbackTarget, PluginConversationTarget, PluginPromptEditorV6, PluginWorkspaceFilesV6, PluginWorkspaceTarget } from "../../../plugin-api";
+import { bindMessageActionWorkspace, messageActionMessage } from "../plugins/messageActions";
+import { bindPanelQueryFreshness } from "../plugins/v6InteractiveContributions";
 import { createPluginProjects } from "../plugins/projects";
 import { REQUIRED_TERMINAL_PLUGIN_ID, type TerminalPluginMode } from "../../../shared/requiredTerminalPlugin";
-import { PluginRegistry, installApplicationPanelScope, installPluginRuntimeScope, installSessionLabelScope, installWorkspaceLabelScope, installWorkspacePanelScope, type BrowserPluginLifecyclePhase, type PluginRegistrationFailure } from "../plugins/registry";
+import { PluginRegistry, isQualifiedContributionId, installApplicationPanelScope, installPluginRuntimeScope, installSessionLabelScope, installWorkspaceLabelScope, installWorkspacePanelScope, type BrowserPluginLifecyclePhase, type PluginRegistrationFailure } from "../plugins/registry";
 import { createPluginBackend, createPluginPeer } from "../plugins/pluginPeer";
 import { REQUIRED_TERMINAL_BROWSER_FACADE_CAPABILITY, requiredTerminalUnavailableError, type RequiredTerminalBrowserComposition, type WorkspaceContributionNavigationV1 } from "../plugins/requiredTerminalFacade";
 import { createWorkspaceFiles as createPluginWorkspaceFiles } from "../plugins/workspaceFiles";
+import { recordFilePreviewScope } from "../plugins/filePreviewers";
 import { contributionQueryFromRecord, isContributionQueryLocalKey, patchContributionQueryRecord, readContributionQuery, readContributionQueryRecord, setContributionQueryKey, writeContributionQueryRecord, type ContributionQueryPatch, type ContributionQueryRecord } from "../namespacedQueryArgs";
 import { AppShellController } from "../appShell/appShellController";
 import { ShellViewportController } from "../appShell/shellViewportController";
@@ -451,6 +453,56 @@ export class PiWebApp extends LitElement {
     onPromptChipsChanged: () => { this.requestUpdate(); },
     isContributionEnabled: (pluginId, machineId) => this.pluginContributionAvailable(pluginId, machineId),
     getSelection: () => publicPluginSelection(this.state),
+    callbackHost: {
+      machineLifecycle: (machineId) => this.machineLifecycle(machineId),
+      workspaceFiles: (target, signal, verifiedWorkspace) => {
+        const workspace = verifiedWorkspace ?? this.callbackWorkspace(target);
+        const machine = this.state.machines.find(({ id }) => id === target.machineId)
+          ?? (target.machineId === selectedMachineId(this.state) ? pluginMachineFromState(this.state) : undefined);
+        return workspace === undefined || machine === undefined ? undefined : this.createWorkspaceFiles(workspace, machine, signal);
+      },
+      resolveFiles: (target, signal) => this.resolveCallbackFiles(target, signal),
+      prompt: (target, pluginId, signal) => this.createCallbackPrompt(target, pluginId, signal),
+      terminal: (target, pluginId, signal, verifiedWorkspace) => {
+        const workspace = verifiedWorkspace ?? this.callbackWorkspace(target);
+        if (workspace === undefined || !this.terminalAvailableForMachine(target.machineId)) return undefined;
+        return this.workspaceTerminal(pluginId, workspace, target.machineId, this.beginNavigationOperation(WORKSPACE_SURFACE_SCOPE), signal);
+      },
+      maintenanceTerminal: (machineId, pluginId, signal) => this.maintenanceTerminal(pluginId, machineId, this.beginNavigationOperation(WORKSPACE_SURFACE_SCOPE), signal),
+      navigate: (target, destination, options) => this.navigateFromPluginCallback(target, destination, options),
+      requestRender: () => { this.invalidateWorkspaceSurface(); },
+      browser: {
+        openActionPalette: () => { this.setState({ actionPaletteOpen: true }); },
+        openThemePicker: () => { this.openThemeDialog(); },
+        configureAuth: () => this.auth.openLogin(),
+        logoutAuth: () => this.auth.openLogout(),
+        addProject: () => { this.setState({ projectDialogOpen: true }); },
+        selectMainView: (view) => { this.selectMainView(view); },
+        reloadPage: () => { this.hardReloadApp(); },
+        refreshAppData: () => this.refreshAppData(),
+      },
+      selection: {
+        focusPrompt: () => { this.openChatAndFocusComposer(); },
+        selectWorkspaceTool: (tool) => {
+          if (!isQualifiedContributionId(tool)) throw new Error("Expected a qualified workspace tool ID");
+          this.openWorkspaceTool(tool);
+        },
+        refreshWorkspacePanels: (panelId) => {
+          if (panelId !== undefined && !isQualifiedContributionId(panelId)) throw new Error("Expected a qualified panel ID");
+          return this.invalidateWorkspacePanels(panelId);
+        },
+        refreshProjectWorkspaces: async () => {
+          const project = this.state.selectedProject;
+          if (project === undefined) throw new Error("No selected project");
+          await this.workspaces.refreshProjectWorkspaces(project.id, selectedMachineId(this.state));
+        },
+        checkForPiWebUpdates: () => this.piWebStatusController.checkForUpdates().finally(() => { this.schedulePiWebStatusRetry(); }),
+        startSession: () => this.withChatScrollTransition(() => { this.startSessionAndOpenChat(); }),
+        archiveSession: () => this.sessions.archiveSession(),
+        stopActiveWork: () => this.sessions.stopActiveWork(),
+      },
+      requireCurrentTarget: (target) => { this.requireCurrentCallbackTarget(target); },
+    },
   });
   private readonly builtInPluginsReady = this.plugins.registerBatch([
     { id: "core", plugin: createCorePlugin(() => hostAccessNotices(this.gatewayConfig, () => { this.openSettings("network", "host-access"); }, () => { void this.requestRestart("local", { services: "web" }).catch(() => { /* The host reports launch failures. */ }); })) },
@@ -1192,6 +1244,31 @@ export class PiWebApp extends LitElement {
    */
   private async restoreCommittedNavigation(snapshot: MachineNavigationSnapshot): Promise<boolean> {
     return this.restoreRoute(false, parseMainView(snapshot.view), "deferred");
+  }
+
+  private requireCurrentCallbackTarget(target: PluginCallbackTarget): void {
+    const { selectedProject, selectedWorkspace, selectedSession } = this.state;
+    if (target.machineId !== selectedMachineId(this.state) || target.projectId !== (selectedProject?.id ?? selectedWorkspace?.projectId)
+      || target.workspaceId !== selectedWorkspace?.id || target.sessionId !== selectedSession?.id) {
+      throw new Error("This plugin callback's target is no longer selected");
+    }
+  }
+
+  private async navigateFromPluginCallback(target: PluginCallbackTarget, destination: PluginNavigationPatchDestination, options?: PluginNavigationOptions): Promise<void> {
+    if (options?.mode === "patch") {
+      const route = readRoute();
+      // An explicitly addressed workspace tool can preserve the URL’s chat even from another session row.
+      const workspaceToolPatch = destination.tool != null && destination.view === "workspace" && destination.sessionId === undefined
+        && destination.machineId === target.machineId && destination.projectId === target.projectId
+        && target.workspaceId !== undefined && destination.workspaceId === target.workspaceId;
+      if (target.machineId !== (route.machineId ?? "local") || target.projectId !== route.projectId
+        || target.workspaceId !== route.workspaceId || (!workspaceToolPatch && target.sessionId !== route.sessionId)) {
+        throw new Error("Cannot patch a route that no longer represents this plugin callback's target");
+      }
+    } else if (target.machineId === undefined && destination.machineId === undefined) {
+      throw new Error("Navigation requires an explicit machine for this plugin callback");
+    }
+    return this.navigate(destination, options, target.machineId);
   }
 
   private async navigate(destination: PluginNavigationPatchDestination | null, options?: PluginNavigationOptions, capturedMachineId?: string): Promise<void> {
@@ -1983,6 +2060,7 @@ export class PiWebApp extends LitElement {
     workspace: Workspace,
     machineId: string,
     navigation?: NavigationFreshness,
+    signal?: AbortSignal,
   ): WorkspacePanelTerminal {
     const composition = this.requiredTerminalByMachine.get(machineId);
     const peer = composition === undefined ? undefined : createPluginPeer(composition.binding, workspace, machineId);
@@ -2013,23 +2091,33 @@ export class PiWebApp extends LitElement {
 
     return Object.freeze({
       open: (options?: { terminalId?: string | undefined }) => {
-        if (!contextIsCurrent(true)) return;
+        signal?.throwIfAborted();
+        if (!contextIsCurrent(true) || (signal !== undefined && this.requiredTerminalByMachine.get(machineId) !== composition)) {
+          if (signal !== undefined) throw new Error("Workspace terminal context is no longer current");
+          return;
+        }
         createTerminal(navigationUrlContext(navigation)).open(options);
       },
       runCommand: (input: WorkspaceTerminalCommandInput) => {
-        if (!contextIsCurrent(input.open === true)) return Promise.reject(new Error("Workspace panel context is no longer current"));
+        if (signal?.aborted === true) return Promise.reject(new Error("Workspace terminal context was revoked", { cause: signal.reason }));
+        // A background command already carries the exact workspace. Opening its UI also needs a current surface.
+        const current = signal !== undefined && input.open !== true ? selectedMachineId(this.state) === machineId : contextIsCurrent(input.open === true);
+        if (!current || (signal !== undefined && this.requiredTerminalByMachine.get(machineId) !== composition)) {
+          return Promise.reject(new Error(signal === undefined ? "Workspace panel context is no longer current" : "Workspace terminal context is no longer current"));
+        }
         const expected = navigationUrlContext(input.open === true ? navigation : undefined);
         return createTerminal(expected).runCommand(input);
       },
     });
   }
 
-  private maintenanceTerminal(origin: string, machineId: string, navigation: NavigationFreshness): MaintenanceTerminal | undefined {
+  private maintenanceTerminal(origin: string, machineId: string, navigation: NavigationFreshness, signal?: AbortSignal): MaintenanceTerminal | undefined {
     const composition = this.requiredTerminalByMachine.get(machineId);
     const createTerminal = composition?.facade.createMaintenanceTerminal?.bind(composition.facade);
     const peer = composition === undefined ? undefined : createPluginBackend(composition.binding, machineId)?.forScope({ kind: "machine" });
     if (composition === undefined || createTerminal === undefined || peer === undefined) return undefined;
-    const isCurrent = (): boolean => selectedMachineId(this.state) === machineId && navigation.isCurrent();
+    const isCurrent = (): boolean => selectedMachineId(this.state) === machineId && navigation.isCurrent()
+      && (signal === undefined || (!signal.aborted && this.requiredTerminalByMachine.get(machineId) === composition));
     const terminal = createTerminal({
       origin,
       machineId,
@@ -2044,8 +2132,13 @@ export class PiWebApp extends LitElement {
       },
     });
     return Object.freeze({
-      open: (options?: { terminalId?: string | undefined }) => { if (isCurrent()) terminal.open(options); },
+      open: (options?: { terminalId?: string | undefined }) => {
+        signal?.throwIfAborted();
+        if (isCurrent()) terminal.open(options);
+        else if (signal !== undefined) throw new Error("Maintenance terminal context is no longer current");
+      },
       runCommand: async (input: WorkspaceTerminalCommandInput) => {
+        signal?.throwIfAborted();
         if (!isCurrent()) throw new Error("Maintenance terminal context is no longer current");
         try {
           return await terminal.runCommand(input);
@@ -3042,11 +3135,30 @@ export class PiWebApp extends LitElement {
     return this.plugins.getSessionLabelItems(createContext(coreWorkspacePluginBinding()));
   }
 
-  private createWorkspaceFiles(workspace: Workspace, machine: PluginMachine): WorkspaceFilesCapabilityV1 {
-    return createPluginWorkspaceFiles(workspacesApi, workspace, machine.id, {
+  private createWorkspaceFiles(workspace: Workspace, machine: PluginMachine, signal?: AbortSignal): PluginWorkspaceFilesV6 {
+    const files = createPluginWorkspaceFiles(workspacesApi, workspace, machine.id, {
       defaultUploadFolder: workspaceEffectiveUploadFolder(workspace.effectiveConfig, this.workspaceUploadDefaultFolder),
       onInvalidate: (invalidation) => { void this.invalidateWorkspaceResources(workspace, machine, invalidation); },
+      ...(signal === undefined ? {} : { signal }),
     });
+    recordFilePreviewScope(files, machine.id, workspace, signal);
+    return files;
+  }
+
+  private callbackWorkspace(target: PluginWorkspaceTarget): Workspace | undefined {
+    const { selectedWorkspace: workspace } = this.state;
+    return target.machineId === selectedMachineId(this.state) && workspace?.projectId === target.projectId
+      && workspace.id === target.workspaceId ? workspace : undefined;
+  }
+
+  private async resolveCallbackFiles(target: PluginWorkspaceTarget, signal: AbortSignal): Promise<PluginWorkspaceFilesV6> {
+    const machine = this.state.machines.find(({ id }) => id === target.machineId);
+    if (machine === undefined) throw new Error("The requested machine is unavailable");
+    const workspace = this.callbackWorkspace(target) ?? (await workspacesApi.workspaces(target.projectId, machine.id, { signal }))
+      .find(({ id, projectId }) => id === target.workspaceId && projectId === target.projectId);
+    signal.throwIfAborted();
+    if (workspace === undefined) throw new Error("The requested workspace is unavailable");
+    return this.createWorkspaceFiles(workspace, machine, signal);
   }
 
   private createWorkspaceHost(): WorkspaceHost {
@@ -3154,11 +3266,14 @@ export class PiWebApp extends LitElement {
       ? contributionQueryFromRecord(contributionQueryRestore.query, contributionId, sourceQueryIds)
       : matchesScope() ? read() : Object.freeze({});
     let expectedQuery = query;
-    const mutate = (commit: () => boolean): boolean => {
+    const isCurrent = (): boolean => {
       const selectedIdentity = this.selectedWorkspaceRouteIdentity();
-      if (!navigation.isCurrent() || !matchesScope()
-        || (identity !== undefined && (selectedIdentity === undefined || !sameWorkspaceRouteIdentity(identity, selectedIdentity)))
-        || !sameContributionQueryRecord(read(), expectedQuery)) return false;
+      return navigation.isCurrent() && matchesScope()
+        && (identity === undefined || (selectedIdentity !== undefined && sameWorkspaceRouteIdentity(identity, selectedIdentity)))
+        && sameContributionQueryRecord(read(), expectedQuery);
+    };
+    const mutate = (commit: () => boolean): boolean => {
+      if (!isCurrent()) return false;
       if (commit()) {
         expectedQuery = read();
         this.rememberCurrentMachineNavigation();
@@ -3179,7 +3294,7 @@ export class PiWebApp extends LitElement {
       }
       return writeContributionQueryRecord(next, options);
     });
-    return Object.freeze({
+    return bindPanelQueryFreshness(Object.freeze({
       version: 1,
       contributionId,
       query,
@@ -3189,7 +3304,7 @@ export class PiWebApp extends LitElement {
         return mutate(() => setContributionQueryKey(contributionId, sourceQueryIds, key, value, options));
       },
       patch,
-    } satisfies WorkspacePanelNavigationV1);
+    } satisfies WorkspacePanelNavigationV1), isCurrent);
   }
 
   private invalidateWorkspacePanels(
@@ -3654,6 +3769,43 @@ export class PiWebApp extends LitElement {
       : machineScopedBundledPluginId(machineId, REQUIRED_TERMINAL_PLUGIN_ID);
     if (pluginId === terminalRuntimeId) return mode === "required" && this.terminalAvailableForMachine(machineId);
     return mode === "recovery-disabled" || (mode === "required" && this.terminalAvailableForMachine(machineId));
+  }
+
+  private createCallbackPrompt(target: PluginConversationTarget, pluginId: string, signal: AbortSignal): PluginPromptEditorV6 | undefined {
+    const isCurrent = () => this.callbackWorkspace(target) !== undefined && this.state.selectedSession?.id === target.sessionId
+      && this.state.selectedSession.archived !== true && !isCreatingSessionId(target.sessionId);
+    if (!isCurrent()) return undefined;
+    const requireTarget = () => {
+      signal.throwIfAborted();
+      if (!isCurrent() || !this.plugins.promptChipOwnerAvailable(pluginId, target.machineId)) {
+        throw new Error("The requested conversation no longer owns the active prompt");
+      }
+    };
+    const view = () => {
+      requireTarget();
+      const editor = this.promptEditor?.viewForPluginConversation(target);
+      if (editor === undefined) throw new Error("The requested conversation's prompt editor is not ready");
+      return editor;
+    };
+    const chips = this.plugins.promptChipMethods(pluginId, target);
+    return Object.freeze<PluginPromptEditorV6>({
+      insertText(text) {
+        const editor = view();
+        if (!editor.hasFocus) editor.focus();
+        // Focus may synchronously trigger application or plugin handlers.
+        if (view() !== editor) throw new Error("The prompt editor was replaced");
+        const { from, to } = editor.state.selection.main;
+        editor.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + text.length } });
+      },
+      getText: () => view().state.doc.toString(),
+      getSelection: () => {
+        const { state } = view();
+        const sel = state.selection.main;
+        return sel.empty ? null : { start: sel.from, end: sel.to, text: state.sliceDoc(sel.from, sel.to) };
+      },
+      setChip(chip) { requireTarget(); chips.setChip(chip); },
+      removeChip(id) { requireTarget(); chips.removeChip(id); },
+    });
   }
 
   private createPromptEditor(pluginId = "core", machineId = selectedMachineId(this.state)): PluginPromptEditor {
@@ -4511,11 +4663,13 @@ export class PiWebApp extends LitElement {
       machine: Object.freeze(pluginMachineFromState(state)),
       session: Object.freeze({ ...session, busy: state.sendingPrompts[session.id] === true || isSessionActive(state.status, state.activity) }),
     };
-    const inputs = JSON.stringify(context);
+    const workspace = state.selectedWorkspace;
+    const inputs = JSON.stringify([context, workspace?.projectId, workspace?.id]);
     if (inputs !== this.messageActionInputs) {
       this.messageActionInputs = inputs;
       this.messageActionSnapshot = context;
     }
+    if (this.messageActionSnapshot !== undefined && workspace !== undefined) bindMessageActionWorkspace(this.messageActionSnapshot.session, workspace);
     return this.messageActionSnapshot;
   }
 

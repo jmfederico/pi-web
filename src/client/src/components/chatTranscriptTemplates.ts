@@ -219,7 +219,7 @@ function renderMessageMenu(context: TranscriptRenderContext, message: ChatLine, 
 
 function renderTranscriptMarkdown(context: TranscriptRenderContext, text: string, intentKey: string): TemplateResult {
   return html`<formatted-text class="part" .imagesEnabled=${context.behaviors.loadImages} .codeBlocks=${context.behaviors.codeBlocks}
-    .intentKey=${intentKey} .contentRendering=${context.contentRendering} .machineId=${context.machineId}
+    .intentKey=${intentKey} .contentRendering=${context.contentRendering} .callbackTarget=${context.rendererScope} .machineId=${context.machineId}
     .workspaceContext=${context.workspaceContext} .text=${text}></formatted-text>`;
 }
 
@@ -242,7 +242,7 @@ export function renderPart(context: TranscriptRenderContext, part: ChatPart, mes
           <details class="part thinking ui-transcript-surface ui-transcript-activity" ?open=${live(open)}
             @toggle=${(event: Event) => { context.disclosure.toggle(disclosureKey, event, true); }}>
             <summary class="ui-transcript-disclosure ui-transcript-heading"><svg class="thinking-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 14a5 5 0 1 1 8-1H9l-3 2v-1Z"/><circle cx="4" cy="17" r="1"/></svg>${messages.t("thinking")}</summary>
-            ${open ? html`<formatted-text .imagesEnabled=${context.behaviors.loadImages} .codeBlocks=${context.behaviors.codeBlocks} .intentKey=${intentKey} .contentRendering=${context.contentRendering} .machineId=${context.machineId} .workspaceContext=${context.workspaceContext} .text=${text}></formatted-text>` : nothing}
+            ${open ? html`<formatted-text .imagesEnabled=${context.behaviors.loadImages} .codeBlocks=${context.behaviors.codeBlocks} .intentKey=${intentKey} .contentRendering=${context.contentRendering} .callbackTarget=${context.rendererScope} .machineId=${context.machineId} .workspaceContext=${context.workspaceContext} .text=${text}></formatted-text>` : nothing}
           </details>
         `;
       }
@@ -257,7 +257,7 @@ export function renderPart(context: TranscriptRenderContext, part: ChatPart, mes
       <details class="part skill-invocation" ?open=${live(open)} @toggle=${(event: Event) => { context.disclosure.toggle(key, event, false); }}>
         <summary class="ui-transcript-disclosure"><b>${messages.t("skill")}</b> <bdi>${part.name}</bdi></summary>
         ${open ? html`<small>${part.location}</small>
-        <formatted-text .imagesEnabled=${context.behaviors.loadImages} .codeBlocks=${context.behaviors.codeBlocks} .intentKey=${intentKey} .contentRendering=${context.contentRendering} .machineId=${context.machineId} .workspaceContext=${context.workspaceContext} .text=${part.content}></formatted-text>` : nothing}
+        <formatted-text .imagesEnabled=${context.behaviors.loadImages} .codeBlocks=${context.behaviors.codeBlocks} .intentKey=${intentKey} .contentRendering=${context.contentRendering} .callbackTarget=${context.rendererScope} .machineId=${context.machineId} .workspaceContext=${context.workspaceContext} .text=${part.content}></formatted-text>` : nothing}
       </details>
     `;
     }
@@ -317,7 +317,7 @@ export function renderPart(context: TranscriptRenderContext, part: ChatPart, mes
       return html`
       <details class=${`part tool-result ui-transcript-surface ui-transcript-activity ui-transcript-tool${part.isError ? " error" : ""}`} ?open=${live(open)} @toggle=${(event: Event) => { context.disclosure.toggle(key, event, part.isError); }}>
         <summary class="ui-transcript-disclosure ui-transcript-heading">${part.isError ? "✖" : "✓"} ${messages.t("toolResult", { name: part.toolName, failed: part.isError ? "yes" : "no" })}</summary>
-        ${open ? html`<formatted-text .imagesEnabled=${context.behaviors.loadImages} .codeBlocks=${context.behaviors.codeBlocks} .intentKey=${intentKey} .contentRendering=${context.contentRendering} .machineId=${context.machineId} .workspaceContext=${context.workspaceContext} .text=${stripTerminalFormatting(part.text)}></formatted-text>` : nothing}
+        ${open ? html`<formatted-text .imagesEnabled=${context.behaviors.loadImages} .codeBlocks=${context.behaviors.codeBlocks} .intentKey=${intentKey} .contentRendering=${context.contentRendering} .callbackTarget=${context.rendererScope} .machineId=${context.machineId} .workspaceContext=${context.workspaceContext} .text=${stripTerminalFormatting(part.text)}></formatted-text>` : nothing}
       </details>
     `;
     }

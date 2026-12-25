@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
-import type { PluginCapability, WorkspacePanelContext } from "@jmfederico/pi-web/plugin-api";
+import { workspaceHelpers } from "../../test-fixtures/pluginHelpers";
+import type { PluginCapability, WorkspacePanelContextV6 } from "@jmfederico/pi-web/plugin-api";
 import { html, render, svg } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import plugin from "./pi-web-plugin.js";
@@ -35,30 +36,31 @@ function required<T>(value: T | null | undefined): T {
 
 function activate(localization = localizationFixture().localization) {
   return plugin.activate({
-    apiVersion: 4, pluginId: "workspace-tasks", runtimePluginId: "remote.workspace-tasks",
+    apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined }, pluginId: "workspace-tasks", runtimePluginId: "remote.workspace-tasks",
     html, svg, localization, signal: new AbortController().signal, lifetimeSignal: new AbortController().signal,
   });
 }
 
 function workspaceContext() {
+  const workspaceId = `workspace-${String(++workspaceSequence)}`;
+  const helpers = workspaceHelpers("remote.workspace-tasks", { machineId: "local", projectId: "project", workspaceId }, new AbortController().signal);
   return {
-    navigate: vi.fn(),
     machine: { id: "local", name: "Local", kind: "local" },
-    workspace: { id: `workspace-${String(++workspaceSequence)}`, projectId: "project", path: "/repo", label: "main", isMain: true },
-    files: {
-      capabilityVersion: 1, defaultUploadFolder: ".pi-web/uploads", maxInlinePreviewBytes: 1024,
-      readFile: vi.fn().mockResolvedValue({
-        content: JSON.stringify({ version: 1, tasks: [{ id: "build", title: "Build <app>", command: "npm run build", confirm: true }] }),
-        truncated: false, binary: false,
-      }),
-      listFiles: vi.fn(), writeFile: vi.fn(), deleteFile: vi.fn(), moveFile: vi.fn(),
-      previewUrl: vi.fn(), downloadUrl: vi.fn(), uploadFile: vi.fn(),
+    workspace: { id: workspaceId, projectId: "project", path: "/repo", label: "main", isMain: true },
+    helpers: {
+      ...helpers,
+      files: {
+        ...helpers.files,
+        readFile: vi.fn().mockResolvedValue({
+          content: JSON.stringify({ version: 1, tasks: [{ id: "build", title: "Build <app>", command: "npm run build", confirm: true }] }),
+          truncated: false, binary: false,
+        }),
+      },
+      requestRender: vi.fn(),
+      terminal: { open: vi.fn(), runCommand: vi.fn<NonNullable<typeof helpers.terminal>["runCommand"]>() },
     },
-    host: { requestRender: vi.fn() },
-    prompt: { insertText: vi.fn(), getText: vi.fn(() => ""), getSelection: vi.fn(() => null) },
-    terminal: { open: vi.fn(), runCommand: vi.fn<WorkspacePanelContext["terminal"]["runCommand"]>() },
     navigation: { version: 1, contributionId: "remote.workspace-tasks:workspace.tasks", query: {}, set: vi.fn() },
-  } satisfies WorkspacePanelContext;
+  } satisfies WorkspacePanelContextV6;
 }
 
 function createPanel(translations = createTasksLocalization(localizationFixture().localization)): PiWebTasksPanel {
@@ -76,6 +78,20 @@ function root(panel: Element): ShadowRoot {
 function button(panel: Element, selector: string): HTMLButtonElement {
   return required(root(panel).querySelector<HTMLButtonElement>(selector));
 }
+
+it("disables terminal commands until a provider is available for this workspace", async () => {
+  const panel = createPanel();
+  const context = workspaceContext();
+  const { terminal, ...helpers } = context.helpers;
+  panel.context = { ...context, helpers };
+  document.body.append(panel);
+  await vi.waitFor(() => { expect(button(panel, "[data-task-id]").disabled).toBe(true); });
+  expect(button(panel, "[data-open-terminal]").disabled).toBe(true);
+  panel.context = context;
+  expect(button(panel, "[data-task-id]").disabled).toBe(false);
+  button(panel, "[data-open-terminal]").click();
+  expect(terminal.open).toHaveBeenCalledOnce();
+});
 
 describe("Workspace Tasks localization", () => {
   it("keeps metadata, confirmation, status, and child controls live without translating user content", async () => {
@@ -128,7 +144,7 @@ describe("Workspace Tasks localization", () => {
     const translations = createTasksLocalization(localization);
     const panel = createPanel(translations);
     const context = workspaceContext();
-    context.files.readFile.mockResolvedValue({ content: JSON.stringify({ version: 1, tasks: [{ id: "bad id" }] }), truncated: false, binary: false });
+    context.helpers.files.readFile.mockResolvedValue({ content: JSON.stringify({ version: 1, tasks: [{ id: "bad id" }] }), truncated: false, binary: false });
     panel.context = context;
     document.body.append(panel);
     await vi.waitFor(() => { expect(root(panel).textContent).toContain("Task 1 id must match ^[a-z][a-z0-9.-]*$"); });
@@ -139,8 +155,8 @@ describe("Workspace Tasks localization", () => {
     await service.setPreferences({ ...service.preferences, language: "fr" });
     expect(root(panel).textContent).toContain("Chargement impossible.");
     expect(root(panel).textContent).toContain("Identifiant 1 : ^[a-z][a-z0-9.-]*$");
-    expect(context.files.readFile).toHaveBeenCalledOnce();
-    context.files.readFile.mockRejectedValue(new Error("<img src=x> backend failure"));
+    expect(context.helpers.files.readFile).toHaveBeenCalledOnce();
+    context.helpers.files.readFile.mockRejectedValue(new Error("<img src=x> backend failure"));
     button(panel, "[data-refresh-config]").click();
     await vi.waitFor(() => { expect(root(panel).textContent).toContain("Lecture de .pi-web/tasks.json impossible : <img src=x> backend failure"); });
     expect(root(panel).querySelector("img")).toBeNull();
@@ -224,7 +240,7 @@ describe("Workspace Tasks stylesheet integration", () => {
     expect(button(panel, "[data-open-terminal]")).toBe(open);
     expect(root(panel).querySelector(".viewer")).toBe(viewer);
     open.click();
-    expect(context.terminal.open).toHaveBeenCalledOnce();
+    expect(context.helpers.terminal.open).toHaveBeenCalledOnce();
     panel.remove();
     expect(releaseReplacement).toHaveBeenCalledOnce();
     document.body.append(panel);
@@ -235,7 +251,7 @@ describe("Workspace Tasks stylesheet integration", () => {
   it("preserves refresh, confirmation, dispatch disabling, and terminal events on native UI controls", async () => {
     const context = workspaceContext();
     let rejectRun: (reason: Error) => void = () => { throw new Error("No task dispatched"); };
-    context.terminal.runCommand.mockImplementation(() => new Promise((_resolve, reject) => { rejectRun = reject; }));
+    context.helpers.terminal.runCommand.mockImplementation(() => new Promise((_resolve, reject) => { rejectRun = reject; }));
     const confirm = vi.fn(() => false);
     vi.stubGlobal("confirm", confirm);
     const panel = createPanel();
@@ -247,13 +263,13 @@ describe("Workspace Tasks stylesheet integration", () => {
     expect(root(panel).querySelector("app")).toBeNull();
     button(panel, "[data-task-id]").click();
     expect(confirm).toHaveBeenCalledWith("Run Build <app>?\n\nnpm run build");
-    expect(context.terminal.runCommand).not.toHaveBeenCalled();
+    expect(context.helpers.terminal.runCommand).not.toHaveBeenCalled();
     expect(root(panel).textContent).toContain("Cancelled Build <app>.");
     confirm.mockReturnValue(true);
     button(panel, "[data-task-id]").click();
     expect(button(panel, "[data-task-id]").disabled).toBe(true);
     expect(button(panel, "[data-task-id]").textContent).toBe("Dispatching…");
-    expect(context.terminal.runCommand).toHaveBeenCalledExactlyOnceWith({
+    expect(context.helpers.terminal.runCommand).toHaveBeenCalledExactlyOnceWith({
       title: "Build <app>", command: "npm run build", open: true,
       metadata: { "pi.plugin": "workspace-tasks", "task.id": "build" },
     });
@@ -263,8 +279,8 @@ describe("Workspace Tasks stylesheet integration", () => {
     button(panel, "[data-refresh-config]").click();
     expect(button(panel, "[data-refresh-config]").disabled).toBe(true);
     await vi.waitFor(() => { expect(root(panel).textContent).toContain("Loaded 1 task."); });
-    expect(context.files.readFile).toHaveBeenCalledTimes(2);
+    expect(context.helpers.files.readFile).toHaveBeenCalledTimes(2);
     button(panel, "[data-open-terminal]").click();
-    expect(context.terminal.open).toHaveBeenCalledOnce();
+    expect(context.helpers.terminal.open).toHaveBeenCalledOnce();
   });
 });

@@ -1,4 +1,4 @@
-import type { StylesheetIntegrationCapabilityV1, WorkspacePanelContext } from "@jmfederico/pi-web/plugin-api";
+import type { StylesheetIntegrationCapabilityV1, WorkspacePanelContextV6 } from "@jmfederico/pi-web/plugin-api";
 import { relayText, relayValue, type RelaysContent } from "./relaysLocalization.js";
 import { isMarkdownDocumentPath, renderRelayDocumentHtml } from "./markdownDocument.js";
 import { isRelayPacketPath } from "./relayIdentity.js";
@@ -118,7 +118,7 @@ class PiWebRelaysPanel extends HTMLElement {
     this.releaseStyles = undefined;
   }
 
-  private contextValue: WorkspacePanelContext | undefined;
+  private contextValue: WorkspacePanelContextV6 | undefined;
   private listing: RelaysListing | undefined;
   private invalidRelayLink = false;
   private selectedRelayPath: string | undefined;
@@ -174,7 +174,7 @@ class PiWebRelaysPanel extends HTMLElement {
     });
   }
 
-  set context(value: WorkspacePanelContext | undefined) {
+  set context(value: WorkspacePanelContextV6 | undefined) {
     const previousKey = this.contextValue === undefined ? undefined : contextKey(this.contextValue);
     const nextKey = value === undefined ? undefined : contextKey(value);
     const previousRelay = linkedRelayPath(this.contextValue);
@@ -195,7 +195,7 @@ class PiWebRelaysPanel extends HTMLElement {
   }
 
   /** Rescan relays, then reload the selected relay's documents and the open document. */
-  private async scan(context: WorkspacePanelContext, selection: RelaySelection): Promise<void> {
+  private async scan(context: WorkspacePanelContextV6, selection: RelaySelection): Promise<void> {
     const token = ++this.scanToken;
     this.resetScanState();
     this.renderAll();
@@ -207,7 +207,7 @@ class PiWebRelaysPanel extends HTMLElement {
       this.renderAll();
       return;
     }
-    const listing = await listWorkspaceRelays(context.files);
+    const listing = await listWorkspaceRelays(context.helpers.files);
     if (!this.isCurrentScan(context, token)) return;
     // An exact link need not be under the discovery root. Keep that packet in
     // the picker even if the default root is absent/unavailable, and let its
@@ -233,7 +233,7 @@ class PiWebRelaysPanel extends HTMLElement {
     await this.loadDocuments(context, token, relay.path, selection.documentPath);
   }
 
-  private async openRelay(context: WorkspacePanelContext, relayPath: string): Promise<void> {
+  private async openRelay(context: WorkspacePanelContextV6, relayPath: string): Promise<void> {
     const token = ++this.scanToken;
     this.selectedRelayPath = relayPath;
     this.expandedDirs = new Set();
@@ -298,7 +298,7 @@ class PiWebRelaysPanel extends HTMLElement {
     if (firstChild instanceof HTMLElement) firstChild.scrollIntoView({ inline: "nearest", block: "nearest" });
   }
 
-  private async openDocument(context: WorkspacePanelContext, documentPath: string): Promise<void> {
+  private async openDocument(context: WorkspacePanelContextV6, documentPath: string): Promise<void> {
     const token = ++this.scanToken;
     this.selectedDocumentPath = documentPath;
     // The tab set is unchanged: toggle the active marker on the mounted
@@ -309,14 +309,14 @@ class PiWebRelaysPanel extends HTMLElement {
     await this.loadDocumentContent(context, token, documentPath);
   }
 
-  private async loadDocuments(context: WorkspacePanelContext, token: number, relayPath: string, preferredDocumentPath: string | undefined): Promise<void> {
+  private async loadDocuments(context: WorkspacePanelContextV6, token: number, relayPath: string, preferredDocumentPath: string | undefined): Promise<void> {
     this.documents = undefined;
     this.selectedDocumentPath = undefined;
     this.documentContent = undefined;
     this.renderTabs();
     this.renderViewer();
 
-    const documents = await listRelayDocumentTree(context.files, relayPath);
+    const documents = await listRelayDocumentTree(context.helpers.files, relayPath);
     if (!this.isCurrentScan(context, token)) return;
     this.documents = documents;
 
@@ -337,11 +337,11 @@ class PiWebRelaysPanel extends HTMLElement {
     await this.loadDocumentContent(context, token, document.path);
   }
 
-  private async loadDocumentContent(context: WorkspacePanelContext, token: number, documentPath: string): Promise<void> {
+  private async loadDocumentContent(context: WorkspacePanelContextV6, token: number, documentPath: string): Promise<void> {
     this.documentContent = undefined;
     this.renderViewer();
 
-    const content = await readRelayDocument(context.files, documentPath);
+    const content = await readRelayDocument(context.helpers.files, documentPath);
     if (!this.isCurrentScan(context, token)) return;
     this.documentContent = content;
     this.renderViewer();
@@ -362,7 +362,7 @@ class PiWebRelaysPanel extends HTMLElement {
     this.documentContent = undefined;
   }
 
-  private isCurrentScan(context: WorkspacePanelContext, token: number): boolean {
+  private isCurrentScan(context: WorkspacePanelContextV6, token: number): boolean {
     return token === this.scanToken && this.contextValue !== undefined && contextKey(this.contextValue) === contextKey(context);
   }
 
@@ -562,11 +562,11 @@ function chevronSvg(): string {
   return `<svg class="chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M6 4l4 4-4 4"></path></svg>`;
 }
 
-function contextKey(context: WorkspacePanelContext): string {
+function contextKey(context: WorkspacePanelContextV6): string {
   return JSON.stringify([context.machine.id, context.workspace.projectId, context.workspace.id]);
 }
 
-function linkedRelayPath(context: WorkspacePanelContext | undefined): string | undefined {
+function linkedRelayPath(context: WorkspacePanelContextV6 | undefined): string | undefined {
   const value = context?.navigation?.query[RELAY_SELECTION_QUERY_KEY];
   return typeof value === "string" ? value : value?.[0];
 }

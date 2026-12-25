@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
-import type { FileTreeResponse, WorkspacePanelContextV5 } from "@jmfederico/pi-web/plugin-api";
+import { machineHelpers, workspaceHelpers } from "../../../test-fixtures/pluginHelpers.js";
+import type { FileTreeResponse, WorkspacePanelContextV6 } from "@jmfederico/pi-web/plugin-api";
 import { html, render } from "lit";
 import { expect, it, vi } from "vitest";
+import { createPluginLocalization } from "../../../src/client/src/plugins/localization.js";
 import { LocalizationService } from "../../../src/client/src/localization/service.js";
 import type { ContentRenderingBoundary } from "../../../src/client/src/components/ContentRenderingBoundary.js";
 import { settleDeferredContent, useDeferredContent } from "../../../src/client/src/formatting/deferredContent.testSupport.js";
@@ -36,7 +38,8 @@ it("registers the Relay panel with host localization enabled", async () => {
 it("opens deep-linked packets omitted from a partial root listing on launch and query change", async () => {
   const signal = new AbortController().signal;
   const { contributions } = plugin.activate({
-    apiVersion: 5, pluginId: "relays-beta", runtimePluginId: "relays-beta", signal, lifetimeSignal: signal, html, svg: html,
+    apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined }, pluginId: "relays-beta", runtimePluginId: "relays-beta", signal, lifetimeSignal: signal, html, svg: html,
+    localization: createPluginLocalization(new LocalizationService(), "relays-beta", "relays-beta", signal),
   });
   const [panel] = contributions.workspacePanels;
   if (!panel) throw new Error("Missing Relay panel");
@@ -50,17 +53,14 @@ it("opens deep-linked packets omitted from a partial root listing on launch and 
       : [{ name: "status.md", path: path + "/status.md", type: "file" }],
   });
   const unexpected = () => { throw new Error("Unexpected panel operation"); };
-  const unused = () => Promise.reject(new Error("Unexpected panel operation"));
-  const reader = { list: unused, get: unused };
   const container = document.createElement("div");
-  const context: WorkspacePanelContextV5 = {
+  const context: WorkspacePanelContextV6 = {
     machine: { id: "local", name: "Local", kind: "local" },
     workspace: { id: "repo", projectId: "repo", path: "/repo", label: "Repo", isMain: true },
-    files: { listFiles, readFile, writeFile: unused, deleteFile: unused, moveFile: unused },
-    catalog: { version: 1, machineId: "local", projects: reader, workspaces: reader, sessions: reader },
-    navigate: unused, prompt: { insertText: unexpected, getText: () => "", getSelection: () => null },
-    terminal: { open: unexpected, runCommand: unused },
-    host: { requestRender: () => { render(panel.render(context), container); } },
+    helpers: {
+      ...workspaceHelpers("relays-beta", { machineId: "local", projectId: "repo", workspaceId: "repo" }, signal, { listFiles, readFile }),
+      requestRender: () => { render(panel.render(context), container); },
+    },
     navigation: { version: 1, contributionId: panel.id, query: { relay: "z-active" }, set: unexpected },
   };
   render(panel.render(context), container);
@@ -81,12 +81,14 @@ it("marks legs and formats terminal checkpoint reports as Markdown without repla
   const registry = new PluginRegistry();
   const signal = new AbortController().signal;
   const activation = plugin.activate({
-    apiVersion: 5, pluginId: "relays-beta", runtimePluginId: "relays-beta", signal, lifetimeSignal: signal, html, svg: html,
+    apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined }, pluginId: "relays-beta", runtimePluginId: "relays-beta", signal, lifetimeSignal: signal, html, svg: html,
+    localization: createPluginLocalization(new LocalizationService(), "relays-beta", "relays-beta", signal),
   });
   const [start] = activation.contributions.transcriptRenderers;
   if (!start) throw new Error("Missing Relay renderer");
   expect(activation.contributions.transcriptRenderers.map((item) => item.target)).toEqual(["custom-message"]);
-  const context = { signal, scope: { machineId: "remote-1", sessionId: "demo" }, fail: (error: unknown) => { throw error; } };
+  const scope = { machineId: "remote-1", sessionId: "demo" };
+  const context = { signal, scope, helpers: machineHelpers("relays-beta", scope, signal), fail: (error: unknown) => { throw error; } };
   const details = { kind: "relay-beta.v1", name: "catalog-smoke", phase: "active", leg: 1 };
   const container = document.createElement("div");
   document.body.append(container);

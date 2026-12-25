@@ -1,4 +1,4 @@
-import type { StylesheetIntegrationCapabilityV1, PiWebPlugin, PluginCapability } from "@jmfederico/pi-web/plugin-api";
+import type { StylesheetIntegrationCapabilityV1, PiWebPluginV6, PluginCapability } from "@jmfederico/pi-web/plugin-api";
 import { createTasksLocalization } from "./tasksLocalization.js";
 import { TASKS_CONFIG_PATH } from "./config.js";
 import { defineTasksPanelElement, tasksPanelBadge } from "./tasksPanelElement.js";
@@ -21,11 +21,10 @@ function isStylesheetIntegration(value: unknown): value is StylesheetIntegration
 }
 
 const plugin = {
-  apiVersion: 4,
+  apiVersion: 6,
   name: "Workspace Tasks",
   requires: [stylesheetIntegrationCapability],
   activate: ({ runtimePluginId, html, svg, localization }) => {
-    if (localization === undefined) throw new Error("The Workspace Tasks plugin requires a localization-capable PI WEB host");
     const translations = createTasksLocalization(localization);
     const { messages } = translations;
     defineTasksPanelElement();
@@ -45,7 +44,7 @@ const plugin = {
             enabled: (context) => context.state.selectedWorkspace !== undefined,
             run: (context) => {
               if (context.state.selectedWorkspace === undefined) return;
-              context.selectWorkspaceTool(`${runtimePluginId}:workspace.tasks`);
+              context.helpers.selection.selectWorkspaceTool(`${runtimePluginId}:workspace.tasks`);
             },
           },
         ],
@@ -71,6 +70,6 @@ const plugin = {
       },
     };
   },
-} satisfies PiWebPlugin;
+} satisfies PiWebPluginV6;
 
 export default plugin;

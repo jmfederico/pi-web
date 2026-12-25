@@ -1,4 +1,4 @@
-import type { ContentRenderRequest, StylesheetIntegrationCapabilityV1, SyntaxHighlightingCapability, PluginCapability, PiWebPlugin } from "@jmfederico/pi-web/plugin-api";
+import type { ContentRenderRequest, StylesheetIntegrationCapabilityV1, SyntaxHighlightingCapability, PluginCapability, PiWebPluginV6 } from "@jmfederico/pi-web/plugin-api";
 import hljs from "highlight.js/lib/common";
 import { HighlightedCode } from "./HighlightedCode";
 import { TokenHighlightedCode } from "./TokenHighlightedCode";
@@ -47,11 +47,11 @@ function builtInLanguage(request: Pick<ContentRenderRequest, "language" | "fileP
 }
 
 const plugin = {
-  apiVersion: 5,
+  apiVersion: 6,
   name: "Code highlighting",
   requires: [stylesheetIntegrationCapability, syntaxHighlightingCapability, { pluginId: "pi-web", id: "content-rendering", version: 1, parse: () => undefined }],
   activate: ({ html, localization }) => {
-    if (localization === undefined) throw new Error("The Code highlighting plugin requires a localization-capable PI WEB host");
+
     const messages = localization.registerMessages("renderer", definitions);
     if (customElements.get("pi-web-highlighted-code") === undefined) customElements.define("pi-web-highlighted-code", HighlightedCode);
     if (customElements.get("pi-web-token-highlighted-code") === undefined) customElements.define("pi-web-token-highlighted-code", TokenHighlightedCode);
@@ -70,7 +70,7 @@ const plugin = {
           supports: (request) => syntaxHighlighting?.supports(request) === true || builtInLanguage(request) !== undefined,
           render: (input) => {
             const request = {
-              machineId: input.machineId ?? "local",
+              machineId: input.machineId,
               ...(input.language === undefined ? {} : { language: input.language }),
               ...(input.filePath === undefined ? {} : { filePath: input.filePath }),
             };
@@ -90,6 +90,6 @@ const plugin = {
       },
     };
   },
-} satisfies PiWebPlugin;
+} satisfies PiWebPluginV6;
 
 export default plugin;

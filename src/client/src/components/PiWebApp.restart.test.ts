@@ -2,7 +2,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { initialAppState } from "../appState";
 import { piWebApi, type Machine, type PiWebStatusResponse } from "../api";
-import { createCoreActions } from "../plugins/core/actions";
 import type { ApplicationPanelContext, MaintenanceTerminal, PluginRuntimeContext } from "../plugins/types";
 import type { RequiredTerminalBrowserComposition } from "../plugins/requiredTerminalFacade";
 import { PluginRegistry } from "../plugins/registry";
@@ -83,9 +82,12 @@ it("opens the core action on the selected remote and launches its confirmed comm
     await request.run("web", await request.loadCommands());
     return "launched";
   });
-  const action = createCoreActions().find((item) => item.id === "app.restart");
+  await Reflect.get(app, "builtInPluginsReady");
+  const registry: unknown = Reflect.get(app, "plugins");
+  if (!(registry instanceof PluginRegistry)) throw new Error("Missing registry");
+  const action = registry.getActions(runtimeContext(app)).find((item) => item.id === "core:app.restart");
   if (action === undefined) throw new Error("Missing restart action");
-  await action.run(runtimeContext(app));
+  await action.run();
   expect(show).toHaveBeenCalledOnce();
   expect(load).toHaveBeenCalledExactlyOnceWith("remote");
   expect(createMaintenanceTerminal).toHaveBeenCalledWith(expect.objectContaining({ origin: "core", machineId: "remote" }));

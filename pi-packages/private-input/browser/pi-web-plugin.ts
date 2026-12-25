@@ -1,4 +1,4 @@
-import type { PiWebPluginV5, PluginCapability, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
+import type { PiWebPluginV6, PluginCapability, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
 import { parseRecord, PRIVATE_INPUT_TOOL, recordObject } from "../protocol.js";
 import { definePrivateInputForm } from "./form.js";
 
@@ -15,7 +15,7 @@ const stylesCapability: PluginCapability<StylesheetIntegrationCapabilityV1> = {
 };
 
 export default {
-  apiVersion: 5,
+  apiVersion: 6,
   name: "Private input",
   requires: [stylesCapability, {
     pluginId: "pi-web", id: "transcript-rendering", version: 1, parse: recordObject,
@@ -41,4 +41,4 @@ export default {
       },
     };
   },
-} satisfies PiWebPluginV5;
+} satisfies PiWebPluginV6;

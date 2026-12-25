@@ -99,11 +99,11 @@ describe("createWorkspaceFiles", () => {
     const onInvalidate = vi.fn();
     const files = createWorkspaceFiles(fakeApi({ deleteWorkspaceDirectory }), workspace, "remote-1", hostOptions({ onInvalidate }));
 
-    await expect(files.deleteDirectory?.("reports")).rejects.toThrow("Directory not empty");
+    await expect(files.deleteDirectory("reports")).rejects.toThrow("Directory not empty");
     expect(deleteWorkspaceDirectory).toHaveBeenNthCalledWith(1, "p-1", "w-1", "reports", undefined, "remote-1");
     expect(onInvalidate).not.toHaveBeenCalled();
 
-    await expect(files.deleteDirectory?.("reports", { recursive: true })).resolves.toBe(result);
+    await expect(files.deleteDirectory("reports", { recursive: true })).resolves.toBe(result);
     expect(deleteWorkspaceDirectory).toHaveBeenNthCalledWith(2, "p-1", "w-1", "reports", { recursive: true }, "remote-1");
     expect(onInvalidate).toHaveBeenCalledExactlyOnceWith(mutationInvalidation);
   });
@@ -117,10 +117,10 @@ describe("createWorkspaceFiles", () => {
     const onInvalidate = vi.fn();
     const files = createWorkspaceFiles(fakeApi({ moveWorkspaceDirectory }), workspace, "remote-1", hostOptions({ onInvalidate }));
 
-    await expect(files.moveDirectory?.(result.fromPath, result.toPath)).rejects.toBe(failure);
+    await expect(files.moveDirectory(result.fromPath, result.toPath)).rejects.toBe(failure);
     expect(onInvalidate).not.toHaveBeenCalled();
 
-    await expect(files.moveDirectory?.(result.fromPath, result.toPath)).resolves.toBe(result);
+    await expect(files.moveDirectory(result.fromPath, result.toPath)).resolves.toBe(result);
     expect(moveWorkspaceDirectory).toHaveBeenLastCalledWith("p-1", "w-1", result.fromPath, result.toPath, "remote-1");
     expect(onInvalidate).toHaveBeenCalledExactlyOnceWith(mutationInvalidation);
   });

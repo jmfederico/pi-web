@@ -1,4 +1,5 @@
-import type { FilePreviewerContribution, FilePreviewRequest } from "../../../plugin-api";
+import type { FilePreviewerContribution, FilePreviewRequest, WorkspaceFilesContextValue } from "../../../plugin-api";
+import type { Workspace } from "../api";
 import type { WorkspacePluginBinding } from "./types";
 import { snapshotDisplayMetadata } from "./displayMetadata";
 import { snapshotContentSelectors } from "./contentRenderers";
@@ -9,6 +10,20 @@ export interface RegisteredFilePreviewer extends FilePreviewerContribution {
   readonly sourcePluginId?: string;
   readonly binding: WorkspacePluginBinding;
   readonly lifetime: AbortSignal;
+}
+
+interface FilePreviewScope { machineId: string; workspace: Workspace; signal?: AbortSignal }
+const fileScopes = new WeakMap<WorkspaceFilesContextValue, FilePreviewScope>();
+
+export function recordFilePreviewScope(files: WorkspaceFilesContextValue, machineId: string, workspace: Workspace, signal?: AbortSignal): void {
+  fileScopes.set(files, { machineId, workspace, ...(signal === undefined ? {} : { signal }) });
+}
+
+/** A capability caller may supply its own facade. Only an exact host-issued scope is provenance. */
+export function filePreviewScope(request: FilePreviewRequest, files: WorkspaceFilesContextValue): FilePreviewScope | undefined {
+  const scope = fileScopes.get(files);
+  return scope !== undefined && scope.signal?.aborted !== true && scope.machineId === request.machineId
+    && scope.workspace.projectId === request.projectId && scope.workspace.id === request.workspaceId ? scope : undefined;
 }
 
 /** Copy only public request metadata, never consumer-owned backend or callbacks. */

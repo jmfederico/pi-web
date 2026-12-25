@@ -1,8 +1,9 @@
 /// <reference types="vite/client" />
 // The host localization adapter uses Vite's import.meta.env contract.
+import { machineHelpers } from "../../test-fixtures/pluginHelpers.js";
 import { html, svg } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { PluginRuntimeContext } from "@jmfederico/pi-web/plugin-api";
+import type { PluginRuntimeContextV6 } from "@jmfederico/pi-web/plugin-api";
 import plugin from "./pi-web-plugin.js";
 import { LocalizationService } from "../../src/client/src/localization/service.js";
 import { createPluginLocalization } from "../../src/client/src/plugins/localization.js";
@@ -50,7 +51,7 @@ function findCopyDiagnosticsAction() {
   const service = new LocalizationService({ preferences: { language: "en", formatLocale: "en-US" } });
   const action = plugin.activate({
     localization: createPluginLocalization(service, "info", "info", lifetime.signal),
-    apiVersion: 4,
+    apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined },
     pluginId: "info",
     runtimePluginId: "info",
     html,
@@ -62,29 +63,10 @@ function findCopyDiagnosticsAction() {
   return action;
 }
 
-function runtimeContext(patch: Partial<PluginRuntimeContext> = {}): PluginRuntimeContext {
-  const noop = () => undefined;
+function runtimeContext(patch: Partial<PluginRuntimeContextV6> = {}): PluginRuntimeContextV6 {
   return {
-    navigate: () => Promise.resolve(),
+    helpers: machineHelpers("info", { machineId: "local" }, new AbortController().signal),
     state: {},
-    prompt: { insertText: noop, getText: () => "", getSelection: () => null },
-    openActionPalette: noop,
-    focusPrompt: noop,
-    addProject: noop,
-    configureAuth: noop,
-    logoutAuth: noop,
-    openThemePicker: noop,
-    selectMainView: noop,
-    selectWorkspaceTool: noop,
-    openTerminal: noop,
-    // oxlint-disable-next-line typescript/no-deprecated -- Fakes implement the full host action contract, including the deprecated alias.
-    refreshFiles: noop,
-    refreshWorkspacePanels: noop,
-    refreshAppData: noop,
-    reloadPage: noop,
-    startSession: noop,
-    archiveSession: noop,
-    stopActiveWork: noop,
     ...patch,
   };
 }

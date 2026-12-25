@@ -6,7 +6,7 @@
 // lives in pi-web-plugin.ts.
 
 import type { TemplateResult } from "lit";
-import type { ApplicationPanelContext, HtmlTemplateTag, MachineKind, PiWebComponentStatus, PiWebInstallationInfo, PiWebReleaseStatus, PiWebStatusResponse, PluginLocalization, PluginMachine, PluginRuntimeContext, Workspace } from "@jmfederico/pi-web/plugin-api";
+import type { ApplicationPanelContextV6, HtmlTemplateTag, MachineKind, PiWebComponentStatus, PiWebInstallationInfo, PiWebReleaseStatus, PiWebStatusResponse, PluginLocalization, PluginMachine, PluginRuntimeContextV6, Workspace } from "@jmfederico/pi-web/plugin-api";
 
 import definitions from "./info.messages.js";
 
@@ -114,7 +114,7 @@ export function createInfoContent(localization: Pick<PluginLocalization, "regist
   }
 
   /** Action body: copy the diagnostics summary for the current runtime context. */
-  async function copyDiagnostics(context: PluginRuntimeContext): Promise<void> {
+  async function copyDiagnostics(context: PluginRuntimeContextV6): Promise<void> {
     const summary = diagnosticsSummary({
       status: context.state.piWebStatus,
       machine: context.state.selectedMachine,
@@ -218,7 +218,7 @@ export function createInfoContent(localization: Pick<PluginLocalization, "regist
   }
 
   /** Panel body: machine status is useful even without a selected workspace. */
-  function renderInfoPanel(html: HtmlTemplateTag, context: ApplicationPanelContext): TemplateResult {
+  function renderInfoPanel(html: HtmlTemplateTag, context: ApplicationPanelContextV6): TemplateResult {
     return html`
       <style>
         .viewer.info-status { flex: 1 1 auto; min-height: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 12px; overflow-y: auto; overflow-x: hidden; }

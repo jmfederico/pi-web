@@ -1,17 +1,25 @@
 import { expect, it } from "vitest";
 import { html, svg } from "lit";
+import { machineHelpers } from "../../../../test-fixtures/pluginHelpers";
+import { LocalizationService } from "../localization/service";
+import { createPluginLocalization } from "./localization";
 import example from "../../../../examples/transcript-renderer-plugin/src/index";
 import type { TranscriptToolEntry, TranscriptMessageEntry } from "../../../plugin-api";
 import { resolveTranscriptToolRenderer } from "./transcriptRenderers";
 
 function renderers() {
   // Exercise example payload validation through production resolution; browser tests own mounting.
-  const selected = example.activate({ apiVersion: 5, pluginId: "example", runtimePluginId: "example", html, svg,
-    signal: new AbortController().signal, lifetimeSignal: new AbortController().signal }).contributions.transcriptRenderers;
+  const lifetimeSignal = new AbortController().signal;
+  const selected = example.activate({ apiVersion: 6, pluginId: "example", runtimePluginId: "example", html, svg,
+    selection: { getSnapshot: () => ({}), subscribe: () => () => undefined },
+    localization: createPluginLocalization(new LocalizationService(), "example", "example", lifetimeSignal),
+    signal: new AbortController().signal, lifetimeSignal }).contributions.transcriptRenderers;
   const registered = selected.map((renderer) => ({ ...renderer, pluginId: "example", localId: renderer.id }));
   const message = selected.find((renderer) => renderer.target === "custom-message");
   if (message?.target !== "custom-message") throw new Error("Missing example message renderer");
-  const input = { scope: { machineId: "local", sessionId: "synthetic" }, signal: new AbortController().signal, fail: (error: unknown) => { throw error; } };
+  const scope = { machineId: "local", sessionId: "synthetic" };
+  const signal = new AbortController().signal;
+  const input = { scope, signal, helpers: machineHelpers("example", scope, signal), fail: (error: unknown) => { throw error; } };
   return {
     tool: (entry: TranscriptToolEntry) => resolveTranscriptToolRenderer(entry.toolName, registered)?.render({ ...input, entry }),
     message: (entry: TranscriptMessageEntry) => message.render({ ...input, entry }),

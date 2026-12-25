@@ -1,6 +1,6 @@
-import type { ApplicationPanelContextV5 } from "@jmfederico/pi-web/plugin-api";
+import type { ApplicationPanelContextV6 } from "@jmfederico/pi-web/plugin-api";
 
-type BadgeContext = Pick<ApplicationPanelContextV5, "machine" | "backend" | "host">;
+type BadgeContext = Pick<ApplicationPanelContextV6, "machine" | "helpers">;
 const refreshMs = 30_000;
 
 /** The host reads badges synchronously, including while their panels are closed. */
@@ -16,8 +16,8 @@ export class AttentionBadge {
   }
 
   read(context: BadgeContext): number | undefined {
-    if (this.machineId !== context.machine.id || !context.backend) this.reset();
-    if (this.lifetime.aborted || !context.backend) return undefined;
+    if (this.machineId !== context.machine.id || !context.helpers.machine.backend) this.reset();
+    if (this.lifetime.aborted || !context.helpers.machine.backend) return undefined;
     this.machineId = context.machine.id;
     if (!this.pending && this.wake === undefined) {
       if (document.hidden) this.schedule(context);
@@ -44,7 +44,7 @@ export class AttentionBadge {
     this.pending = controller;
     let count: number | undefined;
     try {
-      const peer = context.backend?.forScope({ kind: "machine" });
+      const peer = context.helpers.machine.backend?.forScope({ kind: "machine" });
       const result = await peer?.request?.("attentionCount", {}, { signal: controller.signal });
       if (typeof result !== "number" || !Number.isSafeInteger(result) || result < 0) throw new Error("Invalid scheduled task attention count");
       count = result;
@@ -61,7 +61,7 @@ export class AttentionBadge {
     const badge = count === 0 ? undefined : count;
     if (this.count === badge) return;
     this.count = badge;
-    context.host.requestRender();
+    context.helpers.requestRender();
   }
 
   private schedule(context: BadgeContext): void {
@@ -69,7 +69,7 @@ export class AttentionBadge {
     // Ask for a fresh context instead of polling a machine whose tab is no longer visible.
     this.wake = setTimeout(() => {
       this.wake = undefined;
-      context.host.requestRender();
+      context.helpers.requestRender();
     }, refreshMs);
   }
 

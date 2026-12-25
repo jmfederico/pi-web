@@ -1,4 +1,5 @@
 import { html, nothing } from "lit";
+import type { PluginCallbackTarget } from "../../../../plugin-api";
 import type { QueuedSessionMessage } from "../../api";
 import { queuedMessageAttachmentLabel, type QueuedMessageAction } from "../../queuedMessageActions";
 import { chatChromeMessages as messages } from "../../chatChromeMessages";
@@ -41,6 +42,7 @@ export interface QueuedMessagesOptions {
   sessionId: string;
   behaviors: ChatBehaviors;
   contentRendering: ChatContentRendering | undefined;
+  callbackTarget?: PluginCallbackTarget;
   workspaceContext: MarkdownWorkspaceContext | undefined;
   pending: boolean;
   unavailable: string | undefined;
@@ -79,7 +81,7 @@ export function renderQueuedMessageSection(section: QueuedMessageSection, option
               `}
             </div>
           </div>
-          <formatted-text .imagesEnabled=${options.behaviors.loadImages} .codeBlocks=${options.behaviors.codeBlocks} .intentKey=${JSON.stringify([options.machineId, options.sessionId, "queue", section.source, index, message.kind])} .contentRendering=${options.contentRendering} .machineId=${options.machineId} .workspaceContext=${options.workspaceContext} .text=${message.text}></formatted-text>
+          <formatted-text .imagesEnabled=${options.behaviors.loadImages} .codeBlocks=${options.behaviors.codeBlocks} .intentKey=${JSON.stringify([options.machineId, options.sessionId, "queue", section.source, index, message.kind])} .contentRendering=${options.contentRendering} .callbackTarget=${options.callbackTarget} .machineId=${options.machineId} .workspaceContext=${options.workspaceContext} .text=${message.text}></formatted-text>
         </div>
       `)}
     </aside>

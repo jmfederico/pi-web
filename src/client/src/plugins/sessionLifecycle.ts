@@ -10,7 +10,7 @@ export function createPluginSessionLifecycle(
   machineId: string,
   lifetimeSignal?: AbortSignal,
   requester: PluginSessionLifecycleRequester = (path, options) => request(path, (value) => value, options),
-): PluginSessionLifecycle {
+): Required<PluginSessionLifecycle> {
   if (machineId === "") throw new Error("Session lifecycle machine id is required");
   const prefix = `api/machines/${encodeURIComponent(machineId)}/plugin-sessions/projects`;
   const sessionPath = ({ projectId, workspaceId, sessionId }: PluginSessionSelection) =>

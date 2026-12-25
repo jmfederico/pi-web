@@ -154,7 +154,8 @@ describe.each(packs)("$id", (pack) => {
     expect(files.t("cancel")).toBe("Cancel");
     try {
       pack.plugin.activate({
-        apiVersion: 5, pluginId: pack.id, runtimePluginId: `remote-${pack.id}`,
+        selection: { getSnapshot: () => ({}), subscribe: () => () => undefined },
+        apiVersion: 6, pluginId: pack.id, runtimePluginId: `remote-${pack.id}`,
         html, svg, signal: new AbortController().signal, lifetimeSignal: lifetime.signal, localization,
       });
       await service.ready;

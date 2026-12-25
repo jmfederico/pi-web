@@ -21,8 +21,10 @@ export type { PluginCatalogV1, PluginCatalogProject, PluginCatalogWorkspace, Plu
 import type { PluginCatalogV1 } from "./shared/pluginCatalogTypes.js";
 export type { PluginSessionLifecycleV1, PluginSessionLifecycleV2, PluginSessionLifecycleState, PluginSessionLifecycleOptions } from "./shared/pluginSessionLifecycleTypes.js";
 import type { PluginSessionLifecycleV1, PluginSessionLifecycleV2 } from "./shared/pluginSessionLifecycleTypes.js";
-export type PiWebPlugin = LegacyPiWebPlugin | PiWebPluginV5;
-/** Current browser entrypoint. Existing contribution kinds and lifecycle behavior are unchanged. */
+export type * from "./browser-plugin-v6.js";
+import type { PiWebPluginV6 } from "./browser-plugin-v6.js";
+export type PiWebPlugin = LegacyPiWebPlugin | PiWebPluginV5 | PiWebPluginV6;
+/** Browser v5 compatibility contract. */
 export interface PiWebPluginV5 {
     apiVersion: 5;
     name: string;

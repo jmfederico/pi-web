@@ -10,7 +10,8 @@ import swedish from "../../pi-web-plugins/language-swedish/pi-web-plugin";
 for (const [pluginId, plugin] of [["language-spanish", spanish], ["language-swedish", swedish]] as const) {
   const lifetime = new AbortController();
   plugin.activate({
-    apiVersion: 5, pluginId, runtimePluginId: pluginId, html, svg,
+    selection: { getSnapshot: () => ({}), subscribe: () => () => undefined },
+    apiVersion: 6, pluginId, runtimePluginId: pluginId, html, svg,
     signal: lifetime.signal, lifetimeSignal: lifetime.signal,
     localization: createPluginLocalization(localization, pluginId, pluginId, lifetime.signal),
   });

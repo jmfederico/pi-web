@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
+import { machineHelpers } from "../../../test-fixtures/pluginHelpers.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { html, render, svg } from "lit";
-import type { ApplicationPanelContextV5 } from "@jmfederico/pi-web/plugin-api";
+import type { ApplicationPanelContextV6 } from "@jmfederico/pi-web/plugin-api";
 import { managedMcpView } from "./managedMcp.testSupport.js";
 import { managedMcpPanelContext } from "./panel.js";
 import { panelServices } from "./panel.testSupport.js";
 import plugin from "./pi-web-plugin.js";
 
-function context(): Pick<ApplicationPanelContextV5, "state" | "machine" | "workspace"> {
+function context(): Pick<ApplicationPanelContextV6, "state" | "machine" | "workspace"> {
   const machine = { id: "remote", name: "Remote", kind: "remote" as const };
   const workspace = { id: "workspace", projectId: "project", path: "/work", label: "Work", isMain: true };
   const session = { id: "session", cwd: "/work", archived: false, pending: false };
@@ -34,15 +35,15 @@ it("activates an application panel using its injected machine backend and public
   const services = panelServices();
   const request = vi.fn().mockResolvedValue(managedMcpView());
   const backend = { machineId: "remote", forScope: vi.fn(() => ({ request })) };
-  const activation = plugin.activate({ apiVersion: 5, pluginId: "mcp-manager", runtimePluginId: "remote.mcp-manager", html, svg,
+  const activation = plugin.activate({ apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined }, pluginId: "mcp-manager", runtimePluginId: "remote.mcp-manager", html, svg,
     signal: services.lifetime.signal, lifetimeSignal: services.lifetime.signal, localization: services.localization });
   activation.start({ capabilities: { resolve: (capability) => capability.parse(services.styles) }, signal: services.lifetime.signal });
   const contribution = activation.contributions.applicationPanels[0];
   if (!contribution) throw new Error("Missing MCP panel");
   const machine = context().machine;
-  const panelContext: ApplicationPanelContextV5 = { machine, state: { selectedMachine: machine }, backend,
-    navigate: vi.fn(), prompt: { insertText: vi.fn(), getText: () => "", getSelection: () => null }, host: { requestRender: vi.fn() },
-    catalog: { version: 1, machineId: machine.id, projects: { list: vi.fn(), get: vi.fn() }, workspaces: { list: vi.fn(), get: vi.fn() }, sessions: { list: vi.fn(), get: vi.fn() } } };
+  const helpers = machineHelpers("mcp-manager", { machineId: machine.id }, services.lifetime.signal);
+  const panelContext: ApplicationPanelContextV6 = { machine, state: { selectedMachine: machine },
+    helpers: { ...helpers, machine: { ...helpers.machine, backend } } };
   render(contribution.render(panelContext), document.body);
   const element = document.querySelector("managed-mcp-panel");
   await element?.updateComplete;

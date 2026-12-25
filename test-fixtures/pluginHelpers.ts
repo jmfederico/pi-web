@@ -1,0 +1,20 @@
+import type { PluginCallbackTarget, PluginWorkspaceFilesV6, PluginWorkspaceTarget } from "../src/plugin-api";
+import { createCallbackHelpers } from "../src/client/src/plugins/callbackHelpers";
+
+/** For direct contribution tests without an application shell. Inject only the operations the test exercises. */
+export function machineHelpers<T extends PluginCallbackTarget & { machineId: string }>(pluginId: string, target: T, signal: AbortSignal) {
+  const helpers = createCallbackHelpers(undefined, { registrationPluginId: pluginId, sourcePluginId: pluginId }, undefined, target, signal);
+  if (!helpers.machine) throw new Error("Expected machine helpers");
+  return { ...helpers, target, machine: helpers.machine };
+}
+
+export function workspaceHelpers<T extends PluginWorkspaceTarget>(pluginId: string, target: T, signal: AbortSignal, overrides: Partial<PluginWorkspaceFilesV6> = {}) {
+  const unused = (): never => { throw new Error("Unexpected workspace files operation"); };
+  const files: PluginWorkspaceFilesV6 = {
+    capabilityVersion: 1, defaultUploadFolder: "uploads", maxInlinePreviewBytes: 1024,
+    readFile: unused, listFiles: unused, writeFile: unused, deleteFile: unused, moveFile: unused,
+    deleteDirectory: unused, moveDirectory: unused, previewUrl: unused, downloadUrl: unused, uploadFile: unused,
+    ...overrides,
+  };
+  return { ...machineHelpers(pluginId, target, signal), files };
+}

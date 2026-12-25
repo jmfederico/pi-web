@@ -61,7 +61,7 @@ it.each([false, true].flatMap((previews) => ["```text\ndisplayed\n```", "", unde
       ? [expect.stringContaining("original reasoning"), expect.stringContaining("original")]
       : [expect.stringContaining("displayed"), expect.stringContaining("displayed")]);
     if (displayText !== undefined) {
-      if (previews) expect(select).toHaveBeenCalledWith(expect.objectContaining({ text: "displayed" }));
+      if (previews) expect(select).toHaveBeenCalledWith(expect.objectContaining({ text: "displayed" }), expect.anything());
       else expect(select).not.toHaveBeenCalled();
       expect(formatted.every((element) => !element.renderRoot.textContent.includes("original"))).toBe(true);
     }

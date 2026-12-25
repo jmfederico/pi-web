@@ -1,8 +1,8 @@
 # Transcript renderer example
 
-A presentation-only browser API v5 plugin for PI WEB. It replaces matching transcript entries with a compact check-results card or task-status notice, using the host's HTML template tag and theme tokens.
+A presentation-only browser API v6 plugin for PI WEB. It replaces matching transcript entries with a compact check-results card or task-status notice, using the host's HTML template tag and theme tokens.
 
-**Requires an unreleased development build** exposing browser API v5 and the `pi-web/transcript-rendering@1` capability. Installing the latest published package alone may not provide this API. The package's `*` development dependency is not a compatibility guarantee; use a matching development package when building.
+**Requires an unreleased development build** exposing browser API v6 and the `pi-web/transcript-rendering@1` capability. Installing the latest published package alone may not provide this API. The package's `*` development dependency is not a compatibility guarantee; use a matching development package when building.
 
 ## Build and install locally
 

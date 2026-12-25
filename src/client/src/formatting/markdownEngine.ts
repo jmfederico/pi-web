@@ -1,5 +1,6 @@
 import { Marked, Renderer, type Token, type Tokens, type TokenizerAndRendererExtension, type TokenizerExtension } from "marked";
 import type { MarkdownExtensionContribution, MarkdownExtensionToken } from "../../../shared/markdownTypes";
+import type { MarkdownExtensionContextV6 } from "../../../browser-plugin-v6";
 import { sanitizeMarkdownExtensionHtml } from "./markdownExtensionHtml";
 
 export interface MarkdownParseResult {
@@ -16,14 +17,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function isContribution(value: unknown): value is MarkdownExtensionContribution {
+export interface HostMarkdownExtension extends MarkdownExtensionContribution {
+  start(source: string, context?: MarkdownExtensionContextV6): number | undefined;
+  tokenize(source: string, context?: MarkdownExtensionContextV6): MarkdownExtensionToken | undefined;
+  render(token: Readonly<MarkdownExtensionToken>, context?: MarkdownExtensionContextV6): string;
+}
+
+function isContribution(value: unknown): value is HostMarkdownExtension {
   return isRecord(value) && typeof value["id"] === "string" && value["id"].trim() !== ""
     && (value["level"] === "inline" || value["level"] === "block")
     && typeof value["start"] === "function" && typeof value["tokenize"] === "function" && typeof value["render"] === "function";
 }
 
 /** Copy and freeze the registration envelope, not plugin-owned opaque token data. */
-export function snapshotMarkdownExtension(value: unknown): Readonly<MarkdownExtensionContribution> {
+export function snapshotMarkdownExtension(value: unknown): Readonly<HostMarkdownExtension> {
   if (!isContribution(value)) {
     throw new TypeError("Markdown extensions require an id, inline/block level, start, tokenize, and render functions");
   }

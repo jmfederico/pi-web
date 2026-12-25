@@ -8,17 +8,17 @@ it("rejects chip mutations without an active owner/target and ends retained faca
   const target = { machineId: "local", sessionId: "conversation" };
   const chip = { id: "note", label: "Note", text: "Context" };
   const prompt = registry.promptChipMethods("source", target);
-  expect(() => prompt.setChip?.(chip)).toThrow("unavailable");
+  expect(() => { prompt.setChip(chip); }).toThrow("unavailable");
   await registry.register({ id: "source", plugin: { apiVersion: 4, name: "Source", activate: () => ({ contributions: {} }) } });
-  expect(() => registry.promptChipMethods("source", undefined).setChip?.(chip)).toThrow("ready, non-archived");
-  prompt.setChip?.(chip);
+  expect(() => { registry.promptChipMethods("source", undefined).setChip(chip); }).toThrow("ready, non-archived");
+  prompt.setChip(chip);
   expect(changed).toHaveBeenCalledOnce();
   enabled = false;
-  expect(() => prompt.setChip?.(chip)).toThrow("unavailable");
+  expect(() => { prompt.setChip(chip); }).toThrow("unavailable");
   expect(registry.promptChipOwnerAvailable("source", "local")).toBe(false);
   registry.beginShutdown();
   expect(registry.promptChips.list(target)).toEqual([]);
-  expect(() => prompt.setChip?.(chip)).toThrow("unavailable");
+  expect(() => { prompt.setChip(chip); }).toThrow("unavailable");
   await registry.dispose();
 });
 

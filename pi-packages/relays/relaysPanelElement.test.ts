@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 
 import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
-import type { FileContentResponse, FileTreeEntry, FileTreeResponse, StylesheetIntegrationCapabilityV1, WorkspaceFiles, WorkspacePanelContext } from "@jmfederico/pi-web/plugin-api";
+import { workspaceHelpers } from "../../test-fixtures/pluginHelpers";
+import type { FileContentResponse, FileTreeEntry, FileTreeResponse, StylesheetIntegrationCapabilityV1, WorkspaceFiles, WorkspacePanelContextV6 } from "@jmfederico/pi-web/plugin-api";
 import { LocalizationService } from "../../src/client/src/localization/service";
 import { createPluginLocalization } from "../../src/client/src/plugins/localization";
 import { createRelaysContent, type RelaysContent } from "./relaysLocalization";
@@ -14,7 +15,7 @@ import {
 
 interface RelaysPanelTestElement extends HTMLElement {
   content: RelaysContent | undefined;
-  context: WorkspacePanelContext | undefined;
+  context: WorkspacePanelContextV6 | undefined;
   stylesheetIntegration: StylesheetIntegrationCapabilityV1 | undefined;
 }
 
@@ -951,15 +952,11 @@ function workspaceFilesFake(): WorkspaceFilesFake {
   };
 }
 
-function panelContext(fake: WorkspaceFilesFake, workspaceId = "ws-1"): WorkspacePanelContext {
+function panelContext(fake: WorkspaceFilesFake, workspaceId = "ws-1"): WorkspacePanelContextV6 {
   return {
-    navigate: () => Promise.resolve(),
     machine: { id: "machine-1", name: "Local", kind: "local" },
     workspace: { id: workspaceId, projectId: "project-1", path: "/repo", label: "repo", isMain: true },
-    files: fake.files,
-    host: { requestRender: () => undefined },
-    prompt: { insertText: () => undefined, getText: () => "", getSelection: () => null },
-    terminal: { open: () => undefined, runCommand: () => Promise.reject(new Error("terminal not used")) },
+    helpers: workspaceHelpers("relay", { machineId: "machine-1", projectId: "project-1", workspaceId }, new AbortController().signal, fake.files),
   };
 }
 
@@ -971,7 +968,7 @@ function linkedPanelContext(fake: WorkspaceFilesFake, relayPath?: string) {
       query: relayPath === undefined ? {} : { relay: relayPath },
       set: vi.fn(),
     },
-  } satisfies WorkspacePanelContext;
+  } satisfies WorkspacePanelContextV6;
 }
 
 function twoRelays(): WorkspaceFilesFake {
@@ -987,7 +984,7 @@ function twoRelays(): WorkspaceFilesFake {
   return fake;
 }
 
-async function mountPanel(context?: WorkspacePanelContext): Promise<RelaysPanelTestElement> {
+async function mountPanel(context?: WorkspacePanelContextV6): Promise<RelaysPanelTestElement> {
   defineRelaysPanelElement();
   const panel = document.createElement(relaysPanelTagName);
   document.body.append(panel);

@@ -5,6 +5,7 @@ import * as clipboard from "../clipboard";
 import { localization } from "../localization/browser";
 import { coreMessageActionMessages as actionMessages } from "../plugins/core/messages";
 import { normalizeMessages } from "../chatMessages";
+import { testCallbackHost } from "../plugins/callbackHost.testSupport";
 import { corePlugin } from "../plugins/core";
 import { PluginRegistry } from "../plugins/registry";
 import type { ChatLine } from "./shared";
@@ -39,7 +40,7 @@ afterEach(async () => {
 });
 
 async function mount(contributions?: MessageActionContribution[]) {
-  const registry = new PluginRegistry();
+  const registry = new PluginRegistry({ callbackHost: testCallbackHost(undefined, base) });
   await registry.register({ id: "core", plugin: corePlugin });
   if (contributions !== undefined) await registry.register({ id: "custom", plugin: {
     apiVersion: 4, name: "Custom", activate: () => ({ contributions: { messageActions: contributions } }),

@@ -10,6 +10,7 @@ import { TerminalBrowserRuntime } from "../../../../pi-web-plugins/terminal/Term
 import { createTerminalContent } from "../../../../pi-web-plugins/terminal/terminalLocalization";
 import { createPluginLocalization } from "../plugins/localization";
 import { LocalizationService } from "../localization/service";
+import { machineHelpers } from "../../../../test-fixtures/pluginHelpers";
 import { applicationTerminalContext } from "../../../../pi-web-plugins/terminal/TerminalContext";
 import { installTerminalRendererFake } from "../../../../pi-web-plugins/terminal/terminalRenderer.testSupport";
 import type { PluginRuntimeContext as InternalPluginRuntimeContext } from "../plugins/types";
@@ -588,12 +589,13 @@ it("keeps real Terminal selection stable across no-project host rerenders and wo
     id: "workspace.terminal", title: "Terminal",
     render: (context) => {
       panelContexts += 1;
-      const host = { requestRender: () => {
+      const base = machineHelpers("terminal-lifecycle", { machineId: backend.machineId }, new AbortController().signal);
+      const helpers = { ...base, machine: { ...base.machine, backend }, requestRender: () => {
         hostRenders += 1;
         if (hostRenders > 20) throw new Error("Terminal selection triggered a host-render loop");
         context.host.requestRender();
       } };
-      return html`<application-host-terminal .content=${content} .runtime=${runtime} .context=${applicationTerminalContext({ ...context, backend, host })}></application-host-terminal>`;
+      return html`<application-host-terminal .content=${content} .runtime=${runtime} .context=${applicationTerminalContext({ ...context, helpers })}></application-host-terminal>`;
     },
   }] } }) }, { id: "terminal-lifecycle", state: { workspaceTool: "terminal-lifecycle:workspace.terminal" } });
   try {

@@ -1,4 +1,4 @@
-import type { ApplicationPanelContextV5, PluginMachine, PluginPeer, Workspace, WorkspaceHost, WorkspacePanelNavigationV1 } from "@jmfederico/pi-web/plugin-api";
+import type { ApplicationPanelContextV6, PluginMachine, PluginPeer, Workspace, WorkspaceHost, WorkspacePanelNavigationV1 } from "@jmfederico/pi-web/plugin-api";
 
 export interface WorkspaceTerminalBinding {
   readonly scope: "workspace";
@@ -23,11 +23,12 @@ export interface TerminalContext {
   readonly maintenance?: MaintenanceTerminalBinding;
 }
 
-export function applicationTerminalContext(context: Pick<ApplicationPanelContextV5, "machine" | "host" | "workspace" | "navigation" | "backend">): TerminalContext {
-  const { workspace, backend, navigation } = context;
+export function applicationTerminalContext(context: Pick<ApplicationPanelContextV6, "machine" | "helpers" | "workspace" | "navigation">): TerminalContext {
+  const { workspace, helpers, navigation } = context;
+  const { backend } = helpers.machine;
   return {
     machine: context.machine,
-    host: context.host,
+    host: { requestRender: helpers.requestRender },
     ...(backend === undefined ? {} : {
       maintenance: { scope: "maintenance" as const, peer: backend.forScope({ kind: "machine" }) },
       ...(workspace === undefined ? {} : {

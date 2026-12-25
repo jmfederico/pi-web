@@ -1,9 +1,9 @@
-import type { JsonObject, PiWebPlugin, WorkspacePanelContext } from "@jmfederico/pi-web/plugin-api";
+import type { JsonObject, PiWebPluginV6, WorkspacePanelContextV6 as WorkspacePanelContext } from "@jmfederico/pi-web/plugin-api";
 
 const summaries = new Map<string, string>();
 
 const plugin = {
-  apiVersion: 4,
+  apiVersion: 6,
   name: "Example Workspace Provider",
   activate: ({ pluginId, runtimePluginId, html }) => ({
     contributions: {
@@ -12,8 +12,8 @@ const plugin = {
           id: "workspace.open",
           title: "Open Example Workspace Provider",
           enabled: ({ state }) => state.selectedWorkspace?.provider?.pluginId === pluginId,
-          run: ({ selectWorkspaceTool }) => {
-            selectWorkspaceTool(`${runtimePluginId}:workspace.example-provider`);
+          run: ({ helpers }) => {
+            helpers.selection.selectWorkspaceTool(`${runtimePluginId}:workspace.example-provider`);
           },
         },
       ],
@@ -42,7 +42,7 @@ const plugin = {
       ],
     },
   }),
-} satisfies PiWebPlugin;
+} satisfies PiWebPluginV6;
 
 export default plugin;
 
@@ -56,7 +56,7 @@ async function refreshSummary(context: WorkspacePanelContext): Promise<void> {
   } catch (error) {
     summaries.set(key, error instanceof Error ? error.message : String(error));
   }
-  context.host.requestRender();
+  if (!context.helpers.signal.aborted) context.helpers.requestRender();
 }
 
 function workspaceKey(context: WorkspacePanelContext): string {

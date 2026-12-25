@@ -23,6 +23,8 @@ import {
 
 import { createExplorerViewStateStore, type ExplorerViewStateStore } from "./explorerViewState";
 
+export type FilesPanelContext = Pick<WorkspacePanelContext, "machine" | "workspace" | "navigation" | "host" | "files">;
+
 const MAX_RECENT_SCOPES = 8;
 
 export type WorkspaceUploadFileStatus = "pending" | "uploading" | "completed" | "error" | "cancelled";
@@ -91,10 +93,10 @@ export interface WorkspaceUploadRun {
   done: Promise<void>;
 }
 
-type FilesScopeListener = (snapshot: FilesScopeState, context: WorkspacePanelContext) => void;
+type FilesScopeListener = (snapshot: FilesScopeState, context: FilesPanelContext) => void;
 
 interface ScopeRecord extends FilesScopeState {
-  context: WorkspacePanelContext;
+  context: FilesPanelContext;
   files: WorkspaceFilesCapabilityV1 | undefined;
   navigationSnapshot: WorkspacePanelNavigationV1 | undefined;
   pendingReveal: { id: number; path: string } | undefined;
@@ -174,7 +176,7 @@ export class FilesRuntime {
     else Object.defineProperty(target, key, { configurable: true, enumerable: true, writable: true, value: errorMessage(error) });
   }
 
-  prepare(context: WorkspacePanelContext): FilesScopeState {
+  prepare(context: FilesPanelContext): FilesScopeState {
     const scope = this.bindContext(context);
     void this.synchronizeNavigation(scope);
     if (!scope.initialized && !scope.suspended && scope.capabilityError === undefined) {
@@ -184,14 +186,14 @@ export class FilesRuntime {
     return scope;
   }
 
-  snapshot(context: WorkspacePanelContext): FilesScopeState {
+  snapshot(context: FilesPanelContext): FilesScopeState {
     const existing = this.scopes.get(scopeKey(context));
     if (existing === undefined) return this.bindContext(context);
     existing.lastUsed = ++this.useSequence;
     return existing;
   }
 
-  subscribe(context: WorkspacePanelContext, listener: FilesScopeListener): () => void {
+  subscribe(context: FilesPanelContext, listener: FilesScopeListener): () => void {
     const scope = this.bindContext(context);
     scope.suspended = false;
     scope.listeners.add(listener);
@@ -209,7 +211,7 @@ export class FilesRuntime {
     };
   }
 
-  async refreshFiles(context: WorkspacePanelContext): Promise<void> {
+  async refreshFiles(context: FilesPanelContext): Promise<void> {
     const scope = this.bindContext(context);
     const files = this.requireFiles(scope);
     if (files === undefined) return;
@@ -243,7 +245,7 @@ export class FilesRuntime {
     }
   }
 
-  async expandDir(context: WorkspacePanelContext, path: string): Promise<void> {
+  async expandDir(context: FilesPanelContext, path: string): Promise<void> {
     const scope = this.bindContext(context);
     const files = this.requireFiles(scope);
     if (files === undefined) return;
@@ -280,7 +282,7 @@ export class FilesRuntime {
   }
 
   /** Tree clicks open in place; uploads and other explicit destinations also reveal. */
-  async selectFile(context: WorkspacePanelContext, path: string, intent: "open" | "reveal" = "open"): Promise<void> {
+  async selectFile(context: FilesPanelContext, path: string, intent: "open" | "reveal" = "open"): Promise<void> {
     const scope = this.bindContext(context);
     this.cancelReveal(scope);
     context.navigation?.set("file", path);
@@ -288,14 +290,14 @@ export class FilesRuntime {
     await Promise.all([this.restoreFile(scope, path), reveal]);
   }
 
-  rememberScroll(context: WorkspacePanelContext, scrollTop: number): void {
+  rememberScroll(context: FilesPanelContext, scrollTop: number): void {
     const scope = this.bindContext(context);
     if (!Number.isFinite(scrollTop) || scrollTop < 0 || scope.scrollTop === scrollTop) return;
     scope.scrollTop = scrollTop;
     this.saveExplorerView(scope);
   }
 
-  acknowledgeReveal(context: WorkspacePanelContext, id: number, scrollTop: number): void {
+  acknowledgeReveal(context: FilesPanelContext, id: number, scrollTop: number): void {
     const scope = this.bindContext(context);
     if (scope.revealRequest?.id !== id) return;
     this.cancelReveal(scope);
@@ -330,7 +332,7 @@ export class FilesRuntime {
     }
   }
 
-  clearSelection(context: WorkspacePanelContext): void {
+  clearSelection(context: FilesPanelContext): void {
     const scope = this.bindContext(context);
     context.navigation?.set("file", undefined);
     this.cancelReveal(scope);
@@ -344,7 +346,7 @@ export class FilesRuntime {
   }
 
   startWorkspaceUpload(
-    context: WorkspacePanelContext,
+    context: FilesPanelContext,
     filesToUpload: readonly File[],
     options: StartWorkspaceUploadOptions,
   ): WorkspaceUploadRun | undefined {
@@ -374,7 +376,7 @@ export class FilesRuntime {
     return { batchId: batch.id, done };
   }
 
-  cancelWorkspaceUpload(context: WorkspacePanelContext, batchId: string): void {
+  cancelWorkspaceUpload(context: FilesPanelContext, batchId: string): void {
     const scope = this.bindContext(context);
     const batch = scope.uploadBatches[batchId];
     if (batch?.status !== "uploading") return;
@@ -384,7 +386,7 @@ export class FilesRuntime {
     this.notify(scope);
   }
 
-  clearWorkspaceUpload(context: WorkspacePanelContext, batchId: string): void {
+  clearWorkspaceUpload(context: FilesPanelContext, batchId: string): void {
     const scope = this.bindContext(context);
     const batch = scope.uploadBatches[batchId];
     const task = scope.uploadTasks.get(batchId);
@@ -401,7 +403,7 @@ export class FilesRuntime {
     this.evictInactiveScopes();
   }
 
-  async invalidate(context: WorkspacePanelContext, _invalidation?: WorkspaceInvalidation): Promise<void> {
+  async invalidate(context: FilesPanelContext, _invalidation?: WorkspaceInvalidation): Promise<void> {
     void _invalidation;
     const scope = this.bindContext(context);
     const treeGeneration = scope.treeRequestGeneration;
@@ -422,7 +424,7 @@ export class FilesRuntime {
     await Promise.all([navigationRestore, treeRefresh]);
   }
 
-  private bindContext(context: WorkspacePanelContext): ScopeRecord {
+  private bindContext(context: FilesPanelContext): ScopeRecord {
     const key = scopeKey(context);
     let scope = this.scopes.get(key);
     if (scope === undefined) {
@@ -813,7 +815,7 @@ function filesCapabilityError(files: WorkspaceFilesContextValue, navigation: Wor
   return undefined;
 }
 
-function scopeKey(context: WorkspacePanelContext): string {
+function scopeKey(context: FilesPanelContext): string {
   return JSON.stringify([context.machine.id, context.workspace.projectId, context.workspace.id]);
 }
 

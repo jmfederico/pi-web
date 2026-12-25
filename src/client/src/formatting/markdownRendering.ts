@@ -1,6 +1,7 @@
 import { html } from "lit";
 import type { MarkdownExtensionContribution, MarkdownRenderRequest, MarkdownRenderingCapability, PluginCapability } from "../../../plugin-api";
 import type { ChatContentRendering } from "./contentRendering";
+import type { RegisteredMarkdownExtension } from "../plugins/markdownExtensions";
 import { createDocumentMarkdownRenderer, sanitizeDocumentMarkdownHtml } from "./documentMarkdown";
 import { createMarkdownEngine, defaultMarkdownEngine, type MarkdownEngine } from "./markdownEngine";
 import "../components/ContentRenderingBoundary";
@@ -25,7 +26,7 @@ export class MarkdownRenderingService {
   private readonly listeners = new Set<() => void>();
 
   constructor(
-    private readonly select: (machineId: string) => readonly MarkdownExtensionContribution[],
+    private readonly select: (machineId: string) => readonly (MarkdownExtensionContribution & Pick<RegisteredMarkdownExtension, "forMachine">)[],
     private readonly contentRendering: (machineId: string) => ChatContentRendering,
   ) {}
 
@@ -34,7 +35,7 @@ export class MarkdownRenderingService {
     const previous = this.views.get(machineId);
     if (previous?.extensions.length === extensions.length
       && extensions.every((extension, index) => extension === previous.extensions[index])) return previous.engine;
-    const engine = extensions.length === 0 ? defaultMarkdownEngine : createMarkdownEngine(extensions);
+    const engine = extensions.length === 0 ? defaultMarkdownEngine : createMarkdownEngine(extensions.map((extension) => extension.forMachine?.(machineId) ?? extension));
     this.views.set(machineId, { extensions, engine });
     return engine;
   }

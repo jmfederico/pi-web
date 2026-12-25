@@ -437,7 +437,7 @@ export class ChatView extends LitElement {
   private toolRendererSelection(entry: TranscriptToolEntry): TranscriptToolRendererSelection {
     let selection = this.toolRendererSelections.get(entry);
     if (selection === undefined) {
-      selection = selectTranscriptToolRenderer(entry.toolName, this.transcriptRenderers);
+      selection = selectTranscriptToolRenderer(entry.toolName, this.transcriptRenderers, this.transcriptRendererScope());
       this.toolRendererSelections.set(entry, selection);
     }
     return selection;
@@ -470,6 +470,7 @@ export class ChatView extends LitElement {
       sessionId: this.sessionId,
       behaviors: this.behaviors,
       contentRendering: this.contentRendering,
+      callbackTarget: this.transcriptRendererScope(),
       workspaceContext: this.workspaceContext,
       pending: this.queuedMessageActionPending,
       unavailable: this.status?.queueMessageActionsUnavailable,
@@ -559,13 +560,17 @@ export class ChatView extends LitElement {
     return Math.max(this.messageEnd, this.messageStart + this.messages.length);
   }
 
-  private transcriptRenderContext(): TranscriptRenderContext {
+  private transcriptRendererScope(): TranscriptRendererScope {
     const workspace = this.workspaceContext?.machineId === this.machineId ? this.workspaceContext : undefined;
     if (this.rendererScope?.machineId !== this.machineId || this.rendererScope.sessionId !== this.sessionId
       || this.rendererScope.projectId !== workspace?.projectId || this.rendererScope.workspaceId !== workspace?.workspaceId) {
       this.rendererScope = Object.freeze({ machineId: this.machineId, sessionId: this.sessionId,
         ...(workspace === undefined ? {} : { projectId: workspace.projectId, workspaceId: workspace.workspaceId }) });
     }
+    return this.rendererScope;
+  }
+
+  private transcriptRenderContext(): TranscriptRenderContext {
     return {
       machineId: this.machineId,
       sessionId: this.sessionId,
@@ -576,7 +581,7 @@ export class ChatView extends LitElement {
       contentRendering: this.contentRendering,
       transcriptRenderers: this.transcriptRenderers,
       toolRendererSelection: (entry) => this.toolRendererSelection(entry),
-      rendererScope: this.rendererScope,
+      rendererScope: this.transcriptRendererScope(),
       workspaceContext: this.workspaceContext,
       anchors: { message: chatMessageAnchorKey, event: chatEventAnchorKey },
       disclosure: {

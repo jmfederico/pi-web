@@ -1,4 +1,4 @@
-import type { PiWebPluginV5, PluginCapability, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
+import type { PiWebPluginV6, PluginCapability, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
 import definitions from "./messages.js";
 import { AttentionBadge } from "./attentionBadge.js";
 import { definePanel, type PanelContent } from "./panel.js";
@@ -16,11 +16,10 @@ const stylesCapability: PluginCapability<StylesheetIntegrationCapabilityV1, 1> =
 };
 
 const plugin = {
-  apiVersion: 5,
+  apiVersion: 6,
   name: "Scheduled agent tasks (beta)",
   requires: [stylesCapability],
   activate({ localization, lifetimeSignal, html, svg }) {
-    if (!localization) throw new Error("Scheduled tasks requires a localization-capable host");
     definePanel();
     const messages = localization.registerMessages("dashboard", definitions);
     const badge = new AttentionBadge(lifetimeSignal);
@@ -39,5 +38,5 @@ const plugin = {
       },
     };
   },
-} satisfies PiWebPluginV5;
+} satisfies PiWebPluginV6;
 export default plugin;

@@ -25,6 +25,7 @@ export interface RegisteredSyntaxHighlighter extends SyntaxHighlighterContributi
   label: string;
   machineId?: string;
   sourcePluginId?: string;
+  highlight(input: Parameters<SyntaxHighlighterContribution["highlight"]>[0], machineId?: string): ReturnType<SyntaxHighlighterContribution["highlight"]>;
 }
 
 const tokenKinds: ReadonlySet<string> = new Set<SyntaxHighlightTokenKind>([
@@ -92,7 +93,7 @@ export function createSyntaxHighlightingCapability(select: (request: Pick<Syntax
       request.signal.throwIfAborted();
       if (request.text.length > MAX_SYNTAX_HIGHLIGHT_LENGTH) return undefined;
       const highlighter = select(request);
-      return highlighter?.highlight({ text: request.text, signal: request.signal });
+      return highlighter?.highlight({ text: request.text, signal: request.signal }, request.machineId);
     },
   });
 }

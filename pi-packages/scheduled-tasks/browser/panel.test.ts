@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { machineHelpers } from "../../../test-fixtures/pluginHelpers.js";
 import { html, render } from "lit";
-import type { ApplicationPanelContextV5, JsonValue, PluginPeerRequestOptions } from "@jmfederico/pi-web/plugin-api";
+import type { ApplicationPanelContextV6, JsonValue, PluginPeerRequestOptions } from "@jmfederico/pi-web/plugin-api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LocalizationService } from "../../../src/client/src/localization/service.js";
 import { createPluginLocalization } from "../../../src/client/src/plugins/localization.js";
@@ -17,18 +18,21 @@ function activate(request = vi.fn<(operation: string, input: JsonValue, options?
   const lifetime = new AbortController();
   const service = new LocalizationService({ development: true, preferences: { language: "en", formatLocale: "en-US" } });
   const localization = createPluginLocalization(service, "scheduled-tasks", "@jmfederico/pi-web-scheduled-tasks", lifetime.signal);
-  const activation = plugin.activate({ apiVersion: 5, pluginId: "scheduled-tasks", runtimePluginId: "scheduled-tasks", signal: lifetime.signal, localization, lifetimeSignal: lifetime.signal, html, svg: html });
+  const activation = plugin.activate({ apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined }, pluginId: "scheduled-tasks", runtimePluginId: "scheduled-tasks", signal: lifetime.signal, localization, lifetimeSignal: lifetime.signal, html, svg: html });
   activation.start({ signal: lifetime.signal, capabilities: { resolve: (token) => token.parse(stylesheetIntegrationCapability) } });
   const panel = activation.contributions.applicationPanels[0];
   if (!panel) throw new Error("Panel missing");
   const forScope = vi.fn(() => ({ request }));
   const navigate = vi.fn(() => Promise.resolve());
   const requestRender = vi.fn();
-  const context: ApplicationPanelContextV5 = {
+  const helpers = machineHelpers("scheduled-tasks", { machineId: "captured-machine" }, lifetime.signal);
+  const context: ApplicationPanelContextV6 = {
     machine: { id: "captured-machine", name: "Machine", kind: "remote" }, state: {},
-    catalog: { version: 1, machineId: "captured-machine", projects: { list: () => Promise.resolve([]), get: vi.fn() }, workspaces: { list: () => Promise.resolve([]), get: vi.fn() }, sessions: { list: vi.fn(), get: vi.fn() } },
-    backend: { machineId: "captured-machine", forScope }, navigate,
-    host: { requestRender }, prompt: { insertText: vi.fn(), getText: () => "draft", getSelection: () => null },
+    helpers: { ...helpers, navigate, requestRender, promptFor: vi.fn(helpers.promptFor), machine: {
+      ...helpers.machine,
+      catalog: { version: 1, machineId: "captured-machine", projects: { list: () => Promise.resolve([]), get: vi.fn() }, workspaces: { list: () => Promise.resolve([]), get: vi.fn() }, sessions: { list: vi.fn(), get: vi.fn() } },
+      backend: { machineId: "captured-machine", forScope },
+    } },
   };
   cleanup.push(() => { lifetime.abort(); });
   return { panel, request, forScope, context, service, lifetime, navigate, requestRender };
@@ -110,7 +114,9 @@ describe("Scheduled tasks dashboard", () => {
     expect(target.panel.badge(other)).toBeUndefined();
     first.resolve(5); await Promise.resolve();
     expect(target.panel.badge(other)).toBe(1);
-    const unavailable = { ...other }; delete unavailable.backend;
+    const machine = { ...other.helpers.machine };
+    delete machine.backend;
+    const unavailable = { ...other, helpers: { ...other.helpers, machine } };
     expect(target.panel.badge(unavailable)).toBeUndefined();
   });
 
@@ -136,13 +142,13 @@ describe("Scheduled tasks dashboard", () => {
     expect(target.navigate).not.toHaveBeenCalled();
     link.click();
     await vi.waitFor(() => { expect(target.navigate).toHaveBeenCalledExactlyOnceWith({ machineId: "captured-machine", projectId: "stored-project", workspaceId: "stored-workspace", sessionId: "stored-conversation", view: "chat" }); });
-    expect(target.context.prompt.getText()).toBe("draft");
+    expect(target.context.helpers.promptFor).not.toHaveBeenCalled();
   });
   it("keeps tasks and known names visible when a catalog request fails, and clears the notice after Refresh", async () => {
     const target = setup();
     const project = { id: task.projectId, name: "Reviews", path: "/reviews" };
-    vi.spyOn(target.context.catalog.projects, "list").mockResolvedValue([project]);
-    vi.spyOn(target.context.catalog.workspaces, "list")
+    vi.spyOn(target.context.helpers.machine.catalog.projects, "list").mockResolvedValue([project]);
+    vi.spyOn(target.context.helpers.machine.catalog.workspaces, "list")
       .mockRejectedValueOnce(new Error("Catalog unavailable"))
       .mockResolvedValueOnce([{ id: task.workspaceId, projectId: project.id, label: "Main", path: project.path, isMain: true }]);
     await vi.waitFor(() => { expect(target.root.querySelector(".catalog-warning")?.textContent).toContain("Refresh"); });
@@ -398,7 +404,9 @@ describe("Scheduled tasks dashboard", () => {
     let resolve: (value: JsonValue) => void = () => undefined;
     const target = setup(vi.fn((operation) => operation === "overview" ? new Promise<JsonValue>((done) => { resolve = done; }) : Promise.resolve({ executions: [], nextOffset: null })));
     const signal = target.request.mock.calls[0]?.[2]?.signal;
-    const unavailable = { ...target.context }; delete unavailable.backend;
+    const machine = { ...target.context.helpers.machine };
+    delete machine.backend;
+    const unavailable = { ...target.context, helpers: { ...target.context.helpers, machine } };
     target.mount({ ...unavailable, machine: { id: "new-machine", name: "New", kind: "local" } });
     resolve({ tasks: [{ ...task, latestExecution: execution }] });
     await target.element.updateComplete;

@@ -3,7 +3,8 @@
 
 import { html, render, svg } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { PiWebComponentStatus, PiWebStatusResponse, PluginRuntimeState, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, ApplicationPanelContextV5, MaintenanceTerminal, WorkspacePanelTerminal, MachineLifecycle, RestartServices, RestartResult } from "@jmfederico/pi-web/plugin-api";
+import { machineHelpers } from "../../test-fixtures/pluginHelpers";
+import type { PiWebComponentStatus, PiWebStatusResponse, PluginRuntimeState, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, ApplicationPanelContextV6, MaintenanceTerminal, WorkspacePanelTerminal, MachineLifecycle, RestartServices, RestartResult } from "@jmfederico/pi-web/plugin-api";
 import plugin from "./pi-web-plugin.js";
 import { fallbackDockerStatus } from "./updatesLogic.js";
 import { LocalizationService } from "../../src/client/src/localization/service.js";
@@ -51,34 +52,27 @@ function commandRunHandle(input: { title: string; command: string }): TerminalCo
   return { run, completed: Promise.resolve({ ...run, status: "succeeded" }) };
 }
 
-function panelContext(state: PluginRuntimeState, terminal?: MaintenanceTerminal, machine: ApplicationPanelContextV5["machine"] = { id: "local", name: "local", kind: "local" }): ApplicationPanelContextV5 {
-  const noop = () => undefined;
-  return {
-    navigate: () => Promise.resolve(),
-    machine,
-    catalog: {
-      version: 1, machineId: machine.id,
-      projects: { list: vi.fn(), get: vi.fn() },
-      workspaces: { list: vi.fn(), get: vi.fn() },
-      sessions: { list: vi.fn(), get: vi.fn() },
-    },
-    state,
-    host: { requestRender: noop },
-    prompt: { insertText: noop, getText: () => "", getSelection: () => null },
-    ...(terminal === undefined ? {} : {
-      maintenanceTerminal: terminal,
-    }),
-  };
+interface PanelFixture {
+  state: PluginRuntimeState;
+  machine: ApplicationPanelContextV6["machine"];
+  workspace?: NonNullable<ApplicationPanelContextV6["workspace"]>;
+  maintenanceTerminal?: MaintenanceTerminal;
+  terminal?: WorkspacePanelTerminal;
+  lifecycle?: MachineLifecycle;
+}
+
+function panelContext(state: PluginRuntimeState, terminal?: MaintenanceTerminal, machine: PanelFixture["machine"] = { id: "local", name: "local", kind: "local" }): PanelFixture {
+  return { machine, state, ...(terminal === undefined ? {} : { maintenanceTerminal: terminal }) };
 }
 
 const lifetimes: AbortController[] = [];
 
-function mountPanel(context: ApplicationPanelContextV5, service = new LocalizationService({ preferences: { language: "en", formatLocale: "en-US", timeZone: "UTC" } })) {
+function mountPanel(context: PanelFixture, service = new LocalizationService({ preferences: { language: "en", formatLocale: "en-US", timeZone: "UTC" } })) {
   const lifetime = new AbortController();
   lifetimes.push(lifetime);
   const contributions = plugin.activate({
     localization: createPluginLocalization(service, "updates", "updates", lifetime.signal),
-    apiVersion: 5,
+    apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined },
     pluginId: "updates",
     runtimePluginId: "updates",
     html,
@@ -93,16 +87,29 @@ function mountPanel(context: ApplicationPanelContextV5, service = new Localizati
   document.body.append(container);
   let currentContext = context;
   const requestRender = vi.fn(() => { queueMicrotask(() => { if (!lifetime.signal.aborted) draw(); }); });
-  function draw() { render(renderContent({ ...currentContext, host: { requestRender } }), container); }
+  function draw() {
+    const { machine, state, workspace, terminal, maintenanceTerminal, lifecycle } = currentContext;
+    const base = machineHelpers("updates", { machineId: machine.id, ...(workspace && { projectId: workspace.projectId, workspaceId: workspace.id }) }, lifetime.signal);
+    const helpers = {
+      ...base, requestRender,
+      ...(terminal === undefined ? {} : { terminal }),
+      machine: {
+        ...base.machine,
+        ...(maintenanceTerminal === undefined ? {} : { maintenanceTerminal }),
+        ...(lifecycle === undefined ? {} : { lifecycle }),
+      },
+    };
+    render(renderContent({ machine, state, helpers, ...(workspace && { workspace }) }), container);
+  }
   draw();
   return {
     container, requestRender,
-    show(nextContext: ApplicationPanelContextV5) { currentContext = nextContext; draw(); },
+    show(nextContext: PanelFixture) { currentContext = nextContext; draw(); },
     dispose() { lifetime.abort(); },
   };
 }
 
-function renderPanel(value: PiWebStatusResponse, terminal?: MaintenanceTerminal, contextOverrides: Partial<ApplicationPanelContextV5> = {}, service?: LocalizationService): HTMLElement {
+function renderPanel(value: PiWebStatusResponse, terminal?: MaintenanceTerminal, contextOverrides: Partial<PanelFixture> = {}, service?: LocalizationService): HTMLElement {
   return mountPanel({ ...panelContext({ piWebStatus: value }, terminal, contextOverrides.machine), ...contextOverrides }, service).container;
 }
 
@@ -410,7 +417,7 @@ describe("Updates plugin panel behavior", () => {
     ]);
   });
 
-  it("keeps restarts copy-only on hosts without lifecycle, while update and status use maintenance", () => {
+  it("copies restart commands while update and status use maintenance", () => {
     const runCommand = vi.fn<MaintenanceTerminal["runCommand"]>((input) => Promise.resolve(commandRunHandle(input)));
     const writeText = vi.fn(() => Promise.resolve());
     vi.stubGlobal("navigator", { clipboard: { writeText } });
@@ -424,9 +431,7 @@ describe("Updates plugin panel behavior", () => {
       if (["wrapper update", "wrapper status"].includes(command)) {
         buttons.find((button) => button.textContent === "Run")?.click();
       } else {
-        expect(buttons).toHaveLength(1);
-        expect(row.textContent).toContain("newer PI WEB host");
-        buttons[0]?.click();
+        buttons.find((button) => button.textContent === "Copy")?.click();
         expect(writeText).toHaveBeenLastCalledWith(command);
       }
     }

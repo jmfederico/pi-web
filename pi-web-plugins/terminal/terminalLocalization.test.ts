@@ -173,7 +173,7 @@ it("keeps contribution metadata live across language changes", async () => {
   const lifetime = new AbortController();
   lifetimes.push(lifetime);
   const localization = createPluginLocalization(service, "pi-web.terminal", "pi-web.terminal", lifetime.signal);
-  const result = activateTerminalPlugin({ apiVersion: 5, pluginId: "pi-web.terminal", runtimePluginId: "pi-web.terminal", html, svg, localization, signal: lifetime.signal, lifetimeSignal: lifetime.signal });
+  const result = activateTerminalPlugin({ apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined }, pluginId: "pi-web.terminal", runtimePluginId: "pi-web.terminal", html, svg, localization, signal: lifetime.signal, lifetimeSignal: lifetime.signal });
   expect(result.contributions.applicationPanels?.[0]?.title).toBe("Terminal");
   await service.setPreferences({ ...service.preferences, language: "en-XA" });
   expect(result.contributions.applicationPanels?.[0]?.title).not.toBe("Terminal");

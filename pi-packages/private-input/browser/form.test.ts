@@ -1,9 +1,12 @@
 // @vitest-environment happy-dom
 import { html, render } from "lit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { JsonValue, PluginPeerRequestOptions, TranscriptToolRendererInput } from "@jmfederico/pi-web/plugin-api";
+import type { JsonValue, PluginPeerRequestOptions, TranscriptToolRendererInputV6 } from "@jmfederico/pi-web/plugin-api";
 import { stylesheetIntegrationCapability } from "../../../src/client/src/plugins/styles.js";
 import { PrivateInputForm } from "./form.js";
+import { machineHelpers } from "../../../test-fixtures/pluginHelpers.js";
+import { LocalizationService } from "../../../src/client/src/localization/service.js";
+import { createPluginLocalization } from "../../../src/client/src/plugins/localization.js";
 import plugin from "./pi-web-plugin.js";
 
 const record = {
@@ -25,17 +28,21 @@ function setup(request = vi.fn<(operation: string, input: JsonValue, options?: P
   () => Promise.resolve({ record, active: false }),
 )) {
   const lifetime = new AbortController();
-  const activation = plugin.activate({ apiVersion: 5, pluginId: "private-input", runtimePluginId: "private-input",
+  const activation = plugin.activate({ apiVersion: 6,
+    selection: { getSnapshot: () => ({}), subscribe: () => () => undefined },
+    localization: createPluginLocalization(new LocalizationService(), "private-input", "private-input", lifetime.signal), pluginId: "private-input", runtimePluginId: "private-input",
     signal: lifetime.signal, lifetimeSignal: lifetime.signal, html, svg: html });
   activation.start({ signal: lifetime.signal, capabilities: { resolve: (token) => token.parse(stylesheetIntegrationCapability) } });
   const contribution = activation.contributions.transcriptRenderers[0];
   const renderer = contribution?.resolve("request_private_input", () => undefined);
   if (!renderer) throw new Error("Missing renderer");
   const forScope = vi.fn(() => ({ request }));
-  const context: TranscriptToolRendererInput = {
-    scope: { machineId: "origin", projectId: "project", workspaceId: "workspace", sessionId: record.sessionId },
+  const scope = { machineId: "origin", projectId: "project", workspaceId: "workspace", sessionId: record.sessionId };
+  const helpers = machineHelpers("private-input", scope, lifetime.signal);
+  const context: TranscriptToolRendererInputV6 = {
+    scope, helpers: { ...helpers, machine: { ...helpers.machine, backend: { machineId: "origin", forScope } } },
     entry: { toolName: "request_private_input", status: "success", details: { privateInput: record } },
-    signal: lifetime.signal, fail: vi.fn(), backend: { machineId: "origin", forScope },
+    signal: lifetime.signal, fail: vi.fn(),
   };
   const container = document.createElement("div"); document.body.append(container);
   render(renderer.render(context), container);
@@ -249,8 +256,8 @@ describe("inline private input", () => {
   it("declines malformed tool details and fails closed without a paired backend", async () => {
     const target = setup(); await ready(target);
     expect(target.renderer.render({ ...target.context, entry: { ...target.context.entry, details: { privateInput: {} } } })).toBeUndefined();
-    const withoutBackend = { ...target.context };
-    delete withoutBackend.backend;
+    const { backend: _backend, ...machine } = target.context.helpers.machine;
+    const withoutBackend = { ...target.context, helpers: { ...target.context.helpers, machine } };
     target.element.context = withoutBackend;
     await vi.waitFor(() => { expect(root(target).querySelector('[role="alert"]')).not.toBeNull(); });
     expect(field(target).disabled).toBe(true);

@@ -10,7 +10,7 @@ import type {
 import { describe, expect, it, vi } from "vitest";
 import { LocalizationService } from "../../src/client/src/localization/service";
 import { createPluginLocalization } from "../../src/client/src/plugins/localization";
-import { FilesRuntime, workspaceUploadPath } from "./FilesRuntime";
+import { type FilesPanelContext, FilesRuntime, workspaceUploadPath } from "./FilesRuntime";
 import { createExplorerViewStateStore } from "./explorerViewState";
 
 describe("FilesRuntime tree and selection", () => {
@@ -158,7 +158,7 @@ describe("FilesRuntime tree and selection", () => {
     const first = createContext({ files, navigation: createNavigation({ file: "a.txt" }) });
     const scope = runtime.prepare(first);
     await vi.waitFor(() => { expect(scope.selectedFileContent?.content).toBe("loaded:a.txt"); });
-    const contexts: WorkspacePanelContext[] = [];
+    const contexts: FilesPanelContext[] = [];
     runtime.subscribe(first, (_snapshot, context) => { contexts.push(context); });
 
     const second = { ...first, navigation: createNavigation({ file: "b.txt", mode: "raw" }) };

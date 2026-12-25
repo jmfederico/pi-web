@@ -1,8 +1,9 @@
-import type { FileIconsCapability, StylesheetIntegrationCapabilityV1, FilePreviewingCapability, FileTreeEntry, WorkspacePanelContext } from "@jmfederico/pi-web/plugin-api";
+import type { FileIconsCapability, StylesheetIntegrationCapabilityV1, FilePreviewingCapability, FileTreeEntry } from "@jmfederico/pi-web/plugin-api";
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { property, query, state } from "lit/decorators.js";
 import {
   FilesRuntime,
+  type FilesPanelContext,
   type FilesScopeState,
   type WorkspaceUploadBatchState,
   type WorkspaceUploadFileState,
@@ -54,7 +55,7 @@ export class WorkspaceFilesPanel extends LitElement {
     this.releaseIcons ??= this.icons?.subscribe(() => { this.requestUpdate(); });
   }
 
-  @property({ attribute: false }) context: WorkspacePanelContext | undefined;
+  @property({ attribute: false }) context: FilesPanelContext | undefined;
   @property({ attribute: false }) runtime: FilesRuntime | undefined;
   @property({ attribute: false }) filePreviewing: FilePreviewingCapability | undefined;
   @query("#workspace-upload-input") private uploadInput?: HTMLInputElement;
@@ -70,7 +71,7 @@ export class WorkspaceFilesPanel extends LitElement {
   private unsubscribeRuntime: (() => void) | undefined;
   private boundRuntime: FilesRuntime | undefined;
   private boundScopeKey: string | undefined;
-  private boundContext: WorkspacePanelContext | undefined;
+  private boundContext: FilesPanelContext | undefined;
   private scrollRestorePending = true;
   private navigationModeKey = "";
   private modeStore: WorkspaceFileViewModeStore = createWorkspaceFileViewModeStore(undefined);
@@ -264,7 +265,7 @@ export class WorkspaceFilesPanel extends LitElement {
   }
 
   private renderTreeEntry(
-    context: WorkspacePanelContext,
+    context: FilesPanelContext,
     runtime: FilesRuntime,
     scope: FilesScopeState,
     entry: FileTreeEntry,
@@ -285,7 +286,7 @@ export class WorkspaceFilesPanel extends LitElement {
     `;
   }
 
-  private renderUploadProgress(context: WorkspacePanelContext, runtime: FilesRuntime, scope: FilesScopeState): TemplateResult | null {
+  private renderUploadProgress(context: FilesPanelContext, runtime: FilesRuntime, scope: FilesScopeState): TemplateResult | null {
     const batches = workspaceUploadBatches(scope.uploadBatches);
     if (batches.length === 0) return null;
     return html`
@@ -329,7 +330,7 @@ export class WorkspaceFilesPanel extends LitElement {
   }
 
   private renderUploadDialog(
-    context: WorkspacePanelContext,
+    context: FilesPanelContext,
     runtime: FilesRuntime,
     review: PendingWorkspaceUploadReview,
     defaultFolder: string,
@@ -463,7 +464,7 @@ export class WorkspaceFilesPanel extends LitElement {
     this.formError = undefined;
   }
 
-  private submitUploadReview(event: SubmitEvent, context: WorkspacePanelContext, runtime: FilesRuntime, review: PendingWorkspaceUploadReview): void {
+  private submitUploadReview(event: SubmitEvent, context: FilesPanelContext, runtime: FilesRuntime, review: PendingWorkspaceUploadReview): void {
     event.preventDefault();
     const validationError = workspaceUploadReviewError(review.files, this.destinationFolder, this.content, runtime);
     if (validationError !== undefined) {
@@ -621,7 +622,7 @@ export function workspaceUploadReviewDefaults(destinationFolder: string): { dest
 
 export function startDirectWorkspaceUpload(
   runtime: FilesRuntime,
-  context: WorkspacePanelContext,
+  context: FilesPanelContext,
   files: readonly File[],
 ): WorkspaceUploadRun | undefined {
   if (files.length === 0) return undefined;
@@ -673,11 +674,11 @@ function uploadFileDetail(file: WorkspaceUploadFileState, content: FilesContent)
   return content.messages.t("fileProgress", { path: file.path, loaded: formatFileSize(file.loaded, content), total: formatFileSize(file.total, content) });
 }
 
-function workspaceContextKey(context: WorkspacePanelContext): string {
+function workspaceContextKey(context: FilesPanelContext): string {
   return JSON.stringify([context.machine.id, context.workspace.projectId, context.workspace.id]);
 }
 
-function workspaceNavigationModeKey(context: WorkspacePanelContext | undefined): string {
+function workspaceNavigationModeKey(context: FilesPanelContext | undefined): string {
   const value = context?.navigation?.query["mode"];
   const mode = typeof value === "string" ? value : value?.[0];
   return JSON.stringify([

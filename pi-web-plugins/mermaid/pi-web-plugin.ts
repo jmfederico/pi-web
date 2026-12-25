@@ -1,4 +1,4 @@
-import type { StylesheetIntegrationCapabilityV1, PluginCapability, ContentRendererInput, PiWebPlugin } from "@jmfederico/pi-web/plugin-api";
+import type { StylesheetIntegrationCapabilityV1, PluginCapability, PiWebPluginV6 } from "@jmfederico/pi-web/plugin-api";
 import { MermaidPreview } from "./MermaidPreview";
 import { loadMermaidEngine, MermaidEngine } from "./mermaidEngine";
 import { mermaidSyntaxHighlighter } from "./mermaidSyntax";
@@ -22,13 +22,13 @@ function isStylesheetIntegration(value: unknown): value is StylesheetIntegration
 }
 
 const plugin = {
-  apiVersion: 5,
+  apiVersion: 6,
   name: "Mermaid",
   // Fail explicitly on older API v4 hosts that cannot consume renderers.
   // This plugin contributes to the capability but does not call its methods.
   requires: [stylesheetIntegrationCapability, { pluginId: "pi-web", id: "content-rendering", version: 1, parse: () => undefined }],
   activate: ({ html, localization }) => {
-    if (localization === undefined) throw new Error("The Mermaid plugin requires a localization-capable PI WEB host");
+
     const content = createMermaidContent(localization);
     // Portable machine copies share one tag but retain the active package's
     // source and asset loader, never the first machine's artifact URL.
@@ -48,11 +48,11 @@ const plugin = {
           get title() { return content.messages.t("diagram"); },
           languages: ["mermaid"],
           fileExtensions: ["mmd", "mermaid"],
-          render: (input: ContentRendererInput) => html`<pi-web-mermaid-preview .stylesheetIntegration=${stylesheetIntegration} .content=${content} .input=${input} .engine=${engine}></pi-web-mermaid-preview>`,
+          render: (input) => html`<pi-web-mermaid-preview .stylesheetIntegration=${stylesheetIntegration} .content=${content} .input=${input} .engine=${engine}></pi-web-mermaid-preview>`,
         }],
       },
     };
   },
-} satisfies PiWebPlugin;
+} satisfies PiWebPluginV6;
 
 export default plugin;

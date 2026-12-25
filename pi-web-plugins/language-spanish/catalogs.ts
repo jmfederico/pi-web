@@ -1870,7 +1870,6 @@ const catalogs: Record<string, Record<string, string>> = {
     "updates": "Actualizaciones",
     "check": "Buscar actualizaciones de PI WEB",
     "checkDescription": "Ignorar los datos de versiones en caché y comprobar ahora la máquina seleccionada",
-    "disabled": "Las comprobaciones de actualizaciones requieren una pasarela de PI WEB más reciente",
     "unavailable": "no disponible",
     "restartNeeded": "reinicio necesario",
     "current": "actual",

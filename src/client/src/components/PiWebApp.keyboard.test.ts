@@ -416,7 +416,11 @@ function actionPaletteIsOpen(app: PiWebApp): boolean {
 }
 
 function setAppState(app: PiWebApp, patch: Partial<AppState>): void {
-  if (!Reflect.set(app, "state", { ...initialAppState(), ...patch })) throw new Error("Could not set PiWebApp state");
+  const selection = patch.selectedSession === undefined ? {} : {
+    selectedMachine: { id: "local", kind: "local", name: "Local", createdAt: "now", updatedAt: "now" },
+    selectedWorkspace: { id: "workspace", projectId: "project", path: patch.selectedSession.cwd, label: "main", isMain: true, effectiveConfig: {} },
+  } satisfies Partial<AppState>;
+  if (!Reflect.set(app, "state", { ...initialAppState(), ...selection, ...patch })) throw new Error("Could not set PiWebApp state");
 }
 
 function appendKeyTarget(): HTMLButtonElement {

@@ -30,6 +30,17 @@ function activationContext(pluginId: string): PluginActivationContext {
   };
 }
 
+function activatePlugin(plugin: PiWebPlugin, id: string) {
+  const context = activationContext(id);
+  if (plugin.apiVersion === 4) return plugin.activate(context);
+  if (plugin.apiVersion === 5) return plugin.activate({ ...context, apiVersion: 5 });
+  if (context.localization === undefined) throw new Error("Missing test localization");
+  return plugin.activate({
+    ...context, apiVersion: 6, localization: context.localization,
+    selection: { getSnapshot: () => ({}), subscribe: () => () => undefined },
+  });
+}
+
 function isParticipatingElement(element: HTMLElement): element is ParticipatingElement {
   return "stylesheetIntegration" in element;
 }
@@ -58,8 +69,7 @@ describe("bundled stylesheet capability participation", () => {
     for (const invalid of [undefined, {}, { registerRoot: () => undefined }]) {
       expect(() => token?.parse(invalid)).toThrow("Stylesheet integration capability v1");
     }
-    const context = activationContext(id);
-    const result = await (plugin.apiVersion === 4 ? plugin.activate(context) : plugin.activate({ ...context, apiVersion: 5 }));
+    const result = await activatePlugin(plugin, id);
     const requests: string[] = [];
     await result.start?.({ signal: new AbortController().signal, capabilities: {
       resolve<Value>(requirement: PluginCapability<Value>): Value {
@@ -87,8 +97,7 @@ describe("bundled stylesheet capability participation", () => {
     defineFilesCustomElements();
     defineTerminalCustomElements();
     for (const [id, plugin] of plugins) {
-      const context = activationContext(id);
-      await (plugin.apiVersion === 4 ? plugin.activate(context) : plugin.activate({ ...context, apiVersion: 5 }));
+      await activatePlugin(plugin, id);
     }
     const panel = document.createElement(tag);
     if (!isParticipatingElement(panel)) throw new Error(`Missing integration property on ${tag}`);

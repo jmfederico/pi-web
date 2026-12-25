@@ -1,5 +1,6 @@
+import { machineHelpers } from "../pluginHelpers";
 import { html, render } from "lit";
-import type { ApplicationPanelContextV5, JsonValue } from "../../src/plugin-api";
+import type { ApplicationPanelContextV6, JsonValue } from "../../src/plugin-api";
 import plugin from "../../pi-packages/scheduled-tasks/browser/pi-web-plugin";
 import { LocalizationService } from "../../src/client/src/localization/service";
 import { createPluginLocalization } from "../../src/client/src/plugins/localization";
@@ -10,7 +11,7 @@ import "../../pi-web-plugins/themes/assets/classic.css";
 const lifetime = new AbortController();
 const service = new LocalizationService({ development: true, preferences: { language: "en", formatLocale: "en-GB" } });
 const localization = createPluginLocalization(service, "scheduled-tasks", "@jmfederico/pi-web-scheduled-tasks", lifetime.signal);
-const activation = plugin.activate({ apiVersion: 5, pluginId: "scheduled-tasks", runtimePluginId: "scheduled-tasks", signal: lifetime.signal, lifetimeSignal: lifetime.signal, localization, html, svg: html });
+const activation = plugin.activate({ apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined }, pluginId: "scheduled-tasks", runtimePluginId: "scheduled-tasks", signal: lifetime.signal, lifetimeSignal: lifetime.signal, localization, html, svg: html });
 activation.start({ signal: lifetime.signal, capabilities: { resolve: (token) => token.parse(stylesheetIntegrationCapability) } });
 const task = { id: "review", name: "Daily issue classification and compatibility review", revision: 2, projectId: "project-with-a-long-registered-id", workspaceId: "main-workspace", schedule: { kind: "cron", expression: "0 9 * * *" }, timezone: "Europe/Madrid", paused: false, archived: false, nextDue: "2026-10-02T07:00:00Z" };
 const project = { id: task.projectId, name: "PI WEB", path: "/fixture/pi-web" };
@@ -44,13 +45,17 @@ const request = (operation: string, input: JsonValue): Promise<JsonValue> => {
   if (operation === "execution") return Promise.resolve({ ...execution, task: { ...task, prompt: "Review the issues saved for this run.\nRecord the findings." } });
   throw new Error(`Dashboard attempted non-read operation ${operation}`);
 };
-const context: ApplicationPanelContextV5 = {
+const helpers = machineHelpers("scheduled-tasks", { machineId: "local" }, lifetime.signal);
+const context: ApplicationPanelContextV6 = {
   machine: { id: "local", name: "Local", kind: "local" },
   state: fixtureOptions.has("standalone") ? {} : { selectedProject: project, selectedWorkspace: workspace },
-  catalog: { version: 1, machineId: "local", projects: { list: () => Promise.resolve([project, otherProject]), get: () => Promise.reject(new Error("unused")) }, workspaces: { list: (projectId) => Promise.resolve(projectId === project.id ? [workspace, investigation] : [otherWorkspace]), get: () => Promise.reject(new Error("unused")) }, sessions: { list: () => Promise.resolve([]), get: () => Promise.reject(new Error("unused")) } },
-  backend: { machineId: "local", forScope: () => ({ request }) },
-  navigate: (destination) => { document.body.dataset["destination"] = JSON.stringify(destination); return Promise.resolve(); },
-  host: { requestRender: () => undefined }, prompt: { insertText: () => undefined, getText: () => "draft", getSelection: () => null },
+  helpers: { ...helpers, machine: {
+    ...helpers.machine,
+    catalog: { version: 1, machineId: "local", projects: { list: () => Promise.resolve([project, otherProject]), get: () => Promise.reject(new Error("unused")) }, workspaces: { list: (projectId) => Promise.resolve(projectId === project.id ? [workspace, investigation] : [otherWorkspace]), get: () => Promise.reject(new Error("unused")) }, sessions: { list: () => Promise.resolve([]), get: () => Promise.reject(new Error("unused")) } },
+    backend: { machineId: "local", forScope: () => ({ request }) },
+  },
+    navigate: (destination) => { document.body.dataset["destination"] = JSON.stringify(destination); return Promise.resolve(); },
+  },
 };
 const style = document.createElement("style");
 style.textContent = `body { margin:0; background:var(--pi-bg); color:var(--pi-text); font-family:system-ui; }

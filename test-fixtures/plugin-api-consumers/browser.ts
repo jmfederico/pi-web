@@ -23,6 +23,7 @@ import type {
   StylesheetIntegrationCapabilityV1,
   PluginPeer,
   PiWebPlugin,
+  PiWebPluginV6,
   PluginContributions,
   PluginContributionsV5,
   ContentRendererContribution,
@@ -42,6 +43,21 @@ import type {
   MaintenanceTerminal,
   TerminalCommandRun,
 } from "@jmfederico/pi-web/plugin-api";
+
+export const sharedHelpersPlugin: PiWebPluginV6 = {
+  apiVersion: 6,
+  name: "Shared helpers",
+  activate: () => ({ contributions: {
+    composerModelControls: [{
+      id: "draft",
+      create({ helpers }) {
+        const button = document.createElement("button");
+        button.onclick = () => helpers.prompt.insertText(helpers.files.defaultUploadFolder);
+        return button;
+      },
+    }],
+  } }),
+};
 
 export const transcriptToolRenderer: TranscriptRendererContribution = {
   id: "tool", target: "tool",

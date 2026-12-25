@@ -50,7 +50,7 @@ it("loads saved Markdown Preview through the bundled Files plugin without crossi
     } }) }) });
     await registry.register({ id: "files", plugin: adaptPublicPlugin({ ...files.default, activate(context) {
       const activation = files.default.activate(context);
-      content = activation.contributions.workspacePanels[0].render({}).values.find((value) => value?.localization === context.localization);
+      content = activation.contributions.workspacePanels[0].render({ helpers: {} }).values.find((value) => value?.localization === context.localization);
       return activation;
     } }) });
     expect(content).toBeDefined();

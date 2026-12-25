@@ -1,4 +1,4 @@
-import type { PiWebPlugin } from "@jmfederico/pi-web/plugin-api";
+import type { PiWebPluginV6 } from "@jmfederico/pi-web/plugin-api";
 
 // Keep namespace discovery separate from the lazily loaded translation text.
 const namespaces = [
@@ -70,12 +70,9 @@ const namespaces = [
 ] as const;
 
 const plugin = {
-  apiVersion: 5,
+  apiVersion: 6,
   name: "Spanish / Español",
   activate({ localization }) {
-    if (localization === undefined) {
-      throw new Error("El plugin de español requiere un servidor de PI WEB compatible con la localización");
-    }
     for (const namespace of namespaces) {
       localization.registerCatalog({
         id: namespace,
@@ -91,6 +88,6 @@ const plugin = {
     }
     return { contributions: {} };
   },
-} satisfies PiWebPlugin;
+} satisfies PiWebPluginV6;
 
 export default plugin;

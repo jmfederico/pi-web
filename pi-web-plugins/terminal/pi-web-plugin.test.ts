@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
-import type { ApplicationPanelContextV5, PluginActivationContextV5, PluginRuntimeContextV5, WorkspacePanelContextV5 } from "@jmfederico/pi-web/plugin-api";
+import { machineHelpers } from "../../test-fixtures/pluginHelpers";
+import type { ApplicationPanelContextV6, PluginActivationContextV6, PluginPeer } from "@jmfederico/pi-web/plugin-api";
 import { LocalizationService } from "../../src/client/src/localization/service";
 import { createPluginLocalization } from "../../src/client/src/plugins/localization";
 import { html, svg, type TemplateResult } from "lit";
@@ -22,7 +23,7 @@ describe("Terminal browser plugin activation", () => {
     const panel = result.contributions.applicationPanels?.[0];
     const action = result.contributions.actions?.[0];
 
-    expect(plugin).toMatchObject({ apiVersion: 5, name: "Terminal" });
+    expect(plugin).toMatchObject({ apiVersion: 6, name: "Terminal" });
     const provides = result.provides;
     if (provides === undefined) throw new Error("Expected Terminal facade provision");
     expect(provides).toHaveLength(1);
@@ -75,7 +76,6 @@ describe("Terminal browser plugin activation", () => {
     if (provision === undefined) throw new Error("Expected Terminal facade provision");
     const facade = TERMINAL_BROWSER_FACADE_CAPABILITY.parse(provision.value);
     const context = workspaceContext("local");
-    if (context.peer === undefined) throw new Error("Expected Terminal peer");
     const rendered = result.contributions.applicationPanels?.[0]?.render(applicationContext("local"));
     const runtime = templateValues(rendered).find((value) => value instanceof TerminalBrowserRuntime);
     if (!(runtime instanceof TerminalBrowserRuntime)) throw new Error("Expected Terminal browser runtime");
@@ -94,14 +94,15 @@ describe("Terminal browser plugin activation", () => {
     await expect(runtime.refresh(applicationTerminalContext(applicationContext("local")))).rejects.toMatchObject({ name: "AbortError" });
   });
 
-  it("routes the navigation action through the required Terminal host facade", async () => {
+  it.each([false, true])("routes terminal navigation according to workspace selection (%s)", async (selected) => {
     const result = activateTerminalPlugin(activationContext("machine.remote.pi-web.terminal"));
-    const openTerminal = vi.fn<PluginRuntimeContextV5["openTerminal"]>();
-    const context = runtimeContext(openTerminal);
-
-    await result.contributions.actions?.[0]?.run(context);
-
-    expect(openTerminal).toHaveBeenCalledOnce();
+    const base = machineHelpers("pi-web.terminal", { machineId: "remote", ...(selected ? { projectId: "p", workspaceId: "w" } : {}) }, new AbortController().signal);
+    const maintenanceTerminal = { open: vi.fn(), runCommand: vi.fn() };
+    const terminal = { open: vi.fn(), runCommand: vi.fn() };
+    const helpers = { ...base, machine: { ...base.machine, maintenanceTerminal }, ...(selected ? { terminal } : {}) };
+    await result.contributions.actions?.[0]?.run({ state: {}, helpers });
+    expect(terminal.open).toHaveBeenCalledTimes(selected ? 1 : 0);
+    expect(maintenanceTerminal.open).toHaveBeenCalledTimes(selected ? 0 : 1);
   });
 
   it.each([false, true])("renders maintenance with a machine peer regardless of workspace selection (%s)", (selected) => {
@@ -109,19 +110,15 @@ describe("Terminal browser plugin activation", () => {
     const panel = result.contributions.applicationPanels?.[0];
     const workspace = workspaceContext("remote");
     const peer = workspace.peer;
-    if (peer === undefined) throw new Error("Expected Terminal peer");
+    const base = machineHelpers("pi-web.terminal", { machineId: "remote" }, new AbortController().signal);
     const forScope = vi.fn(() => peer);
     expect(panel).toMatchObject({ id: "workspace.terminal", title: "Terminal" });
     expect(result.contributions.workspacePanels).toBeUndefined();
     const rendered = panel?.render({
       machine: workspace.machine,
-      host: workspace.host,
-      catalog: workspace.catalog,
-      navigate: workspace.navigate,
-      prompt: workspace.prompt,
-      ...(selected ? { workspace: workspace.workspace, terminal: workspace.terminal } : {}),
+      helpers: { ...base, requestRender: workspace.host.requestRender, machine: { ...base.machine, backend: { machineId: "remote", forScope } } },
+      ...(selected ? { workspace: workspace.workspace } : {}),
       state: selected ? { selectedWorkspace: workspace.workspace } : {},
-      backend: { machineId: "remote", forScope },
     });
     expect(forScope).toHaveBeenCalledWith({ kind: "machine" });
     expect(templateValues(rendered)).toContainEqual(expect.objectContaining({ machine: workspace.machine, host: workspace.host, maintenance: { scope: "maintenance", peer } }));
@@ -135,9 +132,9 @@ describe("Terminal browser plugin activation", () => {
   });
 });
 
-function activationContext(runtimePluginId = "pi-web.terminal"): PluginActivationContextV5 {
+function activationContext(runtimePluginId = "pi-web.terminal"): PluginActivationContextV6 {
   return Object.freeze({
-    apiVersion: 5,
+    apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined },
     pluginId: "pi-web.terminal",
     runtimePluginId,
     localization: createPluginLocalization(new LocalizationService(), "pi-web.terminal", runtimePluginId, new AbortController().signal),
@@ -148,61 +145,20 @@ function activationContext(runtimePluginId = "pi-web.terminal"): PluginActivatio
   });
 }
 
-function workspaceContext(machineId: string): WorkspacePanelContextV5 {
+function workspaceContext(machineId: string) {
+  const peer: PluginPeer = { request: vi.fn(() => Promise.resolve([])), openChannel: vi.fn() };
   return {
-    catalog: catalog(machineId),
-    navigate: () => Promise.resolve(),
-    machine: { id: machineId, name: machineId, kind: machineId === "local" ? "local" : "remote" },
+    machine: { id: machineId, name: machineId, kind: machineId === "local" ? "local" as const : "remote" as const },
     workspace: { id: "workspace-1", projectId: "project-1", path: "/repo", label: "main", isMain: true },
-    files: { readFile: vi.fn(), listFiles: vi.fn(), writeFile: vi.fn(), deleteFile: vi.fn(), moveFile: vi.fn() },
-    peer: { request: vi.fn(() => Promise.resolve([])), openChannel: vi.fn() },
+    peer,
     host: { requestRender: vi.fn() },
-    prompt: { insertText: vi.fn(), getText: vi.fn(() => ""), getSelection: vi.fn(() => null) },
-    terminal: { open: vi.fn(), runCommand: vi.fn() },
-    navigation: { version: 1, contributionId: "pi-web.terminal:workspace.terminal", query: {}, set: vi.fn() },
   };
 }
 
-function applicationContext(machineId: string): ApplicationPanelContextV5 {
-  const context = workspaceContext(machineId);
-  const peer = context.peer;
-  if (peer === undefined) throw new Error("Expected peer");
-  return { ...context, state: { selectedWorkspace: context.workspace }, backend: { machineId, forScope: () => peer } };
-}
-
-function runtimeContext(openTerminal: PluginRuntimeContextV5["openTerminal"]): PluginRuntimeContextV5 {
-  return {
-    catalog: catalog("local"),
-    navigate: () => Promise.resolve(),
-    state: { selectedWorkspace: { id: "workspace-1", projectId: "project-1", path: "/repo", label: "main", isMain: true } },
-    prompt: { insertText: vi.fn(), getText: vi.fn(() => ""), getSelection: vi.fn(() => null) },
-    openActionPalette: vi.fn(),
-    focusPrompt: vi.fn(),
-    addProject: vi.fn(),
-    configureAuth: vi.fn(),
-    logoutAuth: vi.fn(),
-    openThemePicker: vi.fn(),
-    selectMainView: vi.fn(),
-    selectWorkspaceTool: vi.fn(),
-    openTerminal,
-    // oxlint-disable-next-line typescript/no-deprecated -- Fakes implement the full host action contract, including the deprecated alias.
-    refreshFiles: vi.fn(),
-    refreshWorkspacePanels: vi.fn(),
-    refreshAppData: vi.fn(),
-    reloadPage: vi.fn(),
-    startSession: vi.fn(),
-    archiveSession: vi.fn(),
-    stopActiveWork: vi.fn(),
-  };
-}
-
-function catalog(machineId: string): WorkspacePanelContextV5["catalog"] {
-  return {
-    version: 1, machineId,
-    projects: { list: vi.fn(), get: vi.fn() },
-    workspaces: { list: vi.fn(), get: vi.fn() },
-    sessions: { list: vi.fn(), get: vi.fn() },
-  };
+function applicationContext(machineId: string): ApplicationPanelContextV6 {
+  const { machine, workspace, peer } = workspaceContext(machineId);
+  const base = machineHelpers("pi-web.terminal", { machineId, projectId: workspace.projectId, workspaceId: workspace.id }, new AbortController().signal);
+  return { machine, workspace, state: { selectedWorkspace: workspace }, helpers: { ...base, machine: { ...base.machine, backend: { machineId, forScope: () => peer } } } };
 }
 
 function templateText(result: TemplateResult | undefined): string {

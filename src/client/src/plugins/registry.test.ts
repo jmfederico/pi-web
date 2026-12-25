@@ -6,6 +6,7 @@ import type { DeleteWorkspaceFileResponse, FileContentResponse, FileTreeResponse
 import { initialAppState, type AppState } from "../appState";
 import { markCachedNewSessionInfo } from "../cachedNewSessions";
 import { machineScopedPluginId } from "../../../shared/machinePluginIds";
+import { testCallbackHost } from "./callbackHost.testSupport";
 import { corePlugin } from "./core";
 import { PluginRegistry, installWorkspaceLabelScope, installWorkspacePanelScope } from "./registry";
 import type { PiWebPlugin, PluginActivationResult, PluginCapability, PluginRuntimeContext, QualifiedContributionId, WorkspaceFiles, WorkspaceHost, WorkspaceInvalidation, WorkspaceLabelContext, WorkspaceLabelItem, WorkspacePanelContext, WorkspacePanelContribution, WorkspacePluginBinding } from "./types";
@@ -457,7 +458,7 @@ describe("PluginRegistry", () => {
     Reflect.set(legacyPlugin, "apiVersion", 3);
 
     await expect(registry.register({ id: "legacy", plugin: legacyPlugin })).rejects.toThrow(
-      "Unsupported browser plugin API version for legacy: 3 (expected 4 or 5)",
+      "Unsupported browser plugin API version for legacy: 3 (expected 4, 5, 6)",
     );
     expect(registry.hasPlugin("legacy")).toBe(false);
   });
@@ -1388,12 +1389,12 @@ describe("PluginRegistry", () => {
   });
 
   it("routes workspace delete through the runtime context", async () => {
-    const registry = new PluginRegistry();
-    await registry.register({ id: "core", plugin: corePlugin });
-    const { context, calls } = createContext({ selectedWorkspace: testWorkspace({
+    const { context, calls } = createContext({ selectedMachine: testMachine("local"), selectedWorkspace: testWorkspace({
       isMain: false,
       removal: { actionLabel: "Disconnect view", confirmation: "Disconnect this view?", precondition: "removal-v1" },
     }) });
+    const registry = new PluginRegistry({ callbackHost: testCallbackHost(context) });
+    await registry.register({ id: "core", plugin: corePlugin });
     const action = registry.getActions(context).find((candidate) => candidate.id === "core:workspace.delete");
 
     if (action !== undefined) void action.run();
@@ -1482,9 +1483,9 @@ describe("PluginRegistry", () => {
   });
 
   it("routes session reload through the runtime context", async () => {
-    const registry = new PluginRegistry();
+    const { context, calls } = createContext({ selectedMachine: testMachine("local"), selectedWorkspace: testWorkspace(), selectedSession: testSession({ persisted: true }) });
+    const registry = new PluginRegistry({ callbackHost: testCallbackHost(context) });
     await registry.register({ id: "core", plugin: corePlugin });
-    const { context, calls } = createContext({ selectedSession: testSession({ persisted: true }) });
     const action = registry.getActions(context).find((candidate) => candidate.id === "core:session.reload");
 
     if (action !== undefined) void action.run();
@@ -1493,9 +1494,9 @@ describe("PluginRegistry", () => {
   });
 
   it("routes transient new session delete through the runtime context", async () => {
-    const registry = new PluginRegistry();
+    const { context, calls } = createContext({ selectedMachine: testMachine("local"), selectedWorkspace: testWorkspace(), selectedSession: testSession({ persisted: false }) });
+    const registry = new PluginRegistry({ callbackHost: testCallbackHost(context) });
     await registry.register({ id: "core", plugin: corePlugin });
-    const { context, calls } = createContext({ selectedSession: testSession({ persisted: false }) });
     const action = registry.getActions(context).find((candidate) => candidate.id === "core:session.delete");
 
     if (action !== undefined) void action.run();
@@ -1504,7 +1505,8 @@ describe("PluginRegistry", () => {
   });
 
   it("exposes model and thinking selectors as configurable actions for writable sessions", async () => {
-    const registry = new PluginRegistry();
+    const { context, calls } = createContext({ selectedMachine: testMachine("local"), selectedWorkspace: testWorkspace(), selectedSession: testSession() });
+    const registry = new PluginRegistry({ callbackHost: testCallbackHost(context) });
     await registry.register({ id: "core", plugin: corePlugin });
 
     const unavailable = registry.getActions(createContext().context);
@@ -1512,11 +1514,10 @@ describe("PluginRegistry", () => {
     expect(unavailable.find((action) => action.id === "core:thinking.select")?.enabled).toBe(false);
 
     const archivedSession = { ...testSession(), archived: true, archivedAt: "2026-05-20T00:00:00.000Z" };
-    const archived = registry.getActions(createContext({ selectedSession: archivedSession }).context);
+    const archived = registry.getActions(createContext({ selectedMachine: testMachine("local"), selectedWorkspace: testWorkspace(), selectedSession: archivedSession }).context);
     expect(archived.find((action) => action.id === "core:model.select")?.enabled).toBe(false);
     expect(archived.find((action) => action.id === "core:thinking.select")?.enabled).toBe(false);
 
-    const { context, calls } = createContext({ selectedSession: testSession() });
     const actions = registry.getActions(context);
     const modelAction = actions.find((action) => action.id === "core:model.select");
     const thinkingAction = actions.find((action) => action.id === "core:thinking.select");
@@ -1532,26 +1533,28 @@ describe("PluginRegistry", () => {
   });
 
   it("offers separate MCP actions requiring a selected nonarchived session", async () => {
-    const registry = new PluginRegistry();
+    const { context, calls } = createContext({ selectedMachine: testMachine("local"), selectedWorkspace: testWorkspace(), selectedSession: testSession() });
+    const registry = new PluginRegistry({ callbackHost: testCallbackHost(context) });
     await registry.register({ id: "core", plugin: corePlugin });
     const unavailable = registry.getActions(createContext().context);
     expect(unavailable.find((action) => action.id === "core:mcp.login")?.enabled).toBe(false);
-    const archived = registry.getActions(createContext({ selectedSession: { ...testSession(), archived: true } }).context);
+    const archived = registry.getActions(createContext({ selectedMachine: testMachine("local"), selectedWorkspace: testWorkspace(), selectedSession: { ...testSession(), archived: true } }).context);
     expect(archived.find((action) => action.id === "core:mcp.logout")?.enabled).toBe(false);
-    const { context, calls } = createContext({ selectedSession: testSession() });
-    const actions = registry.getActions(context);
+    const actions = registry.getActions({ ...context });
     expect(actions.find((action) => action.id === "core:mcp.login")?.enabled).toBe(true);
     expect(actions.find((action) => action.id === "core:mcp.logout")?.enabled).toBe(true);
     await actions.find((action) => action.id === "core:mcp.login")?.run();
     await actions.find((action) => action.id === "core:mcp.logout")?.run();
     expect(calls).toEqual(["openMcpAuth:login", "openMcpAuth:logout"]);
+    context.state = initialAppState();
+    expect(() => actions.find((action) => action.id === "core:mcp.login")?.run()).toThrow(/stale/);
     await registry.dispose();
   });
 
   it("routes app reload and settings actions through the runtime context", async () => {
-    const registry = new PluginRegistry();
-    await registry.register({ id: "core", plugin: corePlugin });
     const { context, calls } = createContext();
+    const registry = new PluginRegistry({ callbackHost: testCallbackHost(context) });
+    await registry.register({ id: "core", plugin: corePlugin });
     const actions = registry.getActions(context);
 
     expect(actions.some((candidate) => candidate.id === "core:app.refresh-data")).toBe(false);

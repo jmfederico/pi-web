@@ -1,4 +1,4 @@
-import type { PiWebPluginV5 } from "@jmfederico/pi-web/plugin-api";
+import type { PiWebPluginV6 } from "@jmfederico/pi-web/plugin-api";
 
 interface Check {
   readonly name: string;
@@ -44,11 +44,11 @@ function parseCommand(args: unknown): string | undefined {
 }
 
 function duration(milliseconds: number): string {
-  return milliseconds < 1000 ? `${Math.round(milliseconds)} ms` : `${(milliseconds / 1000).toFixed(2)} s`;
+  return milliseconds < 1000 ? `${String(Math.round(milliseconds))} ms` : `${(milliseconds / 1000).toFixed(2)} s`;
 }
 
 const plugin = {
-  apiVersion: 5,
+  apiVersion: 6,
   name: "Example transcript renderer",
   requires: [{
     pluginId: "pi-web",
@@ -114,7 +114,7 @@ const plugin = {
                       </span>
                     </header>
                     <div class="example-checks-summary">
-                      <span>${inProgress ? "Waiting for check results…" : `${passed} passed · ${failed} failed`}</span>
+                      <span>${inProgress ? "Waiting for check results…" : `${String(passed)} passed · ${String(failed)} failed`}</span>
                       ${results?.durationMs !== undefined ? html`<span class="example-checks-duration">${duration(results.durationMs)} total</span>` : undefined}
                     </div>
                     ${results ? html`
@@ -171,6 +171,6 @@ const plugin = {
       ],
     },
   }),
-} satisfies PiWebPluginV5;
+} satisfies PiWebPluginV6;
 
 export default plugin;

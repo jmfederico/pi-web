@@ -1,6 +1,7 @@
-import type { ContentRenderingCapability, FilePreviewRequest } from "../../../plugin-api";
+import type { FilePreviewRequest } from "../../../plugin-api";
 import type { RegisteredContentRenderer } from "./contentRenderers";
-import type { RegisteredFilePreviewer } from "./filePreviewers";
+import { filePreviewScope, type RegisteredFilePreviewer } from "./filePreviewers";
+import type { createContentRenderingService } from "../formatting/contentRendering";
 import type { WorkspacePluginBinding } from "./types";
 
 function textRequest(request: FilePreviewRequest) {
@@ -10,7 +11,7 @@ function textRequest(request: FilePreviewRequest) {
 }
 
 /** Reuse the text-rendering host, including its guards and chat-compatible API. */
-export function textFilePreviewer(renderer: RegisteredContentRenderer, contentRendering: ContentRenderingCapability,
+export function textFilePreviewer(renderer: RegisteredContentRenderer, contentRendering: ReturnType<typeof createContentRenderingService>,
   binding: WorkspacePluginBinding, lifetime: AbortSignal): RegisteredFilePreviewer {
   return Object.freeze({
     id: renderer.id, pluginId: renderer.pluginId,
@@ -20,10 +21,12 @@ export function textFilePreviewer(renderer: RegisteredContentRenderer, contentRe
     ...(renderer.sourcePluginId === undefined ? {} : { sourcePluginId: renderer.sourcePluginId }),
     supports: (request: Readonly<FilePreviewRequest>) => !lifetime.aborted && !request.file.binary
       && request.file.mediaType === undefined
-      && contentRendering.listRenderers(textRequest(request)).some(({ id }) => id === renderer.id),
+      && contentRendering.capability.listRenderers(textRequest(request)).some(({ id }) => id === renderer.id),
     render: (input) => {
+      const scope = filePreviewScope(input, input.files);
+      const { machineId, projectId, workspaceId } = input;
       const preview = contentRendering.renderText({ ...textRequest(input), controls: "external",
-        rendererId: renderer.id, allowManualPreview: true });
+        rendererId: renderer.id, allowManualPreview: true }, scope === undefined ? undefined : { ...scope, target: { machineId, projectId, workspaceId } });
       if (preview === undefined) throw new Error(`Text renderer ${renderer.id} is unavailable`);
       return preview;
     },

@@ -5,6 +5,7 @@ import type { DeleteWorkspaceDirectoryOptions, MoveWorkspaceDirectoryResponse } 
 import type { DeleteWorkspaceFileResponse, FileContentResponse, FileTreeResponse, JsonValue, Machine, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse, Workspace } from "../api";
 import type { PluginCapability, PluginCapabilityProvision, WorkspaceTerminalCommandRunHandle } from "../../../shared/pluginApiTypes";
 import type { AppState } from "../appState";
+import type { BrowserPluginApiVersion } from "./browserPluginVersion";
 import type { SettingsSection } from "../settingsRoute";
 import type { LocalContributionId, PluginId, QualifiedContributionId } from "./ids";
 
@@ -43,7 +44,7 @@ export interface WorkspacePluginBinding {
 type MaybePromise<T> = T | Promise<T>;
 
 export interface PiWebPlugin {
-  apiVersion: 4 | 5;
+  apiVersion: BrowserPluginApiVersion;
   name: string;
   requires?: readonly PluginCapability[];
   activate(context: PluginActivationContext): MaybePromise<PluginActivationResult>;
@@ -51,7 +52,7 @@ export interface PiWebPlugin {
 
 export interface PluginActivationContext {
   readonly localization?: import("../../../plugin-api").PluginLocalization;
-  readonly apiVersion: 4 | 5;
+  readonly apiVersion: BrowserPluginApiVersion;
   /** Stable package/source identity, including on federated machines. */
   readonly pluginId: PluginId;
   /** Host-unique identity for qualified contribution references in this runtime. */
@@ -251,6 +252,8 @@ export type { PluginPromptEditor } from "../../../plugin-api";
 export type { PluginNavigate, PluginNavigationPatchDestination, PluginNavigationOptions } from "../../../plugin-api";
 
 export interface PluginRuntimeContext {
+  /** Added by the v6 dispatcher only; never supplied to legacy callbacks. */
+  helpers?: import("../../../plugin-api").PluginCallbackHelpers;
   lifecycle?: MachineLifecycle;
   catalog?: PluginCatalog;
   backend?: PluginBackend;

@@ -1,11 +1,11 @@
-import type { MarkdownRenderingCapability, PiWebPluginV5 } from "@jmfederico/pi-web/plugin-api";
+import type { MarkdownRenderingCapability, PiWebPluginV6 } from "@jmfederico/pi-web/plugin-api";
 import { relayNameFromSession, relayNamePattern, relayPanelId, relayQueryKey } from "./sessionLink.js";
 import { createRelayPanel, markdownCapability } from "./relayPanel.js";
 
 const marker = "relay-beta.v1";
 
 export default {
-  apiVersion: 5,
+  apiVersion: 6,
   name: "Single-session Relay (beta)",
   requires: [{
     pluginId: "pi-web", id: "transcript-rendering", version: 1,
@@ -16,7 +16,7 @@ export default {
   }, markdownCapability],
   activate(context) {
     const { html, runtimePluginId } = context;
-    const labels = context.localization?.registerMessages("session-label", {
+    const labels = context.localization.registerMessages("session-label", {
       relay: { message: "Relay", description: "Session-list link to the active Relay" },
       open: { message: "Open active Relay", description: "Accessible name of the session-list link" },
     });
@@ -57,12 +57,12 @@ export default {
             const name = relayNameFromSession(row.session);
             if (row.session.archived || name === undefined) return [];
             return [{ type: "render", render: () => html`
-              <button type="button" title=${name} aria-label=${labels?.t("open", {}) ?? "Open active Relay"}
+              <button type="button" title=${name} aria-label=${labels.t("open", {})}
                 style="border:0; padding:0; background:transparent; color:var(--pi-accent); font:inherit; cursor:pointer"
-                @click=${() => row.navigate({
+                @click=${() => row.helpers.navigate({
                   machineId: row.machine.id, projectId: row.workspace.projectId, workspaceId: row.workspace.id, sessionId: row.session.id,
                   view: "workspace", tool: `${runtimePluginId}:${relayPanelId}`, query: { [relayQueryKey]: name },
-                }, { mode: "patch" })}>${labels?.t("relay", {}) ?? "Relay"}</button>` }];
+                })}>${labels.t("relay", {})}</button>` }];
           },
         }],
         transcriptRenderers: [{
@@ -72,4 +72,4 @@ export default {
       },
     };
   },
-} satisfies PiWebPluginV5;
+} satisfies PiWebPluginV6;

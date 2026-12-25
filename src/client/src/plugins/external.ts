@@ -5,6 +5,7 @@ import { isPiWebBundledPluginId, isPiWebPluginId, isReservedPiWebPluginId } from
 import { REQUIRED_TERMINAL_PLUGIN_ID, type TerminalPluginMode } from "../../../shared/requiredTerminalPlugin";
 import { resolveAppUrl, type AppUrlContext } from "../appUrl";
 import { adaptPublicPlugin } from "./publicContext";
+import { supportsBrowserPluginApi, unsupportedBrowserPluginApi } from "./browserPluginVersion";
 import type { PiWebPlugin, PiWebPluginRegistration, PiWebPluginRegistrationDeclaration } from "./types";
 
 export interface PluginManifestEntry {
@@ -222,18 +223,18 @@ function registrationDeclaration(entry: PluginManifestEntry, machineId: string |
   });
 }
 
-function parsePluginModule(module: unknown, moduleUrl: string): PiWebPlugin {
+export function parsePluginModule(module: unknown, moduleUrl: string): PiWebPlugin {
   if (!isRecord(module)) throw new Error(`Plugin module ${moduleUrl} did not export an object`);
   const plugin = module["default"];
-  if (isRecord(plugin) && plugin["apiVersion"] !== 4 && plugin["apiVersion"] !== 5) {
-    throw new Error(`Unsupported browser plugin API version for ${moduleUrl}: ${String(plugin["apiVersion"])} (expected 4 or 5)`);
+  if (isRecord(plugin) && !supportsBrowserPluginApi(plugin["apiVersion"])) {
+    throw new Error(unsupportedBrowserPluginApi(moduleUrl, plugin["apiVersion"]));
   }
   if (!isPiWebPlugin(plugin)) throw new Error(`Plugin module ${moduleUrl} default export is not a PiWebPlugin`);
   return adaptPublicPlugin(plugin);
 }
 
 function isPiWebPlugin(value: unknown): value is PiWebPlugin {
-  return isRecord(value) && (value["apiVersion"] === 4 || value["apiVersion"] === 5) && typeof value["name"] === "string" && typeof value["activate"] === "function";
+  return isRecord(value) && supportsBrowserPluginApi(value["apiVersion"]) && typeof value["name"] === "string" && typeof value["activate"] === "function";
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

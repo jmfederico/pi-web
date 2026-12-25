@@ -3,6 +3,7 @@ import { html, svg, render } from "lit";
 import { afterEach, expect, it, vi } from "vitest";
 import { LocalizationService } from "../../src/client/src/localization/service";
 import { createPluginLocalization } from "../../src/client/src/plugins/localization";
+import { machineHelpers } from "../../test-fixtures/pluginHelpers";
 import plugin from "./pi-web-plugin";
 
 const source = 'const value = "مرحبا <b>user text</b>";';
@@ -12,7 +13,7 @@ it("translates the view title live while leaving both highlighting paths' source
   const service = new LocalizationService({ development: true });
   const lifetime = new AbortController();
   const localization = createPluginLocalization(service, "code-highlight", "code-highlight", lifetime.signal);
-  const result = plugin.activate({ apiVersion: 5, pluginId: "code-highlight", runtimePluginId: "code-highlight", html, svg, localization,
+  const result = plugin.activate({ apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined }, pluginId: "code-highlight", runtimePluginId: "code-highlight", html, svg, localization,
     signal: lifetime.signal, lifetimeSignal: lifetime.signal });
   let semanticTokens = false;
   result.start({ signal: lifetime.signal, capabilities: { resolve: (token) => token.parse(token.id === "stylesheet-integration"
@@ -26,7 +27,8 @@ it("translates the view title live while leaving both highlighting paths' source
     semanticTokens = tokens;
     const container = document.createElement("div");
     document.body.append(container);
-    render(renderer?.render({ text: source, language: "javascript", signal: lifetime.signal, fail: vi.fn() }), container);
+    render(renderer?.render({ machineId: "local", helpers: machineHelpers("code-highlight", { machineId: "local" }, lifetime.signal),
+      text: source, language: "javascript", signal: lifetime.signal, fail: vi.fn() }), container);
     await vi.waitFor(() => { expect(container.firstElementChild?.shadowRoot?.querySelector("code")?.textContent).toBe(source); });
     expect(container.firstElementChild?.shadowRoot?.querySelector("b")).toBeNull();
     container.remove();

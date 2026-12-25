@@ -7,7 +7,7 @@ import { drawSelection, EditorView, keymap } from "@codemirror/view";
 import { defaultHighlightStyle, indentOnInput, indentUnit, syntaxHighlighting } from "@codemirror/language";
 import { stylesheetIntegrationCapability } from "../plugins/styles";
 import { ComposerModelControls, type ComposerModelControlTarget } from "../plugins/composerModelControls";
-import type { ComposerModelControlContribution } from "../../../plugin-api";
+import type { ComposerModelControlContribution, PluginConversationTarget } from "../../../plugin-api";
 import { isCreatingSessionId } from "../route";
 import { LitElement, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
@@ -153,6 +153,7 @@ export class PromptEditor extends LitElement {
   private commandCompletionLookup: CommandCompletionLookup | undefined;
   private commandCompletionActive = false;
   private editor: EditorView | undefined;
+  private editorDraftKey: string | undefined;
   private syncingEditorDoc = false;
   private editorLabelsDirty = true;
   private readonly editorLabelsCompartment = new Compartment();
@@ -232,6 +233,7 @@ export class PromptEditor extends LitElement {
     }
     if (changed.has("disabled")) this.updateEditorDisabledState();
     if (changed.has("sessionId") || changed.has("machineId")) this.syncEditorDoc();
+    this.editorDraftKey = this.editor === undefined ? undefined : draftStorageKey(this.machineId, this.sessionId);
     if (this.focusWhenReady && this.editor !== undefined) {
       this.focusWhenReady = false;
       if (!this.disabled) this.editor.focus();
@@ -251,6 +253,7 @@ export class PromptEditor extends LitElement {
     this.fileCompletionCache.clear();
     this.editor?.destroy();
     this.editor = undefined;
+    this.editorDraftKey = undefined;
     super.disconnectedCallback();
   }
 
@@ -335,6 +338,14 @@ export class PromptEditor extends LitElement {
   /** Get the underlying CM6 EditorView, or undefined if not yet mounted. */
   get view(): EditorView | undefined {
     return this.editor;
+  }
+
+  /** Don't serve the previous document while Lit is applying a new editor target. */
+  viewForPluginConversation(target: PluginConversationTarget): EditorView | undefined {
+    if (!this.isConnected || this.disabled || this.machineId !== target.machineId || this.projectId !== target.projectId
+      || this.workspaceId !== target.workspaceId || this.sessionId !== target.sessionId
+      || this.editorDraftKey !== draftStorageKey(target.machineId, target.sessionId)) return undefined;
+    return this.editor?.state.readOnly === false ? this.editor : undefined;
   }
 
   private modelControlTarget(): ComposerModelControlTarget | undefined {
