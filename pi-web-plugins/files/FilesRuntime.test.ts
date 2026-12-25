@@ -522,10 +522,10 @@ describe("FilesRuntime uploads", () => {
     expect(runtime.snapshot(context).uploadBatches).toEqual({});
   });
 
-  it("finishes an upload without changing navigation after the panel disconnects", async () => {
+  it.each(["old.txt", "new.txt"])("defers uploaded file navigation until reconnect with query %s", async (file) => {
     const uploads = controllableUploads();
     const set = vi.fn();
-    const context = createContext({ files: createFiles({ uploadFile: uploads.fn }), navigation: { ...createNavigation(), set } });
+    const context = createContext({ files: createFiles({ uploadFile: uploads.fn }), navigation: createNavigation({ file: "old.txt" }, set) });
     const runtime = new FilesRuntime();
     const unsubscribe = runtime.subscribe(context, vi.fn());
     const run = runtime.startWorkspaceUpload(context, [new File(["a"], "a.txt")], { destinationFolder: "uploads" });
@@ -534,6 +534,16 @@ describe("FilesRuntime uploads", () => {
     await run?.done;
     expect(set).not.toHaveBeenCalled();
     expect(runtime.snapshot(context).selectedFilePath).toBe("uploads/a.txt");
+    const current = { ...context, navigation: createNavigation({ file }, set) };
+    runtime.subscribe(current, vi.fn());
+    const scope = runtime.prepare(current);
+    if (file === "old.txt") {
+      expect(set).toHaveBeenCalledExactlyOnceWith("file", "uploads/a.txt");
+      expect(scope.selectedFilePath).toBe("uploads/a.txt");
+    } else {
+      expect(set).not.toHaveBeenCalled();
+      expect(scope.selectedFilePath).toBe(file);
+    }
   });
 
   it("never evicts an inactive scope while its upload is in flight", async () => {

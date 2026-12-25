@@ -2305,6 +2305,7 @@ describe("PiWebApp plugin host", () => {
     { machineId: "local", archived: true, omitSession: false },
     { machineId: "local", archived: false, omitSession: true, omitWorkspace: false },
     { machineId: "local", archived: false, omitSession: true, omitWorkspace: true },
+    { machineId: "local", archived: false, omitSession: false, omitWorkspace: true },
   ])("opens a Relay label without resetting the current chat ($machineId, archived: $archived, omitted: $omitSession, implicit workspace: $omitWorkspace)", async ({ machineId, archived, omitSession, omitWorkspace }) => {
     const selected = { ...runtimeRecoverySession(workspace), id: "conversation-12345", archived };
     const sessionRoute = omitSession ? undefined : selected.id;

@@ -36,7 +36,7 @@ describe("Updates plugin actions", () => {
   it("disables the action without a machine target", () => {
     const action = plugin.activate(activationContext()).contributions.actions.find((candidate) => candidate.id === "check");
     if (action === undefined) throw new Error("Expected update check action");
-    const helpers = createCallbackHelpers(undefined, { registrationPluginId: "updates", sourcePluginId: "updates" }, undefined, {}, new AbortController().signal);
+    const helpers = createCallbackHelpers(undefined, { registrationPluginId: "updates", sourcePluginId: "updates" }, undefined, {}, new AbortController().signal, () => false);
     const context = { state: {}, helpers };
 
     expect(action.enabled(context)).toBe(false);

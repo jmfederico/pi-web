@@ -104,6 +104,7 @@ interface ScopeRecord extends FilesScopeState {
   selectedRequestGeneration: number;
   selectedAbort: AbortController | undefined;
   selectedNeedsRestore: boolean;
+  pendingUpload?: { path: string; previous: string | undefined };
   treeRequestGeneration: number;
   treeAbort: AbortController | undefined;
   expandedAborts: Map<string, AbortController>;
@@ -488,7 +489,16 @@ export class FilesRuntime {
 
   private async restoreNavigationSelection(scope: ScopeRecord): Promise<void> {
     if (scope.capabilityError !== undefined) return;
-    const selectedPath = firstQueryString(scope.navigationSnapshot?.query["file"]);
+    let selectedPath = firstQueryString(scope.navigationSnapshot?.query["file"]);
+    const pending = scope.pendingUpload;
+    if (pending !== undefined) {
+      if (selectedPath === pending.previous && scope.suspended) return;
+      delete scope.pendingUpload;
+      if (selectedPath === pending.previous && scope.navigationSnapshot !== undefined) {
+        selectedPath = pending.path;
+        scope.navigationSnapshot.set("file", selectedPath);
+      }
+    }
     const destinationChanged = selectedPath !== scope.selectedFilePath;
     if (scope.suspended) {
       if (destinationChanged) {
@@ -599,6 +609,7 @@ export class FilesRuntime {
     batch: WorkspaceUploadBatchState,
     options: StartWorkspaceUploadOptions,
   ): Promise<void> {
+    const previous = firstQueryString(scope.context.navigation?.query["file"]);
     const successful: WriteWorkspaceFileResponse[] = [];
     try {
       for (let index = 0; index < filesToUpload.length; index += 1) {
@@ -660,7 +671,7 @@ export class FilesRuntime {
 
       if (scope.uploadBatches[batch.id] !== batch) return;
       if (batch.status === "cancelled") {
-        await this.refreshAfterUploadSuccess(scope, batch, successful, options);
+        await this.refreshAfterUploadSuccess(scope, batch, successful, options, previous);
         return;
       }
       const failed = batch.files.filter((file) => file.status === "error");
@@ -677,7 +688,7 @@ export class FilesRuntime {
       this.recalculateUploadProgress(batch, true);
       this.notify(scope);
 
-      await this.refreshAfterUploadSuccess(scope, batch, successful, options);
+      await this.refreshAfterUploadSuccess(scope, batch, successful, options, previous);
     } finally {
       scope.uploadTasks.delete(batch.id);
       scope.cancelledUploads.delete(batch.id);
@@ -690,6 +701,7 @@ export class FilesRuntime {
     batch: WorkspaceUploadBatchState,
     successful: readonly WriteWorkspaceFileResponse[],
     options: StartWorkspaceUploadOptions,
+    previous: string | undefined,
   ): Promise<void> {
     if (successful.length === 0 || scope.uploadBatches[batch.id] !== batch) return;
     if (!scope.suspended) await this.refreshFiles(scope.context);
@@ -700,6 +712,7 @@ export class FilesRuntime {
       scope.treeStale = true;
       if (options.selectUploadedFile !== false && firstPath !== undefined) {
         this.cancelSelectedRequest(scope);
+        scope.pendingUpload = { path: firstPath, previous };
         scope.selectedFilePath = firstPath;
         this.lastSelections.set(scope.key, firstPath);
         void this.revealFile(scope, firstPath);

@@ -3,7 +3,7 @@ import { createCallbackHelpers } from "../src/client/src/plugins/callbackHelpers
 
 /** For direct contribution tests without an application shell. Inject only the operations the test exercises. */
 export function machineHelpers<T extends PluginCallbackTarget & { machineId: string }>(pluginId: string, target: T, signal: AbortSignal) {
-  const helpers = createCallbackHelpers(undefined, { registrationPluginId: pluginId, sourcePluginId: pluginId }, undefined, target, signal);
+  const helpers = createCallbackHelpers(undefined, { registrationPluginId: pluginId, sourcePluginId: pluginId }, undefined, target, signal, (id) => id === target.machineId);
   if (!helpers.machine) throw new Error("Expected machine helpers");
   return { ...helpers, target, machine: helpers.machine };
 }

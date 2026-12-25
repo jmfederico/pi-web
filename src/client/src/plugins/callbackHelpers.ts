@@ -73,6 +73,7 @@ export function createCallbackHelpers(
   ownerMachineId: string | undefined,
   target: PluginCallbackTarget,
   signal: AbortSignal,
+  canContribute: (machineId: string) => boolean,
   verifiedWorkspace?: Workspace,
   metadataOnly = false,
 ): PluginCallbackHelpers {
@@ -81,6 +82,10 @@ export function createCallbackHelpers(
     ? undefined : { machineId, projectId, workspaceId };
   const backend = machineId !== undefined && ownerMachineId === machineId ? createPluginBackend(binding, machineId, signal) : undefined;
   const pluginId = binding.registrationPluginId;
+  const requireDestination = (id: string) => {
+    signal.throwIfAborted();
+    if (!canContribute(id)) throw new Error("This plugin is unavailable on the requested machine");
+  };
   const files = workspace === undefined ? undefined : host?.workspaceFiles(workspace, signal, verifiedWorkspace);
   const terminal = workspace === undefined ? undefined : host?.terminal(workspace, pluginId, signal, verifiedWorkspace);
   const maintenanceTerminal = machineId === undefined ? undefined : host?.maintenanceTerminal(machineId, pluginId, signal);
@@ -117,15 +122,17 @@ export function createCallbackHelpers(
     ...(terminal === undefined ? {} : { terminal }),
     ...(prompt === undefined ? {} : { prompt }),
     async filesFor(explicitTarget: PluginWorkspaceTarget) {
-      signal.throwIfAborted();
+      const destination = { ...explicitTarget };
+      requireDestination(destination.machineId);
       if (host === undefined) throw new Error("Workspace files are not available in this browser host");
-      const files = await host.resolveFiles({ ...explicitTarget }, signal);
-      signal.throwIfAborted();
+      const files = await host.resolveFiles(destination, signal);
+      requireDestination(destination.machineId);
       return files;
     },
     promptFor(explicitTarget: PluginConversationTarget) {
-      signal.throwIfAborted();
-      const prompt = host?.prompt({ ...explicitTarget }, binding.registrationPluginId, signal);
+      const destination = { ...explicitTarget };
+      requireDestination(destination.machineId);
+      const prompt = host?.prompt(destination, pluginId, signal);
       if (prompt === undefined) throw new Error("The requested conversation does not own the active prompt");
       return prompt;
     },

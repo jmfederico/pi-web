@@ -85,7 +85,7 @@ if (!prompt) throw new Error("Open this conversation's composer first");
 prompt.insertText(context.message.text);
 ```
 
-Every helper set includes `target` (captured IDs), `signal`, `browser`, `selection`, `navigate`, `requestRender()`, `filesFor()` and `promptFor()`. The target describes the callback, not whatever is selected when you use it. Check conditional handles before offering a command.
+Every helper set includes `target` (captured IDs), `signal`, `browser`, `selection`, `navigate`, `requestRender()`, `filesFor()` and `promptFor()`. The target describes the callback, not whatever is selected when you use it. `filesFor()` and `promptFor()` require the calling plugin to be active on the destination machine. Check conditional handles before offering a command.
 
 | Contribution | Guaranteed scope and additional handles |
 | --- | --- |

@@ -1268,6 +1268,9 @@ export class PiWebApp extends LitElement {
         || (!implicitWorkspace && target.workspaceId !== route.workspaceId) || (!workspaceToolPatch && target.sessionId !== route.sessionId)) {
         throw new Error("Cannot patch a route that no longer represents this plugin callback's target");
       }
+      if (implicitWorkspace && route.sessionId !== undefined) {
+        return this.navigate({ ...destination, sessionId: route.sessionId }, options, target.machineId);
+      }
     } else if (target.machineId === undefined && destination.machineId === undefined) {
       throw new Error("Navigation requires an explicit machine for this plugin callback");
     }

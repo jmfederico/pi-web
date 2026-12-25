@@ -136,8 +136,8 @@ export function createCoreActions(): PluginAction[] {
       get group() { return m.t("groupNavigation"); },
       run: (context) => {
         const { target, browser, selection } = helpers(context);
-        if (target.sessionId === undefined) browser.selectMainView("chat");
-        else selection.focusPrompt();
+        if (target.sessionId !== undefined) selection.focusPrompt();
+        else if (context.state.mainView !== "chat") browser.selectMainView("chat");
       },
     },
     {

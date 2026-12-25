@@ -4,6 +4,7 @@ import { Renderer } from "marked";
 import { expect, it, vi } from "vitest";
 import type { PiWebPluginV6, PluginCallbackHelpers, PluginContributionsV6, TranscriptToolRendererInputV6 } from "../../../plugin-api";
 import * as backendTransport from "../api/pluginBackends";
+import { testCallbackHost } from "./callbackHost.testSupport";
 import { loadExternalPlugins } from "./external";
 import { PluginRegistry } from "./registry";
 import { resolveTranscriptToolRenderer } from "./transcriptRenderers";
@@ -22,6 +23,27 @@ async function register(registry: PluginRegistry, id: string, contributions: Plu
     expect((await registry.registerBatch(result.registrations)).failures).toEqual([]);
   } finally { fetch.mockRestore(); }
 }
+
+it("checks the calling registration on the destination before explicit file or prompt lookup", async () => {
+  const host = testCallbackHost();
+  const resolveFiles = vi.spyOn(host, "resolveFiles");
+  const prompt = vi.spyOn(host, "prompt");
+  const registry = new PluginRegistry({ callbackHost: host, isContributionEnabled: (_id, machine) => machine !== "blocked" });
+  const capture = vi.fn<(helpers: PluginCallbackHelpers) => void>();
+  try {
+    await register(registry, "probe", { syntaxHighlighters: [{
+      id: "grammar", languages: ["demo"], highlight({ helpers }) { capture(helpers); return []; },
+    }] });
+    await registry.syntaxHighlighting.highlight({ machineId: "local", language: "demo", text: "x", signal: new AbortController().signal });
+    const helpers = capture.mock.calls[0]?.[0];
+    if (helpers === undefined) throw new Error("Missing callback helpers");
+    const target = { machineId: "blocked", projectId: "project", workspaceId: "workspace" };
+    await expect(helpers.filesFor(target)).rejects.toThrow(/unavailable on the requested machine/);
+    expect(() => helpers.promptFor({ ...target, sessionId: "session" })).toThrow(/unavailable on the requested machine/);
+    expect(resolveFiles).not.toHaveBeenCalled();
+    expect(prompt).not.toHaveBeenCalled();
+  } finally { await registry.dispose(); }
+});
 
 it("binds formatter callbacks to the selected engine or grammar without inferring workspace authority", async () => {
   const registry = new PluginRegistry();

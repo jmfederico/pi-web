@@ -602,7 +602,8 @@ export class PluginRegistry {
       const ownerMachineId = registration.machineId ?? (registration.machineSpecific === true ? "local" : undefined);
       const helpers: CallbackHelpersFactory = (target, signal, workspace, metadataOnly) =>
         createCallbackHelpers(this.options.callbackHost, binding, ownerMachineId, target,
-          signal === undefined ? lifetimeController.signal : AbortSignal.any([signal, lifetimeController.signal]), workspace, metadataOnly);
+          signal === undefined ? lifetimeController.signal : AbortSignal.any([signal, lifetimeController.signal]),
+          (machineId) => this.isContributionActive(registration.id, registration.machineId, machineId, declaration.sourcePluginId), workspace, metadataOnly);
       const compatibleContributions = plugin.apiVersion === 6
         ? withV6InteractiveHelpers(versionedContributions, helpers, this.options.callbackHost)
         : plugin.apiVersion === 5
