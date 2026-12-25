@@ -783,7 +783,7 @@ The `npm run dev:web` launcher defaults the process-only `PI_WEB_DEV_PLUGIN_PAIR
 
 In Fleet, this panel targets the selected machine. Unsupported or incompatible remote plugin features report errors rather than using gateway config or code.
 
-Mixed-version plugin operation is unsupported in either upgrade order. Remote plugins, including Git, may be unavailable or return `404`. Upgrade gateway and target together, restart their updated web/API processes and the target session daemon, then reload the browser. Other selected-machine features may report their own compatibility errors.
+Run the [same PI WEB version](https://pi-web.dev/machines#same-version) on the gateway and every machine; mixed versions are unsupported. Remote plugins, including Git, may otherwise be unavailable or return `404`. When upgrading, update every machine, restart each one's web/API process and session daemon, then reload the browser.
 
 Apply changes in this order:
 
