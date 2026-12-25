@@ -162,11 +162,9 @@ export async function dispatchRelayWorktree(
     signal?.throwIfAborted();
     await mkdir(destinationPacket); // Reserve the name exclusively, even if a tracked packet there is empty.
     try {
-      // Atomic within the filesystem; only the empty directory we reserved can be replaced.
-      await moveDraftPacket(plan.sourcePacket, destinationPacket, signal);
+      await moveDraftPacket(plan.sourcePacket, destinationPacket, plan.charterHash, signal);
     } catch (error) {
       await removeEmptyReservation(destinationPacket);
-      if (hasFsError(error, "EXDEV")) throw new Error("The source packet and worktree must be on the same filesystem to move the packet safely.", { cause: error });
       throw error;
     }
     packetLocation = destinationPacket;

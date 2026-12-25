@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { link, lstat, open, realpath, rename, unlink } from "node:fs/promises";
-import { join } from "node:path";
+import { cp, link, lstat, mkdtemp, open, realpath, rename, rm, unlink } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
 export const validName = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
 const documentLimit = 256 * 1024;
@@ -124,15 +124,54 @@ function claimPacket(directory: string, sessionId: string, signal?: AbortSignal)
   return saveOnce(join(directory, ".session"), digest(sessionId), "This packet belongs to another session or a dispatch is in progress. Resume there or choose a new Relay name.", signal);
 }
 
+async function removeTransferDirectory(path: string): Promise<void> {
+  try { await rm(path, { recursive: true, force: true }); }
+  catch (error) { console.warn("[relays-beta] Could not clean up Relay packet transfer:", path, error); }
+}
+
+async function transferClaimedDraft(source: string, destination: string, charterHash: string, signal?: AbortSignal): Promise<void> {
+  const stagingDirectory = await mkdtemp(join(dirname(destination), ".transfer-"));
+  const staged = join(stagingDirectory, "packet");
+  try {
+    // Copy the claim too, so no start can use either packet during the transfer.
+    await cp(source, staged, { recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true });
+    const [charter] = await Promise.all([
+      document(join(staged, "charter.md")), document(join(staged, "log.md")), document(join(staged, "status.md")),
+      verifyCharterReview(staged, charterHash),
+    ]);
+    if (digest(charter) !== charterHash) throw new Error("The Relay charter changed after approval.");
+    signal?.throwIfAborted();
+
+    // Retire the source before publishing the copy, without deleting the original
+    // until the destination is ready. Both renames stay within their own mount.
+    const retired = source + ".transfer-" + randomUUID();
+    await rename(source, retired);
+    try {
+      await rename(staged, destination);
+    } catch (error) {
+      try { await rename(retired, source); }
+      catch (restoreError) {
+        throw new Error(`Could not restore the Relay draft after transfer failed (${String(error)}). Original packet: ${retired}`, {
+          cause: restoreError,
+        });
+      }
+      throw error;
+    }
+    await removeTransferDirectory(retired);
+  } finally {
+    await removeTransferDirectory(stagingDirectory);
+  }
+}
+
 /** Use the same exclusive claim as normal starts so neither can pass the other. */
-export async function moveDraftPacket(source: string, destination: string, signal?: AbortSignal): Promise<void> {
+export async function moveDraftPacket(source: string, destination: string, charterHash: string, signal?: AbortSignal): Promise<void> {
   // Distinct from a session digest; the same length keeps conflict reads bounded.
   const reservation = `!${digest(randomUUID()).slice(1)}`;
   await saveOnce(join(source, ".session"), reservation, "The Relay draft is already claimed or being dispatched.", signal);
   let location = source;
   try {
     signal?.throwIfAborted();
-    await rename(source, destination);
+    await transferClaimedDraft(source, destination, charterHash, signal);
     location = destination;
   } finally {
     try {

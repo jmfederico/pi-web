@@ -1,9 +1,11 @@
-import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, it } from "vitest";
-import { checkPacket, digest, moveDraftPacket, startDispatchedPacket } from "./packet.js";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { checkPacket, digest, moveDraftPacket, saveCharterReview, startDispatchedPacket } from "./packet.js";
 import { reviewRelayDraft } from "./relayApproval.js";
+
+vi.mock("node:fs/promises", { spy: true });
 
 let cwd: string;
 let directory: string;
@@ -13,7 +15,10 @@ beforeEach(async () => {
   await mkdir(directory, { recursive: true });
   await Promise.all(["status.md", "log.md", "charter.md"].map((name) => writeFile(join(directory, name), "Original")));
 });
-afterEach(() => rm(cwd, { recursive: true, force: true }));
+afterEach(async () => {
+  vi.mocked(rename).mockReset();
+  await rm(cwd, { recursive: true, force: true });
+});
 
 it("keeps starts and checkpoints in one session and preserves the accepted baton", async () => {
   const prior = await checkPacket(cwd, "test", "owner");
@@ -48,15 +53,55 @@ it("rejects moving an already claimed packet and keeps the owner at the source",
   await mkdir(destination);
   await checkPacket(cwd, "test", "owner");
 
-  await expect(moveDraftPacket(directory, destination)).rejects.toThrow("already claimed");
+  await expect(moveDraftPacket(directory, destination, digest("Original"))).rejects.toThrow("already claimed");
   await expect(checkPacket(cwd, "test", "owner")).resolves.toBeDefined();
   expect(await readdir(destination)).toEqual([]);
 });
 
 it("releases the source reservation if moving the packet fails", async () => {
   const destination = join(cwd, "missing-parent", "destination");
-  await expect(moveDraftPacket(directory, destination)).rejects.toMatchObject({ code: "ENOENT" });
+  await expect(moveDraftPacket(directory, destination, digest("Original"))).rejects.toMatchObject({ code: "ENOENT" });
   await expect(checkPacket(cwd, "test", "owner")).resolves.toBeDefined();
+});
+
+it("transfers an approved draft and lets the destination session claim it", async () => {
+  const target = join(cwd, "worktree");
+  const destination = join(target, ".pi-web", "relays", "test");
+  await mkdir(destination, { recursive: true });
+  await saveCharterReview(directory, "Original");
+
+  await moveDraftPacket(directory, destination, digest("Original"));
+
+  await expect(readdir(directory)).rejects.toMatchObject({ code: "ENOENT" });
+  await expect(startDispatchedPacket(target, "test", "destination", digest("Original"))).resolves.toBeDefined();
+  expect(await readFile(join(destination, "log.md"), "utf8")).toMatch(/^Original\n/);
+});
+
+it("restores the original draft if publishing the staged packet fails", async () => {
+  const destination = join(cwd, "destination");
+  await mkdir(destination);
+  await saveCharterReview(directory, "Original");
+  const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  vi.mocked(rename).mockImplementation((from, to) => to === destination ? Promise.reject(new Error("Destination unavailable")) : fs.rename(from, to));
+
+  await expect(moveDraftPacket(directory, destination, digest("Original"))).rejects.toThrow("Destination unavailable");
+
+  expect(await readdir(destination)).toEqual([]);
+  expect(await readdir(cwd)).not.toContainEqual(expect.stringMatching(/^\.transfer-/));
+  await expect(checkPacket(cwd, "test", "owner")).resolves.toBeDefined();
+});
+
+it("keeps the original draft if its charter no longer matches the approval", async () => {
+  const destination = join(cwd, "destination");
+  await mkdir(destination);
+  await saveCharterReview(directory, "Original");
+  await writeFile(join(directory, "charter.md"), "Changed charter");
+
+  await expect(moveDraftPacket(directory, destination, digest("Original"))).rejects.toThrow("charter changed after approval");
+
+  expect(await readdir(destination)).toEqual([]);
+  expect(await readFile(join(directory, "charter.md"), "utf8")).toBe("Changed charter");
+  await expect(readFile(join(directory, ".session"))).rejects.toMatchObject({ code: "ENOENT" });
 });
 
 it("leaves a dispatched draft unclaimed when there is no room to record approval", async () => {
