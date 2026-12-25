@@ -90,7 +90,7 @@ workspaces.createAction = { title: workflowMessages.t("title"), run: () => {
       return Promise.resolve();
     },
     projects: {
-      machineId: "remote", listProjects: () => Promise.resolve([selectedProject]),
+      machineId: "remote",
       suggestDirectories: (query) => Promise.resolve(query === "/mnt/" ? [{ path: "/mnt/team/" }] : []),
       getWorktreeFolder: () => Promise.resolve({ path: "/mnt/worktrees", configured: true }),
     },

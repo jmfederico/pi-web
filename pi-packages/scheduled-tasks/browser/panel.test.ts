@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { machineHelpers } from "../../../test-fixtures/pluginHelpers.js";
+import { activationServices, machineHelpers } from "../../../test-fixtures/pluginHelpers.js";
 import { html, render } from "lit";
 import type { ApplicationPanelContextV6, JsonValue, PluginPeerRequestOptions } from "@jmfederico/pi-web/plugin-api";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -18,7 +18,7 @@ function activate(request = vi.fn<(operation: string, input: JsonValue, options?
   const lifetime = new AbortController();
   const service = new LocalizationService({ development: true, preferences: { language: "en", formatLocale: "en-US" } });
   const localization = createPluginLocalization(service, "scheduled-tasks", "@jmfederico/pi-web-scheduled-tasks", lifetime.signal);
-  const activation = plugin.activate({ apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined }, pluginId: "scheduled-tasks", runtimePluginId: "scheduled-tasks", signal: lifetime.signal, localization, lifetimeSignal: lifetime.signal, html, svg: html });
+  const activation = plugin.activate({ apiVersion: 6, ...activationServices, pluginId: "scheduled-tasks", runtimePluginId: "scheduled-tasks", signal: lifetime.signal, localization, lifetimeSignal: lifetime.signal, html, svg: html });
   activation.start({ signal: lifetime.signal, capabilities: { resolve: (token) => token.parse(stylesheetIntegrationCapability) } });
   const panel = activation.contributions.applicationPanels[0];
   if (!panel) throw new Error("Panel missing");
@@ -28,7 +28,7 @@ function activate(request = vi.fn<(operation: string, input: JsonValue, options?
   const helpers = machineHelpers("scheduled-tasks", { machineId: "captured-machine" }, lifetime.signal);
   const context: ApplicationPanelContextV6 = {
     machine: { id: "captured-machine", name: "Machine", kind: "remote" }, state: {},
-    helpers: { ...helpers, navigate, requestRender, promptFor: vi.fn(helpers.promptFor), machine: {
+    helpers: { ...helpers, navigate, requestRender, for: vi.fn((): Promise<never> => Promise.reject(new Error("Unexpected helper lookup"))), machine: {
       ...helpers.machine,
       catalog: { version: 1, machineId: "captured-machine", projects: { list: () => Promise.resolve([]), get: vi.fn() }, workspaces: { list: () => Promise.resolve([]), get: vi.fn() }, sessions: { list: vi.fn(), get: vi.fn() } },
       backend: { machineId: "captured-machine", forScope },
@@ -142,7 +142,7 @@ describe("Scheduled tasks dashboard", () => {
     expect(target.navigate).not.toHaveBeenCalled();
     link.click();
     await vi.waitFor(() => { expect(target.navigate).toHaveBeenCalledExactlyOnceWith({ machineId: "captured-machine", projectId: "stored-project", workspaceId: "stored-workspace", sessionId: "stored-conversation", view: "chat" }); });
-    expect(target.context.helpers.promptFor).not.toHaveBeenCalled();
+    expect(target.context.helpers.for).not.toHaveBeenCalled();
   });
   it("keeps tasks and known names visible when a catalog request fails, and clears the notice after Refresh", async () => {
     const target = setup();

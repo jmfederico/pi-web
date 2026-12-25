@@ -164,7 +164,7 @@ export function createRelayPanel({ html, svg, localization, lifetimeSignal }: Pl
       return view !== undefined && matches(view, context) ? refresh(view, context) : undefined;
     },
     render(context) {
-      const query = context.navigation?.query[relayQueryKey];
+      const query = context.navigation.query[relayQueryKey];
       const requested = typeof query === "string" && relayNamePattern.test(query) ? query : undefined;
       if (view === undefined || !matches(view, context)) {
         view = { machineId: context.machine.id, workspaceId: context.workspace.id, packets: undefined,
@@ -200,7 +200,7 @@ export function createRelayPanel({ html, svg, localization, lifetimeSignal }: Pl
                 const packet = event.currentTarget.value;
                 if (!options.includes(packet)) return;
                 resetPacket(state, packet);
-                context.navigation?.set(relayQueryKey, packet);
+                context.navigation.set(relayQueryKey, packet);
                 context.helpers.requestRender();
                 void loadFiles(state, context);
               }}>

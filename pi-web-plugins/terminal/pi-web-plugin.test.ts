@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { machineHelpers } from "../../test-fixtures/pluginHelpers";
+import { activationServices, machineHelpers } from "../../test-fixtures/pluginHelpers";
 import type { ApplicationPanelContextV6, PluginActivationContextV6, PluginPeer } from "@jmfederico/pi-web/plugin-api";
 import { LocalizationService } from "../../src/client/src/localization/service";
 import { createPluginLocalization } from "../../src/client/src/plugins/localization";
@@ -134,7 +134,7 @@ describe("Terminal browser plugin activation", () => {
 
 function activationContext(runtimePluginId = "pi-web.terminal"): PluginActivationContextV6 {
   return Object.freeze({
-    apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined },
+    apiVersion: 6, ...activationServices,
     pluginId: "pi-web.terminal",
     runtimePluginId,
     localization: createPluginLocalization(new LocalizationService(), "pi-web.terminal", runtimePluginId, new AbortController().signal),

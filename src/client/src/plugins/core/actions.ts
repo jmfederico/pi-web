@@ -20,7 +20,7 @@ export function createCoreActions(): PluginAction[] {
       get description() { return m.t("actions_show_description"); },
       shortcut: "mod+k",
       get group() { return m.t("groupGeneral"); },
-      run: (context) => { helpers(context).browser.openActionPalette(); },
+      run: (context) => helpers(context).browser.openActionPalette(),
     },
     {
       id: "prompt.focus",
@@ -29,14 +29,14 @@ export function createCoreActions(): PluginAction[] {
       shortcut: "w c",
       get group() { return m.t("groupGeneral"); },
       enabled: (context) => helpers(context).target.sessionId !== undefined,
-      run: (context) => { helpers(context).selection.focusPrompt(); },
+      run: (context) => helpers(context).selection.focusPrompt(),
     },
     {
       id: "machine.add",
       get title() { return m.t("machine_add_title"); },
       get description() { return m.t("machine_add_description"); },
       get group() { return m.t("groupMachine"); },
-      run: (context) => context.addMachine(),
+      run: (context) => helpers(context).browser.addMachine(),
     },
     {
       id: "machine.refresh",
@@ -105,7 +105,7 @@ export function createCoreActions(): PluginAction[] {
       get title() { return m.t("theme_select_title"); },
       get description() { return m.t("theme_select_description"); },
       get group() { return m.t("groupPreferences"); },
-      run: (context) => { helpers(context).browser.openThemePicker(); },
+      run: (context) => helpers(context).browser.openThemePicker(),
     },
     {
       id: "settings.open",
@@ -113,7 +113,7 @@ export function createCoreActions(): PluginAction[] {
       get description() { return m.t("settings_open_description"); },
       shortcut: "w ,",
       get group() { return m.t("groupPreferences"); },
-      run: (context) => { context.piWebUnstable?.openSettings?.(); },
+      run: (context) => helpers(context).browser.openSettings(),
     },
     {
       id: "app.restart",
@@ -128,7 +128,7 @@ export function createCoreActions(): PluginAction[] {
       get title() { return m.t("app_reloadPage_title"); },
       get description() { return m.t("app_reloadPage_description"); },
       get group() { return m.t("groupGeneral"); },
-      run: (context) => { helpers(context).browser.reloadPage(); },
+      run: (context) => helpers(context).browser.reloadPage(),
     },
     {
       id: "view.chat",
@@ -136,8 +136,7 @@ export function createCoreActions(): PluginAction[] {
       get group() { return m.t("groupNavigation"); },
       run: (context) => {
         const { target, browser, selection } = helpers(context);
-        if (target.sessionId !== undefined) selection.focusPrompt();
-        else browser.selectMainView("chat");
+        return target.sessionId === undefined ? browser.selectMainView("chat") : selection.focusPrompt();
       },
     },
     {
@@ -162,7 +161,7 @@ export function createCoreActions(): PluginAction[] {
       get description() { return m.t("model_select_description"); },
       get group() { return m.t("groupSession"); },
       enabled: hasSelectableSession,
-      run: (context) => context.openModelPicker(),
+      run: (context) => helpers(context).selection.openModelPicker(),
     },
     {
       id: "thinking.select",
@@ -170,7 +169,7 @@ export function createCoreActions(): PluginAction[] {
       get description() { return m.t("thinking_select_description"); },
       get group() { return m.t("groupSession"); },
       enabled: hasSelectableSession,
-      run: (context) => context.openThinkingLevelPicker(),
+      run: (context) => helpers(context).selection.openThinkingLevelPicker(),
     },
     {
       id: "session.archive",
@@ -202,7 +201,7 @@ export function createCoreActions(): PluginAction[] {
       get description() { return m.t("session_reload_description", { command: "/reload" }); },
       get group() { return m.t("groupSession"); },
       enabled: hasReloadableSession,
-      run: (context) => context.reloadSession(),
+      run: (context) => helpers(context).selection.reloadSession(),
     },
     {
       id: "session.delete",

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { machineHelpers } from "../../../test-fixtures/pluginHelpers.js";
+import { activationServices, machineHelpers } from "../../../test-fixtures/pluginHelpers.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { html, render, svg } from "lit";
 import type { ApplicationPanelContextV6 } from "@jmfederico/pi-web/plugin-api";
@@ -35,7 +35,7 @@ it("activates an application panel using its injected machine backend and public
   const services = panelServices();
   const request = vi.fn().mockResolvedValue(managedMcpView());
   const backend = { machineId: "remote", forScope: vi.fn(() => ({ request })) };
-  const activation = plugin.activate({ apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined }, pluginId: "mcp-manager", runtimePluginId: "remote.mcp-manager", html, svg,
+  const activation = plugin.activate({ apiVersion: 6, ...activationServices, pluginId: "mcp-manager", runtimePluginId: "remote.mcp-manager", html, svg,
     signal: services.lifetime.signal, lifetimeSignal: services.lifetime.signal, localization: services.localization });
   activation.start({ capabilities: { resolve: (capability) => capability.parse(services.styles) }, signal: services.lifetime.signal });
   const contribution = activation.contributions.applicationPanels[0];

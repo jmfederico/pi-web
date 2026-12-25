@@ -43,8 +43,8 @@ const plugin = {
             get group() { return messages.t("workspace"); },
             enabled: (context) => context.state.selectedWorkspace !== undefined,
             run: (context) => {
-              if (context.state.selectedWorkspace === undefined) return;
-              context.helpers.selection.selectWorkspaceTool(`${runtimePluginId}:workspace.tasks`);
+              if (context.state.selectedWorkspace === undefined) return undefined;
+              return context.helpers.selection.selectWorkspaceTool(`${runtimePluginId}:workspace.tasks`);
             },
           },
         ],

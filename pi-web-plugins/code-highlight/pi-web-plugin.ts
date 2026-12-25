@@ -67,16 +67,16 @@ const plugin = {
           id: "highlighted",
           get title() { return messages.t("highlighted"); },
           renderMode: "automatic",
-          supports: (request) => syntaxHighlighting?.supports(request) === true || builtInLanguage(request) !== undefined,
+          supports: ({ helpers, ...request }) => syntaxHighlighting?.supports({ ...request, machineId: helpers.target.machineId }) === true || builtInLanguage(request) !== undefined,
           render: (input) => {
             const request = {
-              machineId: input.machineId,
+              machineId: input.helpers.target.machineId,
               ...(input.language === undefined ? {} : { language: input.language }),
               ...(input.filePath === undefined ? {} : { filePath: input.filePath }),
             };
             const highlighting = syntaxHighlighting;
             if (highlighting?.supports(request) === true) {
-              return html`<pi-web-token-highlighted-code .stylesheetIntegration=${stylesheetIntegration} .input=${input}
+              return html`<pi-web-token-highlighted-code .stylesheetIntegration=${stylesheetIntegration} .input=${{ text: input.text, signal: input.helpers.signal, fail: input.fail }}
                 .highlight=${(text: string, signal: AbortSignal) => highlighting.highlight({ ...request, text, signal })}
               ></pi-web-token-highlighted-code>`;
             }

@@ -1,4 +1,4 @@
-import { machineHelpers } from "../pluginHelpers";
+import { activationServices, machineHelpers } from "../pluginHelpers";
 import { html, render } from "lit";
 import type { ApplicationPanelContextV6, JsonValue } from "../../src/plugin-api";
 import plugin from "../../pi-packages/scheduled-tasks/browser/pi-web-plugin";
@@ -11,7 +11,7 @@ import "../../pi-web-plugins/themes/assets/classic.css";
 const lifetime = new AbortController();
 const service = new LocalizationService({ development: true, preferences: { language: "en", formatLocale: "en-GB" } });
 const localization = createPluginLocalization(service, "scheduled-tasks", "@jmfederico/pi-web-scheduled-tasks", lifetime.signal);
-const activation = plugin.activate({ apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined }, pluginId: "scheduled-tasks", runtimePluginId: "scheduled-tasks", signal: lifetime.signal, lifetimeSignal: lifetime.signal, localization, html, svg: html });
+const activation = plugin.activate({ apiVersion: 6, ...activationServices, pluginId: "scheduled-tasks", runtimePluginId: "scheduled-tasks", signal: lifetime.signal, lifetimeSignal: lifetime.signal, localization, html, svg: html });
 activation.start({ signal: lifetime.signal, capabilities: { resolve: (token) => token.parse(stylesheetIntegrationCapability) } });
 const task = { id: "review", name: "Daily issue classification and compatibility review", revision: 2, projectId: "project-with-a-long-registered-id", workspaceId: "main-workspace", schedule: { kind: "cron", expression: "0 9 * * *" }, timezone: "Europe/Madrid", paused: false, archived: false, nextDue: "2026-10-02T07:00:00Z" };
 const project = { id: task.projectId, name: "PI WEB", path: "/fixture/pi-web" };
@@ -74,7 +74,7 @@ function renderPanel(): void {
   render(panel.render({
     ...context,
     navigation: {
-      version: 1, contributionId, query: readContributionQuery(contributionId),
+      contributionId, query: readContributionQuery(contributionId),
       set: (key, value, options) => { updateQuery({ [key]: value }, options); },
       patch: updateQuery,
     },

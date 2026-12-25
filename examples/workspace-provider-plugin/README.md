@@ -37,7 +37,7 @@ systemctl --user restart pi-web-sessiond
 
 Restarting `pi-web-sessiond.service` may interrupt active sessions and runtime ownership. A browser or web/API restart alone does not activate a server entry.
 
-Open the opted-in project. The **Example Provider** panel displays the public marker metadata and its button calls the package peer's `summary` operation. Remove the marker and restart sessiond (or trigger a later workspace resolution) to stop claiming that project.
+Open the opted-in project. The **Example Provider** panel displays the public marker metadata and its button calls the `summary` operation through `helpers.machine.backend`. Remove the marker and restart sessiond (or trigger a later workspace resolution) to stop claiming that project.
 
 ## Boundary demonstrated by the package
 

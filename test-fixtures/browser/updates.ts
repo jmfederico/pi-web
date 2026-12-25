@@ -1,5 +1,5 @@
 import { html, LitElement, svg } from "lit";
-import { machineHelpers } from "../pluginHelpers";
+import { activationServices, machineHelpers } from "../pluginHelpers";
 import type { ApplicationPanelContextV6, MachineLifecycle, RestartResult } from "../../src/plugin-api";
 import plugin from "../../pi-web-plugins/updates/pi-web-plugin";
 import { LocalizationService } from "../../src/client/src/localization/service";
@@ -9,7 +9,7 @@ import { workspacePanelStyles } from "../../src/client/src/theme/base/shellStyle
 const lifetime = new AbortController();
 const service = new LocalizationService({ preferences: { language: "en", formatLocale: "en-US", timeZone: "UTC" } });
 const panel = plugin.activate({
-  apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined }, pluginId: "updates", runtimePluginId: "updates", html, svg,
+  apiVersion: 6, ...activationServices, pluginId: "updates", runtimePluginId: "updates", html, svg,
   localization: createPluginLocalization(service, "updates", "updates", lifetime.signal),
   signal: lifetime.signal, lifetimeSignal: lifetime.signal,
 }).contributions.applicationPanels[0];

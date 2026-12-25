@@ -67,7 +67,7 @@ export default {
         }],
         transcriptRenderers: [{
           id: "relay-start", target: "custom-message", customType: marker,
-          render: ({ entry, scope }) => relayMarker(entry.details, entry.content, scope.machineId),
+          render: ({ entry, helpers }) => relayMarker(entry.details, entry.content, helpers.target.machineId),
         }],
       },
     };

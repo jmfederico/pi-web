@@ -46,7 +46,7 @@ function setup(request = vi.fn<(operation: string, input: JsonValue, options?: P
       machine: {
         ...helpers.machine, catalog, backend: { machineId: "remote", forScope },
         projects: {
-          machineId: "remote", listProjects: vi.fn(),
+          machineId: "remote",
           suggestDirectories: vi.fn<(query: string) => Promise<{ path: string }[]>>().mockResolvedValue([]),
           getWorktreeFolder: vi.fn().mockResolvedValue({ path: "/repo-worktrees", configured: false }),
         },

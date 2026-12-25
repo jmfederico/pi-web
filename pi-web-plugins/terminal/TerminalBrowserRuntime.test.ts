@@ -399,7 +399,6 @@ function workspaceContext(
       workspace: { id: "workspace-1", projectId: "project-1", path: "/repo", label: "main", isMain: true },
       peer: { request },
       navigation: {
-        version: 1,
         contributionId: "pi-web.terminal:workspace.terminal",
         query: navigation.query ?? {},
         set: navigation.set ?? vi.fn(),

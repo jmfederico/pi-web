@@ -1,4 +1,4 @@
-import { workspaceHelpers } from "../pluginHelpers";
+import { activationServices, workspaceHelpers } from "../pluginHelpers";
 import { LocalizationService } from "../../src/client/src/localization/service";
 import { createPluginLocalization } from "../../src/client/src/plugins/localization";
 import { html, render } from "lit";
@@ -6,13 +6,14 @@ import type { WorkspacePanelContextV6 } from "../../src/plugin-api";
 import { ChatView } from "../../src/client/src/components/ChatView";
 import { WorkspacePanel } from "../../src/client/src/components/WorkspacePanel";
 import { normalizeMessages } from "../../src/client/src/chatMessages";
+import { adaptPublicPlugin } from "../../src/client/src/plugins/publicContext";
 import { PluginRegistry } from "../../src/client/src/plugins/registry";
 import plugin from "../../pi-packages/relays-beta/browser/pi-web-plugin";
 import "../../pi-web-plugins/themes/assets/classic.css";
 
 const registry = new PluginRegistry();
 const lifetime = new AbortController();
-const activation = plugin.activate({ apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined }, pluginId: "relays-beta", runtimePluginId: "relays-beta", signal: lifetime.signal, lifetimeSignal: lifetime.signal, html, svg: html,
+const activation = plugin.activate({ apiVersion: 6, ...activationServices, pluginId: "relays-beta", runtimePluginId: "relays-beta", signal: lifetime.signal, lifetimeSignal: lifetime.signal, html, svg: html,
   localization: createPluginLocalization(new LocalizationService(), "relays-beta", "relays-beta", lifetime.signal) });
 activation.start({ signal: lifetime.signal, capabilities: { resolve: (token) => token.parse(registry.markdownRendering) } });
 const [contribution] = activation.contributions.workspacePanels;
@@ -39,6 +40,8 @@ const mainWorkspace = { id: "main", path: "/fixture/main", projectId: "fixture",
 const context: WorkspacePanelContextV6 = {
   machine: { id: "local", kind: "local", name: "Local" },
   workspace: mainWorkspace,
+  state: {},
+  navigation: { contributionId: "relays-beta:workspace.relays", query: {}, set: () => undefined, patch: () => undefined },
   helpers: {
     ...workspaceHelpers("relays-beta", { machineId: "local", projectId: mainWorkspace.projectId, workspaceId: mainWorkspace.id }, lifetime.signal, {
       listFiles(path) {
@@ -80,7 +83,7 @@ const showWorkspace = (): void => {
   const workspace = empty ? { ...mainWorkspace, id: "empty", path: "/fixture/empty", label: "Empty" } : mainWorkspace;
   panel.workspace = { ...workspace, effectiveConfig: {} };
   panel.panels = [{ id, title: contribution.title, render: () => contribution.render({ ...context, workspace,
-    navigation: { version: 1, contributionId: id, query: relayQuery === undefined || empty ? {} : { relay: relayQuery },
+    navigation: { ...context.navigation, query: relayQuery === undefined || empty ? {} : { relay: relayQuery },
       set(key, value) {
         if (key !== "relay" || typeof value !== "string") throw new Error("Unexpected Relay selection");
         relayQuery = value;
@@ -111,9 +114,8 @@ const chat = new ChatView();
 chat.style.cssText = "display: block; width: min(100%, 400px); height: 320px; border: 1px solid var(--pi-border); box-sizing: border-box; margin-top: 12px";
 chat.sessionId = "linked-session";
 chat.machineId = "local";
-chat.transcriptRenderers = activation.contributions.transcriptRenderers.map((renderer) => ({
-  ...renderer, id: `relays-beta:${renderer.id}`, pluginId: "relays-beta", localId: renderer.id,
-}));
+await registry.register({ id: "relays-beta", plugin: adaptPublicPlugin(plugin) });
+chat.transcriptRenderers = registry.getTranscriptRenderers("local");
 chat.messages = normalizeMessages([
   {
     role: "custom", customType: "relay-beta.v1", display: true, entryId: "relay-leg",

@@ -7,7 +7,7 @@ import { TerminalBrowserRuntime } from "../../../../pi-web-plugins/terminal/Term
 import type { TerminalContext } from "../../../../pi-web-plugins/terminal/TerminalContext";
 import { TERMINAL_BROWSER_FACADE_CAPABILITY, TerminalFacade, type RequiredTerminalBrowserFacadeV1, type RequiredTerminalWorkspaceBindingV1 } from "../../../../pi-web-plugins/terminal/TerminalFacade";
 import { InMemoryTerminalSelectionMemory } from "../../../../pi-web-plugins/terminal/terminalSelection";
-import type { QualifiedContributionId, WorkspaceFilesCapabilityV1, WorkspacePanelContext as PublicWorkspacePanelContext } from "../../../plugin-api";
+import type { PiWebPluginV6, PluginCallbackHelpers, QualifiedContributionId, WorkspaceFilesCapabilityV1, WorkspacePanelContext as PublicWorkspacePanelContext } from "../../../plugin-api";
 import type { Machine, Project, SessionInfo, TerminalCommandRun, Workspace, WorkspaceProviderResolution } from "../api";
 import { machineScopedBundledPluginId, machineScopedPluginId } from "../../../shared/machinePluginIds";
 import { initialAppState, type AppState } from "../appState";
@@ -2330,8 +2330,7 @@ describe("PiWebApp plugin host", () => {
       messages, mainView: "chat", workspaceTool: TERMINAL_PANEL_ID });
     // Match the external loader's public-to-internal callback boundary; the adapter
     // supplies detached public state before invoking the real package contribution.
-    // oxlint-disable-next-line typescript/consistent-type-assertions
-    await appPluginRegistry(app).register({ id: "relay", plugin: adaptPublicPlugin(relayPlugin as unknown as PiWebPlugin) });
+    await appPluginRegistry(app).register({ id: "relay", plugin: adaptPublicPlugin(relayPlugin) });
     const clearSession = vi.spyOn(sessions, "clearActiveSession");
     const selectSession = vi.spyOn(sessions, "selectSession");
     const workspaces: unknown = Reflect.get(app, "workspaces");
@@ -2368,6 +2367,28 @@ describe("PiWebApp plugin host", () => {
     expect(browser.replaced).toEqual([]);
     expect(historyUrl(browser.pushed, 0).searchParams.get("relay.workspace.relays--relay")).toBe("custom packets/workflow & notes");
     render(null, host);
+  });
+
+  it("patches from a workspace row without checking the open chat it knows nothing about", async () => {
+    const browser = installBrowserWindow("http://localhost/app?project=project-1&workspace=workspace-1&session=session-next&view=chat");
+    const app = createDetachedApp();
+    const session = runtimeRecoverySession(workspace);
+    await installRuntimeRecoveryBoundaries(app, () => Promise.resolve([workspace]), session);
+    setAppState(app, { ...initialAppState(), projects: [project], selectedProject: project, workspaces: [workspace],
+      selectedWorkspace: workspace, sessions: [session], selectedSession: session, mainView: "chat" });
+    let row: PluginCallbackHelpers | undefined;
+    const registry = appPluginRegistry(app);
+    await registry.register({ id: "workflow", plugin: adaptPublicPlugin({ apiVersion: 6, name: "Workflow", activate: () => ({ contributions: {
+      workspacePanels: [{ id: "panel", title: "Workflow", render: () => html`Workflow` }],
+      workspaceLabels: [{ id: "row", items: ({ helpers }) => { row = helpers; return []; } }],
+    } }) } satisfies PiWebPluginV6) });
+    callAppMethod(app, "workspaceLabelItems", workspace);
+    if (row === undefined) throw new Error("Missing workspace row helpers");
+    await row.navigate({ view: "workspace", tool: "workflow:panel" }, { mode: "patch" });
+    expect(browser.url.searchParams.get("session")).toBe(session.id);
+    expect(browser.url.searchParams.get("tool")).toBe("workflow:panel");
+    await expect((await row.for({ machineId: "local", projectId: project.id, workspaceId: workspace.id, sessionId: "elsewhere" }))
+      .navigate({ view: "workspace" }, { mode: "patch" })).rejects.toMatchObject({ code: "not-selected" });
   });
 
   it.each([

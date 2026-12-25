@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { machineHelpers } from "../../test-fixtures/pluginHelpers.js";
+import { activationServices, machineHelpers } from "../../test-fixtures/pluginHelpers.js";
 import { html, render, svg } from "lit";
 import { afterEach, expect, it } from "vitest";
 import type { ApplicationPanelContextV6, PiWebComponentStatus } from "@jmfederico/pi-web/plugin-api";
@@ -19,7 +19,7 @@ function fixture(development = false) {
   const lifetime = new AbortController();
   lifetimes.push(lifetime);
   const localization = createPluginLocalization(service, "info", "info", lifetime.signal);
-  const result = plugin.activate({ apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined }, pluginId: "info", runtimePluginId: "info", html, svg, signal: lifetime.signal, lifetimeSignal: lifetime.signal, localization });
+  const result = plugin.activate({ apiVersion: 6, ...activationServices, pluginId: "info", runtimePluginId: "info", html, svg, signal: lifetime.signal, lifetimeSignal: lifetime.signal, localization });
   const panel = result.contributions.applicationPanels[0];
   const action = result.contributions.actions[0];
   if (panel === undefined || action === undefined) throw new Error("Info contributions missing");

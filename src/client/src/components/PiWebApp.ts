@@ -73,6 +73,7 @@ import { publicPluginSelection, publicPluginSession } from "../plugins/publicCon
 import type { DisplayedMessageActionAvailabilityContext, MachineLifecycle, RestartRequest, RestartResult, RestartServices, MessageActionAvailabilityContext, MessageActionContext, MessageActionResult, PluginCallbackTarget, PluginConversationTarget, PluginPromptEditorV6, PluginWorkspaceFilesV6, PluginWorkspaceTarget } from "../../../plugin-api";
 import { bindMessageActionWorkspace, messageActionMessage } from "../plugins/messageActions";
 import { bindPanelQueryFreshness } from "../plugins/v6InteractiveContributions";
+import { helperError } from "../plugins/helperError";
 import { createPluginProjects } from "../plugins/projects";
 import { REQUIRED_TERMINAL_PLUGIN_ID, type TerminalPluginMode } from "../../../shared/requiredTerminalPlugin";
 import { PluginRegistry, isQualifiedContributionId, installApplicationPanelScope, installPluginRuntimeScope, installSessionLabelScope, installWorkspaceLabelScope, installWorkspacePanelScope, type BrowserPluginLifecyclePhase, type PluginRegistrationFailure } from "../plugins/registry";
@@ -457,11 +458,10 @@ export class PiWebApp extends LitElement {
       machineLifecycle: (machineId) => this.machineLifecycle(machineId),
       workspaceFiles: (target, signal, verifiedWorkspace) => {
         const workspace = verifiedWorkspace ?? this.callbackWorkspace(target);
-        const machine = this.state.machines.find(({ id }) => id === target.machineId)
-          ?? (target.machineId === selectedMachineId(this.state) ? pluginMachineFromState(this.state) : undefined);
+        const machine = this.callbackMachine(target.machineId);
         return workspace === undefined || machine === undefined ? undefined : this.createWorkspaceFiles(workspace, machine, signal);
       },
-      resolveFiles: (target, signal) => this.resolveCallbackFiles(target, signal),
+      resolveWorkspace: (target, signal) => this.resolveCallbackWorkspace(target, signal),
       prompt: (target, pluginId, signal) => this.createCallbackPrompt(target, pluginId, signal),
       terminal: (target, pluginId, signal, verifiedWorkspace) => {
         const workspace = verifiedWorkspace ?? this.callbackWorkspace(target);
@@ -473,7 +473,9 @@ export class PiWebApp extends LitElement {
       requestRender: () => { this.invalidateWorkspaceSurface(); },
       browser: {
         openActionPalette: () => { this.setState({ actionPaletteOpen: true }); },
+        openSettings: () => { this.openSettings(); },
         openThemePicker: () => { this.openThemeDialog(); },
+        addMachine: () => { this.openMachineDialog(); },
         configureAuth: () => this.auth.openLogin(),
         logoutAuth: () => this.auth.openLogout(),
         addProject: () => { this.setState({ projectDialogOpen: true }); },
@@ -500,10 +502,13 @@ export class PiWebApp extends LitElement {
         },
         checkForPiWebUpdates: () => this.piWebStatusController.checkForUpdates().finally(() => { this.schedulePiWebStatusRetry(); }),
         startSession: () => this.withChatScrollTransition(() => { this.startSessionAndOpenChat(); }),
+        openModelPicker: () => this.openModelDialog(),
+        openThinkingLevelPicker: () => this.openThinkingDialog(),
+        reloadSession: () => this.sessions.reloadSession(),
         archiveSession: () => this.sessions.archiveSession(),
         stopActiveWork: () => this.sessions.stopActiveWork(),
       },
-      requireCurrentTarget: (target) => { this.requireCurrentCallbackTarget(target); },
+      currentTarget: () => this.currentCallbackTarget(),
     },
   });
   private readonly builtInPluginsReady = this.plugins.registerBatch([
@@ -1155,7 +1160,7 @@ export class PiWebApp extends LitElement {
     return Object.freeze({
       requestRestart: async (options?: RestartRequest) => {
         if (selectedMachineId(this.state) !== machineId) {
-          const error = new Error(restartMessages.t("machineUnavailable"));
+          const error = helperError("not-selected", restartMessages.t("machineUnavailable"));
           this.setState({ error: error.message });
           throw error;
         }
@@ -1248,12 +1253,15 @@ export class PiWebApp extends LitElement {
     return this.restoreRoute(false, parseMainView(snapshot.view), "deferred");
   }
 
-  private requireCurrentCallbackTarget(target: PluginCallbackTarget): void {
+  private currentCallbackTarget(): PluginCallbackTarget {
     const { selectedProject, selectedWorkspace, selectedSession } = this.state;
-    if (target.machineId !== selectedMachineId(this.state) || target.projectId !== (selectedProject?.id ?? selectedWorkspace?.projectId)
-      || target.workspaceId !== selectedWorkspace?.id || target.sessionId !== selectedSession?.id) {
-      throw new Error("This plugin callback's target is no longer selected");
-    }
+    const projectId = selectedProject?.id ?? selectedWorkspace?.projectId;
+    return {
+      machineId: selectedMachineId(this.state),
+      ...(projectId === undefined ? {} : { projectId }),
+      ...(selectedWorkspace === undefined ? {} : { workspaceId: selectedWorkspace.id }),
+      ...(selectedSession === undefined ? {} : { sessionId: selectedSession.id }),
+    };
   }
 
   private async navigateFromPluginCallback(target: PluginCallbackTarget, destination: PluginNavigationPatchDestination, options?: PluginNavigationOptions): Promise<void> {
@@ -1266,15 +1274,17 @@ export class PiWebApp extends LitElement {
       const implicitWorkspace = workspaceToolPatch && route.workspaceId === undefined && !this.routeRestoreInProgress
         && target.machineId === selectedMachineId(this.state) && target.projectId === this.state.selectedWorkspace?.projectId
         && target.workspaceId === this.state.selectedWorkspace?.id;
-      if (target.machineId !== (route.machineId ?? "local") || target.projectId !== route.projectId
-        || (!implicitWorkspace && target.workspaceId !== route.workspaceId) || (!workspaceToolPatch && target.sessionId !== route.sessionId)) {
-        throw new Error("Cannot patch a route that no longer represents this plugin callback's target");
+      // Only IDs the target carries can go stale; a workspace row says nothing about the open chat.
+      const differs = (id: string | undefined, current: string | undefined) => id !== undefined && id !== current;
+      if (target.machineId !== (route.machineId ?? "local") || differs(target.projectId, route.projectId)
+        || (!implicitWorkspace && differs(target.workspaceId, route.workspaceId)) || (!workspaceToolPatch && differs(target.sessionId, route.sessionId))) {
+        throw helperError("not-selected", "Cannot patch a route that no longer represents this plugin callback's target");
       }
       if (implicitWorkspace && route.sessionId !== undefined) {
         return this.navigate({ ...destination, sessionId: route.sessionId }, options, target.machineId);
       }
     } else if (target.machineId === undefined && destination.machineId === undefined) {
-      throw new Error("Navigation requires an explicit machine for this plugin callback");
+      throw helperError("unavailable", "Navigation requires an explicit machine for this plugin callback");
     }
     return this.navigate(destination, options, target.machineId);
   }
@@ -2101,17 +2111,17 @@ export class PiWebApp extends LitElement {
       open: (options?: { terminalId?: string | undefined }) => {
         signal?.throwIfAborted();
         if (!contextIsCurrent(true) || (signal !== undefined && this.requiredTerminalByMachine.get(machineId) !== composition)) {
-          if (signal !== undefined) throw new Error("Workspace terminal context is no longer current");
+          if (signal !== undefined) throw helperError("not-selected", "Workspace terminal context is no longer current");
           return;
         }
         createTerminal(navigationUrlContext(navigation)).open(options);
       },
-      runCommand: (input: WorkspaceTerminalCommandInput) => {
-        if (signal?.aborted === true) return Promise.reject(new Error("Workspace terminal context was revoked", { cause: signal.reason }));
+      runCommand: async (input: WorkspaceTerminalCommandInput) => {
+        signal?.throwIfAborted();
         // A background command already carries the exact workspace. Opening its UI also needs a current surface.
         const current = signal !== undefined && input.open !== true ? selectedMachineId(this.state) === machineId : contextIsCurrent(input.open === true);
         if (!current || (signal !== undefined && this.requiredTerminalByMachine.get(machineId) !== composition)) {
-          return Promise.reject(new Error(signal === undefined ? "Workspace panel context is no longer current" : "Workspace terminal context is no longer current"));
+          throw helperError("not-selected", signal === undefined ? "Workspace panel context is no longer current" : "Workspace terminal context is no longer current");
         }
         const expected = navigationUrlContext(input.open === true ? navigation : undefined);
         return createTerminal(expected).runCommand(input);
@@ -2143,11 +2153,11 @@ export class PiWebApp extends LitElement {
       open: (options?: { terminalId?: string | undefined }) => {
         signal?.throwIfAborted();
         if (isCurrent()) terminal.open(options);
-        else if (signal !== undefined) throw new Error("Maintenance terminal context is no longer current");
+        else if (signal !== undefined) throw helperError("not-selected", "Maintenance terminal context is no longer current");
       },
       runCommand: async (input: WorkspaceTerminalCommandInput) => {
         signal?.throwIfAborted();
-        if (!isCurrent()) throw new Error("Maintenance terminal context is no longer current");
+        if (!isCurrent()) throw helperError("not-selected", "Maintenance terminal context is no longer current");
         try {
           return await terminal.runCommand(input);
         } catch (error) {
@@ -3159,14 +3169,20 @@ export class PiWebApp extends LitElement {
       && workspace.id === target.workspaceId ? workspace : undefined;
   }
 
-  private async resolveCallbackFiles(target: PluginWorkspaceTarget, signal: AbortSignal): Promise<PluginWorkspaceFilesV6> {
-    const machine = this.state.machines.find(({ id }) => id === target.machineId);
-    if (machine === undefined) throw new Error("The requested machine is unavailable");
+  /** The selected machine is usable before the machine list has loaded. */
+  private callbackMachine(machineId: string): PluginMachine | undefined {
+    return this.state.machines.find(({ id }) => id === machineId)
+      ?? (machineId === selectedMachineId(this.state) ? pluginMachineFromState(this.state) : undefined);
+  }
+
+  private async resolveCallbackWorkspace(target: PluginWorkspaceTarget, signal: AbortSignal): Promise<Workspace> {
+    const machine = this.callbackMachine(target.machineId);
+    if (machine === undefined) throw helperError("unavailable", "The requested machine is unavailable");
     const workspace = this.callbackWorkspace(target) ?? (await workspacesApi.workspaces(target.projectId, machine.id, { signal }))
       .find(({ id, projectId }) => id === target.workspaceId && projectId === target.projectId);
     signal.throwIfAborted();
-    if (workspace === undefined) throw new Error("The requested workspace is unavailable");
-    return this.createWorkspaceFiles(workspace, machine, signal);
+    if (workspace === undefined) throw helperError("unavailable", "The requested workspace is unavailable");
+    return workspace;
   }
 
   private createWorkspaceHost(): WorkspaceHost {
@@ -3785,16 +3801,15 @@ export class PiWebApp extends LitElement {
     if (!isCurrent()) return undefined;
     const requireTarget = () => {
       signal.throwIfAborted();
-      if (!isCurrent() || !this.plugins.promptChipOwnerAvailable(pluginId, target.machineId)) {
-        throw new Error("The requested conversation no longer owns the active prompt");
-      }
+      if (!isCurrent()) throw helperError("not-selected", "The requested conversation no longer owns the active prompt");
+      if (!this.plugins.promptChipOwnerAvailable(pluginId, target.machineId)) throw helperError("unavailable", "This plugin is unavailable on the conversation's machine");
     };
     const lifetime = this.promptEditor?.pluginDraftLifetime;
     const view = () => {
       requireTarget();
-      if (lifetime === undefined || this.promptEditor?.pluginDraftLifetime !== lifetime) throw new Error("The prompt editor was replaced");
+      if (lifetime === undefined || this.promptEditor?.pluginDraftLifetime !== lifetime) throw helperError("unavailable", "The prompt editor was replaced");
       const editor = this.promptEditor.viewForPluginConversation(target);
-      if (editor === undefined) throw new Error("The requested conversation's prompt editor is not ready");
+      if (editor === undefined) throw helperError("unavailable", "The requested conversation's prompt editor is not ready");
       return editor;
     };
     const chips = this.plugins.promptChipMethods(pluginId, target);
@@ -3803,7 +3818,7 @@ export class PiWebApp extends LitElement {
         const editor = view();
         if (!editor.hasFocus) editor.focus();
         // Focus may synchronously trigger application or plugin handlers.
-        if (view() !== editor) throw new Error("The prompt editor was replaced");
+        if (view() !== editor) throw helperError("unavailable", "The prompt editor was replaced");
         const { from, to } = editor.state.selection.main;
         editor.dispatch({ changes: { from, to, insert: text }, selection: { anchor: from + text.length } });
       },

@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { FilePreviewerInputV6, PluginActivationContextV6, PluginBackend } from "@jmfederico/pi-web/plugin-api";
 import { LocalizationService } from "../../src/client/src/localization/service";
 import { createPluginLocalization } from "../../src/client/src/plugins/localization";
-import { machineHelpers, workspaceHelpers } from "../../test-fixtures/pluginHelpers";
+import { activationServices, machineHelpers, workspaceHelpers } from "../../test-fixtures/pluginHelpers";
 import plugin from "./pi-web-plugin.js";
 
 const lifetime = new AbortController();
@@ -12,7 +12,7 @@ afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); });
 function activation() {
   const service = new LocalizationService({ development: true, preferences: { language: "en", formatLocale: "en-US" }, diagnostic: () => undefined });
   const context: PluginActivationContextV6 = {
-    selection: { getSnapshot: () => ({}), subscribe: () => () => undefined },
+    ...activationServices,
     apiVersion: 6, pluginId: "audio", runtimePluginId: "remote.audio", html, svg,
     localization: createPluginLocalization(service, "audio", "remote.audio", lifetime.signal),
     signal: new AbortController().signal, lifetimeSignal: lifetime.signal,
@@ -23,13 +23,12 @@ function activation() {
 }
 function input(backend?: PluginBackend): FilePreviewerInputV6 {
   const signal = new AbortController().signal;
-  const helpers = machineHelpers("remote.audio", { machineId: "remote" }, signal);
+  const helpers = machineHelpers("remote.audio", { machineId: "remote", projectId: "project", workspaceId: "workspace" }, signal);
   return {
-    machineId: "remote", projectId: "project", workspaceId: "workspace",
     file: { path: "music/clip.MP3", encoding: "utf8", size: 123, modifiedAt: "", content: "", truncated: false, binary: true },
     helpers: backend === undefined ? helpers : { ...helpers, machine: { ...helpers.machine, backend } },
     previewFiles: workspaceHelpers("viewer", { machineId: "remote", projectId: "project", workspaceId: "workspace" }, signal).files,
-    signal, fail: vi.fn(),
+    fail: vi.fn(),
   };
 }
 

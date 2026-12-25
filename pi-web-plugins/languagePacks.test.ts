@@ -1,3 +1,4 @@
+import { activationServices } from "../test-fixtures/pluginHelpers";
 import { parse, TYPE, type MessageFormatElement } from "@formatjs/icu-messageformat-parser";
 import { html, svg } from "lit";
 import { describe, expect, it, vi } from "vitest";
@@ -154,7 +155,7 @@ describe.each(packs)("$id", (pack) => {
     expect(files.t("cancel")).toBe("Cancel");
     try {
       pack.plugin.activate({
-        selection: { getSnapshot: () => ({}), subscribe: () => () => undefined },
+        ...activationServices,
         apiVersion: 6, pluginId: pack.id, runtimePluginId: `remote-${pack.id}`,
         html, svg, signal: new AbortController().signal, lifetimeSignal: lifetime.signal, localization,
       });

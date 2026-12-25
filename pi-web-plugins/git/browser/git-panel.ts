@@ -395,7 +395,7 @@ function createGitActions(panelId: string, controller: GitUiController): PluginA
       shortcutAliases: ["core:view.git"],
       get group() { return controller.messages.t("navigation"); },
       enabled: hasGitWorkspace,
-      run: (context) => { context.helpers.selection.selectWorkspaceTool(panelId); },
+      run: (context) => context.helpers.selection.selectWorkspaceTool(panelId),
     },
     {
       id: "workspace.refresh-git",
@@ -435,10 +435,10 @@ function createGitPanel(
 }
 
 function requestGitBackend(context: WorkspacePanelContextV6, operation: string, input: JsonValue): Promise<JsonValue> {
-  if (context.peer?.request === undefined) {
-    return Promise.reject(new GitBackendUnavailableError());
-  }
-  return context.peer.request(operation, input);
+  const { projectId, id: workspaceId } = context.workspace;
+  const peer = context.helpers.machine.backend?.forScope({ kind: "workspace", projectId, workspaceId });
+  if (peer?.request === undefined) return Promise.reject(new GitBackendUnavailableError());
+  return peer.request(operation, input);
 }
 
 function renderGitPanel(html: HtmlTemplateTag, controller: GitUiController, context: WorkspacePanelContextV6, stylesheetIntegration: StylesheetIntegrationCapabilityV1 | undefined) {

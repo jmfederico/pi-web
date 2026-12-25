@@ -85,29 +85,63 @@ if (!prompt) throw new Error("Open this conversation's composer first");
 prompt.insertText(context.message.text);
 ```
 
-Every helper set includes `target` (captured IDs), `signal`, `browser`, `selection`, `navigate`, `requestRender()`, `filesFor()` and `promptFor()`. The target describes the callback, not whatever is selected when you use it. `filesFor()` and `promptFor()` require the calling plugin to be active on the destination machine. Check conditional handles before offering a command.
+Every callback gets the same helpers. Which conditional ones are present depends on the target and installed providers, not on the kind of contribution, so check them before offering a command. `helpers.target` holds the captured IDs and `helpers.signal` the callback's lifetime. Both describe the callback, not whatever is selected when you use it.
 
-| Contribution | Guaranteed scope and additional handles |
+| Contribution | Target IDs | Always present, besides `browser`, `selection`, `navigate`, `requestRender` and `for` |
+| --- | --- | --- |
+| Action availability and execution | Selection snapshot; can be empty | Nothing. Even `machine` can be absent. |
+| Application panel | Machine; selection when there is one | `machine` |
+| Workspace panel | Workspace; open conversation when there is one | `machine`, `files` |
+| Workspace label | The row's workspace | `machine`, `files` |
+| Session label | The row's conversation, even when unselected | `machine`, `files` |
+| Composer model control | Conversation | `machine`, `files`, `prompt` |
+| Message action checks and execution | Session; workspace when known | `machine` |
+| Transcript tool resolution, tool and custom-message rendering | Session; workspace when known | `machine` |
+| Content renderer eligibility and rendering | Machine; conversation in chat fences, workspace in Files | `machine` |
+| File preview eligibility and rendering | Workspace named by the caller | `machine`. `files` only while rendering a host-issued source. |
+| Syntax highlighting and Markdown extensions | Machine only | `machine`. The Markdown engine is shared across documents. |
+
+- **Another target:** `await helpers.for({ machineId, projectId, workspaceId, sessionId })` returns the same helpers for any target, without changing the selection. Later IDs are optional, but each needs the ones before it. The host looks up the workspace; an unknown one rejects. The plugin must be active on that machine, which currently means the selected machine.
+- **Outside a callback:** activation provides `helpersFor(target)`, which works the same way for background work such as a selection listener. It lasts as long as the plugin and rejects until the plugin has started.
+- **Machine:** `helpers.machine` includes `catalog`, `projects`, `sessions` and `lifecycle`. Only a paired plugin on its own machine gets `machine.backend`; `maintenanceTerminal` needs a Terminal provider.
+- **Files and terminal:** `helpers.files` and `helpers.terminal` act on the target's workspace, selected or not. Terminal needs a provider, and opening it in the UI needs that workspace to be selected.
+- **Draft:** `helpers.prompt` exists only for the selected, unarchived conversation. Text operations need the editor that was mounted when the helpers were created; chips don't. If the editor wasn't ready, call `helpers.for(helpers.target)` once it is. An empty string from `getText()` means an empty draft. Revocation does not withdraw staged chips.
+- **Selection:** each `helpers.selection` command needs only its own level to still be selected. A workspace label can call `startSession()` whichever chat is open, while `focusPrompt()` needs a conversation. `selection.archiveSession()` acts like the Archive button and moves to another chat; `machine.sessions.archive(target)` archives any saved session and leaves navigation alone.
+- **Navigation:** a complete destination defaults to the captured machine. Use one to go to a different row. A patch requires the target's IDs to still match the URL; IDs the target lacks are not checked. To open a workspace tool from another session's row without changing the chat, patch with `view: "workspace"`, `tool` and the row's machine, project and workspace IDs, omitting `sessionId`.
+
+#### Errors and cancellation
+
+Anything that returns a promise reports every failure by rejecting. Anything else throws.
+
+| Failure | How to recognize it |
 | --- | --- |
-| Action availability and execution | Selection snapshot; even `machine` can be absent. Use `context.state` for action state. |
-| Application panel | `machine`; no workspace required. |
-| Workspace panel and workspace label | `machine` and `files` for that workspace. A workspace row does not imply a conversation. |
-| Session label | `machine`, `files` and full conversation IDs for the row, even when unselected. |
-| Composer model control | Full conversation IDs, `machine`, `files` and `prompt`. |
-| Message action probes and execution | `machine` and session ID. Only saved-entry actions have history operations. |
-| Transcript tool resolution and tool or custom-message rendering | `machine` and session ID from transcript scope. Resolution precedes mounting; no entry payload or mount signal yet. |
-| Content renderer eligibility and rendering | `machine`. Chat fences carry transcript scope; host-backed text previews can carry workspace scope. Generic rendering does not infer either from text or a path. |
-| File preview eligibility and rendering | `machine`. Request IDs alone are metadata. Only a matching host-issued file source binds workspace helpers during rendering. |
-| Syntax highlighting and Markdown extensions | `machine` only. Markdown shares a cached engine across documents; its callbacks take the helper context as their second argument. |
+| The browser no longer shows the target | `error.code === "not-selected"` |
+| The target has no such scope, or the plugin, provider, workspace or editor isn't available | `error.code === "unavailable"` |
+| The callback, mount or plugin ended, or you cancelled the request | `error.name === "AbortError"` |
+| Malformed target | `TypeError` |
 
-- **Machine:** `helpers.machine` includes `catalog`, `projects`, `sessions` and `lifecycle`. Session operations recheck that the plugin is active on the captured machine before sending each request. Only a paired plugin on its own machine gets `machine.backend`. Workspace `helpers.terminal` and machine `maintenanceTerminal` depend on an available provider and the appropriate scope.
-- **Files:** use `helpers.files` when bound, or `await helpers.filesFor({ machineId, projectId, workspaceId })` for a registered workspace. The host resolves the exact workspace and applies its file policy without switching selection. An unknown target rejects.
-- **Draft:** use `helpers.prompt` when bound, or pass those three IDs plus `sessionId` to `helpers.promptFor(...)`. Only the exact selected, ready conversation qualifies. Text operations require the captured editor document; chip operations do not require a mounted editor. If the editor was not mounted for this conversation when the handle was created, call `promptFor()` again once it is ready. A stale or unavailable editor throws; an empty string from `getText()` means an empty draft. Revocation does not withdraw staged chips.
-- **UI:** `helpers.browser` controls the browser as a whole. Commands under `helpers.selection` require the relevant IDs and a still-matching selection. A navigation patch must match the current URL; a complete destination defaults to the captured machine. Use a complete destination for a different row. To open a workspace tool from another session row without changing the chat, patch with `view: "workspace"`, `tool` and the matching machine, project and workspace IDs, omitting `sessionId`. `requestRender()` requests a browser render, not a data refresh.
+Host refusals with a `code` have the name `PluginHelperError`. Match the code, not the message, and treat an unknown code as `unavailable`. Failed requests keep their own error.
 
-Handle thrown errors and rejected promises. Stop work on abort: the signal follows plugin lifetime and, where applicable, the mount or render. It is not a selection-change notification. Cancellation does not roll back work the host already accepted. Keep synchronous probes and resolvers free of I/O and side effects; keep Markdown deterministic. Use event handlers for mutations.
+Stop work when `helpers.signal` aborts. It follows the plugin and, for mounted contributions, the mount; it does not report selection changes. Cancellation does not roll back work the host already accepted. Keep synchronous checks and resolvers free of I/O and side effects. Use event handlers for mutations.
 
-**Migrating from v5:** move shared fields such as `context.files` under `context.helpers` and machine services such as `context.catalog` under `context.helpers.machine`. Keep panel queries, workspace peers and entry history on their contribution contexts. Activation provides plugin-wide capabilities, localization and selection observation, not a callback target. Declarations without callbacks (such as stylesheets and icon themes) receive no handles. Hosts supporting only v4/v5 reject v6 before activation. To support them, keep a v5 entry and its existing feature checks; declaring v5 does not opt into helpers.
+#### Versions within v6
+
+v6 is stable: minor versions only add. Each addition is marked `@since 6.x` in the type declarations.
+
+- **To require an addition,** set `minApiMinor` next to `apiVersion`. An older host rejects the plugin before activation and says which version it needs.
+- **To use one when available,** leave `minApiMinor` lower and check `apiMinor` from the activation context.
+
+`apiMinor` says that an API exists, not that a conditional handle is available now. It covers every machine, because they all [run the same PI WEB version](#remote-machines). TypeScript cannot check the minimum you declare, so build against the oldest version you support. Keep using `requires` for separately versioned capabilities and other plugins.
+
+#### Migrating from v5
+
+- Move shared fields such as `context.files` under `context.helpers`, and machine services such as `context.catalog` under `context.helpers.machine`.
+- Read IDs from `helpers.target` and the signal from `helpers.signal`. Renderer inputs no longer repeat `machineId`, `scope` or `signal`.
+- Replace `context.peer` with `helpers.machine.backend?.forScope({ kind: "workspace", projectId, workspaceId })`, and `projects.listProjects()` with `catalog.projects.list()`.
+- Return or await `browser` and `selection` commands; they are all asynchronous now.
+- Panel queries and entry history stay on their own contexts.
+
+Declarations without callbacks, such as stylesheets and icon themes, receive no helpers. Hosts supporting only v4/v5 reject v6 before activation. To support them, keep a v5 entry and its feature checks; declaring v5 does not opt into helpers.
 
 ### Tabs without a workspace
 
@@ -198,7 +232,7 @@ Browser plugins can remove an empty directory with `context.helpers.files.delete
 
 The host refuses the workspace root and paths that escape the workspace. Deleting a symlink removes the link, not its target, and recursive deletion does not follow symlinks in the tree. Use `deleteFile` for regular files. Directory deletion returns `{ path, existed }`, with a normalized path and `existed: false` if the entry was already missing.
 
-On v5, check `files.capabilityVersion === 1` and `typeof files.deleteDirectory === "function"` before offering the action. For a remote workspace, both the gateway and the selected machine must support directory deletion; an older remote rejects the request. Handle that error without falling back to another deletion method.
+On v5, check `files.capabilityVersion === 1` and `typeof files.deleteDirectory === "function"` before offering the action. If a request fails, report the error without falling back to another deletion method.
 
 ### Move or rename workspace directories
 
@@ -206,7 +240,7 @@ Call `context.helpers.files.moveDirectory(fromPath, toPath)` with two workspace-
 
 **An existing empty destination directory may be replaced**, depending on the host filesystem. Before renaming, the host checks that the paths stay inside the workspace, refuses moves of or to the workspace root, and rejects a file or symlink at the destination. These checks do not protect against concurrent changes to the paths. Moves into a descendant or across filesystems fail; there is no copy-and-delete fallback.
 
-On v5, check `files.capabilityVersion === 1` and `typeof files.moveDirectory === "function"` before offering the action. An older gateway or remote machine can still reject the request. If a remote request times out, refresh the workspace listing before retrying: the remote machine may still complete the move.
+On v5, check `files.capabilityVersion === 1` and `typeof files.moveDirectory === "function"` before offering the action. If a remote request times out, refresh the workspace listing before retrying: the remote machine may still complete the move.
 
 ### Opening workspace files from chat
 
@@ -228,7 +262,7 @@ Plugin navigation can open a complete destination or patch the current URL, sele
 
 **Session IDs.** Browser URLs, plugin navigation, and PI WEB session APIs use exact, case-sensitive IDs. Pass the full `session.id` returned by the session catalog or creation response. Abbreviated IDs produce a missing-session destination instead of matching or expanding a prefix; update old shortened links and integrations to use full IDs. Short IDs shown in labels are display-only.
 
-For navigation within a panel, read `context.navigation?.query` and use `context.navigation?.patch?.({ page: "details", item: id })` to update several keys in one history entry. A `null` value removes a key. This works in the selected or default application panel even without a workspace. Changing query state in a default standalone panel puts its ID in the URL in the same history entry. When a workspace is selected, the URL must match that workspace to read or write its panel state. Unlike this panel-local API, the `query` field of `context.navigate()` still requires a project and workspace.
+For navigation within a panel, read `context.navigation.query` and use `context.navigation.patch({ page: "details", item: id })` to update several keys in one history entry. A `null` value removes a key. An application panel has `navigation` only while it is the selected or default panel, or a workspace is selected. Changing query state in a default standalone panel puts its ID in the URL in the same history entry. When a workspace is selected, the URL must match that workspace to read or write its panel state. Unlike this panel-local API, the `query` field of `context.navigate()` still requires a project and workspace.
 
 Older hosts ignore the options argument and still treat the destination as a complete replacement; upgrade PI WEB before relying on patch behavior or history replacement. Hosts without destination-query support also ignore `query`; upgrade before relying on exact item selection.
 
@@ -236,13 +270,13 @@ Older hosts ignore the options argument and still treat the destination as a com
 
 Browser API v6 plugins can add a compact control beside the model and reasoning controls with `activate().contributions.composerModelControls`. Each contribution has an `id` and `create(context)`. Return a fresh, detached `HTMLElement` synchronously, or `undefined` if the control does not apply. For asynchronous eligibility checks, return an element you can update or hide when the check finishes; returning `undefined` does not schedule another check for the same target. Native buttons and selects can use `ui-button` and `ui-select` in the composer toolbar. Keep the control short enough to use in a narrow pane.
 
-The context captures the machine, project, workspace, session, and active model’s `provider` and `id`. When available, `context.helpers.machine.backend` is the same [paired backend](#read-only-catalogs-and-scoped-backends-v5) used by other plugin surfaces, bound to the plugin and the session’s machine. Use `forScope` to target the appropriate workspace; passing session IDs does not replace backend validation. Use `context.signal` to cancel requests, close subscriptions, and release resources when the composer unmounts, the target changes, or the plugin is unloaded. The host keeps the same element mounted during draft and status updates for the same target. The plugin owns the setting, including which models and accounts support it, what it costs, how it is saved, and how it affects requests. PI WEB does not maintain a provider capability list, and contributing a control does not grant access to model requests.
+The context has the active model’s `provider` and `id`, and `helpers.target` names its conversation. When available, `context.helpers.machine.backend` is the same [paired backend](#read-only-catalogs-and-scoped-backends-v5) used by other plugin surfaces, bound to the plugin and the session’s machine. Use `forScope` to target the appropriate workspace; passing session IDs does not replace backend validation. Use `context.helpers.signal` to cancel requests, close subscriptions, and release resources when the composer unmounts, the target changes, or the plugin is unloaded. The host keeps the same element mounted during draft and status updates for the same target. The plugin owns the setting, including which models and accounts support it, what it costs, how it is saved, and how it affects requests. PI WEB does not maintain a provider capability list, and contributing a control does not grant access to model requests.
 
 ### Workspace creation action
 
 An action contribution can set `placement: "workspace-create"`. The first enabled action with that placement also appears as **+** in the visible Workspaces heading for the selected project. Use it to open a creation flow, not to run an operation immediately. The action remains in the action palette on hosts that do not support the placement.
 
-After a successful mutation, `context.helpers.selection.refreshProjectWorkspaces()` re-lists the project without changing the selected workspace or conversation. It requires the captured selection to still match.
+After a successful mutation, `context.helpers.selection.refreshProjectWorkspaces()` re-lists the project without changing the selected workspace or conversation. It requires the captured project to still be selected.
 
 ### Message actions
 
@@ -295,13 +329,13 @@ The [standalone example](https://github.com/jmfederico/pi-web/tree/main/examples
 }
 ```
 
-`scope` contains `machineId` and `sessionId`, with optional `projectId` and `workspaceId`. A tool `entry` contains `toolName`, `status` (`pending`, `running`, `success`, or `error`), and optional `toolCallId`, `args`, `content`, `details`, and `resultText`. A custom-message `entry` contains `customType`, `content`, and optional `entryId` and `details`. Treat opaque `args`, `content`, and `details` as untrusted data: validate your own schema before using them.
+`helpers.target` contains `machineId` and `sessionId`, with optional `projectId` and `workspaceId`. A tool `entry` contains `toolName`, `status` (`pending`, `running`, `success`, or `error`), and optional `toolCallId`, `args`, `content`, `details`, and `resultText`. A custom-message `entry` contains `customType`, `content`, and optional `entryId` and `details`. Treat opaque `args`, `content`, and `details` as untrusted data: validate your own schema before using them.
 
-Both tool and message `render` callbacks receive `{ scope, entry, signal, fail, helpers }` and, when available, their own paired `helpers.machine.backend`. The backend uses the [scoped backend interface](#read-only-catalogs-and-scoped-backends-v5) on `scope.machineId`, not the currently selected machine. Each renderer in a tool wrapper chain receives its own package's backend, even when a wrapper forwards its input downstream. Browser-only plugins have no backend, so check availability before offering backend-dependent actions. Requests and channels are cancelled with the render's `signal`, and retained backend handles cannot start new work after cancellation.
+Both tool and message `render` callbacks receive `{ entry, fail, helpers }` and, when available, their own paired `helpers.machine.backend`. The backend uses the [scoped backend interface](#read-only-catalogs-and-scoped-backends-v5) on `helpers.target.machineId`, not the currently selected machine. Each renderer in a tool wrapper chain receives its own package's backend, even when a wrapper forwards its input downstream. Browser-only plugins have no backend, so check availability before offering backend-dependent actions. Requests and channels are cancelled with the render's `helpers.signal`, and retained backend handles cannot start new work after cancellation.
 
 Rendering is synchronous and returns a Lit `TemplateResult` or `undefined`; returning a Promise is unsupported. Unlike resolver delegation through `next()`, returning `undefined` from `render` declines the current body and retains the existing view without restarting selection. An empty template deliberately renders an empty body. A thrown error or `fail(error)` restores the existing view. The host's default-view control also lets the user bypass the custom body.
 
-Rendering may repeat as inputs change. Keep it repeatable and do not execute tools or session operations as a side effect of rendering. Honor `signal` for asynchronous work and release resources: it aborts when inputs change, the entry unmounts, the plugin is disabled, or the user selects the default view. Report asynchronous failures through `fail`; obsolete calls are ignored.
+Rendering may repeat as inputs change. Keep it repeatable and do not execute tools or session operations as a side effect of rendering. Honor `helpers.signal` for asynchronous work and release resources: it aborts when inputs change, the entry unmounts, the plugin is disabled, or the user selects the default view. Report asynchronous failures through `fail`; obsolete calls are ignored.
 
 Use the existing [stylesheet integration](#integrating-plugin-components) for plugin-owned shadow roots and [theme tokens and cascade layers](theme-architecture.md) for appearance. The host's frame remains core-owned; renderer bodies do not replace it or introduce a separate styling contract.
 
@@ -422,9 +456,9 @@ export default {
           fileExtensions: ["mesh"],
           supports: ({ file }) => file.size <= 20 * 1024 * 1024,
           // Manual by default: no rendering or file fetch until selected.
-          render({ file, previewFiles: files, signal, fail }) {
+          render({ file, previewFiles: files, fail, helpers }) {
             return html`<my-model-viewer .path=${file.path}
-              .files=${files} .signal=${signal} .fail=${fail}></my-model-viewer>`;
+              .files=${files} .signal=${helpers.signal} .fail=${fail}></my-model-viewer>`;
           },
         }],
       },
@@ -446,7 +480,7 @@ This uses the same authenticated file-serving path as downloads, including remot
 
 Files shows all eligible previewers as named view buttons and keeps **Download** available. Images, SVG, PDF, HTML, and Markdown are contributions from the bundled Files plugin, using the same discovery, selection, and lifecycle API as Audio and third-party previews. Existing text `contentRenderers` are adapted into this file-preview pipeline; their chat behavior and public contribution API remain unchanged. Files itself owns only selection, Raw source, and download fallback. `renderMode: "automatic"` opts into automatic rendering; otherwise selection is explicit. Later matching automatic previewers take precedence over earlier defaults, but an explicit view choice takes priority. Raster images and PDF opt into automatic rendering. SVG, HTML, and Markdown keep Raw as their fresh-browser default; a saved or linked Preview preference activates their registered previewer. Built-in document previewers retain the core size limits, safe file URLs, HTML sandboxing, and native PDF policy. Previewers can handle large files without inheriting the core inline-preview size cap; they must enforce their own limits.
 
-`render` receives a frozen file snapshot, `machineId`, `projectId`, `workspaceId`, the caller’s `previewFiles`, and `helpers`. Use `previewFiles` for the requested bytes, even for custom viewers. It does not grant `helpers.files` or a paired `helpers.machine.backend`. It never receives another plugin's backend. The host aborts `signal` when the file, selected view, mounting, or plugin lifetime changes. Stop requests and release media, object URLs, observers, and workers when aborted or disconnected. Report asynchronous failures through `fail(error)`; synchronous failures are caught by the host. Files displays the failure and retains a source/download fallback; failures from obsolete previews cannot replace a newer selection.
+`render` receives a frozen `file` snapshot, the caller’s `previewFiles`, `fail`, and `helpers`, whose `target` names the workspace. Read the previewed bytes through `previewFiles`: the caller can supply its own source, and `helpers.files` is present only when that source came from the host. To work with the workspace itself, use `await helpers.for(helpers.target)`. The host aborts `helpers.signal` when the file, selected view, mounting, or plugin lifetime changes. Stop requests and release media, object URLs, observers, and workers when aborted or disconnected. Report asynchronous failures through `fail(error)`; synchronous failures are caught by the host. Files displays the failure and retains a source/download fallback; failures from obsolete previews cannot replace a newer selection.
 
 For another file-view consumer, require the host capability `{ pluginId: "pi-web", id: "file-previewing", version: 1 }`. Its `listPreviewers(request)` discovers matching views and `renderPreview({ ...request, previewerId, files, fail })` mounts one selected view with the same lifecycle handling. Supply the actual machine and authoritative project/workspace IDs. Require this capability when your plugin must fail explicitly on older hosts rather than run without file-preview support.
 
@@ -456,11 +490,11 @@ The bundled [Audio plugin](https://github.com/jmfederico/pi-web/tree/main/pi-web
 
 The bundled **Code highlighting** plugin supplies one **Highlighted** renderer, offered only for languages it supports. Browser v6 plugins can extend it with `syntaxHighlighters` for any language, including languages that PI WEB does not recognize on the server. Match chat fences with `languages` (including aliases) and files with `fileExtensions` (without a leading dot). Adding a grammar expands this renderer's coverage; it does not add a separate renderer choice. Highlighting is available in completed chat fences, Markdown files, and standalone Files previews. **Raw** stays unhighlighted.
 
-Use any tokenizer or grammar bundled with your plugin. The `highlight({ text, signal })` callback returns tokens synchronously or asynchronously: `{ from, to, kind }`, with UTF-16 offsets into the unchanged source. Ranges must be ordered, non-overlapping, non-empty, and within the source. Unmarked text remains plain. Kinds are `keyword`, `string`, `number`, `comment`, `type`, `function`, `variable`, `operator`, `punctuation`, `property`, `literal`, or `meta`; PI WEB supplies theme-aware colours. Return tokens, not HTML or CodeMirror extensions, so independently bundled parsers do not need to share an editor-library instance with the host.
+Use any tokenizer or grammar bundled with your plugin. The `highlight({ text, helpers })` callback returns tokens synchronously or asynchronously: `{ from, to, kind }`, with UTF-16 offsets into the unchanged source. Ranges must be ordered, non-overlapping, non-empty, and within the source. Unmarked text remains plain. Kinds are `keyword`, `string`, `number`, `comment`, `type`, `function`, `variable`, `operator`, `punctuation`, `property`, `literal`, or `meta`; PI WEB supplies theme-aware colours. Return tokens, not HTML or CodeMirror extensions, so independently bundled parsers do not need to share an editor-library instance with the host.
 
-Plugins should stop asynchronous work when `signal` is aborted. Oversized input is not sent to highlighters. A failed highlighter leaves source readable and reports the failure. If several grammar contributions match, the last discovered one wins. Highlighting adds no editing, completion, language-server support, or plugin-defined styling.
+Plugins should stop asynchronous work when `helpers.signal` is aborted. Oversized input is not sent to highlighters. A failed highlighter leaves source readable and reports the failure. If several grammar contributions match, the last discovered one wins. Highlighting adds no editing, completion, language-server support, or plugin-defined styling.
 
-A plugin can instead provide an independent highlighting system as a `contentRenderers` contribution. Both highlighting renderers remain separate choices when they support the source; the same last-automatic-renderer rule chooses the default. A v6 renderer's `supports(request)` callback can determine eligibility dynamically, and `title` names its view button—for example, **Highlighted** or **Diagram**. Without a title, the host uses the plugin and contribution IDs. V5 and v6 rendering receives the source language, file path, and machine as well as the text; v4 renderer inputs retain their original text, signal, and failure callback. The bundled highlighting plugin demonstrates this pattern.
+A plugin can instead provide an independent highlighting system as a `contentRenderers` contribution. Both highlighting renderers remain separate choices when they support the source; the same last-automatic-renderer rule chooses the default. A v6 renderer's `supports(request)` callback can determine eligibility dynamically, and `title` names its view button—for example, **Highlighted** or **Diagram**. Without a title, the host uses the plugin and contribution IDs. V5 and v6 rendering receives the source language, file path, and machine as well as the text (in v6, the machine is `helpers.target.machineId`); v4 renderer inputs retain their original text, signal, and failure callback. The bundled highlighting plugin demonstrates this pattern.
 
 The bundled Mermaid plugin contributes both a **Diagram** renderer and a source grammar for `mermaid` fences and `.mmd`/`.mermaid` files. Its grammar adds **Highlighted** to those sources without loading the diagram engine. Diagram rendering stays manual; **Raw**, **Highlighted**, and **Diagram** retain the same source text. The lightweight grammar colours common Mermaid syntax; it does not validate diagrams.
 
@@ -682,7 +716,7 @@ Plugin installation and settings target the machine selected in Settings. A remo
 
 File, terminal, and peer helpers keep operations on the selected machine. Plugins tied to a particular machine use that machine's own installation. Portable browser-only plugins can reuse a gateway copy; themes remain app-wide and remote theme contributions are ignored.
 
-Keep gateways and targets compatible. During this plugin API transition, upgrade them together, restart the updated web/API processes and affected session daemons, then reload the browser. Mixed versions can make remote plugins and Git unavailable; PI WEB does not silently substitute a gateway backend.
+The gateway and every machine are expected to run the [same PI WEB version](https://pi-web.dev/machines#same-version); mixed versions are unsupported. Plugins can therefore treat the browser host's API version as the version on every machine, and don't need fallbacks for older remote daemons. Still handle failed requests: a machine can be offline or partway through an upgrade. PI WEB reports the failure rather than substituting a gateway backend.
 
 ## Included tools and optional packages
 
@@ -1262,7 +1296,7 @@ if (!sessions) throw new Error("A machine is required");
 await sessions.abort({ projectId, workspaceId, sessionId });
 ```
 
-The v5 browser helper keeps its v1 shape and exposes `abort` and `close` as optional methods for compatibility. Check each method before use on v5. Both are required on v6 machine helpers. Method presence detects browser support, not the target daemon's version: an older remote daemon can reject the request. Report that error rather than falling back to another lifecycle operation.
+The v5 browser helper keeps its v1 shape and exposes `abort` and `close` as optional methods for compatibility. Check each method before use on v5. Both are required on v6 machine helpers. If a request fails, report the error rather than falling back to another lifecycle operation.
 
 Aborting preserves the conversation and uses the same interruption behavior as the native Stop action. It targets current work only: it does not open a saved session, cancel pending startup, stop descendants, or persistently pause the session. Valid sessions without a hosted runtime are a no-op; missing or mismatched identities reject. Later messages and child lifecycle notices can start another run, including reopening a parent. A loop over sessions is therefore not a guaranteed bulk pause. Interrupted tools may have partial effects; abort does not roll those effects back.
 

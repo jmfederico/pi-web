@@ -109,7 +109,7 @@ export class ScheduledTasksPanel extends LitElement {
   }
   private restorePosition(): boolean {
     const navigation = this.contextValue?.navigation;
-    if (navigation?.patch === undefined) return false;
+    if (navigation === undefined) return false;
     const position = readDashboardPosition(navigation.query);
     const scope = this.canUseScope(position.scope) ? position.scope : "all";
     const viewChanged = this.view !== position.view || this.taskId !== position.taskId;
@@ -134,7 +134,7 @@ export class ScheduledTasksPanel extends LitElement {
   }
   private persistPosition(): void {
     try {
-      this.contextValue?.navigation?.patch?.(dashboardQuery({
+      this.contextValue?.navigation?.patch(dashboardQuery({
         view: this.view, scope: this.scope, taskId: this.taskId, taskOrigin: this.taskOrigin,
         allRuns: this.allRuns, taskRuns: this.taskRuns,
       }));

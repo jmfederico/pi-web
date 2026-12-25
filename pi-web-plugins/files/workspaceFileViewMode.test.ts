@@ -51,8 +51,6 @@ describe("workspace file view mode", () => {
   it("binds mode restoration and replacement to scoped host navigation", () => {
     const set = vi.fn();
     const store = createWorkspaceFileViewModeStore({
-      version: 1,
-      contributionId: "files:workspace.files",
       query: { mode: "preview" },
       set,
     }, fakeStorage());

@@ -1,4 +1,4 @@
-import type { WorkspacePanelNavigationV1 } from "@jmfederico/pi-web/plugin-api";
+import type { PluginPanelNavigationV6 } from "@jmfederico/pi-web/plugin-api";
 
 export type WorkspaceFileViewMode = "preview" | "raw";
 
@@ -63,7 +63,7 @@ export function writeStoredWorkspaceFileViewMode(mode: WorkspaceFileViewMode, st
 }
 
 export function createWorkspaceFileViewModeStore(
-  navigation: WorkspacePanelNavigationV1 | undefined,
+  navigation: Pick<PluginPanelNavigationV6, "query" | "set"> | undefined,
   storage: WorkspaceFileViewModeStorage | undefined = browserStorage(),
 ): WorkspaceFileViewModeStore {
   const route: WorkspaceFileViewModeRoute = {

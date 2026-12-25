@@ -45,6 +45,8 @@ type MaybePromise<T> = T | Promise<T>;
 
 export interface PiWebPlugin {
   apiVersion: BrowserPluginApiVersion;
+  /** v6 only; checked before activation. */
+  minApiMinor?: number;
   name: string;
   requires?: readonly PluginCapability[];
   activate(context: PluginActivationContext): MaybePromise<PluginActivationResult>;
@@ -64,6 +66,9 @@ export interface PluginActivationContext {
   /** Aborted before failed-start rollback or browser-host shutdown disposal. */
   readonly lifetimeSignal: AbortSignal;
   readonly selection?: PluginSelectionService;
+  /** Added for v6 entries only. */
+  readonly apiMinor?: number;
+  readonly helpersFor?: import("../../../plugin-api").PluginHelpersFor;
 }
 
 export interface PluginCapabilityResolver {

@@ -66,6 +66,8 @@ export function createPluginBackend(
   binding: WorkspacePluginBinding,
   machineId: string,
   lifetimeSignal?: AbortSignal,
+  /** v5 throws synchronously once revoked; v6 promises always reject. */
+  rejectWhenAborted = false,
   request: PluginPeerRequester = requestPairedPluginBackend,
   openChannel: PluginPeerChannelOpener = openPairedPluginBackendChannel,
   resourceUrl: PluginPeerResourceUrlBuilder = pairedPluginBackendResourceUrl,
@@ -89,15 +91,17 @@ export function createPluginBackend(
         ...(scope.kind === "machine" ? {} : { projectId: scope.projectId }),
         ...(scope.kind === "workspace" ? { workspaceId: scope.workspaceId } : {}),
       });
+      const start = <Result>(signal: AbortSignal | undefined, send: () => Promise<Result>): Promise<Result> => {
+        const begin = () => { signal?.throwIfAborted(); return send(); };
+        return rejectWhenAborted ? (async () => begin())() : begin();
+      };
       const requester = (operation: string, input: JsonValue, options?: PluginPeerRequestOptions) => {
         const signal = signalFor(options?.signal);
-        signal?.throwIfAborted();
-        return request(target, operation, input, { ...(signal === undefined ? {} : { signal }) });
+        return start(signal, () => request(target, operation, input, { ...(signal === undefined ? {} : { signal }) }));
       };
       const opener: NonNullable<PluginPeer["openChannel"]> = (operation, input, options) => {
         const signal = signalFor(options.signal);
-        signal?.throwIfAborted();
-        return openChannel(target, operation, input, { ...options, ...(signal === undefined ? {} : { signal }) });
+        return start(signal, () => openChannel(target, operation, input, { ...options, ...(signal === undefined ? {} : { signal }) }));
       };
       const resource = (operation: string, input: JsonValue) => {
         lifetimeSignal?.throwIfAborted();

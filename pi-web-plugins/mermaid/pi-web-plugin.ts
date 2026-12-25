@@ -48,7 +48,7 @@ const plugin = {
           get title() { return content.messages.t("diagram"); },
           languages: ["mermaid"],
           fileExtensions: ["mmd", "mermaid"],
-          render: (input) => html`<pi-web-mermaid-preview .stylesheetIntegration=${stylesheetIntegration} .content=${content} .input=${input} .engine=${engine}></pi-web-mermaid-preview>`,
+          render: ({ text, fail, helpers: { signal } }) => html`<pi-web-mermaid-preview .stylesheetIntegration=${stylesheetIntegration} .content=${content} .input=${{ text, fail, signal }} .engine=${engine}></pi-web-mermaid-preview>`,
         }],
       },
     };

@@ -9,7 +9,7 @@ import type {
   WorkspaceFilesContextValue,
   WorkspaceInvalidation,
   WorkspacePanelContext,
-  WorkspacePanelNavigationV1,
+  PluginPanelNavigationV6,
   WriteWorkspaceFileResponse,
 } from "@jmfederico/pi-web/plugin-api";
 
@@ -23,7 +23,9 @@ import {
 
 import { createExplorerViewStateStore, type ExplorerViewStateStore } from "./explorerViewState";
 
-export type FilesPanelContext = Pick<WorkspacePanelContext, "machine" | "workspace" | "navigation" | "host" | "files">;
+export type FilesPanelContext = Pick<WorkspacePanelContext, "machine" | "workspace" | "host" | "files"> & { readonly navigation?: FilesNavigation };
+/** The part of panel navigation Files uses. */
+export type FilesNavigation = Pick<PluginPanelNavigationV6, "contributionId" | "query" | "set">;
 
 const MAX_RECENT_SCOPES = 8;
 
@@ -98,7 +100,7 @@ type FilesScopeListener = (snapshot: FilesScopeState, context: FilesPanelContext
 interface ScopeRecord extends FilesScopeState {
   context: FilesPanelContext;
   files: WorkspaceFilesCapabilityV1 | undefined;
-  navigationSnapshot: WorkspacePanelNavigationV1 | undefined;
+  navigationSnapshot: FilesNavigation | undefined;
   pendingReveal: { id: number; path: string } | undefined;
   listeners: Set<FilesScopeListener>;
   selectedRequestGeneration: number;
@@ -818,9 +820,9 @@ export function workspaceUploadPath(destinationFolder: string, fileName: string)
   return folder === "" ? name : `${folder}/${name}`;
 }
 
-function filesCapabilityError(files: WorkspaceFilesContextValue, navigation: WorkspacePanelNavigationV1 | undefined): FilesRuntimeDiagnostic | undefined {
+function filesCapabilityError(files: WorkspaceFilesContextValue, navigation: FilesNavigation | undefined): FilesRuntimeDiagnostic | undefined {
   if (files.capabilityVersion !== 1) return { key: "filesCapability" };
-  if (navigation?.version !== 1) return { key: "navigationCapability" };
+  if (navigation === undefined) return { key: "navigationCapability" };
   return undefined;
 }
 

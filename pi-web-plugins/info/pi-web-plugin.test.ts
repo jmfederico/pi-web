@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 // The host localization adapter uses Vite's import.meta.env contract.
-import { machineHelpers } from "../../test-fixtures/pluginHelpers.js";
+import { activationServices, machineHelpers } from "../../test-fixtures/pluginHelpers.js";
 import { html, svg } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PluginRuntimeContextV6 } from "@jmfederico/pi-web/plugin-api";
@@ -51,7 +51,7 @@ function findCopyDiagnosticsAction() {
   const service = new LocalizationService({ preferences: { language: "en", formatLocale: "en-US" } });
   const action = plugin.activate({
     localization: createPluginLocalization(service, "info", "info", lifetime.signal),
-    apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined },
+    apiVersion: 6, ...activationServices,
     pluginId: "info",
     runtimePluginId: "info",
     html,

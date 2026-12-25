@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { activationServices } from "../test-fixtures/pluginHelpers";
 import type { PiWebPlugin, PluginActivationContext, PluginCapability, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
 import { html, svg } from "lit";
 import { LocalizationService } from "../src/client/src/localization/service";
@@ -37,7 +38,7 @@ function activatePlugin(plugin: PiWebPlugin, id: string) {
   if (context.localization === undefined) throw new Error("Missing test localization");
   return plugin.activate({
     ...context, apiVersion: 6, localization: context.localization,
-    selection: { getSnapshot: () => ({}), subscribe: () => () => undefined },
+    ...activationServices,
   });
 }
 

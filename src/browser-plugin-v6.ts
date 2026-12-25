@@ -1,33 +1,69 @@
+import type { TemplateResult } from "lit";
 import type {
-  ApplicationPanelContext, ApplicationPanelContributionV5,
-  ComposerModelControlContext, ComposerModelControlContribution, DisplayedMessageActionAvailabilityContext,
-  DisplayedMessageActionContext, DisplayedMessageActionContribution, EntryMessageActionContribution,
-  MachineLifecycle, MaintenanceTerminal, MessageActionAvailabilityContextV5, MessageActionContextV5,
-  PluginActionV5, PluginActivationContext, PluginActivationResult, PluginBackend, PluginCatalog, PluginCapability,
-  PluginContributionsV5, PluginNavigate, PluginProjects, PluginPromptEditor, PluginRuntimeContext,
-  PluginSessionLifecycle, SessionLabelContext, SessionLabelContributionV5, WorkspaceFilesCapabilityV1,
-  WorkspaceLabelContext, WorkspaceLabelContributionV5, WorkspacePanelContext, WorkspacePanelContributionV5,
-  WorkspacePanelTerminal, ContentRendererContributionV5, ContentRendererInputV5, ContentRenderRequest,
-  FilePreviewerContribution, FilePreviewerInput, FilePreviewRequest, SyntaxHighlighterContribution,
-  MarkdownExtensionContribution, MarkdownExtensionToken, TranscriptRendererContribution, TranscriptRendererScope,
-  TranscriptToolRenderer, TranscriptToolRendererInput, TranscriptMessageRendererInput,
+  ContributionQueryValue, DisplayedMessageActionMessage, FileContentResponse, FileIconThemeContribution, HtmlTemplateTag,
+  LocalContributionId, MachineLifecycle, MaintenanceTerminal, MarkdownExtensionToken, MessageActionMessageV5, MessageActionResult,
+  PluginBackend, PluginCapability, PluginCapabilityProvision, PluginCatalog, PluginId, PluginLocalization, PluginMachine, PluginNavigate,
+  PluginProjectDirectorySuggestion, PluginPromptChip, PluginRuntimeState, PluginSelectedSession, PluginSelectionService,
+  PluginSessionLifecycleOptions, PluginSessionLifecycleState, PluginSessionSelection, PluginStartContext, QualifiedContributionId,
+  SessionLabelItem, StylesheetContribution, SvgTemplateTag, SyntaxHighlightToken, ThemeContributionV5, ThemePairContribution,
+  TranscriptMessageEntry, TranscriptToolEntry, Workspace, WorkspaceFilesCapabilityV1, WorkspaceFilesContextValue, WorkspaceInvalidation,
+  WorkspaceLabelItem, WorkspacePanelTerminal, WorkspaceResource,
 } from "./plugin-api.js";
 
-/** Browser v6 shares host helpers across contribution callbacks. The server API is independent. */
+/**
+ * Browser v6. These declarations stand alone: do not derive them from v4 or v5, whose shapes are frozen separately.
+ *
+ * Within v6, minor versions only add. Mark each addition with `@since 6.x`. Removing, renaming, tightening, or
+ * changing the meaning of anything below, including making a guaranteed value optional, requires v7.
+ */
 export interface PiWebPluginV6 {
   apiVersion: 6;
+  /**
+   * Oldest 6.x minor this plugin works with; defaults to 0. A host with an older minor rejects the plugin before
+   * activation. Leave it lower and check `apiMinor` when an addition is optional for the plugin.
+   */
+  minApiMinor?: number;
   name: string;
+  /** Exact capability versions that must be active before this plugin starts. */
   requires?: readonly PluginCapability[];
   activate(context: PluginActivationContextV6): PluginActivationResultV6 | Promise<PluginActivationResultV6>;
 }
 
-export type PluginActivationContextV6 = Omit<PluginActivationContext, "apiVersion" | "localization" | "selection">
-  & Required<Pick<PluginActivationContext, "localization" | "selection">> & { readonly apiVersion: 6 };
-export type PluginActivationResultV6 = Omit<PluginActivationResult, "contributions"> & { contributions: PluginContributionsV6 };
+export interface PluginActivationContextV6 {
+  readonly apiVersion: 6;
+  /** Minor version provided by this host. Says an API exists, not that a conditional handle is available now. */
+  readonly apiMinor: number;
+  /** Stable package/source identity, including on federated machines. */
+  readonly pluginId: PluginId;
+  /** Host-unique identity for qualified contribution references in this runtime. */
+  readonly runtimePluginId: PluginId;
+  readonly html: HtmlTemplateTag;
+  readonly svg: SvgTemplateTag;
+  /** Signal for this bounded activation invocation, not the plugin lifetime. */
+  readonly signal: AbortSignal;
+  /** Aborted before failed-start rollback or browser-host shutdown disposal. */
+  readonly lifetimeSignal: AbortSignal;
+  readonly localization: PluginLocalization;
+  /** Current browser selection, independent of panel mounting. */
+  readonly selection: PluginSelectionService;
+  /**
+   * The callback helpers for work that starts outside a contribution callback, such as a selection listener.
+   * Lives as long as the plugin. Rejects with `unavailable` until the plugin has started.
+   */
+  readonly helpersFor: PluginHelpersFor;
+}
 
-export interface PluginContributionsV6 extends Omit<PluginContributionsV5,
-  "actions" | "applicationPanels" | "workspacePanels" | "workspaceLabels" | "sessionLabels" | "messageActions" | "composerModelControls"
-  | "contentRenderers" | "filePreviewers" | "syntaxHighlighters" | "markdownExtensions" | "transcriptRenderers"> {
+export interface PluginActivationResultV6 {
+  contributions: PluginContributionsV6;
+  /** Typed capability values owned by this plugin and published only after start succeeds. */
+  provides?: readonly PluginCapabilityProvision[];
+  /** Initialize resources after every exact declared capability requirement is active. */
+  start?(context: PluginStartContext): void | Promise<void>;
+  /** Release resources within one host-bounded disposal invocation. */
+  dispose?(signal: AbortSignal): void | Promise<void>;
+}
+
+export interface PluginContributionsV6 {
   actions?: PluginActionV6[];
   applicationPanels?: ApplicationPanelContributionV6[];
   workspacePanels?: WorkspacePanelContributionV6[];
@@ -40,9 +76,17 @@ export interface PluginContributionsV6 extends Omit<PluginContributionsV5,
   syntaxHighlighters?: SyntaxHighlighterContributionV6[];
   markdownExtensions?: MarkdownExtensionContributionV6[];
   transcriptRenderers?: TranscriptRendererContributionV6[];
+  stylesheets?: StylesheetContribution[];
+  fileIconThemes?: FileIconThemeContribution[];
+  /** @deprecated Declare static themes in package.json piWeb.plugins[].themes with browserRoot and stylesheet paths. */
+  themes?: ThemeContributionV5[];
+  /** @deprecated Declare static pairs in package.json piWeb.plugins[].themePairs instead. */
+  themePairs?: ThemePairContribution[];
 }
 
-/** Target of the callback, not a lookup of the browser's current selection. */
+// Targets
+
+/** IDs captured for a callback, not a lookup of the browser's current selection. Each ID requires the ones before it. */
 export interface PluginCallbackTarget {
   readonly machineId?: string;
   readonly projectId?: string;
@@ -50,8 +94,11 @@ export interface PluginCallbackTarget {
   readonly sessionId?: string;
 }
 
-export interface PluginWorkspaceTarget {
+export interface PluginMachineTarget extends PluginCallbackTarget {
   readonly machineId: string;
+}
+
+export interface PluginWorkspaceTarget extends PluginMachineTarget {
   readonly projectId: string;
   readonly workspaceId: string;
 }
@@ -60,147 +107,506 @@ export interface PluginConversationTarget extends PluginWorkspaceTarget {
   readonly sessionId: string;
 }
 
-/** Methods throw on an absent, unready, stale, or revoked target. Chip operations
- * do not require the text editor to be mounted. Already-staged chips are not
- * removed when the handle is revoked.
- */
-export interface PluginPromptEditorV6 extends Required<PluginPromptEditor> {
-  /** Replace the current selection or insert at the cursor in the captured editor. */
-  readonly insertText: PluginPromptEditor["insertText"];
-  /** Read the captured editor. An empty string means the draft is empty. */
-  readonly getText: PluginPromptEditor["getText"];
-  /** Null means the captured editor is ready but has no selection. */
-  readonly getSelection: PluginPromptEditor["getSelection"];
-  /** Stage or replace one plugin-owned chip; does not submit the draft. */
-  readonly setChip: NonNullable<PluginPromptEditor["setChip"]>;
-  /** Withdraw a chip without notification. An unknown chip ID is harmless. */
-  readonly removeChip: NonNullable<PluginPromptEditor["removeChip"]>;
+/** A transcript always names its conversation; its workspace can be unknown. */
+export interface PluginTranscriptTarget extends PluginMachineTarget {
+  readonly sessionId: string;
 }
 
-/** Full current file facade. Revocation prevents new work, not a write already accepted by the host. */
+// Errors
+
+/**
+ * - `not-selected`: the operation needs the browser to still show the target. Reselect it or drop the work.
+ * - `unavailable`: the target has no such scope, or the plugin, provider, workspace or editor isn't available now.
+ *
+ * Later minors can add codes; treat an unknown one as `unavailable`.
+ */
+export type PluginHelperErrorCode = "not-selected" | "unavailable";
+
+/**
+ * Host-side refusals from helpers. Match `code`, not `message`. Cancellation and revoked handles use the platform's
+ * `AbortError` instead, malformed arguments a `TypeError`, and failed requests keep their own error.
+ */
+export interface PluginHelperError extends Error {
+  readonly name: "PluginHelperError";
+  readonly code: PluginHelperErrorCode;
+}
+
+// Helpers. Anything returning a promise reports every failure by rejecting; anything else throws. Functions don't use
+// `this`, so they can be destructured.
+
+export interface PluginPromptEditorV6 {
+  /** Replace the current selection or insert at the cursor in the captured editor. */
+  readonly insertText: (text: string) => void;
+  /** Read the captured editor. An empty string means the draft is empty. */
+  readonly getText: () => string;
+  /** Null means the captured editor is ready but has no selection. */
+  readonly getSelection: () => { start: number; end: number; text: string } | null;
+  /** Stage or replace one plugin-owned chip; does not submit the draft or require a mounted editor. */
+  readonly setChip: (chip: PluginPromptChip) => void;
+  /** Withdraw a chip without notification. An unknown chip ID is harmless. */
+  readonly removeChip: (id: string) => void;
+}
+
+/** Revocation prevents new work, not a write already accepted by the host. */
 export type PluginWorkspaceFilesV6 = Required<WorkspaceFilesCapabilityV1>;
 
+/** Project lookups beyond `catalog.projects`. */
+export interface PluginProjectsV6 {
+  readonly machineId: string;
+  /** Suggest directories matching a path query using the host's project picker rules. */
+  readonly suggestDirectories: (query: string) => Promise<readonly PluginProjectDirectorySuggestion[]>;
+  /** Parent folder resolved on this machine. `configured: false` is a suggestion, not a saved convention. */
+  readonly getWorktreeFolder: (projectId: string) => Promise<{ readonly path: string; readonly configured: boolean }>;
+}
+
+/**
+ * Operations on any saved session on this machine, selected or not. They leave browser navigation alone; use
+ * `selection` for the commands a person would run on the open chat. Pins protect cleanup, not these explicit commands.
+ */
+export interface PluginSessionsV6 {
+  readonly machineId: string;
+  readonly get: (target: PluginSessionSelection, options?: PluginSessionLifecycleOptions) => Promise<PluginSessionLifecycleState>;
+  readonly pin: (target: PluginSessionSelection, options?: PluginSessionLifecycleOptions) => Promise<void>;
+  /** Remove the target workspace's pin; pins in other scopes remain in effect. */
+  readonly unpin: (target: PluginSessionSelection, options?: PluginSessionLifecycleOptions) => Promise<void>;
+  readonly archive: (target: PluginSessionSelection, options?: PluginSessionLifecycleOptions) => Promise<void>;
+  readonly restore: (target: PluginSessionSelection, options?: PluginSessionLifecycleOptions) => Promise<void>;
+  /** Permanent deletion; the target must already be archived and have no active work. */
+  readonly delete: (target: PluginSessionSelection, options?: PluginSessionLifecycleOptions) => Promise<void>;
+  /** Interrupt current work and clear queued prompts without closing the runtime or preventing later wake-ups. */
+  readonly abort: (target: PluginSessionSelection, options?: PluginSessionLifecycleOptions) => Promise<void>;
+  /** Stop work and unload the runtime, preserving any saved conversation. */
+  readonly close: (target: PluginSessionSelection, options?: PluginSessionLifecycleOptions) => Promise<void>;
+}
+
 export interface PluginMachineHelpers {
+  /** Read projects, workspaces and saved sessions. */
   readonly catalog: PluginCatalog;
-  readonly projects: PluginProjects;
-  readonly sessions: Required<PluginSessionLifecycle>;
+  readonly projects: PluginProjectsV6;
+  readonly sessions: PluginSessionsV6;
   readonly lifecycle: MachineLifecycle;
-  /** Only the calling plugin's paired backend, on its own machine. */
+  /** Only the calling plugin's paired backend, on its own machine. Use `forScope` for project and workspace requests. */
   readonly backend?: PluginBackend;
   /** Available only with an active Terminal provider supporting machine maintenance. */
   readonly maintenanceTerminal?: MaintenanceTerminal;
 }
 
-/** Browser-wide commands. These affect the browser, not the callback's workspace or conversation. */
-export type PluginBrowserControls = Pick<PluginRuntimeContext,
-  "openActionPalette" | "openThemePicker" | "configureAuth" | "logoutAuth" | "addProject" | "selectMainView" | "reloadPage" | "refreshAppData">;
+/** Browser-wide commands. They need no target. */
+export interface PluginBrowserControls {
+  readonly openActionPalette: () => Promise<void>;
+  readonly openSettings: () => Promise<void>;
+  readonly openThemePicker: () => Promise<void>;
+  readonly configureAuth: () => Promise<void>;
+  readonly logoutAuth: () => Promise<void>;
+  readonly addMachine: () => Promise<void>;
+  readonly addProject: () => Promise<void>;
+  readonly selectMainView: (view: "navigation" | "chat" | "workspace") => Promise<void>;
+  readonly refreshAppData: () => Promise<void>;
+  readonly reloadPage: () => Promise<void>;
+}
 
-/** Commands affecting the selected UI. Require the callback's complete target to still be selected. */
-export type PluginSelectionControls = Required<Pick<PluginRuntimeContext,
-  "focusPrompt" | "selectWorkspaceTool" | "refreshWorkspacePanels" | "refreshProjectWorkspaces" | "checkForPiWebUpdates"
-  | "startSession" | "archiveSession" | "stopActiveWork">>;
+/**
+ * Commands on what the browser currently shows. Each needs the IDs named by its group, and only those have to still be
+ * selected: a workspace label can start a session whichever chat is open. Rejects with `unavailable` when the target
+ * lacks an ID, or `not-selected` when a needed one is no longer selected.
+ */
+export interface PluginSelectionControls {
+  // Machine
+  readonly checkForPiWebUpdates: () => Promise<void>;
+  // Project
+  /** Re-list the project's workspaces without navigating. */
+  readonly refreshProjectWorkspaces: () => Promise<void>;
+  // Workspace
+  readonly selectWorkspaceTool: (tool: QualifiedContributionId) => Promise<void>;
+  /** Invalidate plugin workspace-panel data, optionally targeting one qualified panel ID. */
+  readonly refreshWorkspacePanels: (panelId?: QualifiedContributionId) => Promise<void>;
+  readonly startSession: () => Promise<void>;
+  // Session
+  readonly focusPrompt: () => Promise<void>;
+  readonly openModelPicker: () => Promise<void>;
+  readonly openThinkingLevelPicker: () => Promise<void>;
+  readonly reloadSession: () => Promise<void>;
+  /** Archive the open chat as its own button does: moves to the next chat, and discards an unsaved one. */
+  readonly archiveSession: () => Promise<void>;
+  /** Stop the open chat as its own button does, reporting failures in the host UI. */
+  readonly stopActiveWork: () => Promise<void>;
+}
 
-/** Shared host operations. Availability depends on target and lifetime, not the contribution kind. */
+/**
+ * The same helpers in every callback. Which optional handles are present depends on the target and the installed
+ * providers, never on the kind of contribution.
+ */
 export interface PluginCallbackHelpers {
   readonly target: PluginCallbackTarget;
+  /** Aborted with the plugin and, for mounted contributions, with the mount. Not a selection-change notification. */
   readonly signal: AbortSignal;
+  /** Present when the target has a machine. */
   readonly machine?: PluginMachineHelpers;
+  /** Present when the host has verified the target's workspace. Use `for(target)` when only its IDs are known. */
   readonly files?: PluginWorkspaceFilesV6;
-  readonly prompt?: PluginPromptEditorV6;
+  /** Present with a verified workspace and an active Terminal provider. */
   readonly terminal?: WorkspacePanelTerminal;
+  /** Present when the target is the selected, unarchived conversation. */
+  readonly prompt?: PluginPromptEditorV6;
   readonly browser: PluginBrowserControls;
   readonly selection: PluginSelectionControls;
-  /** Complete navigation defaults to the captured machine. Patch requires the captured target to still match the URL. */
+  /**
+   * A complete destination defaults to the captured machine. A patch requires every ID in the target to still match
+   * the URL; IDs the target lacks are not checked.
+   */
   readonly navigate: PluginNavigate;
   /** Request a browser render; not a file, panel-query, or history mutation. */
   readonly requestRender: () => void;
-  /** Resolve the exact registered workspace; does not change browser selection. */
-  readonly filesFor: (target: PluginWorkspaceTarget) => Promise<PluginWorkspaceFilesV6>;
-  /** The exact ready conversation must be selected. Never creates or navigates to a conversation. */
-  readonly promptFor: (target: PluginConversationTarget) => PluginPromptEditorV6;
+  /** These helpers for another target, without changing browser selection. Ends with this callback's signal. */
+  readonly for: PluginHelpersFor;
 }
 
-// Keep callback signatures (including optionality and trailing arguments) local to their contribution.
-type WithInput<Definition, Keys extends keyof Definition, Input> = Omit<Definition, Keys> & {
-  [Key in keyof Pick<Definition, Keys>]: RebindInput<Definition[Key], Input>;
-};
-type RebindInput<Callback, Input> = Callback extends (context: never, ...args: infer Args) => infer Result
-  ? (context: Input, ...args: Args) => Result : Callback;
+/**
+ * Get helpers for any target. The workspace is looked up; an unknown one rejects with `unavailable`. Session IDs are
+ * not looked up, so operations on an unknown session reject instead. The calling plugin must be active on the target's
+ * machine: hosts currently activate plugins for the selected machine only, and reject others with `unavailable`.
+ */
+export interface PluginHelpersFor {
+  (target: PluginConversationTarget): Promise<PluginConversationCallbackHelpers>;
+  (target: PluginWorkspaceTarget): Promise<PluginWorkspaceCallbackHelpers>;
+  (target: PluginMachineTarget): Promise<PluginMachineCallbackHelpers>;
+  (target: PluginCallbackTarget): Promise<PluginCallbackHelpers>;
+}
 
-type SharedAliases = keyof PluginBrowserControls | "navigate" | "prompt" | "files" | "terminal" | "projects" | "maintenanceTerminal" | "host";
-type SharedContext<Base, Helpers extends PluginCallbackHelpers = PluginCallbackHelpers> = Omit<Base, SharedAliases> & { readonly helpers: Helpers };
-type MachineCallbackHelpers = PluginCallbackHelpers & {
-  readonly target: PluginCallbackTarget & { readonly machineId: string };
+export interface PluginMachineCallbackHelpers extends PluginCallbackHelpers {
+  readonly target: PluginMachineTarget;
   readonly machine: PluginMachineHelpers;
-};
-type WorkspaceCallbackHelpers = MachineCallbackHelpers & {
-  readonly target: PluginWorkspaceTarget & PluginCallbackTarget;
+}
+
+export interface PluginWorkspaceCallbackHelpers extends PluginMachineCallbackHelpers {
+  readonly target: PluginWorkspaceTarget;
   readonly files: PluginWorkspaceFilesV6;
-};
-
-export type PluginRuntimeContextV6 = SharedContext<Pick<PluginRuntimeContext, "state">>;
-export type ApplicationPanelContextV6 = SharedContext<ApplicationPanelContext, MachineCallbackHelpers>;
-export type WorkspacePanelContextV6 = SharedContext<WorkspacePanelContext, WorkspaceCallbackHelpers>;
-export type WorkspaceLabelContextV6 = SharedContext<WorkspaceLabelContext, WorkspaceCallbackHelpers>;
-export type SessionLabelContextV6 = SharedContext<SessionLabelContext, WorkspaceCallbackHelpers & { readonly target: PluginConversationTarget }>;
-type MessageCallbackHelpers = MachineCallbackHelpers & { readonly target: { readonly sessionId: string } };
-export type MessageActionAvailabilityContextV6 = SharedContext<MessageActionAvailabilityContextV5, MessageCallbackHelpers>;
-export type MessageActionContextV6 = SharedContext<Omit<MessageActionContextV5, "catalog" | "sessions" | "backend">, MessageCallbackHelpers>;
-export type DisplayedMessageActionAvailabilityContextV6 = SharedContext<DisplayedMessageActionAvailabilityContext, MessageCallbackHelpers>;
-export type DisplayedMessageActionContextV6 = SharedContext<DisplayedMessageActionContext, MessageCallbackHelpers>;
-
-export type PluginActionV6 = WithInput<PluginActionV5, "enabled" | "disabledReason" | "run", PluginRuntimeContextV6>;
-export type ApplicationPanelContributionV6 = WithInput<ApplicationPanelContributionV5, "visible" | "badge" | "render" | "onInvalidate", ApplicationPanelContextV6>;
-export type WorkspacePanelContributionV6 = WithInput<WorkspacePanelContributionV5, "visible" | "badge" | "render" | "fileOpenQuery" | "onInvalidate", WorkspacePanelContextV6>;
-export type WorkspaceLabelContributionV6 = WithInput<WorkspaceLabelContributionV5, "visible" | "items", WorkspaceLabelContextV6>;
-export type SessionLabelContributionV6 = WithInput<SessionLabelContributionV5, "visible" | "items", SessionLabelContextV6>;
-export type MessageActionContributionV6 =
-  | WithInput<WithInput<EntryMessageActionContribution, "visible" | "enabled" | "ariaLabel", MessageActionAvailabilityContextV6>, "run", MessageActionContextV6>
-  | WithInput<WithInput<DisplayedMessageActionContribution, "visible" | "enabled" | "ariaLabel", DisplayedMessageActionAvailabilityContextV6>, "run", DisplayedMessageActionContextV6>;
-
-export type ContentRendererInputV6 = SharedContext<Required<Pick<ContentRendererInputV5, "machineId">> & ContentRendererInputV5, MachineCallbackHelpers>;
-export type ContentRendererContributionV6 = WithInput<WithInput<ContentRendererContributionV5,
-  "supports", SharedContext<Readonly<ContentRenderRequest>, MachineCallbackHelpers>>, "render", ContentRendererInputV6>;
-
-export type FilePreviewerInputV6 = SharedContext<Omit<FilePreviewerInput, "backend">, MachineCallbackHelpers> & {
-  /** Caller-supplied preview source. Unlike helpers.files, this does not establish a host workspace binding. */
-  readonly previewFiles: FilePreviewerInput["files"];
-};
-export type FilePreviewerContributionV6 = WithInput<WithInput<FilePreviewerContribution,
-  "supports", SharedContext<Readonly<FilePreviewRequest>, MachineCallbackHelpers>>, "render", FilePreviewerInputV6>;
-
-export type SyntaxHighlighterContributionV6 = WithInput<SyntaxHighlighterContribution, "highlight",
-  SharedContext<Parameters<SyntaxHighlighterContribution["highlight"]>[0], MachineCallbackHelpers>>;
-
-/** The engine is machine-scoped, not document-scoped. Keep callbacks deterministic and free of host effects. */
-export interface MarkdownExtensionContributionV6 extends Pick<MarkdownExtensionContribution, "id" | "level"> {
-  start(source: string, context: MarkdownExtensionContextV6): number | undefined;
-  tokenize(source: string, context: MarkdownExtensionContextV6): MarkdownExtensionToken | undefined;
-  render(token: Readonly<MarkdownExtensionToken>, context: MarkdownExtensionContextV6): string;
 }
-export interface MarkdownExtensionContextV6 { readonly helpers: MachineCallbackHelpers }
 
-export type TranscriptToolRendererInputV6 = SharedContext<Omit<TranscriptToolRendererInput, "backend">, MessageCallbackHelpers>;
-export type TranscriptMessageRendererInputV6 = SharedContext<Omit<TranscriptMessageRendererInput, "backend">, MessageCallbackHelpers>;
-export type TranscriptToolRendererV6 = WithInput<TranscriptToolRenderer, "render", TranscriptToolRendererInputV6>;
-export interface TranscriptToolResolverContextV6 {
-  readonly scope: TranscriptRendererScope;
-  readonly helpers: MessageCallbackHelpers;
+export interface PluginConversationCallbackHelpers extends PluginWorkspaceCallbackHelpers {
+  readonly target: PluginConversationTarget;
 }
-export type TranscriptRendererContributionV6 = Omit<Extract<TranscriptRendererContribution, { target: "tool" }>, "resolve"> & {
-  /** No entry payload or mount signal is available during grouping. */
-  resolve(toolName: string, next: () => TranscriptToolRendererV6 | undefined, context: TranscriptToolResolverContextV6): TranscriptToolRendererV6 | undefined;
-} | WithInput<Extract<TranscriptRendererContribution, { target: "custom-message" }>, "render", TranscriptMessageRendererInputV6>;
 
-export interface ComposerModelControlContextV6 extends Omit<ComposerModelControlContext, "backend"> {
-  readonly helpers: PluginCallbackHelpers & {
-    readonly target: PluginConversationTarget;
-    readonly machine: PluginMachineHelpers;
-    readonly files: PluginWorkspaceFilesV6;
-    readonly prompt: PluginPromptEditorV6;
+export interface PluginTranscriptCallbackHelpers extends PluginMachineCallbackHelpers {
+  readonly target: PluginTranscriptTarget;
+}
+
+// Contributions. Callback inputs hold only what is specific to the contribution; IDs, the signal and operations
+// are always under `helpers`.
+
+export interface PluginRuntimeContextV6 {
+  readonly state: PluginRuntimeState;
+  readonly helpers: PluginCallbackHelpers;
+}
+
+export interface PluginActionV6 {
+  id: LocalContributionId;
+  title: string;
+  description?: string;
+  shortcut?: string;
+  /** Former qualified action IDs whose saved shortcut preference should still apply. */
+  shortcutAliases?: QualifiedContributionId[];
+  group?: string;
+  /** The first enabled workspace-create action also appears as a + in the Workspaces heading. */
+  placement?: "workspace-create";
+  enabled?: (context: PluginRuntimeContextV6) => boolean;
+  /** Explain why a disabled action is visible but unavailable. */
+  disabledReason?: (context: PluginRuntimeContextV6) => string | undefined;
+  run: (context: PluginRuntimeContextV6) => void | Promise<void>;
+}
+
+/** Contribution-scoped address-bar state for deep links and browser history. */
+export interface PluginPanelNavigationV6 {
+  readonly contributionId: QualifiedContributionId;
+  readonly query: Readonly<Record<string, string | readonly string[]>>;
+  /** Null or undefined removes the key. */
+  readonly set: (key: string, value: ContributionQueryValue | undefined | null, options?: { replace?: boolean | undefined }) => void;
+  /** Update several local keys in one history entry. Null or undefined removes a key. */
+  readonly patch: (values: Readonly<Record<string, ContributionQueryValue | undefined | null>>, options?: { replace?: boolean | undefined }) => void;
+}
+
+export interface ApplicationPanelContextV6 {
+  readonly machine: PluginMachine;
+  readonly state: PluginRuntimeState;
+  /** Present only when a workspace is selected on this machine. */
+  readonly workspace?: Workspace;
+  /** Without a workspace, present only for the selected or default panel. */
+  readonly navigation?: PluginPanelNavigationV6;
+  readonly helpers: PluginMachineCallbackHelpers;
+}
+
+/** A tool tab that does not require a workspace. */
+export interface ApplicationPanelContributionV6 {
+  id: LocalContributionId;
+  title: string;
+  icon?: TemplateResult;
+  order?: number;
+  visible?: (context: ApplicationPanelContextV6) => boolean;
+  badge?: (context: ApplicationPanelContextV6) => string | number | TemplateResult | undefined;
+  /** Refreshes the panel after navigation restore or manual invalidation. */
+  onInvalidate?: (context: ApplicationPanelContextV6) => void | Promise<void>;
+  render: (context: ApplicationPanelContextV6) => TemplateResult;
+}
+
+export interface WorkspacePanelContextV6 {
+  readonly machine: PluginMachine;
+  readonly workspace: Workspace;
+  readonly state: PluginRuntimeState;
+  readonly navigation: PluginPanelNavigationV6;
+  readonly helpers: PluginWorkspaceCallbackHelpers;
+}
+
+export interface WorkspacePanelContributionV6 {
+  id: LocalContributionId;
+  title: string;
+  icon?: TemplateResult;
+  order?: number;
+  visible?: (context: WorkspacePanelContextV6) => boolean;
+  /** Return a deep-link query to open a workspace-relative file, or undefined if unsupported. */
+  fileOpenQuery?: (context: WorkspacePanelContextV6, path: string) => Readonly<Record<string, ContributionQueryValue>> | undefined;
+  badge?: (context: WorkspacePanelContextV6) => string | number | TemplateResult | undefined;
+  /** Fixed workspace resources whose automatic invalidations this contribution receives. */
+  invalidationResources?: readonly WorkspaceResource[];
+  /** Called for manual panel invalidation or a declared resource invalidation. */
+  onInvalidate?: (context: WorkspacePanelContextV6, invalidation?: WorkspaceInvalidation) => void | Promise<void>;
+  render: (context: WorkspacePanelContextV6) => TemplateResult;
+}
+
+export interface WorkspaceLabelContextV6 {
+  readonly machine: PluginMachine;
+  readonly workspace: Workspace;
+  readonly state: PluginRuntimeState;
+  readonly helpers: PluginWorkspaceCallbackHelpers;
+}
+
+export interface WorkspaceLabelContributionV6 {
+  id: LocalContributionId;
+  order?: number;
+  visible?: (context: WorkspaceLabelContextV6) => boolean;
+  items: (context: WorkspaceLabelContextV6) => WorkspaceLabelItem[];
+}
+
+export interface SessionLabelContextV6 {
+  readonly machine: PluginMachine;
+  readonly workspace: Workspace;
+  /** Basic detached row snapshot, not necessarily state.selectedSession. */
+  readonly session: Readonly<PluginSelectedSession>;
+  readonly state: PluginRuntimeState;
+  readonly helpers: PluginConversationCallbackHelpers;
+}
+
+/** Indicators on session-list rows only. Callbacks are synchronous and side-effect-free. */
+export interface SessionLabelContributionV6 {
+  id: LocalContributionId;
+  order?: number;
+  visible?: (context: SessionLabelContextV6) => boolean;
+  items: (context: SessionLabelContextV6) => SessionLabelItem[];
+}
+
+/** Inputs for synchronous, side-effect-free availability checks. */
+export interface MessageActionAvailabilityContextV6 {
+  readonly machine: Readonly<PluginMachine>;
+  readonly session: Readonly<PluginSelectedSession & { busy: boolean }>;
+  readonly message: MessageActionMessageV5;
+  readonly helpers: PluginTranscriptCallbackHelpers;
+}
+
+export interface MessageActionContextV6 extends MessageActionAvailabilityContextV6 {
+  readonly workspace?: Workspace;
+  /** Guarded, fresh-history operations on this message; confirmation is the plugin's choice. */
+  readonly history: {
+    readonly fork: () => Promise<void>;
+    readonly goBack: () => Promise<void>;
   };
 }
 
-export interface ComposerModelControlContributionV6 extends Omit<ComposerModelControlContribution, "create"> {
+export interface DisplayedMessageActionAvailabilityContextV6 {
+  readonly machine: Readonly<PluginMachine>;
+  readonly session: Readonly<PluginSelectedSession & { busy: boolean }>;
+  readonly message: DisplayedMessageActionMessage;
+  readonly helpers: PluginTranscriptCallbackHelpers;
+}
+
+export interface DisplayedMessageActionContextV6 extends DisplayedMessageActionAvailabilityContextV6 {
+  readonly workspace?: Workspace;
+}
+
+interface MessageActionDefinitionV6<AvailabilityContext, Context> {
+  id: LocalContributionId;
+  title: string;
+  icon?: TemplateResult;
+  /** Defaults to title. Synchronous and side-effect-free, like availability checks. */
+  ariaLabel?: (context: AvailabilityContext) => string;
+  /** Checks run only when their message/session inputs or active contributions change. No I/O. */
+  visible?: (context: AvailabilityContext) => boolean;
+  enabled?: (context: AvailabilityContext) => boolean;
+  /** Plugin-defined workflow; the host does not add a confirmation. */
+  run: (context: Context) => MessageActionResult | Promise<MessageActionResult>;
+}
+
+export type MessageActionContributionV6 =
+  | (MessageActionDefinitionV6<MessageActionAvailabilityContextV6, MessageActionContextV6> & {
+      /** The default: an identified transcript entry with guarded history operations. */
+      target?: "entry";
+    })
+  | (MessageActionDefinitionV6<DisplayedMessageActionAvailabilityContextV6, DisplayedMessageActionContextV6> & {
+      /** Displayed text, including streaming messages without an entry. No history operations. */
+      target: "display";
+    });
+
+export interface ComposerModelControlContextV6 {
+  readonly model: { readonly provider: string; readonly id: string };
+  readonly helpers: PluginConversationCallbackHelpers & { readonly prompt: PluginPromptEditorV6 };
+}
+
+export interface ComposerModelControlContributionV6 {
+  readonly id: LocalContributionId;
+  /** Return a fresh, detached control for the active model, or omit it with undefined. */
   readonly create: (context: ComposerModelControlContextV6) => HTMLElement | undefined;
 }
+
+/** The target gains conversation or workspace IDs only when the host knows them, never from text or a path. */
+export interface ContentRendererRequestV6 {
+  readonly text: string;
+  readonly language?: string;
+  readonly filePath?: string;
+  readonly truncated?: boolean;
+  readonly helpers: PluginMachineCallbackHelpers;
+}
+
+export interface ContentRendererInputV6 {
+  readonly text: string;
+  readonly language?: string;
+  readonly filePath?: string;
+  /** Report asynchronous failure; calls from obsolete renders are ignored. */
+  readonly fail: (error: unknown) => void;
+  readonly helpers: PluginMachineCallbackHelpers;
+}
+
+export interface ContentRendererContributionV6 {
+  id: LocalContributionId;
+  /** Human-readable name used for renderer view buttons. */
+  title?: string;
+  languages?: readonly string[];
+  /** Extensions without a leading dot, matched case-insensitively. */
+  fileExtensions?: readonly string[];
+  /** Defaults to manual: render is not called until the user chooses Render. */
+  renderMode?: "manual" | "automatic";
+  /** Synchronous eligibility; replaces absent selectors or further restricts declared selectors. */
+  supports?(request: ContentRendererRequestV6): boolean;
+  /**
+   * Synchronous Lit template; own async work in a component and honor `helpers.signal`.
+   *
+   * A view switch keeps the previous content height so a short loading state
+   * does not move the transcript. Dispatch bubbling, composed
+   * `content-layout-pending` from the preview while its settled size is not yet
+   * in the document, then `content-layout-settled` once that size is committed.
+   * Send pending before the next animation frame after mounting; otherwise the
+   * host releases the hold on that frame. Leaving the view or calling `fail`
+   * also releases it on the next frame, without waiting for settlement. An
+   * aborted render that stays selected and has already reported pending keeps
+   * the hold until it settles, fails, or the reader leaves.
+   */
+  render(input: ContentRendererInputV6): TemplateResult;
+}
+
+export interface FilePreviewerRequestV6 {
+  readonly file: Readonly<FileContentResponse>;
+  /** Carries the caller's workspace IDs, but no `files` or `terminal` during eligibility checks. */
+  readonly helpers: PluginMachineCallbackHelpers & { readonly target: PluginWorkspaceTarget };
+}
+
+export interface FilePreviewerInputV6 {
+  readonly file: Readonly<FileContentResponse>;
+  /** Read the previewed bytes through this; the caller can supply its own source. */
+  readonly previewFiles: WorkspaceFilesContextValue;
+  /** Report asynchronous failure; calls from obsolete renders are ignored. */
+  readonly fail: (error: unknown) => void;
+  /** `files` is present only when `previewFiles` came from the host. For the target's workspace, use `for(target)`. */
+  readonly helpers: PluginMachineCallbackHelpers & { readonly target: PluginWorkspaceTarget };
+}
+
+export interface FilePreviewerContributionV6 {
+  id: LocalContributionId;
+  title: string;
+  /** Extensions without a leading dot, matched case-insensitively. */
+  fileExtensions?: readonly string[];
+  /** Exact MIME types or type/* wildcards. */
+  mimeTypes?: readonly string[];
+  /** Replaces absent selectors or further restricts declared selectors. */
+  supports?(request: FilePreviewerRequestV6): boolean;
+  renderMode?: "manual" | "automatic";
+  render(input: FilePreviewerInputV6): TemplateResult;
+}
+
+export interface SyntaxHighlighterInputV6 {
+  readonly text: string;
+  readonly helpers: PluginMachineCallbackHelpers;
+}
+
+export interface SyntaxHighlighterContributionV6 {
+  id: LocalContributionId;
+  languages?: readonly string[];
+  /** Extensions without a leading dot, matched case-insensitively. */
+  fileExtensions?: readonly string[];
+  highlight(input: SyntaxHighlighterInputV6): readonly SyntaxHighlightToken[] | Promise<readonly SyntaxHighlightToken[]>;
+}
+
+export interface MarkdownExtensionContextV6 {
+  readonly helpers: PluginMachineCallbackHelpers;
+}
+
+/**
+ * Synchronous, deterministic syntax extension. The engine is shared by a machine's documents, so helpers have no
+ * document scope. Output may be cached by raw token text: identical text must produce identical output. The first
+ * matching contribution in discovery/declaration order wins. Keep callbacks cheap and free of host effects.
+ */
+export interface MarkdownExtensionContributionV6 {
+  readonly id: LocalContributionId;
+  readonly level: "inline" | "block";
+  /** Earliest possible match, as a UTF-16 offset; undefined when absent. */
+  start(source: string, context: MarkdownExtensionContextV6): number | undefined;
+  /** Return only complete syntax at the start of source, otherwise undefined. */
+  tokenize(source: string, context: MarkdownExtensionContextV6): MarkdownExtensionToken | undefined;
+  /** Presentation HTML, sanitized by the host; never a Promise or a DOM node. Escape untrusted text. */
+  render(token: Readonly<MarkdownExtensionToken>, context: MarkdownExtensionContextV6): string;
+}
+
+export interface TranscriptToolRendererInputV6 {
+  readonly entry: TranscriptToolEntry;
+  /** Report asynchronous failure; calls from obsolete renders are ignored. */
+  readonly fail: (error: unknown) => void;
+  readonly helpers: PluginTranscriptCallbackHelpers;
+}
+
+export interface TranscriptMessageRendererInputV6 {
+  readonly entry: TranscriptMessageEntry;
+  /** Report asynchronous failure; calls from obsolete renders are ignored. */
+  readonly fail: (error: unknown) => void;
+  readonly helpers: PluginTranscriptCallbackHelpers;
+}
+
+/** Render synchronously; undefined retains the host's generic view, without continuing the chain. */
+export interface TranscriptToolRendererV6 {
+  /** Defaults to activity. Standalone keeps the entry outside collapsed activity, including its fallback. */
+  readonly placement?: "activity" | "standalone";
+  render(input: TranscriptToolRendererInputV6): TemplateResult | undefined;
+}
+
+export interface TranscriptToolResolverContextV6 {
+  /** Resolution precedes mounting: the signal follows the plugin, and there is no entry payload. */
+  readonly helpers: PluginTranscriptCallbackHelpers;
+}
+
+/** Tools resolve in discovery order; custom messages use the first exact customType match. */
+export type TranscriptRendererContributionV6 = {
+  id: LocalContributionId;
+  target: "tool";
+  /** Resolve synchronously; return next() to delegate, or undefined to keep the host's generic view. */
+  resolve(toolName: string, next: () => TranscriptToolRendererV6 | undefined, context: TranscriptToolResolverContextV6): TranscriptToolRendererV6 | undefined;
+} | {
+  id: LocalContributionId;
+  target: "custom-message";
+  customType: string;
+  render(input: TranscriptMessageRendererInputV6): TemplateResult | undefined;
+};

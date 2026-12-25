@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { workspaceHelpers } from "../../test-fixtures/pluginHelpers.js";
+import { activationServices, workspaceHelpers } from "../../test-fixtures/pluginHelpers.js";
 import { html, render, svg } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FileIconsCapability, JsonValue, PluginCapability, PluginPeer, PluginRuntimeContextV6, Workspace, WorkspacePanelContextV6 } from "@jmfederico/pi-web/plugin-api";
@@ -315,7 +315,7 @@ describe("bundled Git browser plugin", () => {
     }))).toBe(false);
 
     const selectWorkspaceTool = vi.fn<PluginRuntimeContextV6["helpers"]["selection"]["selectWorkspaceTool"]>();
-    const refreshWorkspacePanels = vi.fn<PluginRuntimeContextV6["helpers"]["selection"]["refreshWorkspacePanels"]>(() => panel.onInvalidate?.(context));
+    const refreshWorkspacePanels = vi.fn<PluginRuntimeContextV6["helpers"]["selection"]["refreshWorkspacePanels"]>(async () => { await panel.onInvalidate?.(context); });
     const runtime = runtimeContext({ selectWorkspaceTool, refreshWorkspacePanels });
     const goToGit = contributions.actions?.find((action) => action.id === "view.git");
     const refresh = contributions.actions?.find((action) => action.id === "workspace.refresh-git");
@@ -395,7 +395,7 @@ describe("bundled Git browser plugin", () => {
     );
   });
 
-  it("loads status and diffs through context.peer, preserves URL selection, views, grouping, and rich diff rendering", async () => {
+  it("loads status and diffs through its paired backend, preserves URL selection, views, grouping, and rich diff rendering", async () => {
     window.history.replaceState({}, "", `/?project=${projectId}&workspace=${workspaceId}`);
     const backend = backendFixture({
       files: [
@@ -806,7 +806,7 @@ describe("bundled Git browser plugin", () => {
 
 function activate(pluginId: string, runtimePluginId = pluginId, service = new LocalizationService(), lifetime = new AbortController(), icons: FileIconsCapability = { resolveIcon: () => undefined, subscribe: () => () => undefined }) {
   const result = plugin.activate({
-    apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined },
+    apiVersion: 6, ...activationServices,
     pluginId,
     runtimePluginId,
     localization: createPluginLocalization(service, pluginId, runtimePluginId, lifetime.signal),
@@ -863,12 +863,13 @@ function changedFile(path: string, patch: Record<string, JsonValue> = {}) {
 }
 
 function panelContext(request: NonNullable<PluginPeer["request"]> | undefined, workspace = gitWorkspace, machineId = "local", requestRender: () => void = () => undefined): WorkspacePanelContextV6 {
+  const helpers = workspaceHelpers("git", { machineId, projectId: workspace.projectId, workspaceId: workspace.id }, new AbortController().signal);
   return {
-    helpers: { ...workspaceHelpers("git", { machineId, projectId: workspace.projectId, workspaceId: workspace.id }, new AbortController().signal), requestRender },
+    helpers: { ...helpers, requestRender, machine: { ...helpers.machine, ...(request === undefined ? {} : { backend: { machineId, forScope: () => ({ request }) } }) } },
+    navigation: { contributionId: "git:workspace.git", query: {}, set: vi.fn(), patch: vi.fn() },
     machine: { id: machineId, name: machineId, kind: machineId === "local" ? "local" : "remote" },
     workspace,
     state: { selectedWorkspace: workspace, workspaceTool: "git:workspace.git", mainView: "workspace" },
-    ...(request === undefined ? {} : { peer: { request } }),
   };
 }
 

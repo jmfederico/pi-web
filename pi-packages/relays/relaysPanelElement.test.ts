@@ -956,6 +956,8 @@ function panelContext(fake: WorkspaceFilesFake, workspaceId = "ws-1"): Workspace
   return {
     machine: { id: "machine-1", name: "Local", kind: "local" },
     workspace: { id: workspaceId, projectId: "project-1", path: "/repo", label: "repo", isMain: true },
+    state: {},
+    navigation: { contributionId: "relay:workspace.relays", query: {}, set: vi.fn(), patch: vi.fn() },
     helpers: workspaceHelpers("relay", { machineId: "machine-1", projectId: "project-1", workspaceId }, new AbortController().signal, fake.files),
   };
 }
@@ -964,9 +966,9 @@ function linkedPanelContext(fake: WorkspaceFilesFake, relayPath?: string) {
   return {
     ...panelContext(fake),
     navigation: {
-      version: 1, contributionId: "relay:workspace.relays",
+      contributionId: "relay:workspace.relays",
       query: relayPath === undefined ? {} : { relay: relayPath },
-      set: vi.fn(),
+      set: vi.fn(), patch: vi.fn(),
     },
   } satisfies WorkspacePanelContextV6;
 }

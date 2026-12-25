@@ -73,11 +73,11 @@ export function createWorkspaceFiles(
     capabilityVersion: 1,
     defaultUploadFolder: options.defaultUploadFolder,
     maxInlinePreviewBytes: options.maxInlinePreviewBytes ?? MAX_INLINE_PREVIEW_BYTES,
-    readFile: (path, requestOptions) => {
+    readFile: async (path, requestOptions) => {
       requireAvailable();
       return api.workspaceFile(workspace.projectId, workspace.id, path, machineId, readOptions(requestOptions));
     },
-    listFiles: (path, requestOptions) => {
+    listFiles: async (path, requestOptions) => {
       requireAvailable();
       return api.workspaceTree(workspace.projectId, workspace.id, path, machineId, readOptions(requestOptions));
     },

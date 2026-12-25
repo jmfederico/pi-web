@@ -3,7 +3,7 @@
 
 import { html, render, svg } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { machineHelpers } from "../../test-fixtures/pluginHelpers";
+import { activationServices, machineHelpers } from "../../test-fixtures/pluginHelpers";
 import type { PiWebComponentStatus, PiWebStatusResponse, PluginRuntimeState, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, ApplicationPanelContextV6, MaintenanceTerminal, WorkspacePanelTerminal, MachineLifecycle, RestartServices, RestartResult } from "@jmfederico/pi-web/plugin-api";
 import plugin from "./pi-web-plugin.js";
 import { fallbackDockerStatus } from "./updatesLogic.js";
@@ -72,7 +72,7 @@ function mountPanel(context: PanelFixture, service = new LocalizationService({ p
   lifetimes.push(lifetime);
   const contributions = plugin.activate({
     localization: createPluginLocalization(service, "updates", "updates", lifetime.signal),
-    apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined },
+    apiVersion: 6, ...activationServices,
     pluginId: "updates",
     runtimePluginId: "updates",
     html,

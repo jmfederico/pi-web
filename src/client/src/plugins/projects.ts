@@ -4,7 +4,7 @@ import type { projectsApi } from "../api/clients";
 type ProjectDiscoveryClient = Pick<typeof projectsApi, "projects" | "projectDirectories" | "projectSettings">;
 
 /** Capture the host context's machine once; never read live selection or substitute local data. */
-export function createPluginProjects(client: ProjectDiscoveryClient, machineId: string, signal?: AbortSignal): PluginProjects {
+export function createPluginProjects(client: ProjectDiscoveryClient, machineId: string, signal?: AbortSignal): Required<PluginProjects> {
   const read = async <Result,>(request: () => Promise<Result>): Promise<Result> => {
     signal?.throwIfAborted();
     const result = await request();

@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { html, svg } from "lit";
 import { describe, expect, it, vi } from "vitest";
-import { machineHelpers } from "../../test-fixtures/pluginHelpers";
+import { activationServices, machineHelpers } from "../../test-fixtures/pluginHelpers";
 import { createCallbackHelpers } from "../../src/client/src/plugins/callbackHelpers";
 import plugin from "./pi-web-plugin.js";
 import { LocalizationService } from "../../src/client/src/localization/service.js";
@@ -46,7 +46,7 @@ describe("Updates plugin actions", () => {
 function activationContext() {
   return {
     localization: createPluginLocalization(new LocalizationService({ preferences: { language: "en", formatLocale: "en-US", timeZone: "UTC" } }), "updates", "updates", new AbortController().signal),
-    apiVersion: 6 as const, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined },
+    apiVersion: 6 as const, ...activationServices,
     pluginId: "updates",
     runtimePluginId: "updates",
     html,

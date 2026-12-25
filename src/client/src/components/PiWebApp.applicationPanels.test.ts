@@ -595,7 +595,7 @@ it("keeps real Terminal selection stable across no-project host rerenders and wo
         if (hostRenders > 20) throw new Error("Terminal selection triggered a host-render loop");
         context.host.requestRender();
       } };
-      return html`<application-host-terminal .content=${content} .runtime=${runtime} .context=${applicationTerminalContext({ ...context, helpers })}></application-host-terminal>`;
+      return html`<application-host-terminal .content=${content} .runtime=${runtime} .context=${applicationTerminalContext({ machine: context.machine, helpers, ...(context.workspace === undefined ? {} : { workspace: context.workspace }) })}></application-host-terminal>`;
     },
   }] } }) }, { id: "terminal-lifecycle", state: { workspaceTool: "terminal-lifecycle:workspace.terminal" } });
   try {

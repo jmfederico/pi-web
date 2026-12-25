@@ -120,7 +120,7 @@ describe("plugin context → composer → server submission", () => {
           control.addEventListener("click", () => {
             context.helpers.prompt.insertText("Draft text");
             context.helpers.prompt.setChip({ id: "note", label: "Note", text: "Staged context" });
-          }, { signal: context.signal });
+          }, { signal: context.helpers.signal });
           return control;
         },
       }] } }),
@@ -142,7 +142,7 @@ describe("plugin context → composer → server submission", () => {
     expect(() => { prompt.insertText("Late result"); }).toThrow();
     const nextEditor = await next;
     expect(signal.aborted).toBe(true);
-    expect(() => files.listFiles("")).toThrow();
+    await expect(files.listFiles("")).rejects.toMatchObject({ name: "AbortError" });
     expect(nextEditor.view?.state.doc.toString()).toBe("");
     expect(tree).toHaveBeenCalledTimes(1);
     expect(host.registry.promptChips.list({ machineId: "local", sessionId: session.id })).toHaveLength(1);
@@ -153,6 +153,7 @@ describe("plugin context → composer → server submission", () => {
     const tree = vi.spyOn(workspacesApi, "workspaceTree").mockResolvedValue({ path: "", entries: [], truncated: false, scannedAt: "now" });
     let actionContext: PluginRuntimeContextV6 | undefined;
     let rowHelpers: PluginCallbackHelpers | undefined;
+    let treeHelpers: PluginCallbackHelpers | undefined;
     const invalidate = vi.fn<() => void>();
     const plugin: PiWebPluginV6 = {
       apiVersion: 6, name: "Context probe",
@@ -160,6 +161,7 @@ describe("plugin context → composer → server submission", () => {
         actions: [{ id: "capture", title: "Capture", run: (context) => { actionContext = context; } }],
         workspacePanels: [{ id: "test", title: "Test", render: () => html`Test`, onInvalidate: invalidate }],
         sessionLabels: [{ id: "row", items: ({ helpers }) => { rowHelpers = helpers; return []; } }],
+        workspaceLabels: [{ id: "tree", items: ({ helpers }) => { treeHelpers = helpers; return []; } }],
       } }),
     };
     await host.registerExternal("context-probe", plugin);
@@ -183,17 +185,28 @@ describe("plugin context → composer → server submission", () => {
     if (rowHelpers?.files === undefined) throw new Error("Missing row workspace files");
     expect(rowHelpers.target).toEqual({ machineId: local.id, projectId: workspace.projectId, workspaceId: workspace.id, sessionId: "row-conversation" });
     expect(rowHelpers.prompt).toBeUndefined();
-    expect(() => rowHelpers?.selection.startSession()).toThrow();
-    expect(actionContext).not.toHaveProperty("startSession");
+    await expect(rowHelpers.selection.focusPrompt()).rejects.toMatchObject({ code: "not-selected" });
+    expect(Object.keys(actionContext).sort()).toEqual(["helpers", "state"]);
+    navigation.workspaceLabelItems(workspace);
+    if (treeHelpers === undefined) throw new Error("Missing workspace label");
+    // The open chat is irrelevant to a workspace command, but a conversation command still needs one.
+    expect(treeHelpers.target).not.toHaveProperty("sessionId");
+    await treeHelpers.selection.refreshWorkspacePanels("context-probe:test");
+    expect(invalidate).toHaveBeenCalledOnce();
+    invalidate.mockClear();
+    await expect(treeHelpers.selection.focusPrompt()).rejects.toMatchObject({ code: "unavailable" });
     await actionContext.helpers.selection.refreshWorkspacePanels("context-probe:test");
     expect(invalidate).toHaveBeenCalledOnce();
-    expect(() => rowHelpers?.promptFor({ machineId: local.id, projectId: workspace.projectId, workspaceId: workspace.id, sessionId: "row-conversation" })).toThrow();
+    expect((await rowHelpers.for(rowHelpers.target)).prompt).toBeUndefined();
+    const selected = await rowHelpers.for({ machineId: local.id, projectId: workspace.projectId, workspaceId: workspace.id, sessionId: session.id });
+    expect(selected.prompt?.getText()).toBe("Replacement draft");
 
     const editor = await host.select(local, { ...session, id: "next" });
     expect(() => { prompt.insertText("Late draft"); }).toThrow();
-    expect(() => actionContext?.helpers.selection.focusPrompt()).toThrow();
-    expect(() => actionContext?.helpers.selection.refreshWorkspacePanels("context-probe:test")).toThrow();
-    expect(invalidate).toHaveBeenCalledOnce();
+    await expect(actionContext.helpers.selection.focusPrompt()).rejects.toMatchObject({ code: "not-selected" });
+    // Workspace commands survive a chat switch: the workspace is still selected.
+    await actionContext.helpers.selection.refreshWorkspacePanels("context-probe:test");
+    expect(invalidate).toHaveBeenCalledTimes(2);
     expect(editor.view?.state.doc.toString()).toBe("");
     // File handles address the captured workspace, independent of which conversation is open.
     await rowHelpers.files.listFiles("");
@@ -323,7 +336,7 @@ describe("plugin context → composer → server submission", () => {
     await host.select(local, { ...session, id: "next" });
     expect(direct?.signal.aborted).toBe(true);
     expect(nested?.signal.aborted).toBe(true);
-    expect(() => nested?.files?.listFiles("")).toThrow();
+    await expect(nested?.files?.listFiles("")).rejects.toMatchObject({ name: "AbortError" });
     expect(seen.mock.calls.filter(([kind]) => kind === "supports").every(([, helpers]) => helpers.files === undefined)).toBe(true);
   });
 

@@ -1,4 +1,4 @@
-import type { SyntaxHighlighterContribution, SyntaxHighlightToken, SyntaxHighlightTokenKind } from "@jmfederico/pi-web/plugin-api";
+import type { SyntaxHighlighterContributionV6, SyntaxHighlightToken, SyntaxHighlightTokenKind } from "@jmfederico/pi-web/plugin-api";
 
 const headers = new Set([
   "flowchart", "graph", "sequenceDiagram", "classDiagram", "stateDiagram", "stateDiagram-v2",
@@ -119,9 +119,9 @@ export function highlightMermaid({ text, signal }: { text: string; signal: Abort
   return tokens;
 }
 
-export const mermaidSyntaxHighlighter: SyntaxHighlighterContribution = {
+export const mermaidSyntaxHighlighter: SyntaxHighlighterContributionV6 = {
   id: "syntax",
   languages: ["mermaid"],
   fileExtensions: ["mmd", "mermaid"],
-  highlight: highlightMermaid,
+  highlight: ({ text, helpers }) => highlightMermaid({ text, signal: helpers.signal }),
 };

@@ -1,5 +1,12 @@
-import type { PluginCallbackTarget, PluginWorkspaceFilesV6, PluginWorkspaceTarget } from "../src/plugin-api";
+import type { PluginActivationContextV6, PluginCallbackTarget, PluginWorkspaceFilesV6, PluginWorkspaceTarget } from "../src/plugin-api";
 import { createCallbackHelpers } from "../src/client/src/plugins/callbackHelpers";
+
+/** Activation services that most direct contribution tests don't exercise. */
+export const activationServices: Pick<PluginActivationContextV6, "apiMinor" | "selection" | "helpersFor"> = {
+  apiMinor: 0,
+  selection: { getSnapshot: () => ({}), subscribe: () => () => undefined },
+  helpersFor: (): Promise<never> => Promise.reject(new Error("Unexpected helper lookup")),
+};
 
 /** For direct contribution tests without an application shell. Inject only the operations the test exercises. */
 export function machineHelpers<T extends PluginCallbackTarget & { machineId: string }>(pluginId: string, target: T, signal: AbortSignal) {

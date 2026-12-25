@@ -237,7 +237,7 @@ class PiWebRelaysPanel extends HTMLElement {
     const token = ++this.scanToken;
     this.selectedRelayPath = relayPath;
     this.expandedDirs = new Set();
-    context.navigation?.set(RELAY_SELECTION_QUERY_KEY, relayPath);
+    context.navigation.set(RELAY_SELECTION_QUERY_KEY, relayPath);
     await this.loadDocuments(context, token, relayPath, undefined);
   }
 
@@ -567,7 +567,7 @@ function contextKey(context: WorkspacePanelContextV6): string {
 }
 
 function linkedRelayPath(context: WorkspacePanelContextV6 | undefined): string | undefined {
-  const value = context?.navigation?.query[RELAY_SELECTION_QUERY_KEY];
+  const value = context?.navigation.query[RELAY_SELECTION_QUERY_KEY];
   return typeof value === "string" ? value : value?.[0];
 }
 

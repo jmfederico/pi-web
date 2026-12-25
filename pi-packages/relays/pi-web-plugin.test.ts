@@ -2,7 +2,7 @@
 
 import { html, render, svg } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { workspaceHelpers } from "../../test-fixtures/pluginHelpers";
+import { activationServices, workspaceHelpers } from "../../test-fixtures/pluginHelpers";
 import type { PluginActivationContextV6, PluginCapability, SessionLabelContextV6, SessionUiMetadata, WorkspacePanelContextV6 } from "@jmfederico/pi-web/plugin-api";
 import plugin from "./pi-web-plugin";
 import { LocalizationService } from "../../src/client/src/localization/service";
@@ -37,7 +37,7 @@ describe("host stylesheet integration capability", () => {
     result.start({ capabilities: { resolve }, signal: new AbortController().signal });
     expect(requests.map(({ id }) => id)).toEqual(["stylesheet-integration"]);
 
-    const context: WorkspacePanelContextV6 = rowContext(undefined);
+    const context: WorkspacePanelContextV6 = { ...rowContext(undefined), navigation: { contributionId: "relay:workspace.relays", query: {}, set: vi.fn(), patch: vi.fn() } };
     const host = document.createElement("div");
     document.body.append(host);
     const contribution = result.contributions.workspacePanels[0];
@@ -123,7 +123,7 @@ describe("Relay session-row contribution", () => {
 
 function activationContext(): PluginActivationContextV6 {
   return {
-    apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined }, pluginId: "@jmfederico/pi-relay", runtimePluginId, html, svg,
+    apiVersion: 6, ...activationServices, pluginId: "@jmfederico/pi-relay", runtimePluginId, html, svg,
     localization: createPluginLocalization(new LocalizationService(), "@jmfederico/pi-relay", runtimePluginId, new AbortController().signal),
     signal: new AbortController().signal, lifetimeSignal: new AbortController().signal,
   };

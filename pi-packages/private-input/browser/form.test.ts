@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JsonValue, PluginPeerRequestOptions, TranscriptToolRendererInputV6 } from "@jmfederico/pi-web/plugin-api";
 import { stylesheetIntegrationCapability } from "../../../src/client/src/plugins/styles.js";
 import { PrivateInputForm } from "./form.js";
-import { machineHelpers } from "../../../test-fixtures/pluginHelpers.js";
+import { activationServices, machineHelpers } from "../../../test-fixtures/pluginHelpers.js";
 import { LocalizationService } from "../../../src/client/src/localization/service.js";
 import { createPluginLocalization } from "../../../src/client/src/plugins/localization.js";
 import plugin from "./pi-web-plugin.js";
@@ -29,7 +29,7 @@ function setup(request = vi.fn<(operation: string, input: JsonValue, options?: P
 )) {
   const lifetime = new AbortController();
   const activation = plugin.activate({ apiVersion: 6,
-    selection: { getSnapshot: () => ({}), subscribe: () => () => undefined },
+    ...activationServices,
     localization: createPluginLocalization(new LocalizationService(), "private-input", "private-input", lifetime.signal), pluginId: "private-input", runtimePluginId: "private-input",
     signal: lifetime.signal, lifetimeSignal: lifetime.signal, html, svg: html });
   activation.start({ signal: lifetime.signal, capabilities: { resolve: (token) => token.parse(stylesheetIntegrationCapability) } });
@@ -40,9 +40,9 @@ function setup(request = vi.fn<(operation: string, input: JsonValue, options?: P
   const scope = { machineId: "origin", projectId: "project", workspaceId: "workspace", sessionId: record.sessionId };
   const helpers = machineHelpers("private-input", scope, lifetime.signal);
   const context: TranscriptToolRendererInputV6 = {
-    scope, helpers: { ...helpers, machine: { ...helpers.machine, backend: { machineId: "origin", forScope } } },
+    helpers: { ...helpers, machine: { ...helpers.machine, backend: { machineId: "origin", forScope } } },
     entry: { toolName: "request_private_input", status: "success", details: { privateInput: record } },
-    signal: lifetime.signal, fail: vi.fn(),
+    fail: vi.fn(),
   };
   const container = document.createElement("div"); document.body.append(container);
   render(renderer.render(context), container);

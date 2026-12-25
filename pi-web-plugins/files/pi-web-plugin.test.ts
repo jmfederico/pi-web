@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { workspaceHelpers } from "../../test-fixtures/pluginHelpers";
+import { activationServices, workspaceHelpers } from "../../test-fixtures/pluginHelpers";
 import type { FilePreviewerInputV6, PluginActivationContextV6, PluginCapability, PluginRuntimeContextV6, WorkspacePanelContextV6, PluginSelectionControls } from "@jmfederico/pi-web/plugin-api";
 import { html, render, svg } from "lit";
 import { FilesDocumentPreview } from "./FilesDocumentPreview";
@@ -44,9 +44,8 @@ describe("Files plugin activation", () => {
     const requests: string[] = [];
     const previewer = result.contributions.filePreviewers?.[0];
     const previewInput: FilePreviewerInputV6 = {
-      machineId: "local", projectId: "project-1", workspaceId: "workspace-1",
       file: { path: "image.png", content: "", size: 10, modifiedAt: "revision", encoding: "utf8", truncated: false, binary: true, mediaType: "image" },
-      helpers: createWorkspaceContext().helpers, previewFiles: createWorkspaceContext().helpers.files, signal: new AbortController().signal, fail: vi.fn(),
+      helpers: createWorkspaceContext().helpers, previewFiles: createWorkspaceContext().helpers.files, fail: vi.fn(),
     };
     expect(previewer?.render(previewInput).values).not.toContain(integration);
     await result.start?.({ signal: new AbortController().signal, capabilities: {
@@ -163,7 +162,7 @@ describe("Files plugin activation", () => {
 
 function activationContext(runtimePluginId = "files"): PluginActivationContextV6 {
   return Object.freeze({
-    apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined },
+    apiVersion: 6, ...activationServices,
     pluginId: "files",
     runtimePluginId,
     localization: filesLocalizationFixture().localization,
@@ -184,6 +183,6 @@ function createWorkspaceContext(): WorkspacePanelContextV6 {
   return {
     helpers: workspaceHelpers("files", { machineId: "local", projectId: workspace.projectId, workspaceId: workspace.id }, new AbortController().signal),
     machine: { id: "local", name: "Local", kind: "local" }, workspace,
-    navigation: { version: 1, contributionId: "files:workspace.files", query: {}, set: vi.fn() },
+    state: {}, navigation: { contributionId: "files:workspace.files", query: {}, set: vi.fn(), patch: vi.fn() },
   };
 }

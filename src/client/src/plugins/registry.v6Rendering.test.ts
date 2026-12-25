@@ -2,10 +2,12 @@
 import { html } from "lit";
 import { Renderer } from "marked";
 import { expect, it, vi } from "vitest";
-import type { PiWebPluginV6, PluginCallbackHelpers, PluginContributionsV6, TranscriptToolRendererInputV6 } from "../../../plugin-api";
+import type { PiWebPluginV6, PluginActivationContextV6, PluginCallbackHelpers, PluginContributionsV6, TranscriptToolRendererInput, TranscriptToolRendererInputV6 } from "../../../plugin-api";
 import * as backendTransport from "../api/pluginBackends";
+import { BROWSER_PLUGIN_API_V6_MINOR } from "./browserPluginVersion";
 import { testCallbackHost } from "./callbackHost.testSupport";
 import { loadExternalPlugins } from "./external";
+import { adaptPublicPlugin } from "./publicContext";
 import { PluginRegistry } from "./registry";
 import { resolveTranscriptToolRenderer } from "./transcriptRenderers";
 
@@ -26,7 +28,7 @@ async function register(registry: PluginRegistry, id: string, contributions: Plu
 
 it("checks live machine eligibility for explicit lookups and retained session commands", async () => {
   const host = testCallbackHost();
-  const resolveFiles = vi.spyOn(host, "resolveFiles");
+  const resolveWorkspace = vi.spyOn(host, "resolveWorkspace");
   const prompt = vi.spyOn(host, "prompt");
   let activeMachine = "local";
   const registry = new PluginRegistry({ callbackHost: host, isContributionEnabled: (_id, machine) => machine === activeMachine });
@@ -39,16 +41,16 @@ it("checks live machine eligibility for explicit lookups and retained session co
     const helpers = capture.mock.calls[0]?.[0];
     if (helpers === undefined) throw new Error("Missing callback helpers");
     const target = { machineId: "blocked", projectId: "project", workspaceId: "workspace" };
-    await expect(helpers.filesFor(target)).rejects.toThrow(/unavailable on the requested machine/);
-    expect(() => helpers.promptFor({ ...target, sessionId: "session" })).toThrow(/unavailable on the requested machine/);
-    expect(resolveFiles).not.toHaveBeenCalled();
+    await expect(helpers.for(target)).rejects.toMatchObject({ name: "PluginHelperError", code: "unavailable" });
+    await expect(helpers.for({ machineId: "local", workspaceId: "workspace" })).rejects.toThrow(TypeError);
+    expect(resolveWorkspace).not.toHaveBeenCalled();
     expect(prompt).not.toHaveBeenCalled();
     const sessions = helpers.machine?.sessions;
     if (sessions === undefined) throw new Error("Missing session helpers");
     activeMachine = "other";
     const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected request"));
     try {
-      await expect(sessions.archive({ projectId: "project", workspaceId: "workspace", sessionId: "session" })).rejects.toThrow(/unavailable on the requested machine/);
+      await expect(sessions.archive({ projectId: "project", workspaceId: "workspace", sessionId: "session" })).rejects.toMatchObject({ code: "unavailable" });
       expect(fetch).not.toHaveBeenCalled();
     } finally { fetch.mockRestore(); }
   } finally { await registry.dispose(); }
@@ -128,4 +130,60 @@ it("uses conversation scope in tool selection and rebinds helpers across a wrapp
     request.mockRestore();
     await registry.dispose();
   }
+});
+
+it("lets a v6 tool wrapper forward its input to a v5 renderer that still expects scope and signal", async () => {
+  const registry = new PluginRegistry();
+  const downstream = vi.fn<(input: TranscriptToolRendererInput) => void>();
+  try {
+    await register(registry, "wrapper", { transcriptRenderers: [{ id: "tool", target: "tool", resolve(_name, next) {
+      const inner = next();
+      return { render: (input) => html`${inner?.render(input)}` };
+    } }] });
+    await registry.register({ id: "legacy", plugin: adaptPublicPlugin({ apiVersion: 5, name: "Legacy", activate: () => ({ contributions: {
+      transcriptRenderers: [{ id: "tool", target: "tool", resolve: () => ({ render(input) { downstream(input); return html`Legacy`; } }) }],
+    } }) }) });
+    const scope = { machineId: "local", sessionId: "conversation" };
+    const controller = new AbortController();
+    const entry = { toolName: "read", status: "success" as const };
+    resolveTranscriptToolRenderer("read", registry.getTranscriptRenderers("local"), () => undefined, scope)
+      ?.render({ scope, signal: controller.signal, fail: vi.fn(), entry });
+    const input = downstream.mock.calls[0]?.[0];
+    expect(input).toMatchObject({ scope, entry });
+    controller.abort();
+    expect(input?.signal.aborted).toBe(true);
+  } finally { await registry.dispose(); }
+});
+
+it("offers activation helpers only once the plugin is running", async () => {
+  const registry = new PluginRegistry({ callbackHost: testCallbackHost() });
+  let activation: PluginActivationContextV6 | undefined;
+  let during: Promise<unknown> | undefined;
+  await registry.register({ id: "background", plugin: adaptPublicPlugin({ apiVersion: 6, name: "Background", activate(context) {
+    activation = context;
+    during = context.helpersFor({ machineId: "local" }).catch((error: unknown) => error);
+    return { contributions: {} };
+  } } satisfies PiWebPluginV6) });
+  if (activation === undefined) throw new Error("Plugin did not activate");
+  expect(await during).toMatchObject({ code: "unavailable" });
+  expect(activation.apiMinor).toBe(BROWSER_PLUGIN_API_V6_MINOR);
+  const helpers = await activation.helpersFor({ machineId: "local" });
+  expect(helpers.machine.catalog.machineId).toBe("local");
+  await registry.dispose();
+  expect(helpers.signal.aborted).toBe(true);
+  await expect(activation.helpersFor({ machineId: "local" })).rejects.toMatchObject({ name: "AbortError" });
+});
+
+it("rejects a plugin that needs a newer minor before running it", async () => {
+  const registry = new PluginRegistry();
+  const activate = vi.fn(() => ({ contributions: {} }));
+  const plugin = (minApiMinor: number) => adaptPublicPlugin({ apiVersion: 6, minApiMinor, name: "Newer", activate });
+  try {
+    for (const minor of [BROWSER_PLUGIN_API_V6_MINOR + 1, -1, 0.5]) {
+      await expect(registry.register({ id: "newer", plugin: plugin(minor) })).rejects.toThrow(/browser API 6\.|minApiMinor/);
+    }
+    expect(activate).not.toHaveBeenCalled();
+    await registry.register({ id: "newer", plugin: plugin(BROWSER_PLUGIN_API_V6_MINOR) });
+    expect(activate).toHaveBeenCalledOnce();
+  } finally { await registry.dispose(); }
 });

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { workspaceHelpers } from "../../test-fixtures/pluginHelpers";
+import { activationServices, workspaceHelpers } from "../../test-fixtures/pluginHelpers";
 import type { PluginCapability, WorkspacePanelContextV6 } from "@jmfederico/pi-web/plugin-api";
 import { html, render, svg } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -36,7 +36,7 @@ function required<T>(value: T | null | undefined): T {
 
 function activate(localization = localizationFixture().localization) {
   return plugin.activate({
-    apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined }, pluginId: "workspace-tasks", runtimePluginId: "remote.workspace-tasks",
+    apiVersion: 6, ...activationServices, pluginId: "workspace-tasks", runtimePluginId: "remote.workspace-tasks",
     html, svg, localization, signal: new AbortController().signal, lifetimeSignal: new AbortController().signal,
   });
 }
@@ -59,7 +59,8 @@ function workspaceContext() {
       requestRender: vi.fn(),
       terminal: { open: vi.fn(), runCommand: vi.fn<NonNullable<typeof helpers.terminal>["runCommand"]>() },
     },
-    navigation: { version: 1, contributionId: "remote.workspace-tasks:workspace.tasks", query: {}, set: vi.fn() },
+    state: {},
+    navigation: { contributionId: "remote.workspace-tasks:workspace.tasks", query: {}, set: vi.fn(), patch: vi.fn() },
   } satisfies WorkspacePanelContextV6;
 }
 

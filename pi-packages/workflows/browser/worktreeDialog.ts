@@ -269,10 +269,10 @@ export function openWorktreeDialog(context: DialogContext, peer: PluginPeer, ini
     folderLoading = true;
     render();
     try {
-      const folder = await context.projects.getWorktreeFolder?.(projectId);
+      const folder = await context.projects.getWorktreeFolder(projectId);
       if (isClosed()) return;
-      defaultParent = folder?.path;
-      configuredParent = folder?.configured === true ? folder.path : undefined;
+      defaultParent = folder.path;
+      configuredParent = folder.configured ? folder.path : undefined;
       folderReady = true;
       folderError = () => "";
       updateNameDefaults();

@@ -1547,7 +1547,7 @@ describe("PluginRegistry", () => {
     await actions.find((action) => action.id === "core:mcp.logout")?.run();
     expect(calls).toEqual(["openMcpAuth:login", "openMcpAuth:logout"]);
     context.state = initialAppState();
-    expect(() => actions.find((action) => action.id === "core:mcp.login")?.run()).toThrow(/stale/);
+    expect(() => actions.find((action) => action.id === "core:mcp.login")?.run()).toThrow(/no longer selected/);
     await registry.dispose();
   });
 

@@ -1,9 +1,11 @@
 import { html } from "lit";
 import { isTemplateResult } from "lit/directive-helpers.js";
-import type { TranscriptRendererContribution, TranscriptRendererInput, TranscriptRendererScope, TranscriptToolEntry, TranscriptToolRenderer, TranscriptToolRendererResolver, TranscriptRendererContributionV6 } from "../../../plugin-api";
+import type { TranscriptRendererContribution, TranscriptRendererInput, TranscriptRendererScope, TranscriptToolEntry, TranscriptToolRenderer, TranscriptToolRendererResolver, TranscriptRendererContributionV6, TranscriptToolRendererV6 } from "../../../plugin-api";
 import type { PluginCapability, WorkspacePluginBinding } from "./types";
 import { createPluginBackend } from "./pluginPeer";
 import type { CallbackHelpersFactory } from "./callbackHelpers";
+import { v6Callback } from "./v6Callback";
+import { machineHelpers } from "./v6RenderingHelpers";
 
 type ScopedTranscriptRenderer = Exclude<TranscriptRendererContribution, { target: "tool" }> | (Omit<Extract<TranscriptRendererContribution, { target: "tool" }>, "resolve"> & {
   resolve(...args: [...Parameters<TranscriptToolRendererResolver>, scope?: TranscriptRendererScope]): ReturnType<TranscriptToolRendererResolver>;
@@ -102,18 +104,16 @@ export function snapshotTranscriptRenderer(
   binding?: WorkspacePluginBinding,
   factory?: CallbackHelpersFactory,
 ): ScopedTranscriptRenderer {
+  type V6Renderer = Extract<TranscriptRendererContributionV6, { target: "custom-message" }>["render"];
   const wrap = <Entry,>(render: (input: TranscriptRendererInput & { readonly entry: Entry }) => import("lit").TemplateResult | undefined, capturedScope?: TranscriptRendererScope) => (input: TranscriptRendererInput & { readonly entry: Entry }) => {
     const signal = AbortSignal.any([input.signal, lifetime]);
     if (signal.aborted) return undefined;
     // A wrapper may forward its input to another plugin. Build this renderer's own helpers.
     if (factory !== undefined) {
       const target = Object.freeze({ ...(capturedScope ?? input.scope) });
-      const helpers = factory(target, signal);
-      if (helpers.machine === undefined) throw new Error("Transcript renderer has no machine context");
-      const expanded = { scope: target, entry: input.entry, signal: helpers.signal,
-        fail: (error: unknown) => { if (!helpers.signal.aborted) input.fail(error); },
-        helpers: Object.freeze({ ...helpers, target, machine: helpers.machine }) };
-      return render(Object.freeze(expanded));
+      const helpers = machineHelpers(target, factory(target, signal));
+      const expanded = { entry: input.entry, fail: (error: unknown) => { if (!helpers.signal.aborted) input.fail(error); }, helpers };
+      return v6Callback<(value: object) => ReturnType<V6Renderer>>(render)(Object.freeze(expanded));
     }
     const backend = binding === undefined ? undefined : createPluginBackend(binding, input.scope.machineId, signal);
     return render({ scope: input.scope, entry: input.entry, ...(backend === undefined ? {} : { backend }), signal,
@@ -125,26 +125,36 @@ export function snapshotTranscriptRenderer(
     const id = contribution.id;
     const snapshotResolve: Extract<ScopedTranscriptRenderer, { target: "tool" }>["resolve"] = (toolName, next, scope) => {
       if (lifetime.aborted) return undefined;
-      const delegated = new Set<TranscriptToolRenderer>();
+      const delegated = new Map<unknown, TranscriptToolRenderer>();
       const delegate = () => {
         if (lifetime.aborted) return undefined;
         const downstream = next();
-        if (downstream !== undefined) delegated.add(downstream);
+        if (downstream !== undefined) delegated.set(downstream, downstream);
         return downstream;
+      };
+      // Downstream renderers are host-shaped whatever their own version. A v6 wrapper forwards a v6 input.
+      const delegateV6 = (): TranscriptToolRendererV6 | undefined => {
+        const downstream = delegate();
+        if (downstream === undefined || scope === undefined) return undefined;
+        const adapted = Object.freeze<TranscriptToolRendererV6>({
+          ...(downstream.placement === undefined ? {} : { placement: downstream.placement }),
+          render: ({ entry, fail, helpers }) => downstream.render({ entry, fail, scope, signal: helpers.signal }),
+        });
+        delegated.set(adapted, downstream);
+        return adapted;
       };
       const invoke = () => {
         if (factory === undefined) return resolve(toolName, delegate);
         if (scope === undefined) throw new Error("Transcript tool resolver has no conversation scope");
         const target = Object.freeze({ ...scope });
-        const helpers = factory(target);
-        if (helpers.machine === undefined) throw new Error("Transcript tool resolver has no machine context");
-        const args: Parameters<Extract<TranscriptRendererContributionV6, { target: "tool" }>["resolve"]> = [toolName, delegate,
-          Object.freeze({ scope: target, helpers: Object.freeze({ ...helpers, target, machine: helpers.machine }) })];
-        const result: unknown = Reflect.apply(resolve, undefined, args);
-        return result;
+        type V6Resolver = Extract<TranscriptRendererContributionV6, { target: "tool" }>["resolve"];
+        return v6Callback<V6Resolver>(resolve)(toolName, delegateV6, Object.freeze({ helpers: machineHelpers(target, factory(target)) }));
       };
-      const renderer = validateToolRenderer(invoke());
-      if (renderer === undefined || delegated.has(renderer)) return renderer;
+      const resolved: unknown = invoke();
+      const unchanged = delegated.get(resolved);
+      if (unchanged !== undefined) return unchanged;
+      const renderer = validateToolRenderer(resolved);
+      if (renderer === undefined) return undefined;
       const render = renderer.render.bind(renderer);
       return Object.freeze({ ...(renderer.placement === undefined ? {} : { placement: renderer.placement }), render: wrap<TranscriptToolEntry>((input) => {
         const result = render(input);

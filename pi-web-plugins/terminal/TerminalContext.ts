@@ -1,10 +1,10 @@
-import type { ApplicationPanelContextV6, PluginMachine, PluginPeer, Workspace, WorkspaceHost, WorkspacePanelNavigationV1 } from "@jmfederico/pi-web/plugin-api";
+import type { ApplicationPanelContextV6, PluginMachine, PluginPeer, Workspace, WorkspaceHost, PluginPanelNavigationV6 } from "@jmfederico/pi-web/plugin-api";
 
 export interface WorkspaceTerminalBinding {
   readonly scope: "workspace";
   readonly workspace: Workspace;
   readonly peer: PluginPeer;
-  readonly navigation?: WorkspacePanelNavigationV1;
+  readonly navigation?: Pick<PluginPanelNavigationV6, "contributionId" | "query" | "set">;
 }
 
 export interface MaintenanceTerminalBinding {

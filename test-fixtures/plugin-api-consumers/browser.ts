@@ -4,6 +4,7 @@ import type {
   ContributionQueryValue,
   DisplayedMessageActionContext,
   MessageActionContext,
+  PluginHelperError,
   PluginNavigate,
   PluginNavigationDestination,
   PluginNavigationPatchDestination,
@@ -47,7 +48,36 @@ import type {
 export const sharedHelpersPlugin: PiWebPluginV6 = {
   apiVersion: 6,
   name: "Shared helpers",
-  activate: () => ({ contributions: {
+  minApiMinor: 0,
+  activate: ({ apiMinor, helpersFor }) => ({ contributions: {
+    actions: [{
+      id: "targets", title: "Targets",
+      async run({ helpers }) {
+        const minor: number = apiMinor;
+        const machine = await helpersFor({ machineId: "local" });
+        await machine.machine.catalog.projects.list();
+        // @ts-expect-error A machine target does not guarantee workspace files.
+        void machine.files.listFiles("");
+        const workspace = await helpers.for({ machineId: "local", projectId: "p", workspaceId: "w" });
+        await workspace.files.listFiles("");
+        // @ts-expect-error Even a conversation target has a prompt only while it is selected.
+        workspace.prompt.getText();
+        const { startSession } = workspace.selection;
+        await startSession().catch((error: PluginHelperError) => {
+          if (error.code !== "not-selected" && minor >= 0) throw error;
+        });
+      },
+    }],
+    filePreviewers: [{
+      id: "preview", title: "Preview", fileExtensions: ["demo"],
+      render({ file, helpers }) {
+        const { projectId, workspaceId }: { projectId: string; workspaceId: string } = helpers.target;
+        void [file.path, projectId, workspaceId];
+        // @ts-expect-error A caller-supplied preview does not guarantee host files.
+        void helpers.files.listFiles("");
+        throw new Error("Type fixture only");
+      },
+    }],
     composerModelControls: [{
       id: "draft",
       create({ helpers }) {

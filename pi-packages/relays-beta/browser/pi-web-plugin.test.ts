@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { machineHelpers, workspaceHelpers } from "../../../test-fixtures/pluginHelpers.js";
+import { activationServices, machineHelpers, workspaceHelpers } from "../../../test-fixtures/pluginHelpers.js";
 import type { FileTreeResponse, WorkspacePanelContextV6 } from "@jmfederico/pi-web/plugin-api";
 import { html, render } from "lit";
 import { expect, it, vi } from "vitest";
@@ -38,7 +38,7 @@ it("registers the Relay panel with host localization enabled", async () => {
 it("opens deep-linked packets omitted from a partial root listing on launch and query change", async () => {
   const signal = new AbortController().signal;
   const { contributions } = plugin.activate({
-    apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined }, pluginId: "relays-beta", runtimePluginId: "relays-beta", signal, lifetimeSignal: signal, html, svg: html,
+    apiVersion: 6, ...activationServices, pluginId: "relays-beta", runtimePluginId: "relays-beta", signal, lifetimeSignal: signal, html, svg: html,
     localization: createPluginLocalization(new LocalizationService(), "relays-beta", "relays-beta", signal),
   });
   const [panel] = contributions.workspacePanels;
@@ -54,19 +54,19 @@ it("opens deep-linked packets omitted from a partial root listing on launch and 
   });
   const unexpected = () => { throw new Error("Unexpected panel operation"); };
   const container = document.createElement("div");
-  const context: WorkspacePanelContextV6 = {
+  let context: WorkspacePanelContextV6 = {
+    state: {},
     machine: { id: "local", name: "Local", kind: "local" },
     workspace: { id: "repo", projectId: "repo", path: "/repo", label: "Repo", isMain: true },
     helpers: {
       ...workspaceHelpers("relays-beta", { machineId: "local", projectId: "repo", workspaceId: "repo" }, signal, { listFiles, readFile }),
       requestRender: () => { render(panel.render(context), container); },
     },
-    navigation: { version: 1, contributionId: panel.id, query: { relay: "z-active" }, set: unexpected },
+    navigation: { contributionId: panel.id, query: { relay: "z-active" }, set: unexpected, patch: unexpected },
   };
   render(panel.render(context), container);
   for (const packet of ["z-active", "another-omitted"]) {
-    if (!context.navigation) throw new Error("Missing panel navigation");
-    context.navigation = { ...context.navigation, query: { relay: packet } };
+    context = { ...context, navigation: { ...context.navigation, query: { relay: packet } } };
     render(panel.render(context), container);
     await vi.waitFor(() => {
       const path = root + "/" + packet + "/status.md";
@@ -81,7 +81,7 @@ it("marks legs and formats terminal checkpoint reports as Markdown without repla
   const registry = new PluginRegistry();
   const signal = new AbortController().signal;
   const activation = plugin.activate({
-    apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined }, pluginId: "relays-beta", runtimePluginId: "relays-beta", signal, lifetimeSignal: signal, html, svg: html,
+    apiVersion: 6, ...activationServices, pluginId: "relays-beta", runtimePluginId: "relays-beta", signal, lifetimeSignal: signal, html, svg: html,
     localization: createPluginLocalization(new LocalizationService(), "relays-beta", "relays-beta", signal),
   });
   const [start] = activation.contributions.transcriptRenderers;

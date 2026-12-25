@@ -18,9 +18,10 @@ import type { ContentRenderRequest, DisplayedMessageActionAvailabilityContext, D
 import { availableDisplayedMessageActions, availableMessageActions, type RegisteredMessageAction } from "./messageActions";
 import { PluginSelectionHost } from "./selection";
 import { PromptChipStore, type PromptChipTarget } from "../promptChips";
-import type { ComposerModelControlContextV6, ComposerModelControlContribution, PluginPromptEditor } from "../../../plugin-api";
-import { supportsBrowserPluginApi, unsupportedBrowserPluginApi, type BrowserPluginApiVersion } from "./browserPluginVersion";
-import { createCallbackHelpers, type BrowserCallbackHost, type CallbackHelpersFactory } from "./callbackHelpers";
+import type { ComposerModelControlContextV6, ComposerModelControlContributionV6, ComposerModelControlContribution, PluginPromptEditor } from "../../../plugin-api";
+import { BROWSER_PLUGIN_API_V6_MINOR, browserPluginApiProblem, supportsBrowserPluginApi, type BrowserPluginApiVersion } from "./browserPluginVersion";
+import { createCallbackHelpers, createHelpersFor, type BrowserCallbackHost, type CallbackHelpersFactory } from "./callbackHelpers";
+import { v6Callback } from "./v6Callback";
 import { v6ContentRenderer, v6FilePreviewer, v6MarkdownExtension, v6SyntaxHighlighter } from "./v6RenderingHelpers";
 import { withV6InteractiveHelpers } from "./v6InteractiveContributions";
 import { selectTranscriptRenderers, snapshotTranscriptRenderer, transcriptRenderingCapability, transcriptRenderingCapabilityToken, type RegisteredTranscriptRenderer } from "./transcriptRenderers";
@@ -568,6 +569,12 @@ export class PluginRegistry {
     }
     const lifetimeController = new AbortController();
     this.activatingLifetimes.add(lifetimeController);
+    const binding = workspacePluginBinding(registration.id, declaration.sourcePluginId, backendRevision, pairedRequestVersion, pairedChannelVersion, pairedResourceVersion);
+    const ownerMachineId = registration.machineId ?? (registration.machineSpecific === true ? "local" : undefined);
+    const canContribute = (machineId: string) => this.isContributionActive(registration.id, registration.machineId, machineId, declaration.sourcePluginId);
+    const helpers: CallbackHelpersFactory = (target, signal, workspace, metadataOnly) =>
+      createCallbackHelpers(this.options.callbackHost, binding, ownerMachineId, target,
+        signal === undefined ? lifetimeController.signal : AbortSignal.any([signal, lifetimeController.signal]), canContribute, workspace, metadataOnly);
     let phase: BrowserPluginLifecyclePhase = "activate";
     let rollbackDispose: ((signal: AbortSignal) => Promise<void>) | undefined;
     try {
@@ -591,6 +598,11 @@ export class PluginRegistry {
             (selectedMachineId) => this.belongsToMachine(registration.id, registration.machineId, selectedMachineId, registration.sourcePluginId),
           ),
           selection: this.selection.forPlugin(registration.id, lifetimeController.signal),
+          ...(plugin.apiVersion !== 6 ? {} : {
+            apiMinor: BROWSER_PLUGIN_API_V6_MINOR,
+            helpersFor: createHelpersFor(this.options.callbackHost, (machineId) => this.hasPlugin(registration.id) && canContribute(machineId),
+              lifetimeController.signal, helpers),
+          }),
         })),
       );
       rollbackDispose = activationDisposeForRollback(activationValue);
@@ -598,14 +610,8 @@ export class PluginRegistry {
       const activation = parseBrowserActivation(activationValue, registration.id, declaration.sourcePluginId);
       const provisions = (activation.provides ?? []).map(internalCapabilityProvision);
       const versionedContributions = contributionsForVersion(activation.contributions, plugin.apiVersion);
-      const binding = workspacePluginBinding(registration.id, declaration.sourcePluginId, backendRevision, pairedRequestVersion, pairedChannelVersion, pairedResourceVersion);
-      const ownerMachineId = registration.machineId ?? (registration.machineSpecific === true ? "local" : undefined);
-      const helpers: CallbackHelpersFactory = (target, signal, workspace, metadataOnly) =>
-        createCallbackHelpers(this.options.callbackHost, binding, ownerMachineId, target,
-          signal === undefined ? lifetimeController.signal : AbortSignal.any([signal, lifetimeController.signal]),
-          (machineId) => this.isContributionActive(registration.id, registration.machineId, machineId, declaration.sourcePluginId), workspace, metadataOnly);
       const compatibleContributions = plugin.apiVersion === 6
-        ? withV6InteractiveHelpers(versionedContributions, helpers, this.options.callbackHost)
+        ? withV6InteractiveHelpers(versionedContributions, helpers, this.options.callbackHost, registration.id === "core")
         : plugin.apiVersion === 5
           ? withV5Services(versionedContributions, registration, binding, lifetimeController.signal)
           : versionedContributions;
@@ -750,8 +756,8 @@ export class PluginRegistry {
             const helpers = callbackHelpers(target, signal);
             const { files, prompt, machine } = helpers;
             if (files === undefined || prompt === undefined || machine === undefined) throw new Error("Composer control target is not ready");
-            const v6: ComposerModelControlContextV6 = { ...input, helpers: Object.freeze({ ...helpers, target, files, prompt, machine }) };
-            element = create(Object.freeze(v6));
+            const v6: ComposerModelControlContextV6 = { model: input.model, helpers: Object.freeze({ ...helpers, target, files, prompt, machine }) };
+            element = v6Callback<ComposerModelControlContributionV6["create"]>(create)(Object.freeze(v6));
           } else {
             element = create(Object.freeze({ ...input, ...(backend === undefined ? {} : { backend }) }));
           }
@@ -1750,9 +1756,8 @@ function withV5Services(
 function parseBrowserPlugin(value: unknown, sourcePluginId: string): LoadedBrowserPlugin {
   if (!isRecord(value)) throw new BrowserPluginIncompatibleError(`Browser plugin ${sourcePluginId} must export an object`);
   const apiVersion = value["apiVersion"];
-  if (!supportsBrowserPluginApi(apiVersion)) {
-    throw new BrowserPluginIncompatibleError(unsupportedBrowserPluginApi(sourcePluginId, apiVersion));
-  }
+  const problem = browserPluginApiProblem(sourcePluginId, value);
+  if (problem !== undefined || !supportsBrowserPluginApi(apiVersion)) throw new BrowserPluginIncompatibleError(problem);
   const name = value["name"];
   const activate = value["activate"];
   if (typeof name !== "string" || name === "") throw new BrowserPluginIncompatibleError(`Browser plugin ${sourcePluginId} name must be a non-empty string`);

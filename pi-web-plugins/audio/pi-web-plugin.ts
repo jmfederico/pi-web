@@ -17,7 +17,8 @@ const plugin = {
       get title() { return messages.t("audio"); },
       fileExtensions: Object.keys(audioMimeTypes),
       renderMode: "automatic",
-      render: ({ helpers, projectId, workspaceId, file, signal, fail }) => {
+      render: ({ helpers, file, fail }) => {
+        const { target: { projectId, workspaceId }, signal } = helpers;
         try {
           const peer = helpers.machine.backend?.forScope({ kind: "workspace", projectId, workspaceId });
           if (peer?.resourceUrl === undefined) throw new Error(messages.t("failed"));

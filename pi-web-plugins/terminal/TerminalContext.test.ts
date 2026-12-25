@@ -9,7 +9,7 @@ const base = machineHelpers("pi-web.terminal", { machineId: machine.id }, new Ab
 describe("Terminal application context", () => {
   it("keeps workspace navigation and distinct workspace/machine authority", () => {
     const workspace = { id: "workspace", projectId: "project", path: "/repo", label: "main", isMain: true };
-    const navigation = { version: 1 as const, contributionId: "pi-web.terminal:workspace.terminal", query: { terminal: "selected" }, set: vi.fn() };
+    const navigation = { contributionId: "pi-web.terminal:workspace.terminal", query: { terminal: "selected" }, set: vi.fn(), patch: vi.fn() };
     const workspacePeer: PluginPeer = { request: vi.fn() };
     const maintenancePeer: PluginPeer = { request: vi.fn() };
     const forScope = vi.fn((scope: PluginBackendScope) => scope.kind === "machine" ? maintenancePeer : workspacePeer);

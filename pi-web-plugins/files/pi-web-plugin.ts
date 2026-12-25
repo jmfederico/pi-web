@@ -91,7 +91,7 @@ const plugin = {
 export default plugin;
 
 function panelContext({ machine, workspace, navigation, helpers }: WorkspacePanelContextV6): FilesPanelContext {
-  return { machine, workspace, files: helpers.files, host: { requestRender: helpers.requestRender }, ...(navigation === undefined ? {} : { navigation }) };
+  return { machine, workspace, files: helpers.files, navigation, host: { requestRender: helpers.requestRender } };
 }
 
 export function activateFilesPlugin(context: PluginActivationContextV6, filesRuntime: FilesRuntime): PluginActivationResultV6 {
@@ -139,7 +139,7 @@ export function activateFilesPlugin(context: PluginActivationContextV6, filesRun
           shortcutAliases: ["core:view.files"],
           get group() { return content.messages.t("navigation"); },
           enabled: (runtimeContext) => runtimeContext.state.selectedWorkspace !== undefined,
-          run: (runtimeContext) => { runtimeContext.helpers.selection.selectWorkspaceTool(panelId); },
+          run: (runtimeContext) => runtimeContext.helpers.selection.selectWorkspaceTool(panelId),
         },
         {
           id: "workspace.refresh-files",

@@ -6,7 +6,7 @@ import { createPluginLocalization } from "../../src/client/src/plugins/localizat
 import { MermaidPreview } from "./MermaidPreview";
 import { createMermaidContent } from "./mermaidLocalization";
 import type { MermaidDrawing, MermaidRenderer } from "./mermaidEngine";
-import { machineHelpers } from "../../test-fixtures/pluginHelpers";
+import { activationServices, machineHelpers } from "../../test-fixtures/pluginHelpers";
 import plugin from "./pi-web-plugin";
 
 customElements.define("pi-web-mermaid-preview", MermaidPreview);
@@ -85,7 +85,7 @@ it("releases the previous portable activation and observes only the connected cu
 it("exposes a live translated renderer title and passes activation content to the preview", async () => {
   const service = new LocalizationService({ development: true });
   const { localization, lifetime } = owner(service);
-  const result = plugin.activate({ apiVersion: 6, selection: { getSnapshot: () => ({}), subscribe: () => () => undefined }, pluginId: "mermaid", runtimePluginId: "mermaid", html, svg, localization,
+  const result = plugin.activate({ apiVersion: 6, ...activationServices, pluginId: "mermaid", runtimePluginId: "mermaid", html, svg, localization,
     signal: lifetime.signal, lifetimeSignal: lifetime.signal });
   const renderer = result.contributions.contentRenderers[0];
   expect(renderer?.title).toBe("Diagram");
@@ -96,7 +96,7 @@ it("exposes a live translated renderer title and passes activation content to th
   const container = document.createElement("div");
   const { render } = await import("lit");
   const signal = new AbortController().signal;
-  render(renderer?.render({ machineId: "local", helpers: machineHelpers("mermaid", { machineId: "local" }, signal), text: "source", signal, fail: vi.fn() }), container);
+  render(renderer?.render({ helpers: machineHelpers("mermaid", { machineId: "local" }, signal), text: "source", fail: vi.fn() }), container);
   const preview = container.querySelector<MermaidPreview>("pi-web-mermaid-preview");
   expect(preview?.content?.messages.t("rendering")).toBe("Création du schéma…");
   expect(preview?.engine).toBeDefined();

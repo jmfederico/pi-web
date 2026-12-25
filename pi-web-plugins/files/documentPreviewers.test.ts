@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { createDocumentPreviewers } from "./documentPreviewers";
 import { filesLocalizationFixture } from "./filesLocalization.testSupport";
 
-const helpers = machineHelpers("files", { machineId: "local" }, new AbortController().signal);
+const helpers = machineHelpers("files", { machineId: "local", projectId: "p", workspaceId: "w" }, new AbortController().signal);
 const file: FileContentResponse = { path: "misleading.txt", content: "", encoding: "utf8", binary: false, size: 20, modifiedAt: "revision", truncated: false };
 
 describe("document preview contributions", () => {
@@ -15,11 +15,11 @@ describe("document preview contributions", () => {
       ["image", true, "image", "automatic"], ["image", false, "svg", "manual"],
       ["pdf", true, "pdf", "automatic"], ["html", false, "html", "manual"], ["markdown", false, "markdown", "manual"],
     ] as const) {
-      const matches = previewers.filter((previewer) => previewer.supports?.({ helpers, machineId: "local", projectId: "p", workspaceId: "w", file: { ...file, mediaType, binary } }) === true);
+      const matches = previewers.filter((previewer) => previewer.supports?.({ helpers, file: { ...file, mediaType, binary } }) === true);
       expect(matches.map(({ id, title, renderMode }) => ({ id, title, renderMode }))).toEqual([{ id, title: "Preview", renderMode: mode }]);
     }
     expect(previewers.every(({ fileExtensions, mimeTypes }) => fileExtensions === undefined && mimeTypes === undefined)).toBe(true);
-    expect(previewers.filter((previewer) => previewer.supports?.({ helpers, machineId: "local", projectId: "p", workspaceId: "w", file: { ...file, path: "fake.html", mimeType: "text/html" } }) === true)).toEqual([]);
+    expect(previewers.filter((previewer) => previewer.supports?.({ helpers, file: { ...file, path: "fake.html", mimeType: "text/html" } }) === true)).toEqual([]);
   });
 
   it("keeps contribution titles localized", async () => {
