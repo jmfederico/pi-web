@@ -1,6 +1,6 @@
-import { appendFile, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { appendFile, link, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { checkPacket, digest, moveDraftPacket, RelayPacketTransferError, saveCharterReview, startDispatchedPacket } from "./packet.js";
 import { reviewRelayDraft } from "./relayApproval.js";
@@ -17,6 +17,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   vi.mocked(rename).mockReset();
+  vi.mocked(link).mockReset();
   await rm(cwd, { recursive: true, force: true });
 });
 
@@ -77,7 +78,7 @@ it("transfers an approved draft and lets the destination session claim it", asyn
 
   await moveDraftPacket(directory, destination, digest("Original"));
 
-  await expect(readdir(directory)).rejects.toMatchObject({ code: "ENOENT" });
+  expect(await readdir(join(cwd, ".pi-web", "relays"))).toEqual([]);
   await expect(startDispatchedPacket(target, "test", "destination", digest("Original"))).resolves.toBeDefined();
   expect(await readFile(join(destination, "log.md"), "utf8")).toMatch(/^Original\nSaved just before retirement\n/);
 });
@@ -96,7 +97,7 @@ it("restores the original draft if publishing the staged packet fails", async ()
   await expect(checkPacket(cwd, "test", "owner")).resolves.toBeDefined();
 });
 
-it("reports the retired draft and does not clear a successor's claim when restoration fails", async () => {
+it.each(["empty", "claimed"])("does not restore the retired draft over a %s successor", async (successor) => {
   const destination = join(cwd, "destination");
   await mkdir(destination);
   await saveCharterReview(directory, "Original");
@@ -104,8 +105,10 @@ it("reports the retired draft and does not clear a successor's claim when restor
   vi.mocked(rename).mockImplementation(async (from, to) => {
     if (to !== destination) return fs.rename(from, to);
     await mkdir(directory);
-    for (const name of ["charter.md", "status.md", "log.md"]) await writeFile(join(directory, name), "Successor");
-    await checkPacket(cwd, "test", "successor");
+    if (successor === "claimed") {
+      for (const name of ["charter.md", "status.md", "log.md"]) await writeFile(join(directory, name), "Successor");
+      await checkPacket(cwd, "test", "successor");
+    }
     throw new Error("Destination unavailable");
   });
 
@@ -115,7 +118,22 @@ it("reports the retired draft and does not clear a successor's claim when restor
   expect(failure.packetLocation.startsWith(directory + ".transfer-")).toBe(true);
   expect(await readFile(join(failure.packetLocation, "charter.md"), "utf8")).toBe("Original");
   await expect(readFile(join(failure.packetLocation, ".session"))).rejects.toMatchObject({ code: "ENOENT" });
-  await expect(checkPacket(cwd, "test", "unrelated")).rejects.toThrow("belongs to another session");
+  if (successor === "claimed") await expect(checkPacket(cwd, "test", "unrelated")).rejects.toThrow("belongs to another session");
+  else expect(await readdir(directory)).toEqual([]);
+});
+
+it("restores the original when the destination cannot create a session claim", async () => {
+  const destination = join(cwd, "worktree", "destination");
+  await mkdir(destination, { recursive: true });
+  await saveCharterReview(directory, "Original");
+  const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  vi.mocked(link).mockImplementation((from, to) => String(to).startsWith(join(cwd, "worktree") + sep)
+    ? Promise.reject(new Error("Hard links unavailable")) : fs.link(from, to));
+
+  await expect(moveDraftPacket(directory, destination, digest("Original"))).rejects.toThrow("Hard links unavailable");
+
+  expect(await readdir(destination)).toEqual([]);
+  await expect(checkPacket(cwd, "test", "owner")).resolves.toBeDefined();
 });
 
 it("keeps the original draft if its charter no longer matches the approval", async () => {

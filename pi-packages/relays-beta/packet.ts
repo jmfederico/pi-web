@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { cp, link, lstat, mkdtemp, open, realpath, rename, rm, unlink } from "node:fs/promises";
+import { cp, link, lstat, mkdir, mkdtemp, open, realpath, rename, rm, rmdir, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 export const validName = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
@@ -129,6 +129,17 @@ async function removeTransferDirectory(path: string): Promise<void> {
   catch (error) { console.warn("[relays-beta] Could not clean up Relay packet transfer:", path, error); }
 }
 
+async function restoreRetiredDraft(retired: string, source: string): Promise<void> {
+  // Refuse to replace another draft, even if its creator hasn't written files yet.
+  await mkdir(source);
+  try { await rename(retired, source); }
+  catch (error) {
+    try { await rmdir(source); }
+    catch (cleanupError) { console.warn("[relays-beta] Could not release restore directory:", source, cleanupError); }
+    throw error;
+  }
+}
+
 export class RelayPacketTransferError extends Error {
   constructor(readonly packetLocation: string, transferError: unknown, restoreError: unknown) {
     super(`Could not restore the original draft after transfer failed (${String(transferError)}). Restore it from the reported packet path.`, { cause: restoreError });
@@ -152,11 +163,14 @@ export async function moveDraftPacket(source: string, destination: string, chart
     await rename(source, retired);
     location = retired;
     try {
-      // Copy the claim too: the published packet remains reserved until released below.
+      const retiredClaim = join(retired, ".session");
       await cp(retired, staged, {
         recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true,
-        filter: () => { signal?.throwIfAborted(); return true; },
+        filter: (entry) => { signal?.throwIfAborted(); return entry !== retiredClaim; },
       });
+      // Make the destination reservation the same way a session will claim the
+      // packet. If the mount doesn't support claims, restore the original now.
+      await saveOnce(join(staged, ".session"), reservation, "The staged Relay packet is already claimed.", signal);
       const [charter] = await Promise.all([
         document(join(staged, "charter.md")), document(join(staged, "log.md")), document(join(staged, "status.md")),
         verifyCharterReview(staged, charterHash),
@@ -167,7 +181,7 @@ export async function moveDraftPacket(source: string, destination: string, chart
       location = destination;
     } catch (error) {
       try {
-        await rename(retired, source);
+        await restoreRetiredDraft(retired, source);
         location = source;
       } catch (restoreError) {
         throw new RelayPacketTransferError(retired, error, restoreError);
