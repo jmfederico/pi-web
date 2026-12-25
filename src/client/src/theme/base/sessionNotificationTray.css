@@ -12,8 +12,13 @@
   .notification-count { min-width: 0; display: inline-flex; align-items: center; gap: 4px; color: var(--pi-muted); }
   .notification-count-value { white-space: nowrap; }
   .notification-count .notification-icon { flex: 0 0 auto; }
-  .notification-count.warning { color: var(--pi-warning); }
-  .notification-count.error { color: var(--pi-danger); }
+  .notification-count.warning .notification-icon { color: var(--pi-warning); }
+  .notification-count.error .notification-icon { color: var(--pi-danger); }
+  /* Severity tints sit on the page background; tone is carried by icons and edges so text stays readable in every theme. */
+  .notification-header.error, .notification-row.error { --notification-tone: var(--pi-danger); }
+  .notification-header.warning, .notification-row.warning { --notification-tone: var(--pi-warning); }
+  .notification-tray .notification-header:is(.error, .warning) { border-bottom: 2px solid var(--notification-tone); background: color-mix(in srgb, var(--notification-tone) 15%, var(--pi-bg)); }
+  .notification-header:is(.error, .warning) .notification-count { color: var(--pi-text); }
   .notification-header-actions { flex: 0 0 auto; }
   .notification-icon { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
   .notification-disclosure-icon.expanded { transform: rotate(90deg); }
@@ -25,8 +30,10 @@
   .notification-row:focus-visible { outline: 2px solid var(--pi-accent); outline-offset: -2px; }
   .notification-metadata { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; color: var(--pi-muted); font-size: 11px; }
   .notification-severity { color: var(--pi-muted); font-size: inherit; font-weight: 600; }
-  .notification-row.warning .notification-severity { color: var(--pi-warning); }
-  .notification-row.error .notification-severity { color: var(--pi-danger); }
+  .notification-row:is(.error, .warning) { padding-inline-start: 8px; border-inline-start: 4px solid var(--notification-tone); background: color-mix(in srgb, var(--notification-tone) 15%, var(--pi-bg)); }
+  .notification-row:is(.error, .warning) :is(.notification-metadata, .notification-severity, .notification-truncated, .notification-message a) { color: var(--pi-text); }
+  :is(.notification-header, .notification-row):is(.error, .warning) .ui-button:not(:disabled) { color: var(--pi-text); }
+  .notification-severity-icon { flex: 0 0 auto; align-self: center; width: 14px; height: 14px; color: var(--notification-tone, var(--pi-muted)); }
   .notification-message { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; text-align: start; unicode-bidi: plaintext; }
   .notification-message a { color: var(--pi-accent); text-decoration: underline; }
   .notification-message a:focus-visible { outline: 2px solid var(--pi-accent); outline-offset: 2px; }
