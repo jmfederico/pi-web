@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { LitElement, render, type TemplateResult } from "lit";
 import { afterEach, expect, it, vi } from "vitest";
-import type { DisplayedMessageActionContext, MessageActionContext } from "../../../plugin-api";
+import { adaptPublicPlugin } from "../plugins/publicContext";
+import type { DisplayedMessageActionContext, MessageActionContext, PiWebPluginV6, PluginActivationContextV6 } from "../../../plugin-api";
 import * as clipboard from "../clipboard";
 import { api, type SessionInfo, type SessionTranscriptSnapshot, type SessionTreeNavigateResult } from "../api";
 import { initialAppState, type AppState } from "../appState";
@@ -42,6 +43,38 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   for (const remove of removeCatalogs.splice(0)) remove();
   await localization.setPreferences({ language: "en", formatLocale: "en" });
+});
+
+it("round-trips a workspace-less transcript and guards shared history before and after the fresh tree read", async () => {
+  const { app, state, registry, runCommand, navigateTree } = await setupComposerChat("draft");
+  let activation: PluginActivationContextV6 | undefined;
+  await registry.register({ id: "history", plugin: adaptPublicPlugin({ apiVersion: 6, name: "History", activate(context) {
+    activation = context;
+    return { contributions: {} };
+  } } satisfies PiWebPluginV6) });
+  if (activation === undefined) throw new Error("No activation");
+  const target = { machineId: "local", sessionId: session.id };
+  const helpers = await activation.helpersFor(target);
+  const refreshed = await helpers.for(helpers.target);
+  expect(refreshed.target).toEqual(target);
+  expect(refreshed.files).toBeUndefined();
+  await expect(refreshed.selection.fork("missing")).rejects.toMatchObject({ code: "unavailable" });
+  vi.stubGlobal("confirm", () => false);
+  await refreshed.selection.goBack("entry-1");
+  expect(runCommand).not.toHaveBeenCalled();
+  vi.stubGlobal("confirm", () => true);
+  const operation = new AbortController();
+  const scoped = await helpers.for(target, { signal: operation.signal });
+  const pending = deferred<Awaited<ReturnType<typeof api.runCommand>>>();
+  runCommand.mockReturnValueOnce(pending.promise);
+  const goingBack = scoped.selection.goBack("entry-1");
+  await vi.waitFor(() => { expect(runCommand).toHaveBeenCalledOnce(); });
+  operation.abort();
+  pending.resolve({ type: "tree", tree: { nodes: [{ id: "entry-1", parentId: null, kind: "user", summary: "Hello" }], activeLeafId: "entry-1", activePathIds: ["entry-1"] } });
+  await expect(goingBack).rejects.toMatchObject({ name: "AbortError" });
+  expect(navigateTree).not.toHaveBeenCalled();
+  Reflect.set(app, "state", { ...state, selectedSession: { ...session, id: "other" } });
+  await expect(helpers.selection.fork("entry-1")).rejects.toMatchObject({ code: "not-selected" });
 });
 
 it("connects public plugin callbacks and core history actions to the app's scoped helpers", async () => {

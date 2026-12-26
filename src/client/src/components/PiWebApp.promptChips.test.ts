@@ -18,6 +18,7 @@ import { FilePreviewerHost } from "./FilePreviewerHost";
 import { settleDeferredContent, useDeferredContent } from "../formatting/deferredContent.testSupport";
 import { PiWebApp } from "./PiWebApp";
 import { PromptEditor } from "./PromptEditor";
+import { WorkspacePanel } from "./WorkspacePanel";
 
 const session: SessionInfo = { id: "conversation", cwd: "/repo", path: "/repo/session.jsonl", created: "now", modified: "now", messageCount: 1, firstMessage: "Hi" };
 const workspace: Workspace = { id: "workspace", projectId: "project", path: "/repo", label: "Main", isMain: true, effectiveConfig: {} };
@@ -146,6 +147,50 @@ describe("plugin context → composer → server submission", () => {
     expect(nextEditor.view?.state.doc.toString()).toBe("");
     expect(tree).toHaveBeenCalledTimes(1);
     expect(host.registry.promptChips.list({ machineId: "local", sessionId: session.id })).toHaveLength(1);
+  });
+
+  it("scopes panel observers separately from background work and publishes only the target workspace's resources", async () => {
+    const host = await composerHost(true);
+    let mounted: PluginCallbackHelpers | undefined;
+    await host.registerExternal("observer", { apiVersion: 6, name: "Observer", activate: () => ({ contributions: {
+      workspacePanels: [{ id: "watch", title: "Watch", render({ helpers }) { mounted = helpers; return html`Watch`; } }],
+    } }) });
+    await host.refresh();
+    const panel = host.root.querySelector("workspace-panel");
+    if (!(panel instanceof WorkspacePanel)) throw new Error("Missing workspace panel");
+    panel.tool = "observer:watch";
+    await panel.updateComplete;
+    if (mounted?.mountSignal === undefined) throw new Error("Missing panel mount");
+    const { state, mountSignal, lifetimeSignal } = mounted;
+    const work = await mounted.for(mounted.target, { signal: mountSignal });
+    const background = await mounted.backgroundFor(mounted.target);
+    expect(state.getSnapshot().selectedSession).toMatchObject({ id: session.id, busy: false, model: { provider: "test", id: "model" } });
+    expect(state.getSnapshot().selectedSession).not.toHaveProperty("path");
+    const changed = vi.fn();
+    const invalidated = vi.fn();
+    work.onWorkspaceInvalidation(invalidated);
+    const unsubscribe = background.state.subscribe(changed);
+    const publish = (row: Workspace) => host.registry.invalidateWorkspaceResources(
+      contextFrom(host.app, "createWorkspacePanelContext", isWorkspaceContext, row), { reason: "mutation", resources: ["workspace.files"] });
+    await publish({ ...workspace, id: "unrelated" });
+    await publish(workspace);
+    expect(invalidated).toHaveBeenCalledOnce();
+    panel.tool = "missing:other";
+    await panel.updateComplete;
+    expect(mountSignal.aborted).toBe(true);
+    expect(work.signal.aborted).toBe(true);
+    expect(lifetimeSignal.aborted).toBe(false);
+    await publish(workspace);
+    expect(invalidated).toHaveBeenCalledOnce();
+    await host.select(local, { ...session, id: "next" });
+    host.registry.notifySelectionChanged();
+    host.registry.notifySelectionChanged();
+    expect(changed).toHaveBeenCalledOnce();
+    expect(changed.mock.calls[0]?.[0]).toMatchObject({ selectedSession: { id: "next" } });
+    expect(background.target.sessionId).toBe(session.id);
+    unsubscribe();
+    await host.registry.dispose();
+    expect(background.signal.aborted).toBe(true);
   });
 
   it("pins v6 action and row helpers without lending an unselected row the current prompt", async () => {
@@ -305,11 +350,12 @@ describe("plugin context → composer → server submission", () => {
     await host.refresh();
     const files = source?.helpers.files;
     if (files === undefined) throw new Error("Missing host workspace files");
-    const mount = async (id: string, previewFiles: typeof files) => {
+    const mount = async (id: string, previewFiles: typeof files, forward = false) => {
       const root = document.createElement("div");
       document.body.append(root);
       render(host.registry.filePreviewing.renderPreview({
         machineId: local.id, projectId: workspace.projectId, workspaceId: workspace.id,
+        ...(forward ? { target: { machineId: local.id, projectId: workspace.projectId, workspaceId: workspace.id, sessionId: session.id } } : {}),
         file: { path: "test.diagram", content: "x", binary: false, encoding: "utf8", modifiedAt: "now", size: 1, truncated: false },
         previewerId: `file-preview:${id}`, files: previewFiles, fail: vi.fn(),
       }), root);
@@ -331,10 +377,18 @@ describe("plugin context → composer → server submission", () => {
     // Caller-named IDs decide eligibility and rendering alike; only the host's own source adds handles.
     const [unverified, nested] = seen.mock.calls.filter(([kind]) => kind === "text").map(([, helpers]) => helpers);
     expect(unverified?.target).toEqual(nested?.target);
+    expect(fileRenders[0]?.[1].target).toEqual(nested?.target);
     expect(unverified?.files).toBeUndefined();
     expect(nested?.target).toEqual({ machineId: local.id, projectId: workspace.projectId, workspaceId: workspace.id });
     expect(nested?.files).toBeDefined();
     expect(nested?.prompt).toBeUndefined();
+    await mount("file", files, true);
+    await mount("text", files, true);
+    for (const kind of ["file", "text"]) {
+      const origin = seen.mock.calls.filter(([name]) => name === kind).at(-1)?.[1];
+      expect(origin?.target.sessionId).toBe(session.id);
+      expect(origin?.prompt).toBeDefined();
+    }
     const direct = fileRenders[1]?.[1];
     expect(direct?.signal.aborted).toBe(false);
     expect(nested?.signal.aborted).toBe(false);

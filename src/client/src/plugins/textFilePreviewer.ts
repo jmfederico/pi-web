@@ -11,8 +11,8 @@ function textRequest(request: FilePreviewRequest) {
 }
 
 /** Request IDs identify the file. Only a host-issued file source also carries authority. */
-function requestScope({ machineId, projectId, workspaceId }: FilePreviewRequest) {
-  return { target: { machineId, projectId, workspaceId }, metadataOnly: true };
+function requestScope({ machineId, projectId, workspaceId, target }: FilePreviewRequest) {
+  return { target: target ?? { machineId, projectId, workspaceId }, metadataOnly: true };
 }
 
 /** Reuse the text-rendering host, including its guards and chat-compatible API. */

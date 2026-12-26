@@ -38,7 +38,7 @@ export function v6FilePreviewer(snapshot: FilePreviewerContribution, factory: Ca
   const supports = snapshot.supports === undefined ? undefined
     : v6Callback<NonNullable<FilePreviewerContributionV6["supports"]>>(snapshot.supports.bind(snapshot));
   const render = v6Callback<FilePreviewerContributionV6["render"]>(snapshot.render.bind(snapshot));
-  const targetFor = ({ machineId, projectId, workspaceId }: FilePreviewRequest) => ({ machineId, projectId, workspaceId });
+  const targetFor = ({ machineId, projectId, workspaceId, target }: FilePreviewRequest) => target ?? { machineId, projectId, workspaceId };
   return snapshotDisplayMetadata(snapshot, {
     ...snapshot,
     ...(supports === undefined ? {} : { supports(request) {
@@ -55,9 +55,8 @@ export function v6FilePreviewer(snapshot: FilePreviewerContribution, factory: Ca
   });
 }
 
-export function v6SyntaxHighlighter(snapshot: SyntaxHighlighterContribution, factory: CallbackHelpersFactory, machineId: string): SyntaxHighlighterContribution {
+export function v6SyntaxHighlighter(snapshot: SyntaxHighlighterContribution, factory: CallbackHelpersFactory, target: PluginMachineTarget): SyntaxHighlighterContribution {
   const highlight = v6Callback<SyntaxHighlighterContributionV6["highlight"]>(snapshot.highlight.bind(snapshot));
-  const target = { machineId };
   return { ...snapshot, highlight: ({ text, signal }) => highlight(Object.freeze({ text, helpers: machineHelpers(target, factory(target, signal)) })) };
 }
 

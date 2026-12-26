@@ -1,8 +1,7 @@
 /// <reference types="vite/client" />
 import { html, svg } from "lit";
 import { describe, expect, it, vi } from "vitest";
-import { activationServices, machineHelpers } from "../../test-fixtures/pluginHelpers";
-import { createCallbackHelpers } from "../../src/client/src/plugins/callbackHelpers";
+import { activationServices, callbackHelpers, machineHelpers } from "../../test-fixtures/pluginHelpers";
 import plugin from "./pi-web-plugin.js";
 import { LocalizationService } from "../../src/client/src/localization/service.js";
 import { createPluginLocalization } from "../../src/client/src/plugins/localization.js";
@@ -36,7 +35,7 @@ describe("Updates plugin actions", () => {
   it("disables the action without a machine target", () => {
     const action = plugin.activate(activationContext()).contributions.actions.find((candidate) => candidate.id === "check");
     if (action === undefined) throw new Error("Expected update check action");
-    const helpers = createCallbackHelpers(undefined, { registrationPluginId: "updates", sourcePluginId: "updates" }, undefined, {}, new AbortController().signal, () => false);
+    const helpers = callbackHelpers("updates", {}, new AbortController().signal);
     const context = { state: {}, helpers };
 
     expect(action.enabled(context)).toBe(false);

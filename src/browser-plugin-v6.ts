@@ -3,7 +3,7 @@ import type {
   ContributionQueryValue, DisplayedMessageActionMessage, FileContentResponse, FileIconThemeContribution, HtmlTemplateTag,
   LocalContributionId, MachineLifecycle, MaintenanceTerminal, MarkdownExtensionToken, MessageActionMessageV5, MessageActionResult,
   PluginBackend, PluginCapability, PluginCapabilityProvision, PluginCatalog, PluginId, PluginLocalization, PluginMachine, PluginNavigate,
-  PluginProjectDirectorySuggestion, PluginPromptChip, PluginRuntimeState, PluginSelectedSession, PluginSelectionService,
+  PluginProjectDirectorySuggestion, PluginPromptChip, PluginRuntimeState, PluginSelectedSession, PluginSelectionService, PluginSelectionSnapshot,
   PluginSessionLifecycleOptions, PluginSessionLifecycleState, PluginSessionSelection, PluginStartContext, QualifiedContributionId,
   SessionLabelItem, StylesheetContribution, SvgTemplateTag, SyntaxHighlightToken, ThemeContributionV5, ThemePairContribution,
   TranscriptMessageEntry, TranscriptToolEntry, Workspace, WorkspaceFilesCapabilityV1, WorkspaceFilesContextValue, WorkspaceInvalidation,
@@ -86,13 +86,23 @@ export interface PluginContributionsV6 {
 
 // Targets
 
-/** IDs captured for a callback, not a lookup of the browser's current selection. Each ID requires the ones before it. */
+/**
+ * Captured IDs, never a live selection. Valid forms: {}, machine, machine/project,
+ * machine/project/workspace, or any machine target with a session (including a transcript
+ * whose workspace is unknown). A workspace always requires its project.
+ */
 export interface PluginCallbackTarget {
   readonly machineId?: string;
   readonly projectId?: string;
   readonly workspaceId?: string;
   readonly sessionId?: string;
 }
+
+/** Valid shapes for constructing explicit targets with `satisfies`. */
+export type PluginTargetV6 =
+  | { readonly [Key in keyof PluginCallbackTarget]?: never }
+  | (PluginMachineTarget & { readonly workspaceId?: never })
+  | PluginWorkspaceTarget;
 
 export interface PluginMachineTarget extends PluginCallbackTarget {
   readonly machineId: string;
@@ -149,6 +159,28 @@ export interface PluginPromptEditorV6 {
 
 /** Revocation prevents new work, not a write already accepted by the host. */
 export type PluginWorkspaceFilesV6 = Required<WorkspaceFilesCapabilityV1>;
+
+/** Detached browser state. Live model and activity describe only the selected session. */
+export interface PluginStateSnapshotV6 extends PluginSelectionSnapshot {
+  readonly mainView?: PluginRuntimeState["mainView"];
+  readonly workspaceTool?: QualifiedContributionId;
+  readonly piWebStatus?: Readonly<NonNullable<PluginRuntimeState["piWebStatus"]>>;
+  readonly selectedSession?: Readonly<PluginSelectedSession & {
+    readonly busy: boolean;
+    readonly model?: { readonly provider: string; readonly id: string };
+  }>;
+}
+
+/** Optional shorter lifetime for a lookup and its handles, or a subscription. */
+export interface PluginOperationOptionsV6 {
+  readonly signal?: AbortSignal;
+}
+
+export interface PluginStateV6 {
+  readonly getSnapshot: () => PluginStateSnapshotV6;
+  /** Changed snapshots after browser commits, not an initial notification. Returns an idempotent unsubscribe. */
+  readonly subscribe: (listener: (state: PluginStateSnapshotV6) => void | Promise<void>, options?: PluginOperationOptionsV6) => () => void;
+}
 
 /** Project lookups beyond `catalog.projects`. */
 export interface PluginProjectsV6 {
@@ -222,6 +254,10 @@ export interface PluginSelectionControls {
   readonly refreshWorkspacePanels: (panelId?: QualifiedContributionId) => Promise<void>;
   readonly startSession: () => Promise<void>;
   // Session
+  /** Fork at a loaded, durable entry of the selected conversation after checking fresh history. */
+  readonly fork: (entryId: string) => Promise<void>;
+  /** Go back to a loaded, durable entry, with the same draft safeguards as message actions. */
+  readonly goBack: (entryId: string) => Promise<void>;
   readonly focusPrompt: () => Promise<void>;
   readonly openModelPicker: () => Promise<void>;
   readonly openThinkingLevelPicker: () => Promise<void>;
@@ -241,10 +277,20 @@ export interface PluginCallbackHelpers {
   /**
    * Renderers, file previewers, highlighting and composer controls: aborted when that render, run or mount ends.
    * Everything else, including panels, labels, actions and eligibility checks: aborted with the plugin, so work can
-   * outlive a closed panel. Use the panel component's own disconnect to stop work tied to being visible.
+   * outlive a closed panel. Use mountSignal to stop work tied to a panel mount.
    * Never reports selection changes.
    */
   readonly signal: AbortSignal;
+  /** Plugin lifetime, independent of the current render or operation. */
+  readonly lifetimeSignal: AbortSignal;
+  /** Present for mounted panels, controls, renderers and highlighting. Ends on unmount or replacement. */
+  readonly mountSignal?: AbortSignal;
+  /** Plugin-lifetime lookup, equivalent to activation.helpersFor. */
+  readonly backgroundFor: PluginHelpersFor;
+  /** Current browser state, independent of the captured target. */
+  readonly state: PluginStateV6;
+  /** Observe resource invalidations for the captured workspace, not panel refreshes. Requires a workspace. */
+  readonly onWorkspaceInvalidation: (listener: (event: WorkspaceInvalidation) => void | Promise<void>, options?: PluginOperationOptionsV6) => () => void;
   /** Present when the target has a machine. */
   readonly machine?: PluginMachineHelpers;
   /** Present when the host has verified the target's workspace. Use `for(target)` when only its IDs are known. */
@@ -257,7 +303,8 @@ export interface PluginCallbackHelpers {
   readonly selection: PluginSelectionControls;
   /**
    * A complete destination defaults to the captured machine. A patch requires every ID in the target to still match
-   * the URL; IDs the target lacks are not checked.
+   * the URL; IDs the target lacks are not checked. A known application panel
+   * also accepts a query without a workspace.
    */
   readonly navigate: PluginNavigate;
   /** Request a browser render; not a file, panel-query, or history mutation. */
@@ -267,15 +314,18 @@ export interface PluginCallbackHelpers {
 }
 
 /**
- * Get helpers for any target. The workspace is looked up; an unknown one rejects with `unavailable`. Session IDs are
+ * Get helpers for any target. Every host-issued target can be passed back here.
+ * Pass a signal to shorten the lifetime of the lookup and the returned handles.
+ * The workspace is looked up; an unknown one rejects with `unavailable`. Session IDs are
  * not looked up, so operations on an unknown session reject instead. The calling plugin must be active on the target's
  * machine: hosts currently activate plugins for the selected machine only, and reject others with `unavailable`.
  */
 export interface PluginHelpersFor {
-  (target: PluginConversationTarget): Promise<PluginConversationCallbackHelpers>;
-  (target: PluginWorkspaceTarget): Promise<PluginWorkspaceCallbackHelpers>;
-  (target: PluginMachineTarget): Promise<PluginMachineCallbackHelpers>;
-  (target: PluginCallbackTarget): Promise<PluginCallbackHelpers>;
+  (target: PluginConversationTarget, options?: PluginOperationOptionsV6): Promise<PluginConversationCallbackHelpers>;
+  (target: PluginWorkspaceTarget, options?: PluginOperationOptionsV6): Promise<PluginWorkspaceCallbackHelpers>;
+  (target: PluginTranscriptTarget, options?: PluginOperationOptionsV6): Promise<PluginTranscriptCallbackHelpers>;
+  (target: PluginMachineTarget, options?: PluginOperationOptionsV6): Promise<PluginMachineCallbackHelpers>;
+  (target: PluginCallbackTarget, options?: PluginOperationOptionsV6): Promise<PluginCallbackHelpers>;
 }
 
 export interface PluginMachineCallbackHelpers extends PluginCallbackHelpers {

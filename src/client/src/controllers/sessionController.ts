@@ -750,7 +750,7 @@ export class SessionController {
     this.setState({ commandDialog: undefined });
   }
 
-  async actOnMessage(entryId: string, action: "fork" | "back"): Promise<void> {
+  async actOnMessage(entryId: string, action: "fork" | "back", beforeDispatch?: () => void): Promise<void> {
     const state = this.getState();
     const session = state.selectedSession;
     if (session === undefined || session.archived === true || isClientPendingStartSessionInfo(session)) return;
@@ -767,6 +767,7 @@ export class SessionController {
       this.reportSessionError(session, machineId, error, errorOwner);
       throw error;
     }
+    beforeDispatch?.();
     if (!this.isSelectedSessionIdentity(session.id, machineId)) return;
     if (action === "fork") await this.forkSessionTree(entryId, result.tree, true);
     else await this.navigateSessionTree(entryId, { mode: "none" }, result.tree, true);

@@ -69,7 +69,7 @@ import { NO_FILE_ICONS, readStoredFileIconPreference, writeStoredFileIconPrefere
 import { pluginStyles, PluginStyleRuntime, stylesheetIntegrationCapability } from "../plugins/styles";
 import { addThemeStylesheets } from "../plugins/styleSources";
 import { loadExternalPlugins, type ExternalPluginLoadResult } from "../plugins/external";
-import { publicPluginSelection, publicPluginSession } from "../plugins/publicContext";
+import { publicPluginSelection, publicPluginSession, publicPluginSnapshot } from "../plugins/publicContext";
 import type { DisplayedMessageActionAvailabilityContext, MachineLifecycle, RestartRequest, RestartResult, RestartServices, MessageActionAvailabilityContext, MessageActionContext, MessageActionResult, PluginCallbackTarget, PluginConversationTarget, PluginPromptEditorV6, PluginWorkspaceFilesV6, PluginWorkspaceTarget } from "../../../plugin-api";
 import { bindMessageActionWorkspace, messageActionMessage } from "../plugins/messageActions";
 import { bindPanelQueryFreshness } from "../plugins/v6InteractiveContributions";
@@ -454,6 +454,7 @@ export class PiWebApp extends LitElement {
     onPromptChipsChanged: () => { this.requestUpdate(); },
     isContributionEnabled: (pluginId, machineId) => this.pluginContributionAvailable(pluginId, machineId),
     getSelection: () => publicPluginSelection(this.state),
+    getState: () => publicPluginSnapshot(this.state),
     callbackHost: {
       machineLifecycle: (machineId, signal) => this.machineLifecycle(machineId, signal),
       workspaceFiles: (target, signal, verifiedWorkspace) => {
@@ -509,6 +510,11 @@ export class PiWebApp extends LitElement {
         stopActiveWork: () => this.sessions.stopActiveWork(),
       },
       currentTarget: () => this.currentCallbackTarget(),
+      history: (pluginId, entryId, action, signal) => {
+        const session = publicPluginSelection(this.state).selectedSession;
+        if (session === undefined || session.pending || session.archived) throw helperError("unavailable", "No editable conversation");
+        return this.actOnPluginEntry(pluginId, selectedMachineId(this.state), session.id, entryId, action, signal);
+      },
     },
   });
   private readonly builtInPluginsReady = this.plugins.registerBatch([
@@ -1282,22 +1288,23 @@ export class PiWebApp extends LitElement {
         throw helperError("not-selected", "Cannot patch a route that no longer represents this plugin callback's target");
       }
       if (implicitWorkspace && route.sessionId !== undefined) {
-        return this.navigate({ ...destination, sessionId: route.sessionId }, options, target.machineId);
+        return this.navigate({ ...destination, sessionId: route.sessionId }, options, target.machineId, true);
       }
     } else if (target.machineId === undefined && destination.machineId === undefined) {
       throw helperError("unavailable", "Navigation requires an explicit machine for this plugin callback");
     }
-    return this.navigate(destination, options, target.machineId);
+    return this.navigate(destination, options, target.machineId, true);
   }
 
-  private async navigate(destination: PluginNavigationPatchDestination | null, options?: PluginNavigationOptions, capturedMachineId?: string): Promise<void> {
+  private async navigate(destination: PluginNavigationPatchDestination | null, options?: PluginNavigationOptions, capturedMachineId?: string, allowStandaloneQuery = false): Promise<void> {
     const { route, contributionQuery } = resolvePluginNavigation(
       destination, options, readRoute(), readContributionQueryRecord(), selectedMachineId(this.state),
       (tool, machineId) => {
         const contributionId = this.plugins.resolveWorkspacePanelRouteId(tool, machineId);
         if (contributionId === undefined) return undefined;
-        const sourceContributionId = this.plugins.getWorkspacePanels().find((panel) => panel.id === contributionId)?.sourceContributionId;
-        return { contributionId, sourceContributionId };
+        const application = this.plugins.getApplicationPanels().find((panel) => panel.id === contributionId);
+        const sourceContributionId = application?.sourceContributionId ?? this.plugins.getWorkspacePanels().find((panel) => panel.id === contributionId)?.sourceContributionId;
+        return { contributionId, sourceContributionId, standalone: allowStandaloneQuery && application !== undefined };
       },
       capturedMachineId,
     );
@@ -2963,12 +2970,14 @@ export class PiWebApp extends LitElement {
   };
 
   private visibleWorkspacePanels(): WorkspaceToolPanel[] {
+    const target = this.currentCallbackTarget();
     const panels: WorkspaceToolPanel[] = this.plugins.getApplicationPanels().flatMap((panel) => {
       const applicationContext = this.createApplicationPanelContext(panel.id, panel.sourceContributionId);
       return (panel.visible?.(applicationContext) ?? true) ? [{
         ...panel,
         badge: () => panel.badge?.(applicationContext),
-        render: () => panel.render(applicationContext),
+        mountKey: JSON.stringify([panel.id, target]),
+        render: (signal) => panel.render(applicationContext, signal),
       }] : [];
     });
     const workspace = this.state.selectedWorkspace;
@@ -2977,7 +2986,8 @@ export class PiWebApp extends LitElement {
       panels.push(...this.plugins.getWorkspacePanels().filter((panel) => panel.visible?.(context) ?? true).map((panel) => ({
         ...panel,
         badge: () => panel.badge?.(context),
-        render: () => panel.render(context),
+        mountKey: JSON.stringify([panel.id, target]),
+        render: (signal: AbortSignal) => panel.render(context, signal),
       })));
     }
     return panels.sort((left, right) => (left.order ?? 1000) - (right.order ?? 1000) || left.title.localeCompare(right.title));
@@ -4699,6 +4709,43 @@ export class PiWebApp extends LitElement {
     return this.messageActionSnapshot;
   }
 
+  private async actOnPluginEntry(pluginId: string, machineId: string, sessionId: string, entryId: string, action: "fork" | "back", signal?: AbortSignal): Promise<void> {
+    const check = () => {
+      signal?.throwIfAborted();
+      if (selectedMachineId(this.state) !== machineId || this.state.selectedSession?.id !== sessionId) {
+        if (signal !== undefined) throw helperError("not-selected", "The conversation is no longer selected");
+        throw new HistoryActionError("conversationUnavailable");
+      }
+      if (!this.plugins.promptChipOwnerAvailable(pluginId, machineId)) {
+        if (signal !== undefined) throw helperError("unavailable", "The plugin is no longer available");
+        throw new HistoryActionError("conversationUnavailable");
+      }
+    };
+    check();
+    const message = this.state.messages.find((item) => item.entryId === entryId);
+    if (message === undefined) throw helperError("unavailable", "The entry is not in the loaded conversation");
+    const dispatch = () => signal === undefined ? this.sessions.actOnMessage(entryId, action) : this.sessions.actOnMessage(entryId, action, check);
+    if (action === "fork") return dispatch();
+    if (this.messageRevertTarget !== undefined || this.queuedMessageActionTarget !== undefined) throw new HistoryActionError("draftActionPending");
+    const editor = this.promptEditor;
+    const draft = editor?.view?.state.doc.toString() ?? "";
+    if (message.role === "user" && draft !== "" && !window.confirm(chatActionMessages.t("backDraft"))) return;
+
+    const target = { machineId, sessionId };
+    this.messageRevertTarget = target;
+    try {
+      // Lock only until the response restores the text, not while history refreshes.
+      if (editor) {
+        editor.disabled = true;
+        await editor.updateComplete;
+      }
+      check();
+      await dispatch();
+    } finally {
+      if (this.messageRevertTarget === target) this.messageRevertTarget = undefined;
+    }
+  }
+
   private readonly handleMessageAction = async (target: MessageActionAvailabilityContext, actionId: string): Promise<MessageActionResult> => {
     const state = this.state;
     const context = this.messageActionContext(state);
@@ -4708,32 +4755,8 @@ export class PiWebApp extends LitElement {
     if (snapshot === undefined) return;
     const input = { ...context, message: snapshot };
     return this.plugins.runMessageAction(actionId, input, (binding): MessageActionContext => {
-      const isCurrent = () => selectedMachineId(this.state) === input.machine.id && this.state.selectedSession?.id === input.session.id;
-      const actOnHistory = async (action: "fork" | "back"): Promise<void> => {
-        if (!isCurrent() || !this.plugins.promptChipOwnerAvailable(binding.registrationPluginId, input.machine.id)) {
-          throw new HistoryActionError("conversationUnavailable");
-        }
-        if (action === "fork") return this.sessions.actOnMessage(input.message.entryId, action);
-        if (this.messageRevertTarget !== undefined || this.queuedMessageActionTarget !== undefined) throw new HistoryActionError("draftActionPending");
-        const editor = this.promptEditor;
-        const draft = editor?.view?.state.doc.toString() ?? "";
-        if (input.message.role === "user" && draft !== "" && !window.confirm(chatActionMessages.t("backDraft"))) return;
-
-        const target = { machineId: input.machine.id, sessionId: input.session.id };
-        this.messageRevertTarget = target;
-        try {
-          // Lock only until the response restores the text, not while history
-          // refreshes. This prevents typing during the request from being lost.
-          if (editor) {
-            editor.disabled = true;
-            await editor.updateComplete;
-          }
-          if (!isCurrent()) return;
-          await this.sessions.actOnMessage(input.message.entryId, action);
-        } finally {
-          if (this.messageRevertTarget === target) this.messageRevertTarget = undefined;
-        }
-      };
+      const actOnHistory = (action: "fork" | "back") =>
+        this.actOnPluginEntry(binding.registrationPluginId, input.machine.id, input.session.id, input.message.entryId, action);
       return {
         ...input,
         ...this.messageActionHelpers(binding, input),

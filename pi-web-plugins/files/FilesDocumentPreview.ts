@@ -140,6 +140,7 @@ export class FilesDocumentPreview extends LitElement {
     try {
       const rendered = this.markdownRendering?.render({
         machineId: input.machineId, text: file.content, truncated: file.truncated,
+        target: input.target ?? { machineId: input.machineId, projectId: input.projectId, workspaceId: input.workspaceId },
         allowManualPreview: true,
         labels: {
           imageOmitted: (alt) => this.text.messages.t("imageOmitted", { alt, hasAlt: alt === "" ? "no" : "yes" }),

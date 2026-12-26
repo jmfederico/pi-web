@@ -4,6 +4,7 @@ import definitions from "./contentRenderer.messages";
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
+import { targetDepths } from "../plugins/callbackTarget";
 import { defaultContentRendererChoice, type ContentRendererChoice, type ContentRenderScope, type HostContentRenderer } from "../plugins/contentRenderers";
 import { renderIntentMemory } from "../formatting/renderIntentMemory";
 import { writeClipboardText } from "../clipboard";
@@ -94,7 +95,9 @@ export class ContentRendererHost extends LitElement {
     }
     const previousScope = changes.get("callbackScope");
     if (changes.has("renderingRevision") || (changes.has("callbackScope")
-      && (previousScope?.target !== this.callbackScope?.target || previousScope?.workspace !== this.callbackScope?.workspace))) {
+      && (targetDepths.some((id) => previousScope?.target[id] !== this.callbackScope?.target[id])
+        || previousScope?.workspace !== this.callbackScope?.workspace || previousScope?.signal !== this.callbackScope?.signal
+        || previousScope?.metadataOnly !== this.callbackScope?.metadataOnly))) {
       // Refresh output/failures without discarding explicit activation or Raw intent.
       this.cancelPreview();
       this.failure = undefined;

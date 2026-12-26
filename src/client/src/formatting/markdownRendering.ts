@@ -1,4 +1,5 @@
 import { html } from "lit";
+import { renderingTarget } from "../plugins/callbackTarget";
 import type { MarkdownExtensionContribution, MarkdownRenderRequest, MarkdownRenderingCapability, PluginCapability } from "../../../plugin-api";
 import type { ChatContentRendering } from "./contentRendering";
 import type { RegisteredMarkdownExtension } from "../plugins/markdownExtensions";
@@ -67,6 +68,7 @@ export class MarkdownRenderingService {
       // Capture the request, not a caller-owned mutable object. Heavy parsing stays
       // inside the visibility-gated host boundary, including after invalidation.
       const input = { ...request, ...(request.labels === undefined ? {} : { labels: { ...request.labels } }) };
+      const scope = input.target === undefined ? undefined : { target: renderingTarget(input) };
       return html`<pi-web-content-rendering-boundary style="display: contents"
         .source=${input.text}
         .observe=${(listener: () => void) => this.subscribe(input.machineId, listener)}
@@ -74,7 +76,7 @@ export class MarkdownRenderingService {
           const rendering = this.contentRendering(input.machineId);
           const parsed = rendering.markdown.parse(input.text, createDocumentMarkdownRenderer(input.labels),
             (generated) => sanitizeDocumentMarkdownHtml(generated, input.labels));
-          return rendering.renderMarkdown({ ...input, parsed, toSafeHtml: () => parsed.html });
+          return rendering.renderMarkdown({ ...input, parsed, toSafeHtml: () => parsed.html }, undefined, undefined, scope);
         }}
       ></pi-web-content-rendering-boundary>`;
     },

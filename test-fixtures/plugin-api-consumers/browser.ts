@@ -54,6 +54,15 @@ export const sharedHelpersPlugin: PiWebPluginV6 = {
       id: "targets", title: "Targets",
       async run({ helpers }) {
         const minor: number = apiMinor;
+        const target = { machineId: "local", sessionId: "s" } satisfies import("@jmfederico/pi-web/plugin-api").PluginTargetV6;
+        const transcript = await helpers.backgroundFor(target, { signal: helpers.lifetimeSignal });
+        const id: string = transcript.target.sessionId;
+        const unsubscribe = transcript.state.subscribe(({ selectedSession }) => {
+          if (selectedSession?.id === id) void selectedSession.model?.provider;
+        });
+        unsubscribe();
+        // @ts-expect-error A transcript without a workspace does not guarantee files.
+        void transcript.files.listFiles("");
         const machine = await helpersFor({ machineId: "local" });
         await machine.machine.catalog.projects.list();
         // @ts-expect-error A machine target does not guarantee workspace files.

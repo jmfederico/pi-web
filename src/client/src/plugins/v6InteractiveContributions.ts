@@ -79,14 +79,18 @@ export function withV6InteractiveHelpers(
       deleteCachedNewSession: guard("sessionId", context.deleteCachedNewSession),
     };
   };
-  const panelInput = (context: ApplicationPanelContext | WorkspacePanelContext) => {
+  const panelInput = (context: ApplicationPanelContext | WorkspacePanelContext, mountSignal?: AbortSignal) => {
     const { machine, workspace, state, navigation } = context;
-    const helpers = factory(targetFor(machine.id, workspace, selectedSessionIn(state, machine.id, workspace), state.selectedProject?.id), undefined, workspace);
+    const helpers = factory(targetFor(machine.id, workspace, selectedSessionIn(state, machine.id, workspace), state.selectedProject?.id), undefined, workspace, false, mountSignal);
     return {
       machine, state, helpers,
       ...(workspace === undefined ? {} : { workspace }),
       ...(navigation === undefined ? {} : { navigation: panelNavigation(navigation, helpers.signal) }),
     };
+  };
+  const panelRender = (render: ApplicationPanelContribution["render"] | WorkspacePanelContribution["render"]) => {
+    const invoke = v6Callback<(input: object) => ReturnType<typeof render>>(render);
+    return (context: ApplicationPanelContext | WorkspacePanelContext, mountSignal?: AbortSignal) => invoke(panelInput(context, mountSignal));
   };
   const workspaceLabelInput = ({ machine, workspace, state }: WorkspaceLabelContext) =>
     ({ machine, workspace, state, helpers: factory(targetFor(machine.id, workspace), undefined, workspace) });
@@ -148,7 +152,7 @@ export function withV6InteractiveHelpers(
         ...(visible === undefined ? {} : { visible: wrap(panelInput, visible) }),
         ...(badge === undefined ? {} : { badge: wrap(panelInput, badge) }),
         ...(onInvalidate === undefined ? {} : { onInvalidate: wrap(panelInput, onInvalidate) }),
-        render: wrap(panelInput, render),
+        render: panelRender(render),
       });
     }) }),
     ...(contributions.workspacePanels === undefined ? {} : { workspacePanels: contributions.workspacePanels.map((panel) => {
@@ -159,7 +163,7 @@ export function withV6InteractiveHelpers(
         ...(fileOpenQuery === undefined ? {} : { fileOpenQuery: wrap(panelInput, fileOpenQuery) }),
         ...(badge === undefined ? {} : { badge: wrap(panelInput, badge) }),
         ...(onInvalidate === undefined ? {} : { onInvalidate: wrap(panelInput, onInvalidate) }),
-        render: wrap(panelInput, render),
+        render: panelRender(render),
       });
     }) }),
     ...(contributions.workspaceLabels === undefined ? {} : { workspaceLabels: contributions.workspaceLabels.map(({ visible, items, ...label }) => ({

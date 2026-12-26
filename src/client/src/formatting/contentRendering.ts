@@ -3,6 +3,7 @@ import { html as staticHtml, unsafeStatic } from "lit/static-html.js";
 import { ref } from "lit/directives/ref.js";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { marked, type Tokens } from "marked";
+import { renderingTarget } from "../plugins/callbackTarget";
 import { snapshotDisplayMetadata } from "../plugins/displayMetadata";
 import type { ContentRendererOption, ContentRenderingCapability, ContentRenderRequest, ContentMarkdownRenderRequest, ContentTextRenderRequest, PluginCapability } from "../../../plugin-api";
 import type { ContentRendererChoice, ContentRenderScope } from "../plugins/contentRenderers";
@@ -62,10 +63,17 @@ export function createContentRenderingCapability(select: SelectRenderer, revisio
   return createContentRenderingService(select, revision).capability;
 }
 
+function forwardedScope(request: Pick<ContentRenderRequest, "machineId" | "target">): ContentRenderScope | undefined {
+  return request.target === undefined ? undefined : { target: renderingTarget(request) };
+}
+
 export function createContentRenderingService(select: SelectRenderer, revision?: RenderingRevision, markdown: MarkdownEngine = defaultMarkdownEngine) {
   const selection = (request: ContentRenderRequest, scope?: ContentRenderScope): readonly ContentRendererChoice[] => {
     if (request.truncated === true || request.text.length > MAX_CONTENT_RENDERER_LENGTH) return [];
-    return scope === undefined ? select(request) : select(request, scope);
+    if (scope === undefined) return select(request);
+    // Never expose the routing envelope to legacy callbacks.
+    const { target: _target, ...input } = request;
+    return select(input, scope);
   };
   const host = (request: ContentRenderRequest, choices: readonly ContentRendererChoice[], externalControls = false, rendererId?: string, allowManualPreview = false, intentKey?: string, sourcePolicy?: CodeBlockSourcePolicy, scope?: ContentRenderScope): TemplateResult => html`<pi-web-content-renderer
     .callbackScope=${scope} .renderingRevision=${revision?.(request)} .codeBlocks=${sourcePolicy} .intentKey=${intentKey} .externalControls=${externalControls} .text=${request.text} .machineId=${request.machineId} .language=${request.language} .filePath=${request.filePath} .choices=${choices} .rendererId=${rendererId} .allowManualPreview=${allowManualPreview}
@@ -124,18 +132,22 @@ export function createContentRenderingService(select: SelectRenderer, revision?:
   const supportsRenderer = (id: string, request: ContentRenderRequest, scope: ContentRenderScope) => selection(request, scope).some((choice) => choice.id === id);
   const capability: ContentRenderingCapability = Object.freeze({
     listRenderers(request: ContentRenderRequest) {
-      return selection(request).map((choice) => snapshotDisplayMetadata<ContentRendererOption>(choice.renderer, { id: choice.id,
+      return selection(request, forwardedScope(request)).map((choice) => snapshotDisplayMetadata<ContentRendererOption>(choice.renderer, { id: choice.id,
         get label() { return choice.label; },
         ...(choice.renderer.title === undefined ? {} : { title: choice.renderer.title }),
         renderMode: choice.renderer.renderMode ?? "manual",
       }));
     },
-    renderText: (request: ContentTextRenderRequest) => renderText(request),
+    renderText: (request: ContentTextRenderRequest) => renderText(request, forwardedScope(request)),
     // Plain templates cross Lit copies, but directive instances do not (notably
     // the dev host's unsafeHTML/ref inside the production-bundled Files plugin).
-    renderMarkdown: (request: ContentMarkdownRenderRequest) => html`<pi-web-content-rendering-boundary
-      style="display: contents" .source=${request.text} .renderContent=${() => renderMarkdown(request)}
-    ></pi-web-content-rendering-boundary>`,
+    renderMarkdown: (request: ContentMarkdownRenderRequest) => {
+      const input = { ...request };
+      const scope = forwardedScope(input);
+      return html`<pi-web-content-rendering-boundary
+        style="display: contents" .source=${input.text} .renderContent=${() => renderMarkdown(input, undefined, undefined, scope)}
+      ></pi-web-content-rendering-boundary>`;
+    },
   });
   return { capability, renderMarkdown, renderText, supportsRenderer, markdown };
 }

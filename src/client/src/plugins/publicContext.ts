@@ -1,4 +1,5 @@
-import type { PiWebPluginV6, PluginRuntimeState, PluginSelectedSession, PluginSelectionSnapshot } from "../../../plugin-api";
+import type { PiWebPluginV6, PluginRuntimeState, PluginSelectedSession, PluginSelectionSnapshot, PluginStateSnapshotV6 } from "../../../plugin-api";
+import { isSessionActive } from "../../../shared/activity";
 import type { AppState } from "../appState";
 import type { SessionInfo } from "../api";
 import type { ApplicationPanelContribution, PiWebPlugin, PluginAction, WorkspacePanelContribution } from "./types";
@@ -41,6 +42,18 @@ export function publicPluginState(state: AppState): PluginRuntimeState {
     mainView: state.mainView,
     ...(state.piWebStatus === undefined ? {} : { piWebStatus: state.piWebStatus }),
   };
+}
+
+/** Live session data belongs to the open chat, never to an arbitrary callback target. */
+export function publicPluginSnapshot(state: AppState): PluginStateSnapshotV6 {
+  const { selectedSession, ...browser } = publicPluginState(state);
+  if (selectedSession === undefined) return browser;
+  const model = state.status?.sessionId === selectedSession.id ? state.status.model : undefined;
+  return { ...browser, selectedSession: {
+    ...selectedSession,
+    busy: state.sendingPrompts[selectedSession.id] === true || isSessionActive(state.status, state.activity),
+    ...(model?.provider === undefined || model.id === undefined ? {} : { model: { provider: model.provider, id: model.id } }),
+  } };
 }
 
 /** Adapt external callbacks at the host boundary while core plugins retain internal state. */

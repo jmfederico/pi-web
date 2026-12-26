@@ -85,7 +85,7 @@ if (!prompt) throw new Error("Open this conversation's composer first");
 prompt.insertText(context.message.text);
 ```
 
-Every callback gets the same helpers. Which conditional ones are present depends on the target and installed providers, not on the kind of contribution, so check them before offering a command. `helpers.target` holds the captured IDs and `helpers.signal` the callback's lifetime. Both describe the callback, not whatever is selected when you use it.
+Every contribution gets the same host capabilities for the same target. Availability depends on the resource, provider, ownership, execution phase and lifetime, not the kind of contribution. Check conditional handles before offering a command. `helpers.target` holds the captured IDs and `helpers.signal` the callback's lifetime. Both describe the callback, not whatever is selected when you use it.
 
 | Contribution | Target IDs | Always present, besides `browser`, `selection`, `navigate`, `requestRender` and `for` |
 | --- | --- | --- |
@@ -99,15 +99,25 @@ Every callback gets the same helpers. Which conditional ones are present depends
 | Transcript tool resolution, tool and custom-message rendering | Session; workspace when known | `machine` |
 | Content renderer eligibility and rendering | Machine; conversation in chat fences, workspace in Files | `machine` |
 | File preview eligibility and rendering | Workspace named by the caller | `machine`. `files` only while rendering a host-issued source. |
-| Syntax highlighting and Markdown extensions | Machine only | `machine`. The Markdown engine is shared across documents. |
+| Syntax highlighting | Machine; forwarded origin when supplied | `machine` |
+| Markdown syntax extensions | Machine only | `machine`. The engine is shared across documents. |
 
-- **Another target:** `await helpers.for({ machineId, projectId, workspaceId, sessionId })` returns the same helpers for any target, without changing the selection. Later IDs are optional, but each needs the ones before it. The host looks up the workspace; an unknown one rejects. The plugin must be active on that machine, which currently means the selected machine.
+- **Another target:** `await helpers.for({ machineId, projectId, workspaceId, sessionId })` returns the same helpers for any target, without changing the selection. Use `{}` for browser-only work. All other targets require a machine, and a workspace requires its project. A session can be identified even without a known workspace. Every host-issued target, including a transcript, can be passed to `helpers.for(helpers.target)`. Use `satisfies PluginTargetV6` when constructing IDs. The host looks up the workspace; an unknown one rejects. The plugin must be active on that machine, which currently means the selected machine.
 - **Outside a callback:** activation provides `helpersFor(target)`, which works the same way for background work such as a selection listener. It lasts as long as the plugin and rejects until the plugin has started.
 - **Machine:** `helpers.machine` includes `catalog`, `projects`, `sessions` and `lifecycle`. Only a paired plugin on its own machine gets `machine.backend`; `maintenanceTerminal` needs a Terminal provider.
 - **Files and terminal:** `helpers.files` and `helpers.terminal` act on the target's workspace, selected or not. Terminal needs a provider, and opening it in the UI needs that workspace to be selected. File handles you already hold keep working for their captured workspace after the user switches machine, so an upload or save can finish. Session operations recheck that the plugin is active on the machine before each request.
 - **Draft:** `helpers.prompt` exists only for the selected, unarchived conversation. Text operations need the editor that was mounted when the helpers were created; chips don't. If the editor wasn't ready, call `helpers.for(helpers.target)` once it is. An empty string from `getText()` means an empty draft. Revocation does not withdraw staged chips.
 - **Selection:** each `helpers.selection` command needs only its own level to still be selected. A workspace label can call `startSession()` whichever chat is open, while `focusPrompt()` needs a conversation. `selection.archiveSession()` acts like the Archive button and moves to another chat; `machine.sessions.archive(target)` archives any saved session and leaves navigation alone.
 - **Navigation:** a complete destination defaults to the captured machine. Use one to go to a different row. A patch requires the target's IDs to still match the URL; IDs the target lacks are not checked. To open a workspace tool from another session's row without changing the chat, patch with `view: "workspace"`, `tool` and the row's machine, project and workspace IDs, omitting `sessionId`.
+
+#### Shared state and composition
+
+These helpers are also available to background work.
+
+- **Observe the browser.** `helpers.state.getSnapshot()` returns detached selection data, `mainView`, `workspaceTool` and `piWebStatus` when known. The selected session includes `busy` and its active `model` (provider and ID) when known. This is the open chat, not necessarily your target. Use the machine catalog for other saved sessions. `helpers.state.subscribe(listener)` delivers changed snapshots after UI commits, not an initial value.
+- **Observe a workspace.** `helpers.onWorkspaceInvalidation(listener)` reports resource invalidations such as file mutations and agent activity for the captured workspace. This is not a filesystem watcher. Refreshing a panel alone does not notify subscribers. Both subscriptions return an unsubscribe function, end with `helpers.signal` and accept `{ signal }` for earlier cleanup. Subscribe once when mounting or starting work, not on each render.
+- **Act on history.** From a user gesture, call `helpers.selection.fork(entryId)` or `goBack(entryId)` for a loaded, durable entry in the selected conversation. The host checks fresh history and protects an existing draft. Supply any other confirmation yourself. An optimistic message without an entry ID cannot be used.
+- **Forward origin IDs.** Pass `target: helpers.target` alongside `machineId` in content, Markdown, syntax highlighting and file-preview requests. The machine must match; a file preview also requires a matching project and workspace. Eligibility and rendering receive the same IDs. Each plugin gets its own handles, never the caller's backend or editor. The shared Markdown parser stays machine-only; embedded code previews receive the origin. Omitting the target retains the original capability behavior.
 
 #### Errors and cancellation
 
@@ -122,7 +132,7 @@ Anything that returns a promise reports every failure by rejecting. Anything els
 
 Host refusals with a `code` have the name `PluginHelperError`. Match the code, not the message, and treat an unknown code as `unavailable`. Failed requests keep their own error.
 
-Stop work when `helpers.signal` aborts. For renderers, file previewers, syntax highlighting and composer controls, that is when the render, run or mount ends. For everything else, including panels, labels, actions and eligibility checks, it is when the plugin ends: closing a panel does not abort it, so an upload can finish. Use your panel component's own disconnect to stop polling or subscriptions tied to being visible. The signal never reports selection changes. Cancellation does not roll back work the host already accepted. Keep synchronous checks and resolvers free of I/O and side effects. Use event handlers for mutations.
+Stop work when `helpers.signal` aborts. For renderers, file previewers, syntax highlighting and composer controls, that is when the render, run or mount ends. For everything else, including panels, labels, actions and eligibility checks, it is when the plugin ends: closing a panel does not abort it, so an upload can finish. `helpers.mountSignal` follows a panel render's mount and captured target, or the current renderer, control or highlighting run. Use it for work that must stop on unmount. `helpers.lifetimeSignal` lasts until plugin disposal. Use `helpers.backgroundFor(target)` for a save that should survive unmount. All three lookups (`for`, `backgroundFor` and activation's `helpersFor`) accept an optional second argument `{ signal }` to cancel the lookup and revoke the resulting handles earlier. The signal never reports selection changes. Cancellation does not roll back work the host already accepted. Keep synchronous checks and resolvers free of I/O and side effects. Use event handlers for mutations.
 
 #### Versions within v6
 
@@ -139,7 +149,7 @@ v6 is stable: minor versions only add. Each addition is marked `@since 6.x` in t
 - Read IDs from `helpers.target` and the signal from `helpers.signal`. Renderer inputs no longer repeat `machineId`, `scope` or `signal`.
 - Replace `context.peer` with `helpers.machine.backend?.forScope({ kind: "workspace", projectId, workspaceId })`, and `projects.listProjects()` with `catalog.projects.list()`.
 - Return or await `browser` and `selection` commands; they are all asynchronous now.
-- Panel queries and entry history stay on their own contexts.
+- Panel-local queries and entry history shortcuts stay on their own contexts. See [shared state and composition](#shared-state-and-composition) for the general equivalents.
 
 Declarations without callbacks, such as stylesheets and icon themes, receive no helpers. Hosts supporting only v4/v5 reject v6 before activation. To support them, keep a v5 entry and its feature checks; declaring v5 does not opt into helpers.
 
@@ -262,7 +272,7 @@ Plugin navigation can open a complete destination or patch the current URL, sele
 
 **Session IDs.** Browser URLs, plugin navigation, and PI WEB session APIs use exact, case-sensitive IDs. Pass the full `session.id` returned by the session catalog or creation response. Abbreviated IDs produce a missing-session destination instead of matching or expanding a prefix; update old shortened links and integrations to use full IDs. Short IDs shown in labels are display-only.
 
-For navigation within a panel, read `context.navigation.query` and use `context.navigation.patch({ page: "details", item: id })` to update several keys in one history entry. A `null` value removes a key. An application panel has `navigation` only while it is the selected or default panel, or a workspace is selected. Changing query state in a default standalone panel puts its ID in the URL in the same history entry. When a workspace is selected, the URL must match that workspace to read or write its panel state. Unlike this panel-local API, the `query` field of `context.helpers.navigate()` still requires a project and workspace.
+For navigation within a panel, read `context.navigation.query` and use `context.navigation.patch({ page: "details", item: id })` to update several keys in one history entry. A `null` value removes a key. An application panel has `navigation` only while it is the selected or default panel, or a workspace is selected. Changing query state in a default standalone panel puts its ID in the URL in the same history entry. When a workspace is selected, the URL must match that workspace to read or write its panel state. `helpers.navigate()` also accepts a `query` for a known application panel without a workspace. Other destinations with queries still need a project, workspace and tool.
 
 Older hosts ignore the options argument and still treat the destination as a complete replacement; upgrade PI WEB before relying on patch behavior or history replacement. Hosts without destination-query support also ignore `query`; upgrade before relying on exact item selection.
 

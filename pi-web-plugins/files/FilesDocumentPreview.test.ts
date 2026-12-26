@@ -128,7 +128,8 @@ describe("Files document preview", () => {
     expect(renderMarkdown).toHaveBeenCalledOnce();
     const request = required(renderMarkdown.mock.calls[0]?.[0]);
     expect(request).toEqual({
-      machineId: "remote", text: input.file.content, truncated: false, allowManualPreview: true,
+      machineId: "remote", target: { machineId: "remote", projectId: "p", workspaceId: "w" },
+      text: input.file.content, truncated: false, allowManualPreview: true,
       labels: { imageOmitted: request.labels?.imageOmitted, table: "Tableau" },
     });
     expect(request.labels?.imageOmitted("diagram")).toBe("Image omise : diagram");

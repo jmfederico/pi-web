@@ -18,6 +18,6 @@ export function createDocumentPreviewers(options: {
     get title() { return options.content.messages.t("preview"); },
     renderMode: renderMode === "automatic" ? "automatic" : "manual",
     supports: ({ file }) => file.mediaType === mediaType && (binary === undefined || file.binary === binary),
-    render: ({ file, previewFiles: files, fail, helpers: { target, signal } }) => options.html`<pi-web-files-document-preview .input=${{ ...target, file, files, fail, signal }} .content=${options.content} .markdownRendering=${options.getMarkdownRendering()} .stylesheetIntegration=${options.getStylesheetIntegration()}></pi-web-files-document-preview>`,
+    render: ({ file, previewFiles: files, fail, helpers: { target, signal } }) => options.html`<pi-web-files-document-preview .input=${{ ...target, target, file, files, fail, signal }} .content=${options.content} .markdownRendering=${options.getMarkdownRendering()} .stylesheetIntegration=${options.getStylesheetIntegration()}></pi-web-files-document-preview>`,
   }));
 }

@@ -2,6 +2,7 @@ import type { FilePreviewerContribution, FilePreviewRequest, WorkspaceFilesConte
 import type { Workspace } from "../api";
 import type { WorkspacePluginBinding } from "./types";
 import { snapshotDisplayMetadata } from "./displayMetadata";
+import { renderingTarget } from "./callbackTarget";
 import { snapshotContentSelectors } from "./contentRenderers";
 
 export interface RegisteredFilePreviewer extends FilePreviewerContribution {
@@ -28,8 +29,13 @@ export function filePreviewScope(request: FilePreviewRequest, files: WorkspaceFi
 
 /** Copy only public request metadata, never consumer-owned backend or callbacks. */
 export function snapshotFilePreviewRequest(request: FilePreviewRequest): Readonly<FilePreviewRequest> {
-  return Object.freeze({ machineId: request.machineId, projectId: request.projectId, workspaceId: request.workspaceId,
-    file: Object.freeze({ ...request.file }) });
+  const { machineId, projectId, workspaceId, file, target } = request;
+  const origin = target === undefined ? undefined : renderingTarget({ machineId, target });
+  if (origin !== undefined && (origin.projectId !== projectId || origin.workspaceId !== workspaceId)) {
+    throw new TypeError("Preview target must match the requested workspace");
+  }
+  return Object.freeze({ machineId, projectId, workspaceId, file: Object.freeze({ ...file }),
+    ...(origin === undefined ? {} : { target: Object.freeze({ ...origin, projectId, workspaceId }) }) });
 }
 
 export function snapshotFilePreviewer(value: FilePreviewerContribution): FilePreviewerContribution {
