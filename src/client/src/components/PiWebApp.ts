@@ -2863,7 +2863,7 @@ export class PiWebApp extends LitElement {
     return html`<machine-list
       .machines=${this.state.machines} .selected=${this.state.selectedMachine}
       .statuses=${this.state.machineStatuses} .statusSnapshots=${this.state.machineStatusSnapshots}
-      .collapsible=${true} .onToggleCollapsed=${() => this.navigationSections.toggle("machines")}
+      .collapsible=${true} .onToggleCollapsed=${() => { this.navigationSections.toggle("machines"); }}
       .onSelect=${this.navigationActions.selectMachine} .onDetails=${this.openMachineDetails}
       .onEdit=${this.navigationActions.editMachine} .onRemove=${this.navigationActions.removeMachine}
       .onFocusNextSection=${() => this.focusNavigationSection("projects")}

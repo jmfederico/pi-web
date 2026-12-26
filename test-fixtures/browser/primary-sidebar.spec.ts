@@ -72,7 +72,9 @@ test("mobile navigation has one Actions button and opens machines from the conte
     { id: "remote", name: "Remote", kind: "remote", baseUrl: "https://remote.invalid", createdAt: timestamp, updatedAt: timestamp },
   ] } }));
   await page.route("**/api/machines/remote/**", (route) => route.fulfill({ json: { machineId: "remote", ok: false, checkedAt: timestamp } }));
-  await page.routeWebSocket("**/api/machines/remote/events", () => {});
+  await page.routeWebSocket("**/api/machines/remote/events", () => {
+    // The offline machine emits no events.
+  });
   await page.goto("/primary-sidebar.html?project=alpha&workspace=main-alpha&view=navigation");
   const remote = page.locator('[data-machine-id="remote"]');
   await expect(page.getByRole("button", { name: "Show Actions", exact: true })).toBeVisible();
