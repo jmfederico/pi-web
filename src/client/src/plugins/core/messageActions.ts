@@ -27,7 +27,7 @@ export function createCoreMessageActions(writeText = writeClipboardText): Messag
     id: "message.back",
     get title() { return m.t("back"); },
     icon: renderGoBackIcon(),
-    run: ({ history }) => history.goBack(),
+    run: async ({ history }) => { await history.goBack(); },
   }, {
     target: "display",
     id: "message.copy",

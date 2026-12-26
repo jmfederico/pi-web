@@ -3,9 +3,9 @@ import { PluginObservations } from "../src/client/src/plugins/selection";
 import { createCallbackHelpers } from "../src/client/src/plugins/callbackHelpers";
 
 /** Activation services that most direct contribution tests don't exercise. */
-export const activationServices: Pick<PluginActivationContextV6, "apiMinor" | "selection" | "helpersFor"> = {
+export const activationServices: Pick<PluginActivationContextV6, "apiMinor" | "state" | "helpersFor"> = {
   apiMinor: 0,
-  selection: { getSnapshot: () => ({}), subscribe: () => () => undefined },
+  state: { getSnapshot: () => ({}), subscribe: () => () => undefined },
   helpersFor: (): Promise<never> => Promise.reject(new Error("Unexpected helper lookup")),
 };
 

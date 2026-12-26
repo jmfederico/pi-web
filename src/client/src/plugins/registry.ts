@@ -20,7 +20,7 @@ import { PluginObservations, PluginSelectionHost } from "./selection";
 import { PromptChipStore, type PromptChipTarget } from "../promptChips";
 import type { ComposerModelControlContextV6, ComposerModelControlContributionV6, ComposerModelControlContribution, PluginPromptEditor } from "../../../plugin-api";
 import { BROWSER_PLUGIN_API_V6_MINOR, browserPluginApiProblem, supportsBrowserPluginApi, type BrowserPluginApiVersion } from "./browserPluginVersion";
-import { createCallbackHelpers, createHelpersFor, type BrowserCallbackHost, type CallbackHelpersFactory } from "./callbackHelpers";
+import { createCallbackHelpers, createHelpersFor, createPluginState, type BrowserCallbackHost, type CallbackHelpersFactory } from "./callbackHelpers";
 import { v6Callback } from "./v6Callback";
 import { v6ContentRenderer, v6FilePreviewer, v6MarkdownExtension, v6SyntaxHighlighter } from "./v6RenderingHelpers";
 import { withV6InteractiveHelpers } from "./v6InteractiveContributions";
@@ -581,9 +581,16 @@ export class PluginRegistry {
     const backgroundFor = createHelpersFor(environment.host,
       (machineId) => this.hasPlugin(registration.id) && (machineId === undefined || canContribute(machineId)), lifetimeSignal,
       (target, signal, workspace) => createCallbackHelpers({ ...environment, backgroundFor }, target, signal ?? lifetimeSignal, workspace));
+    // Panels render repeatedly. One signal object per mount lets them tell a rerender from a new mount.
+    const panelMounts = new WeakMap<AbortSignal, AbortSignal>();
+    const panelSignal = (panelMount: AbortSignal) => {
+      const signal = panelMounts.get(panelMount) ?? AbortSignal.any([panelMount, lifetimeSignal]);
+      panelMounts.set(panelMount, signal);
+      return signal;
+    };
     const helpers: CallbackHelpersFactory = (target, signal, workspace, metadataOnly, panelMount) => {
       const scope = signal === undefined ? lifetimeSignal : AbortSignal.any([signal, lifetimeSignal]);
-      const mount = panelMount === undefined ? (signal === undefined ? undefined : scope) : AbortSignal.any([panelMount, lifetimeSignal]);
+      const mount = panelMount === undefined ? (signal === undefined ? undefined : scope) : panelSignal(panelMount);
       return createCallbackHelpers({ ...environment, backgroundFor }, target, scope, workspace, metadataOnly, mount);
     };
     let phase: BrowserPluginLifecyclePhase = "activate";
@@ -608,8 +615,8 @@ export class PluginRegistry {
             // changes, so they follow machine ownership only.
             (selectedMachineId) => this.belongsToMachine(registration.id, registration.machineId, selectedMachineId, registration.sourcePluginId),
           ),
-          selection: this.selection.forPlugin(registration.id, lifetimeController.signal),
-          ...(plugin.apiVersion !== 6 ? {} : {
+          ...(plugin.apiVersion !== 6 ? { selection: this.selection.forPlugin(registration.id, lifetimeController.signal) } : {
+            state: createPluginState(this.observations, registration.id, lifetimeSignal),
             apiMinor: BROWSER_PLUGIN_API_V6_MINOR,
             helpersFor: backgroundFor,
           }),

@@ -162,6 +162,9 @@ describe("plugin context → composer → server submission", () => {
     await panel.updateComplete;
     if (mounted?.mountSignal === undefined) throw new Error("Missing panel mount");
     const { state, mountSignal, lifetimeSignal } = mounted;
+    panel.requestUpdate();
+    await panel.updateComplete;
+    expect(mounted.mountSignal).toBe(mountSignal);
     const work = await mounted.for(mounted.target, { signal: mountSignal });
     const background = await mounted.backgroundFor(mounted.target);
     expect(state.getSnapshot().selectedSession).toMatchObject({ id: session.id, busy: false, model: { provider: "test", id: "model" } });
@@ -175,13 +178,33 @@ describe("plugin context → composer → server submission", () => {
     await publish({ ...workspace, id: "unrelated" });
     await publish(workspace);
     expect(invalidated).toHaveBeenCalledOnce();
+    // Switching chats does not remount the panel, so its subscription survives.
+    await host.select(local, { ...session, id: "next-chat" });
+    panel.tool = "observer:watch";
+    await panel.updateComplete;
+    expect(mounted.target.sessionId).toBe("next-chat");
+    expect(mounted.mountSignal).toBe(mountSignal);
+    await publish(workspace);
+    expect(invalidated).toHaveBeenCalledTimes(2);
+    invalidated.mockClear();
     panel.tool = "missing:other";
     await panel.updateComplete;
     expect(mountSignal.aborted).toBe(true);
     expect(work.signal.aborted).toBe(true);
     expect(lifetimeSignal.aborted).toBe(false);
     await publish(workspace);
-    expect(invalidated).toHaveBeenCalledOnce();
+    expect(invalidated).not.toHaveBeenCalled();
+    panel.tool = "observer:watch";
+    await panel.updateComplete;
+    const reopened = mounted.mountSignal;
+    expect(reopened.aborted).toBe(false);
+    // Removal with an update already queued must not leave a live mount behind.
+    panel.requestUpdate();
+    panel.remove();
+    await panel.updateComplete;
+    expect(reopened.aborted).toBe(true);
+    expect(mounted.mountSignal.aborted).toBe(true);
+    changed.mockClear();
     await host.select(local, { ...session, id: "next" });
     host.registry.notifySelectionChanged();
     host.registry.notifySelectionChanged();

@@ -104,12 +104,9 @@ export function withV6InteractiveHelpers(
     ({ ...messageInput(context), ...(context.workspace === undefined ? {} : { workspace: context.workspace }) });
   const entryRunInput = (context: MessageActionContext) => {
     const input = messageRunInput(context);
-    const guard = (act: () => Promise<void>) => async () => {
-      input.helpers.signal.throwIfAborted();
-      requireSelected(host, input.helpers.target, "sessionId");
-      return act();
-    };
-    return { ...input, history: Object.freeze({ fork: guard(context.history.fork), goBack: guard(context.history.goBack) }) };
+    const { fork, goBack } = input.helpers.selection;
+    const { entryId } = context.message;
+    return { ...input, history: Object.freeze({ fork: () => fork(entryId), goBack: () => goBack(entryId) }) };
   };
   const wrap = <Context, Args extends unknown[], Result>(input: (context: Context) => object, callback: (context: Context, ...args: Args) => Result) => {
     const invoke = v6Callback<(context: object, ...args: Args) => Result>(callback);

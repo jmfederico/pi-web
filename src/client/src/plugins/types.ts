@@ -67,6 +67,7 @@ export interface PluginActivationContext {
   readonly lifetimeSignal: AbortSignal;
   readonly selection?: PluginSelectionService;
   /** Added for v6 entries only. */
+  readonly state?: import("../../../plugin-api").PluginStateV6;
   readonly apiMinor?: number;
   readonly helpersFor?: import("../../../plugin-api").PluginHelpersFor;
 }

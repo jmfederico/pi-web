@@ -79,7 +79,8 @@ export class WorkspacePanel extends LitElement {
   private mount: { key: string; controller: AbortController } | undefined;
 
   private updateMount(panel: WorkspaceToolPanel | undefined): AbortSignal | undefined {
-    const key = panel?.mountKey ?? panel?.id;
+    // An update already pending when the element is removed still renders. That is not a mount.
+    const key = this.isConnected ? panel?.mountKey ?? panel?.id : undefined;
     if (key !== this.mount?.key) {
       this.mount?.controller.abort();
       this.mount = key === undefined ? undefined : { key, controller: new AbortController() };

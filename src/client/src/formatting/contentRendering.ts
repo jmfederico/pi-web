@@ -63,8 +63,9 @@ export function createContentRenderingCapability(select: SelectRenderer, revisio
   return createContentRenderingService(select, revision).capability;
 }
 
-function forwardedScope(request: Pick<ContentRenderRequest, "machineId" | "target">): ContentRenderScope | undefined {
-  return request.target === undefined ? undefined : { target: renderingTarget(request) };
+/** A caller can name any origin. Nested callbacks get its IDs and can ask for handles with `helpers.for`. */
+export function forwardedScope(request: Pick<ContentRenderRequest, "machineId" | "target">): ContentRenderScope | undefined {
+  return request.target === undefined ? undefined : { target: renderingTarget(request), metadataOnly: true };
 }
 
 export function createContentRenderingService(select: SelectRenderer, revision?: RenderingRevision, markdown: MarkdownEngine = defaultMarkdownEngine) {

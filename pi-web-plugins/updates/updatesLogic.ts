@@ -1,4 +1,4 @@
-import type { PiWebDockerMode, PiWebInstallationInfo, PiWebStatusMessage, PiWebStatusResponse, PluginRuntimeState, RestartServices } from "@jmfederico/pi-web/plugin-api";
+import type { PiWebDockerMode, PiWebInstallationInfo, PiWebStatusMessage, PiWebStatusResponse, PluginStateSnapshotV6, RestartServices } from "@jmfederico/pi-web/plugin-api";
 
 export type CommandEntry = {
   label: string;
@@ -48,15 +48,15 @@ export function additionalCommands(status: PiWebStatusResponse, recommended: Com
   });
 }
 
-export function messagesFor(state: PluginRuntimeState | undefined): PiWebStatusMessage[] {
+export function messagesFor(state: PluginStateSnapshotV6 | undefined): PiWebStatusMessage[] {
   return state?.piWebStatus?.messages ?? [];
 }
 
-export function statusFor(state: PluginRuntimeState | undefined): PiWebStatusResponse | undefined {
+export function statusFor(state: PluginStateSnapshotV6 | undefined): PiWebStatusResponse | undefined {
   return state?.piWebStatus;
 }
 
-export function messageCount(state: PluginRuntimeState | undefined): number {
+export function messageCount(state: PluginStateSnapshotV6 | undefined): number {
   return messagesFor(state).length;
 }
 
@@ -64,7 +64,7 @@ export function isSelfManagedInstallation(installation: PiWebInstallationInfo | 
   return installation === undefined || installation.kind === "local" || installation.kind === "docker" || installation.kind === "unknown";
 }
 
-export function shouldShowUpdatesPanel(state: PluginRuntimeState | undefined, hint: UpdatesRuntimeHint = {}): boolean {
+export function shouldShowUpdatesPanel(state: PluginStateSnapshotV6 | undefined, hint: UpdatesRuntimeHint = {}): boolean {
   const status = statusFor(state);
   if (hint.dockerMode !== undefined) return true;
   if (messageCount(state) > 0) return true;

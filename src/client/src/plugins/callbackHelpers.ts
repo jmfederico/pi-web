@@ -1,6 +1,6 @@
 import type {
   MachineLifecycle, MaintenanceTerminal, PluginBrowserControls, PluginCallbackHelpers, PluginCallbackTarget, PluginConversationCallbackHelpers,
-  PluginConversationTarget, PluginHelpersFor, PluginOperationOptionsV6, PluginTranscriptCallbackHelpers, PluginTranscriptTarget, PluginMachineCallbackHelpers, PluginMachineHelpers, PluginMachineTarget, PluginNavigationOptions,
+  PluginConversationTarget, PluginHelpersFor, PluginHistoryResultV6, PluginOperationOptionsV6, PluginStateV6, PluginTranscriptCallbackHelpers, PluginTranscriptTarget, PluginMachineCallbackHelpers, PluginMachineHelpers, PluginMachineTarget, PluginNavigationOptions,
   PluginNavigationPatchDestination, PluginProjectsV6, PluginPromptEditorV6, PluginSelectionControls, PluginSessionsV6, PluginWorkspaceCallbackHelpers,
   PluginWorkspaceFilesV6, PluginWorkspaceTarget, WorkspacePanelTerminal,
 } from "../../../plugin-api";
@@ -35,7 +35,7 @@ export interface BrowserCallbackHost {
   requestRender(): void;
   browser: HostCommands<PluginBrowserControls>;
   selection: HostCommands<Omit<PluginSelectionControls, "fork" | "goBack">>;
-  history(pluginId: string, entryId: string, action: "fork" | "back", signal: AbortSignal): Promise<void>;
+  history(pluginId: string, entryId: string, action: "fork" | "back", signal: AbortSignal): Promise<PluginHistoryResultV6>;
   /** What the browser shows now, for comparison with a captured target. */
   currentTarget(): PluginCallbackTarget;
 }
@@ -82,7 +82,7 @@ function createSelectionControls(host: BrowserCallbackHost | undefined, target: 
   const history = async (entryId: string, action: "fork" | "back") => {
     signal.throwIfAborted();
     if (typeof entryId !== "string" || entryId === "") throw new TypeError("Expected an entry ID");
-    await requireSelected(host, target, "sessionId").history(pluginId, entryId, action, signal);
+    return requireSelected(host, target, "sessionId").history(pluginId, entryId, action, signal);
   };
   return Object.freeze<PluginSelectionControls>({
     fork: (entryId) => history(entryId, "fork"),
@@ -159,6 +159,14 @@ function createMachineHelpers(
   });
 }
 
+export function createPluginState(observations: PluginObservations, pluginId: string, signal: AbortSignal): PluginStateV6 {
+  const state = observations.state.forPlugin(pluginId, signal);
+  return Object.freeze<PluginStateV6>({
+    getSnapshot() { signal.throwIfAborted(); return state.getSnapshot(); },
+    subscribe(listener, options) { signal.throwIfAborted(); return state.subscribe(listener, options); },
+  });
+}
+
 interface CallbackEnvironment {
   host: BrowserCallbackHost | undefined;
   binding: WorkspacePluginBinding;
@@ -182,15 +190,11 @@ export function createCallbackHelpers(
   const terminal = workspace === undefined ? undefined : host?.terminal(workspace, pluginId, signal, verifiedWorkspace);
   const prompt = workspace === undefined || sessionId === undefined ? undefined : host?.prompt({ ...workspace, sessionId }, pluginId, signal);
   const capturedTarget = Object.freeze({ ...target });
-  const state = observations.state.forPlugin(pluginId, signal);
   return Object.freeze<PluginCallbackHelpers>({
     target: capturedTarget,
     signal, lifetimeSignal, backgroundFor,
     ...(mountSignal === undefined ? {} : { mountSignal }),
-    state: Object.freeze({
-      getSnapshot() { signal.throwIfAborted(); return state.getSnapshot(); },
-      subscribe: state.subscribe,
-    }),
+    state: createPluginState(observations, pluginId, signal),
     onWorkspaceInvalidation(listener, options) {
       signal.throwIfAborted();
       if (machineId === undefined || projectId === undefined || workspaceId === undefined) throw helperError("unavailable", "A workspace is required");

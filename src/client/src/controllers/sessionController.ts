@@ -150,6 +150,9 @@ export interface SessionSelectionOptions {
   navigation?: NavigationFreshness | undefined;
 }
 
+/** The host always presents failures; callers that report their own outcome also need them. */
+export interface FailureOptions { readonly rethrow?: boolean }
+
 export class SessionController {
   private readonly socket: SessionEventSocket;
   private readonly api: typeof defaultApi;
@@ -750,10 +753,11 @@ export class SessionController {
     this.setState({ commandDialog: undefined });
   }
 
-  async actOnMessage(entryId: string, action: "fork" | "back", beforeDispatch?: () => void): Promise<void> {
+  /** Resolves false when nothing changed because the action was cancelled or no longer applies. */
+  async actOnMessage(entryId: string, action: "fork" | "back", beforeDispatch?: () => void): Promise<boolean> {
     const state = this.getState();
     const session = state.selectedSession;
-    if (session === undefined || session.archived === true || isClientPendingStartSessionInfo(session)) return;
+    if (session === undefined || session.archived === true || isClientPendingStartSessionInfo(session)) return false;
     const machineId = selectedMachineId(state);
     const errorOwner = this.captureSessionErrorOwner(session);
     let result: CommandResult;
@@ -768,9 +772,10 @@ export class SessionController {
       throw error;
     }
     beforeDispatch?.();
-    if (!this.isSelectedSessionIdentity(session.id, machineId)) return;
-    if (action === "fork") await this.forkSessionTree(entryId, result.tree, true);
-    else await this.navigateSessionTree(entryId, { mode: "none" }, result.tree, true);
+    if (!this.isSelectedSessionIdentity(session.id, machineId)) return false;
+    const outcome = action === "fork" ? await this.forkSessionTree(entryId, result.tree, true)
+      : await this.navigateSessionTree(entryId, { mode: "none" }, result.tree, true);
+    return !outcome.cancelled;
   }
 
   async navigateTree(targetId: string, summary: SessionTreeSummaryChoice): Promise<SessionTreeNavigateResult> {
@@ -949,7 +954,7 @@ export class SessionController {
     return this.getState().pendingTreeActions.some((pending) => pending.machineId === machineId && pending.sessionId === sessionId);
   }
 
-  async archiveSession(session = this.getState().selectedSession) {
+  async archiveSession(session = this.getState().selectedSession, options?: FailureOptions) {
     if (!session) return;
     const status = this.statusForSession(session);
     if (isTransientNewSessionInfo(session, status)) {
@@ -971,6 +976,7 @@ export class SessionController {
       else if (selectionChange.type === "clear") await this.clearSessionAfterNavigation(expected);
     } catch (error) {
       this.reportSessionError(session, machineId, error, errorOwner);
+      if (options?.rethrow === true) throw error;
     }
   }
 
@@ -1213,7 +1219,7 @@ export class SessionController {
     return restored;
   }
 
-  async reloadSession(session = this.getState().selectedSession) {
+  async reloadSession(session = this.getState().selectedSession, options?: FailureOptions) {
     if (session === undefined || !isArchivableSessionInfo(session, this.statusForSession(session))) return;
     const machineId = selectedMachineId(this.getState());
     const errorOwner = this.captureSessionErrorOwner(session);
@@ -1225,6 +1231,7 @@ export class SessionController {
       }
     } catch (error) {
       this.reportSessionError(session, machineId, error, errorOwner);
+      if (options?.rethrow === true) throw error;
     }
   }
 
@@ -1559,7 +1566,7 @@ export class SessionController {
     }
   }
 
-  async stopActiveWork() {
+  async stopActiveWork(options?: FailureOptions) {
     const session = this.getState().selectedSession;
     if (!session) return;
     const machineId = selectedMachineId(this.getState());
@@ -1568,6 +1575,7 @@ export class SessionController {
       await this.api.abort(session, machineId);
     } catch (error) {
       this.reportSessionError(session, machineId, error, errorOwner);
+      if (options?.rethrow === true) throw error;
     }
   }
 

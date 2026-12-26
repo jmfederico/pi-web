@@ -63,6 +63,8 @@ export class PiWebTasksPanel extends HTMLElement {
   }
 
   private contextValue: WorkspacePanelContextV6 | undefined;
+  private watchedMount: AbortSignal | undefined;
+  private reloadGeneration = 0;
   private runningTaskId: string | undefined;
   private status: TaskStatus | undefined;
   private readonly root: ShadowRoot;
@@ -89,6 +91,7 @@ export class PiWebTasksPanel extends HTMLElement {
     const nextKey = value === undefined ? undefined : cacheKeyForContext(value);
     const terminalChanged = (this.contextValue?.helpers.terminal === undefined) !== (value?.helpers.terminal === undefined);
     this.contextValue = value;
+    if (value !== undefined) this.watchConfig(value);
     // Parent app updates should not rebuild this shadow DOM for the same workspace:
     // doing so resets the mobile scroll position and can replace buttons mid-click.
     if (previousKey === nextKey) {
@@ -152,6 +155,26 @@ export class PiWebTasksPanel extends HTMLElement {
     this.root.querySelector("button[data-open-terminal]")?.addEventListener("click", () => {
       this.openWorkspaceTerminal();
     });
+  }
+
+  /** Pick up edits to the task list, by the user or an agent, once per panel mount. */
+  private watchConfig({ helpers }: WorkspacePanelContextV6): void {
+    if (helpers.mountSignal === undefined || helpers.mountSignal === this.watchedMount) return;
+    this.watchedMount = helpers.mountSignal;
+    helpers.onWorkspaceInvalidation(() => this.reloadChangedConfig(), { signal: helpers.mountSignal });
+  }
+
+  /** Quiet: an unrelated file change must not flash a loading state or rebuild the buttons. */
+  private async reloadChangedConfig(): Promise<void> {
+    const context = this.contextValue;
+    if (context === undefined) return;
+    const cached = getCachedWorkspaceConfig(context);
+    if (cached === undefined || cached.kind === "loading") return;
+    const generation = ++this.reloadGeneration;
+    const state = await readWorkspaceConfig(context);
+    if (generation !== this.reloadGeneration || !this.isCurrentContext(context) || getCachedWorkspaceConfig(context) !== cached
+      || JSON.stringify(state) === JSON.stringify(cached)) return;
+    publishWorkspaceConfig(context, state);
   }
 
   private dispatchTaskById(context: WorkspacePanelContextV6, taskId: string | null): Promise<void> {
@@ -262,21 +285,29 @@ function getOrLoadWorkspaceConfig(context: WorkspacePanelContextV6): ConfigState
   return loading;
 }
 
-async function refreshWorkspaceConfig(context: WorkspacePanelContextV6): Promise<ConfigState> {
-  const key = cacheKeyForContext(context);
-  const loading = configCache.get(key);
-  const state = await loadWorkspaceTasksConfig(context.helpers.files).catch((error: unknown): ConfigState => ({
+function readWorkspaceConfig(context: WorkspacePanelContextV6): Promise<ConfigState> {
+  return loadWorkspaceTasksConfig(context.helpers.files).catch((error: unknown): ConfigState => ({
     kind: "unavailable",
     detail: { kind: "unexpected", error: error instanceof Error ? error.message : String(error) },
   }));
+}
+
+function publishWorkspaceConfig(context: WorkspacePanelContextV6, state: ConfigState): void {
+  configCache.set(cacheKeyForContext(context), state);
+  context.helpers.requestRender();
+  window.dispatchEvent(new Event(configChangedEvent));
+}
+
+async function refreshWorkspaceConfig(context: WorkspacePanelContextV6): Promise<ConfigState> {
+  const key = cacheKeyForContext(context);
+  const loading = configCache.get(key);
+  const state = await readWorkspaceConfig(context);
   if (configCache.get(key) !== loading) return state;
   if (context.helpers.signal.aborted) {
     configCache.delete(key);
     return state;
   }
-  configCache.set(key, state);
-  context.helpers.requestRender();
-  window.dispatchEvent(new Event(configChangedEvent));
+  publishWorkspaceConfig(context, state);
   return state;
 }
 

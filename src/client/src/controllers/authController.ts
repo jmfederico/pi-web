@@ -110,7 +110,7 @@ export class AuthController {
     }
   }
 
-  async openLogout(providerId?: string): Promise<void> {
+  async openLogout(providerId?: string, options?: { rethrow?: boolean }): Promise<void> {
     const operationGeneration = this.advanceAuthOperation();
     const machineId = selectedMachineId(this.getState());
     try {
@@ -125,6 +125,7 @@ export class AuthController {
       this.setState({ authDialog: { step: "logout", machineId, providers } });
     } catch (error) {
       if (this.isCurrentAuthOperation(operationGeneration)) this.browserErrors.report(machineBrowserErrorScope(machineId), String(error));
+      if (options?.rethrow === true) throw error;
     }
   }
 

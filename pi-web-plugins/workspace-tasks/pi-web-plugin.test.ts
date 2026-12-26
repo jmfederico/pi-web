@@ -80,6 +80,29 @@ function button(panel: Element, selector: string): HTMLButtonElement {
   return required(root(panel).querySelector<HTMLButtonElement>(selector));
 }
 
+it("reloads an edited task list once per mount, leaving the panel alone for unrelated changes", async () => {
+  const panel = createPanel();
+  const base = workspaceContext();
+  const mount = new AbortController();
+  const watch = vi.fn<(typeof base)["helpers"]["onWorkspaceInvalidation"]>(() => () => undefined);
+  const context = { ...base, workspace: { ...base.workspace, id: "watched" }, helpers: { ...base.helpers, mountSignal: mount.signal, onWorkspaceInvalidation: watch } };
+  panel.context = context;
+  document.body.append(panel);
+  await vi.waitFor(() => { expect(button(panel, "[data-task-id]").textContent).toBe("Run"); });
+  panel.context = { ...context };
+  expect(watch).toHaveBeenCalledOnce();
+  expect(watch.mock.calls[0]?.[1]?.signal).toBe(mount.signal);
+  const before = button(panel, "[data-task-id]");
+  const event = { reason: "agent-activity" as const, resources: ["workspace.files" as const] };
+  await watch.mock.calls[0]?.[0](event);
+  expect(button(panel, "[data-task-id]")).toBe(before);
+  context.helpers.files.readFile.mockResolvedValue({ content: JSON.stringify({ version: 1, tasks: [{ id: "lint", title: "Lint", command: "npm run lint" }] }), truncated: false, binary: false });
+  await watch.mock.calls[0]?.[0](event);
+  expect(button(panel, "[data-task-id]").dataset["taskId"]).toBe("lint");
+  panel.context = { ...context, helpers: { ...context.helpers, mountSignal: new AbortController().signal } };
+  expect(watch).toHaveBeenCalledTimes(2);
+});
+
 it("disables terminal commands until a provider is available for this workspace", async () => {
   const panel = createPanel();
   const context = workspaceContext();

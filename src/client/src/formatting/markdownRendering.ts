@@ -1,7 +1,6 @@
 import { html } from "lit";
-import { renderingTarget } from "../plugins/callbackTarget";
 import type { MarkdownExtensionContribution, MarkdownRenderRequest, MarkdownRenderingCapability, PluginCapability } from "../../../plugin-api";
-import type { ChatContentRendering } from "./contentRendering";
+import { forwardedScope, type ChatContentRendering } from "./contentRendering";
 import type { RegisteredMarkdownExtension } from "../plugins/markdownExtensions";
 import { createDocumentMarkdownRenderer, sanitizeDocumentMarkdownHtml } from "./documentMarkdown";
 import { createMarkdownEngine, defaultMarkdownEngine, type MarkdownEngine } from "./markdownEngine";
@@ -68,7 +67,7 @@ export class MarkdownRenderingService {
       // Capture the request, not a caller-owned mutable object. Heavy parsing stays
       // inside the visibility-gated host boundary, including after invalidation.
       const input = { ...request, ...(request.labels === undefined ? {} : { labels: { ...request.labels } }) };
-      const scope = input.target === undefined ? undefined : { target: renderingTarget(input) };
+      const scope = forwardedScope(input);
       return html`<pi-web-content-rendering-boundary style="display: contents"
         .source=${input.text}
         .observe=${(listener: () => void) => this.subscribe(input.machineId, listener)}

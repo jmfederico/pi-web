@@ -59,7 +59,8 @@ describe("shared plugin Markdown rendering", () => {
     await host.register({ id: "nested", plugin: adaptPublicPlugin({ apiVersion: 6, name: "Nested", activate: () => ({ contributions: {
       contentRenderers: [{ id: "code", languages: ["demo"], renderMode: "automatic",
         supports({ helpers }) { seen(helpers.target); return true; },
-        render({ helpers }) { seen(helpers.target); return html`Code`; } }],
+        // The caller only named this origin, so it carries no workspace handles.
+        render({ helpers }) { seen(helpers.target); expect(helpers).not.toHaveProperty("files"); return html`Code`; } }],
       syntaxHighlighters: [{ id: "grammar", languages: ["demo"], highlight({ helpers }) { seen(helpers.target); return []; } }],
     } }) } satisfies PiWebPluginV6) });
     const target = { machineId: "local", projectId: "p", workspaceId: "w", sessionId: "s" };

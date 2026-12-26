@@ -4,7 +4,7 @@
 import { html, render, svg } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { activationServices, machineHelpers } from "../../test-fixtures/pluginHelpers";
-import type { PiWebComponentStatus, PiWebStatusResponse, PluginRuntimeState, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, ApplicationPanelContextV6, MaintenanceTerminal, WorkspacePanelTerminal, MachineLifecycle, RestartServices, RestartResult } from "@jmfederico/pi-web/plugin-api";
+import type { PiWebComponentStatus, PiWebStatusResponse, PluginStateSnapshotV6, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, ApplicationPanelContextV6, MaintenanceTerminal, WorkspacePanelTerminal, MachineLifecycle, RestartServices, RestartResult } from "@jmfederico/pi-web/plugin-api";
 import plugin from "./pi-web-plugin.js";
 import { fallbackDockerStatus } from "./updatesLogic.js";
 import { LocalizationService } from "../../src/client/src/localization/service.js";
@@ -53,7 +53,7 @@ function commandRunHandle(input: { title: string; command: string }): TerminalCo
 }
 
 interface PanelFixture {
-  state: PluginRuntimeState;
+  state: PluginStateSnapshotV6;
   machine: ApplicationPanelContextV6["machine"];
   workspace?: NonNullable<ApplicationPanelContextV6["workspace"]>;
   maintenanceTerminal?: MaintenanceTerminal;
@@ -61,7 +61,7 @@ interface PanelFixture {
   lifecycle?: MachineLifecycle;
 }
 
-function panelContext(state: PluginRuntimeState, terminal?: MaintenanceTerminal, machine: PanelFixture["machine"] = { id: "local", name: "local", kind: "local" }): PanelFixture {
+function panelContext(state: PluginStateSnapshotV6, terminal?: MaintenanceTerminal, machine: PanelFixture["machine"] = { id: "local", name: "local", kind: "local" }): PanelFixture {
   return { machine, state, ...(terminal === undefined ? {} : { maintenanceTerminal: terminal }) };
 }
 

@@ -57,7 +57,7 @@ export function v6FilePreviewer(snapshot: FilePreviewerContribution, factory: Ca
 
 export function v6SyntaxHighlighter(snapshot: SyntaxHighlighterContribution, factory: CallbackHelpersFactory, target: PluginMachineTarget): SyntaxHighlighterContribution {
   const highlight = v6Callback<SyntaxHighlighterContributionV6["highlight"]>(snapshot.highlight.bind(snapshot));
-  return { ...snapshot, highlight: ({ text, signal }) => highlight(Object.freeze({ text, helpers: machineHelpers(target, factory(target, signal)) })) };
+  return { ...snapshot, highlight: ({ text, signal }) => highlight(Object.freeze({ text, helpers: machineHelpers(target, factory(target, signal, undefined, true)) })) };
 }
 
 export function v6MarkdownExtension(snapshot: HostMarkdownExtension, factory: CallbackHelpersFactory, machineId: string): MarkdownExtensionContribution {

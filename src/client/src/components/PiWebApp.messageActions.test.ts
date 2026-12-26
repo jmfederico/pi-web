@@ -60,7 +60,7 @@ it("round-trips a workspace-less transcript and guards shared history before and
   expect(refreshed.files).toBeUndefined();
   await expect(refreshed.selection.fork("missing")).rejects.toMatchObject({ code: "unavailable" });
   vi.stubGlobal("confirm", () => false);
-  await refreshed.selection.goBack("entry-1");
+  expect(await refreshed.selection.goBack("entry-1")).toBe("cancelled");
   expect(runCommand).not.toHaveBeenCalled();
   vi.stubGlobal("confirm", () => true);
   const operation = new AbortController();
@@ -77,11 +77,35 @@ it("round-trips a workspace-less transcript and guards shared history before and
   await expect(helpers.selection.fork("entry-1")).rejects.toMatchObject({ code: "not-selected" });
 });
 
+it("rejects v6 commands the host could not carry out, while still presenting the failure", async () => {
+  const { registry, app, state, controller } = await setupComposerChat("");
+  Reflect.set(app, "state", { ...state, selectedSession: { ...session, persisted: true } });
+  let activation: PluginActivationContextV6 | undefined;
+  await registry.register({ id: "commands", plugin: adaptPublicPlugin({ apiVersion: 6, name: "Commands", activate(context) {
+    activation = context;
+    return { contributions: {} };
+  } } satisfies PiWebPluginV6) });
+  if (activation === undefined) throw new Error("No activation");
+  const { selection } = await activation.helpersFor({ machineId: "local", sessionId: session.id });
+  const failure = new Error("Machine offline");
+  const archive = vi.fn<typeof api.archive>().mockRejectedValue(failure);
+  const failing = vi.fn(() => Promise.reject(failure));
+  Reflect.set(controller, "api", { ...api, archive, reloadSession: failing, abort: failing });
+  for (const command of [selection.archiveSession, selection.reloadSession, selection.stopActiveWork]) await expect(command()).rejects.toBe(failure);
+  expect(JSON.stringify(Reflect.get(app, "state"), (_key, value: unknown) => value instanceof Error ? value.message : value)).toContain("Machine offline");
+  Reflect.set(app, "state", { ...state, selectedSession: { ...session, archived: true } });
+  archive.mockClear();
+  for (const command of [selection.archiveSession, selection.reloadSession, selection.openModelPicker]) {
+    await expect(command()).rejects.toMatchObject({ code: "unavailable" });
+  }
+  expect(archive).not.toHaveBeenCalled();
+});
+
 it("connects public plugin callbacks and core history actions to the app's scoped helpers", async () => {
   const { app, registry, controller, state, renderChat } = await setupChat([
     { role: "user", entryId: "entry-1", parts: [{ type: "text", text: "Hello" }] },
   ]);
-  const history = vi.spyOn(controller, "actOnMessage").mockResolvedValue(undefined);
+  const history = vi.spyOn(controller, "actOnMessage").mockResolvedValue(true);
   let received: MessageActionContext | undefined;
   await registry.register({ id: "notes", plugin: {
     apiVersion: 4, name: "Notes", activate: () => ({ contributions: { messageActions: [{
@@ -106,14 +130,19 @@ it("connects public plugin callbacks and core history actions to the app's scope
   expect(received?.session).not.toHaveProperty("path");
   expect(registry.promptChips.list({ machineId: "local", sessionId: session.id })).toMatchObject([{ label: "Note", text: "Hello" }]);
   click(view, "Clone session from this message");
-  await vi.waitFor(() => { expect(history).toHaveBeenLastCalledWith("entry-1", "fork"); });
+  await vi.waitFor(() => { expect(history).toHaveBeenLastCalledWith("entry-1", "fork", expect.any(Function)); });
   await vi.waitFor(() => { expect(actionButton(view, "Go back to this message").disabled).toBe(false); });
   click(view, "Go back to this message");
-  await vi.waitFor(() => { expect(history).toHaveBeenLastCalledWith("entry-1", "back"); });
+  await vi.waitFor(() => { expect(history).toHaveBeenLastCalledWith("entry-1", "back", expect.any(Function)); });
+
+  // Existing v4/v5 actions rely on fresh history alone, not on the entry still being loaded.
+  Reflect.set(app, "state", { ...state, messages: [] });
+  await received?.history.fork();
+  expect(history).toHaveBeenLastCalledWith("entry-1", "fork");
 
   Reflect.set(app, "state", { ...state, selectedSession: { ...session, id: "other" } });
   await expect(received?.history.fork()).rejects.toThrow("no longer available");
-  expect(history).toHaveBeenCalledTimes(2);
+  expect(history).toHaveBeenCalledTimes(3);
   expect(received?.prompt.getText()).toBe("");
   // Chips remain bound to the initiating conversation even after selection changes.
   received?.prompt.setChip?.({ id: "note", label: "Later", text: "Captured" });
@@ -135,7 +164,7 @@ it("dispatches exact displayed slices through plugins, including streaming messa
       run: (context) => { received = context; return { title: "Inspected" }; },
     }] } }),
   } });
-  const history = vi.spyOn(controller, "actOnMessage").mockResolvedValue(undefined);
+  const history = vi.spyOn(controller, "actOnMessage").mockResolvedValue(true);
   const paginated = { ...state, messagePageStart: 40, messagePageEnd: 43, messagePageTotal: 43 };
   Reflect.set(app, "state", paginated);
   const container = document.createElement("div");

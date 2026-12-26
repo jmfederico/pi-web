@@ -73,6 +73,7 @@ import { publicPluginSelection, publicPluginSession, publicPluginSnapshot } from
 import type { DisplayedMessageActionAvailabilityContext, MachineLifecycle, RestartRequest, RestartResult, RestartServices, MessageActionAvailabilityContext, MessageActionContext, MessageActionResult, PluginCallbackTarget, PluginConversationTarget, PluginPromptEditorV6, PluginWorkspaceFilesV6, PluginWorkspaceTarget } from "../../../plugin-api";
 import { bindMessageActionWorkspace, messageActionMessage } from "../plugins/messageActions";
 import { bindPanelQueryFreshness } from "../plugins/v6InteractiveContributions";
+import { isArchivableSessionInfo, isTransientNewSessionInfo } from "../sessionPersistence";
 import { helperError } from "../plugins/helperError";
 import { createPluginProjects } from "../plugins/projects";
 import { REQUIRED_TERMINAL_PLUGIN_ID, type TerminalPluginMode } from "../../../shared/requiredTerminalPlugin";
@@ -478,7 +479,7 @@ export class PiWebApp extends LitElement {
         openThemePicker: () => { this.openThemeDialog(); },
         addMachine: () => { this.openMachineDialog(); },
         configureAuth: () => this.auth.openLogin(),
-        logoutAuth: () => this.auth.openLogout(),
+        logoutAuth: () => this.auth.openLogout(undefined, { rethrow: true }),
         addProject: () => { this.setState({ projectDialogOpen: true }); },
         selectMainView: (view) => {
           if (view !== this.effectiveMainView()) this.selectMainView(view);
@@ -489,11 +490,12 @@ export class PiWebApp extends LitElement {
       selection: {
         focusPrompt: () => { this.openChatAndFocusComposer(); },
         selectWorkspaceTool: (tool) => {
-          if (!isQualifiedContributionId(tool)) throw new Error("Expected a qualified workspace tool ID");
+          if (!isQualifiedContributionId(tool)) throw new TypeError("Expected a qualified workspace tool ID");
+          if (this.availableWorkspacePanelId(tool) === undefined) throw helperError("unavailable", "The requested workspace tool is unavailable");
           this.openWorkspaceTool(tool);
         },
         refreshWorkspacePanels: (panelId) => {
-          if (panelId !== undefined && !isQualifiedContributionId(panelId)) throw new Error("Expected a qualified panel ID");
+          if (panelId !== undefined && !isQualifiedContributionId(panelId)) throw new TypeError("Expected a qualified panel ID");
           return this.invalidateWorkspacePanels(panelId);
         },
         refreshProjectWorkspaces: async () => {
@@ -503,17 +505,27 @@ export class PiWebApp extends LitElement {
         },
         checkForPiWebUpdates: () => this.piWebStatusController.checkForUpdates().finally(() => { this.schedulePiWebStatusRetry(); }),
         startSession: () => this.withChatScrollTransition(() => { this.startSessionAndOpenChat(); }),
-        openModelPicker: () => this.openModelDialog(),
-        openThinkingLevelPicker: () => this.openThinkingDialog(),
-        reloadSession: () => this.sessions.reloadSession(),
-        archiveSession: () => this.sessions.archiveSession(),
-        stopActiveWork: () => this.sessions.stopActiveWork(),
+        openModelPicker: () => { this.requireSessionFor(isEditableSession); return this.openModelDialog(); },
+        openThinkingLevelPicker: () => { this.requireSessionFor(isEditableSession); return this.openThinkingDialog(); },
+        reloadSession: () => this.sessions.reloadSession(this.requireSessionFor(isArchivableSessionInfo), { rethrow: true }),
+        archiveSession: () => this.sessions.archiveSession(this.requireSessionFor((session, status) =>
+          isArchivableSessionInfo(session, status) || isTransientNewSessionInfo(session, status)), { rethrow: true }),
+        stopActiveWork: () => this.sessions.stopActiveWork({ rethrow: true }),
       },
       currentTarget: () => this.currentCallbackTarget(),
-      history: (pluginId, entryId, action, signal) => {
+      history: async (pluginId, entryId, action, signal) => {
         const session = publicPluginSelection(this.state).selectedSession;
         if (session === undefined || session.pending || session.archived) throw helperError("unavailable", "No editable conversation");
-        return this.actOnPluginEntry(pluginId, selectedMachineId(this.state), session.id, entryId, action, signal);
+        const message = this.state.messages.find((item) => item.entryId === entryId);
+        if (message === undefined) throw helperError("unavailable", "The entry is not in the loaded conversation");
+        const machineId = selectedMachineId(this.state);
+        const check = () => {
+          signal.throwIfAborted();
+          if (!this.isSelectedConversation(machineId, session.id)) throw helperError("not-selected", "The conversation is no longer selected");
+          if (!this.plugins.promptChipOwnerAvailable(pluginId, machineId)) throw helperError("unavailable", "The plugin is no longer available");
+        };
+        check();
+        return await this.actOnEntry({ machineId, sessionId: session.id, entryId, role: message.role, action }, () => { check(); return true; }, check) ? "done" : "cancelled";
       },
     },
   });
@@ -2970,13 +2982,15 @@ export class PiWebApp extends LitElement {
   };
 
   private visibleWorkspacePanels(): WorkspaceToolPanel[] {
-    const target = this.currentCallbackTarget();
+    // The open chat is incidental to a panel: switching it does not remount anything.
+    const { machineId, projectId, workspaceId } = this.currentCallbackTarget();
+    const mountKey = (panelId: string) => JSON.stringify([panelId, machineId, projectId, workspaceId]);
     const panels: WorkspaceToolPanel[] = this.plugins.getApplicationPanels().flatMap((panel) => {
       const applicationContext = this.createApplicationPanelContext(panel.id, panel.sourceContributionId);
       return (panel.visible?.(applicationContext) ?? true) ? [{
         ...panel,
         badge: () => panel.badge?.(applicationContext),
-        mountKey: JSON.stringify([panel.id, target]),
+        mountKey: mountKey(panel.id),
         render: (signal) => panel.render(applicationContext, signal),
       }] : [];
     });
@@ -2986,7 +3000,7 @@ export class PiWebApp extends LitElement {
       panels.push(...this.plugins.getWorkspacePanels().filter((panel) => panel.visible?.(context) ?? true).map((panel) => ({
         ...panel,
         badge: () => panel.badge?.(context),
-        mountKey: JSON.stringify([panel.id, target]),
+        mountKey: mountKey(panel.id),
         render: (signal: AbortSignal) => panel.render(context, signal),
       })));
     }
@@ -4709,38 +4723,40 @@ export class PiWebApp extends LitElement {
     return this.messageActionSnapshot;
   }
 
-  private async actOnPluginEntry(pluginId: string, machineId: string, sessionId: string, entryId: string, action: "fork" | "back", signal?: AbortSignal): Promise<void> {
-    const check = () => {
-      signal?.throwIfAborted();
-      if (selectedMachineId(this.state) !== machineId || this.state.selectedSession?.id !== sessionId) {
-        if (signal !== undefined) throw helperError("not-selected", "The conversation is no longer selected");
-        throw new HistoryActionError("conversationUnavailable");
-      }
-      if (!this.plugins.promptChipOwnerAvailable(pluginId, machineId)) {
-        if (signal !== undefined) throw helperError("unavailable", "The plugin is no longer available");
-        throw new HistoryActionError("conversationUnavailable");
-      }
-    };
-    check();
-    const message = this.state.messages.find((item) => item.entryId === entryId);
-    if (message === undefined) throw helperError("unavailable", "The entry is not in the loaded conversation");
-    const dispatch = () => signal === undefined ? this.sessions.actOnMessage(entryId, action) : this.sessions.actOnMessage(entryId, action, check);
+  private isSelectedConversation(machineId: string, sessionId: string): boolean {
+    return selectedMachineId(this.state) === machineId && this.state.selectedSession?.id === sessionId;
+  }
+
+  /** v6 commands refuse what the equivalent button would not offer, instead of doing nothing. */
+  private requireSessionFor(eligible: (session: SessionInfo, status: AppState["status"]) => boolean): SessionInfo {
+    const session = this.state.selectedSession;
+    if (session === undefined || !eligible(session, this.state.status)) throw helperError("unavailable", "The selected conversation does not support this action now");
+    return session;
+  }
+
+  /** Shared fork/back workflow. Resolves false when nothing changed. */
+  private async actOnEntry(
+    { machineId, sessionId, entryId, role, action }: { machineId: string; sessionId: string; entryId: string; role: string; action: "fork" | "back" },
+    stillCurrent: () => boolean,
+    beforeDispatch?: () => void,
+  ): Promise<boolean> {
+    const dispatch = () => beforeDispatch === undefined ? this.sessions.actOnMessage(entryId, action) : this.sessions.actOnMessage(entryId, action, beforeDispatch);
     if (action === "fork") return dispatch();
     if (this.messageRevertTarget !== undefined || this.queuedMessageActionTarget !== undefined) throw new HistoryActionError("draftActionPending");
     const editor = this.promptEditor;
     const draft = editor?.view?.state.doc.toString() ?? "";
-    if (message.role === "user" && draft !== "" && !window.confirm(chatActionMessages.t("backDraft"))) return;
+    if (role === "user" && draft !== "" && !window.confirm(chatActionMessages.t("backDraft"))) return false;
 
     const target = { machineId, sessionId };
     this.messageRevertTarget = target;
     try {
-      // Lock only until the response restores the text, not while history refreshes.
+      // Lock only until the response restores the text, not while history
+      // refreshes. This prevents typing during the request from being lost.
       if (editor) {
         editor.disabled = true;
         await editor.updateComplete;
       }
-      check();
-      await dispatch();
+      return stillCurrent() && await dispatch();
     } finally {
       if (this.messageRevertTarget === target) this.messageRevertTarget = undefined;
     }
@@ -4755,8 +4771,13 @@ export class PiWebApp extends LitElement {
     if (snapshot === undefined) return;
     const input = { ...context, message: snapshot };
     return this.plugins.runMessageAction(actionId, input, (binding): MessageActionContext => {
-      const actOnHistory = (action: "fork" | "back") =>
-        this.actOnPluginEntry(binding.registrationPluginId, input.machine.id, input.session.id, input.message.entryId, action);
+      const isCurrent = () => this.isSelectedConversation(input.machine.id, input.session.id);
+      const actOnHistory = async (action: "fork" | "back"): Promise<void> => {
+        if (!isCurrent() || !this.plugins.promptChipOwnerAvailable(binding.registrationPluginId, input.machine.id)) {
+          throw new HistoryActionError("conversationUnavailable");
+        }
+        await this.actOnEntry({ machineId: input.machine.id, sessionId: input.session.id, entryId: input.message.entryId, role: input.message.role, action }, isCurrent);
+      };
       return {
         ...input,
         ...this.messageActionHelpers(binding, input),
@@ -5203,6 +5224,10 @@ function modelValueFromStatus(status: AppState["status"]): string | undefined {
 
 function coreWorkspacePluginBinding(): WorkspacePluginBinding {
   return { registrationPluginId: "core", sourcePluginId: "core" };
+}
+
+function isEditableSession(session: SessionInfo): boolean {
+  return session.archived !== true;
 }
 
 function pluginMachineFromState(state: Pick<AppState, "selectedMachine">): PluginMachine {

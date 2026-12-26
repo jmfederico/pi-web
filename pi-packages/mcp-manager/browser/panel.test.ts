@@ -11,7 +11,7 @@ import plugin from "./pi-web-plugin.js";
 function context(): Pick<ApplicationPanelContextV6, "state" | "machine" | "workspace"> {
   const machine = { id: "remote", name: "Remote", kind: "remote" as const };
   const workspace = { id: "workspace", projectId: "project", path: "/work", label: "Work", isMain: true };
-  const session = { id: "session", cwd: "/work", archived: false, pending: false };
+  const session = { id: "session", cwd: "/work", archived: false, pending: false, busy: false };
   return { machine, workspace, state: { selectedMachine: machine, selectedWorkspace: workspace, selectedSession: session } };
 }
 afterEach(() => { document.body.replaceChildren(); localStorage.clear(); vi.restoreAllMocks(); });
@@ -26,8 +26,7 @@ it("derives a session only from the matching selected machine and workspace", ()
   if (!ctx.state.selectedSession || !ctx.workspace) throw new Error("Missing fixture context");
   const session = ctx.state.selectedSession;
   for (const patch of [{ cwd: "/other" }, { archived: true }, { pending: true }]) {
-    ctx.state.selectedSession = { ...session, ...patch };
-    expect(managedMcpPanelContext(ctx)).not.toHaveProperty("sessionId");
+    expect(managedMcpPanelContext({ ...ctx, state: { ...ctx.state, selectedSession: { ...session, ...patch } } })).not.toHaveProperty("sessionId");
   }
 });
 
