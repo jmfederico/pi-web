@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
-import type { MachineLifecycle } from "../../../plugin-api";
+import type { MachineLifecycle, PiWebPluginV6, PluginCallbackHelpers } from "../../../plugin-api";
+import { adaptPublicPlugin } from "../plugins/publicContext";
 import { initialAppState } from "../appState";
 import { piWebApi, type Machine, type PiWebStatusResponse } from "../api";
 import type { ApplicationPanelContext, MaintenanceTerminal, PluginRuntimeContext } from "../plugins/types";
@@ -123,13 +124,17 @@ it("rejects retained machine capabilities after selection changes rather than ta
   expect(runCommand).not.toHaveBeenCalled();
 });
 
-it.each([true, false])("lets a retired callback cancel only a restart the operator did not confirm (confirm: %s)", async (confirm) => {
+it.each([
+  { confirm: true, during: "status" }, { confirm: false, during: "status" },
+  { confirm: true, during: "plugin load" }, { confirm: false, during: "plugin load" },
+])("lets a retired callback cancel only an unconfirmed restart ($during, confirm: $confirm)", async ({ confirm, during }) => {
   const { app, root, load, runCommand } = setup();
   const dialog = new RestartDialog();
   root.append(dialog);
   vi.spyOn(dialog, "show").mockImplementation(async (request) => { await request.run("web", await request.loadCommands()); return "launched"; });
   const mount = new AbortController();
-  load.mockImplementation(() => { mount.abort(); return Promise.resolve(status); });
+  if (during === "status") load.mockImplementation(() => { mount.abort(); return Promise.resolve(status); });
+  else Reflect.set(app, "loadPluginsForMachine", () => { mount.abort(); return Promise.resolve(); });
   const factory: unknown = Reflect.get(app, "machineLifecycle");
   if (typeof factory !== "function") throw new Error("Missing lifecycle factory");
   const lifecycle: unknown = Reflect.apply(factory, app, [remote.id, mount.signal]);
@@ -141,6 +146,26 @@ it.each([true, false])("lets a retired callback cancel only a restart the operat
     await expect(lifecycle.requestRestart({ services: "web", confirm: false })).rejects.toMatchObject({ name: "AbortError" });
     expect(runCommand).not.toHaveBeenCalled();
   }
+});
+
+it("revokes a retained maintenance terminal with the helpers that issued it", async () => {
+  const { app, runCommand } = setup();
+  const registry: unknown = Reflect.get(app, "plugins");
+  if (!(registry instanceof PluginRegistry)) throw new Error("Missing registry");
+  let capture: PluginCallbackHelpers | undefined;
+  Reflect.set(app, "pluginContributionAvailable", () => true);
+  await registry.register({ id: "probe", plugin: adaptPublicPlugin({ apiVersion: 6, name: "Probe", activate: () => ({ contributions: {
+    syntaxHighlighters: [{ id: "grammar", languages: ["demo"], highlight({ helpers }) { capture = helpers; return []; } }],
+  } }) } satisfies PiWebPluginV6) });
+  const mount = new AbortController();
+  await registry.syntaxHighlighting.highlight({ machineId: remote.id, language: "demo", text: "x", signal: mount.signal });
+  const terminal = capture?.machine?.maintenanceTerminal;
+  if (terminal === undefined) throw new Error("Missing maintenance terminal");
+  await terminal.runCommand({ title: "Probe", command: "first" });
+  expect(runCommand).toHaveBeenCalledOnce();
+  mount.abort();
+  await expect(terminal.runCommand({ title: "Probe", command: "late" })).rejects.toMatchObject({ name: "AbortError" });
+  expect(runCommand).toHaveBeenCalledOnce();
 });
 
 it.each([true, false])("Settings targets its explicit machine and respects cancelled navigation (selected: %s)", async (selected) => {

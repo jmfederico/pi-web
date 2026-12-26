@@ -1122,7 +1122,7 @@ export class PiWebApp extends LitElement {
       if (dialog === null) throw new Error(restartMessages.t("machineUnavailable"));
       return dialog.show(request);
     },
-    launch: async (machineId, command, title) => {
+    launch: async (machineId, command, title, signal) => {
       // Settings can target a machine other than the sidebar selection. Navigate
       // to the captured target before obtaining its selection-bound terminal.
       const machine = this.state.machines.find((candidate) => candidate.id === machineId);
@@ -1134,29 +1134,25 @@ export class PiWebApp extends LitElement {
       // Route restoration can finish before plugin activation when no tool is
       // selected. Join the captured machine's load before looking up Terminal.
       await this.loadPluginsForMachine(machine);
+      signal?.throwIfAborted();
       if (selectedMachineId(this.state) !== machineId || !navigation.isCurrent()) {
         throw requiredTerminalUnavailableError(machineId);
       }
-      const terminal = this.maintenanceTerminal("core", machineId, navigation);
+      const terminal = this.maintenanceTerminal("core", machineId, navigation, signal);
       if (terminal === undefined) throw requiredTerminalUnavailableError(machineId);
       await terminal.runCommand({ title, command, open: true });
     },
   });
 
   private async requestRestart(machineId: string, options: RestartRequest = {}, signal?: AbortSignal): Promise<RestartResult> {
-    // The host dialog owns a confirmed restart: the operator, not the callback, authorizes it.
-    const cancelled = options.confirm === false ? signal : undefined;
     try {
       const machine = this.state.machines.find((candidate) => candidate.id === machineId);
       if (machine === undefined) throw new Error(restartMessages.t("machineUnavailable"));
       const selection = selectedMachineId(this.state);
       const navigation = this.beginNavigationOperation(WORKSPACE_SURFACE_SCOPE);
-      return await this.restarts.request(machine, options, () => {
-        cancelled?.throwIfAborted();
-        return selectedMachineId(this.state) === selection && navigation.isCurrent();
-      });
+      return await this.restarts.request(machine, options, () => selectedMachineId(this.state) === selection && navigation.isCurrent(), signal);
     } catch (error) {
-      if (cancelled?.aborted !== true) this.setState({ error: error instanceof Error ? error.message : String(error) });
+      if (options.confirm !== false || signal?.aborted !== true) this.setState({ error: error instanceof Error ? error.message : String(error) });
       throw error;
     }
   }
