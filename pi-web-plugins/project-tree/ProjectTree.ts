@@ -331,7 +331,7 @@ export class ProjectTree extends LitElement {
         <button type="button" class="ui-button ui-button--icon tool" title=${startLabel} aria-label=${startLabel}
           @click=${() => {
             const { machine, mountSignal = context.helpers.signal } = context.helpers;
-            void this.runAction("startFailed", () => machine.sessions.startInWorkspace(branch.target, { signal: mountSignal }));
+            void this.runAction("startFailed", () => machine.navigationRows.startSession(branch.target, { signal: mountSignal }));
           }}>${treeIcon("plus")}</button>
         ${batch === undefined ? this.rowActions(context, { kind: "workspace", ...branch.target }, workspace.label, text) : nothing}
         ${branch.expanded ? html`<div class="workspace-actions" role="group" aria-label=${text.t("workspaceActions", { workspace: workspace.label })}>

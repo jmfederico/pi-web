@@ -33,6 +33,7 @@ import { MachineController } from "../controllers/machineController";
 import { MachineStatusController } from "../controllers/machineStatusController";
 import { NavigationOrderController, type NavigationOrderScope } from "../controllers/navigationOrderController";
 import { navigationOrderPort } from "../api/navigationOrder";
+import { observeSessionCatalogWrites } from "../api/sessionCatalogWrites";
 import { moveOrderedId, orderItems } from "../navigationOrder";
 import { ProjectController, type ProjectTrustChoice } from "../controllers/projectController";
 import { PiWebStatusController } from "../controllers/piWebStatusController";
@@ -221,6 +222,13 @@ export class PiWebApp extends LitElement {
     new LocalizationController(this, localization, () => { this.invalidateWorkspaceSurface(); });
     stylesheetIntegrationCapability.createController(this);
     this.shellViewport = new ShellViewportController(this);
+    let stopObserving: (() => void) | undefined;
+    this.addController({
+      hostConnected: () => {
+        stopObserving = observeSessionCatalogWrites((machineId, sessionId) => { this.notifySessionCatalogChange(machineId, sessionId); });
+      },
+      hostDisconnected: () => { stopObserving?.(); },
+    });
   }
 
   private readonly shellViewport: ShellViewportController;
@@ -352,7 +360,6 @@ export class PiWebApp extends LitElement {
       onSelectedSessionReady: ({ machineId, session }) => {
         void this.commitReadyChatAfterRender(machineId, session);
       },
-      onSessionCatalogChanged: (machineId, sessionId) => { this.notifySessionCatalogChange(machineId, sessionId); },
       onModelScopeChanged: () => {
         this.modelDialogScopeInvalidation += 1;
         void this.refreshOpenModelDialog();
@@ -517,8 +524,8 @@ export class PiWebApp extends LitElement {
       navigate: (target, destination, options) => this.navigateFromPluginCallback(target, destination, options),
       requestRender: () => { this.invalidateWorkspaceSurface(); },
       sessionAttention: (machineId, session) => this.pluginSessionAttention(machineId, session),
-      startSessionInWorkspace: (target, signal) => this.startSessionInWorkspace(target, signal),
       navigationRows: {
+        startSession: (target, signal) => this.startSessionInWorkspace(target, signal),
         openActions: (machineId, target, anchor, useHostOrder, signal) => {
           if (!anchor.isConnected || anchor.ownerDocument !== this.ownerDocument) throw helperError("unavailable", "The row action button is not mounted");
           void this.openSidebarRowActions(target, anchor, machineId, useHostOrder, signal);

@@ -195,8 +195,6 @@ export interface PluginSessionsV6 {
     readonly abort: (target: PluginSessionSelection, options?: PluginSessionLifecycleOptions) => Promise<void>;
     /** Stop work and unload the runtime, preserving any saved conversation. */
     readonly close: (target: PluginSessionSelection, options?: PluginSessionLifecycleOptions) => Promise<void>;
-    /** Select a workspace on this machine, start a session there and open Chat. Resolves at dispatch, not at creation. */
-    readonly startInWorkspace: (target: PluginWorkspaceSelection, options?: PluginOperationOptionsV6) => Promise<void>;
     /**
      * Current activity and unread state of a catalog row, for display. Read it during render: the host rerenders panels
      * and labels as it changes.
@@ -232,7 +230,8 @@ export interface PluginNavigationOrder {
     readonly ids: (scope: PluginNavigationOrderScope) => readonly string[] | undefined;
 }
 /**
- * Earlier catalog reads can be out of date. `projects` covers the project list and every project's workspaces.
+ * A hint to read the catalog again, not proof that it changed. Session writes made through this browser give one when
+ * they settle, even if they fail. Changes made elsewhere can arrive late or not at all. `projects` covers the project list and every project's workspaces.
  * `sessions` names the affected session when it is known. Ignore kinds you don't know; later minors can add some.
  */
 export type PluginCatalogChange = {
@@ -261,6 +260,11 @@ export interface PluginNavigationRowLabels {
 }
 /** Native navigation-row UI for the selected machine, available to any machine-targeted v6 caller. */
 export interface PluginNavigationRows {
+    /**
+     * Start a session in a workspace row, as the host's own control does: selects the workspace and opens Chat. Resolves at
+     * dispatch, not at creation. For the workspace already selected, `selection.startSession` does the same.
+     */
+    readonly startSession: (target: PluginWorkspaceSelection, options?: PluginOperationOptionsV6) => Promise<void>;
     /** Toggle the host menu without selecting the row. The host maintains the button's `aria-expanded` state. */
     readonly openActions: (target: PluginNavigationRowTarget, anchor: HTMLButtonElement, options?: PluginOperationOptionsV6 & {
         readonly order?: "host";

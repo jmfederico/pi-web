@@ -98,14 +98,14 @@ it("uses the shared machine helpers and lets a sidebar opt into mount-bound clea
 
 it("exposes navigation operations from activation without a sidebar contribution", async () => {
   const target = { machineId: "remote", projectId: "demo", workspaceId: "main" };
-  const startSessionInWorkspace = vi.fn(() => Promise.resolve());
+  const startSession = vi.fn(() => Promise.resolve());
   const labels = { workspace: () => [], session: () => [] };
   const resolveLabels = vi.fn(() => Promise.resolve(labels));
   let selected = "remote";
   const host = testCallbackHost();
   const registry = new PluginRegistry({ callbackHost: {
-    ...host, currentTarget: () => ({ machineId: selected }), startSessionInWorkspace,
-    navigationRows: { ...host.navigationRows, resolveLabels },
+    ...host, currentTarget: () => ({ machineId: selected }),
+    navigationRows: { ...host.navigationRows, startSession, resolveLabels },
   } });
   let lookup: (() => ReturnType<PluginHelpersFor>) | undefined;
   await registry.register({ id: "background", plugin: {
@@ -117,16 +117,16 @@ it("exposes navigation operations from activation without a sidebar contribution
   } });
   const helpers = await lookup?.();
   if (helpers?.machine === undefined) throw new Error("Expected machine helpers");
-  const { sessions, navigationRows } = helpers.machine;
+  const { navigationRows } = helpers.machine;
   expect(helpers.mountSignal).toBeUndefined();
-  await sessions.startInWorkspace(target);
-  expect(startSessionInWorkspace).toHaveBeenCalledExactlyOnceWith(target, helpers.signal);
+  await navigationRows.startSession(target);
+  expect(startSession).toHaveBeenCalledExactlyOnceWith(target, helpers.signal);
   await expect(navigationRows.resolveLabels(target)).resolves.toBe(labels);
   expect(resolveLabels).toHaveBeenCalledExactlyOnceWith(target, helpers.signal);
 
   const operation = new AbortController();
   operation.abort();
-  await expect(sessions.startInWorkspace(target, { signal: operation.signal })).rejects.toMatchObject({ name: "AbortError" });
+  await expect(navigationRows.startSession(target, { signal: operation.signal })).rejects.toMatchObject({ name: "AbortError" });
   selected = "local";
   await expect(navigationRows.resolveLabels(target)).rejects.toMatchObject({ code: "not-selected" });
   await registry.dispose();

@@ -40,8 +40,8 @@ export interface BrowserCallbackHost {
   navigate(target: PluginCallbackTarget, destination: PluginNavigationPatchDestination, options?: PluginNavigationOptions): Promise<void>;
   requestRender(): void;
   sessionAttention(machineId: string, session: PluginSessionSnapshot): PluginSessionAttention;
-  startSessionInWorkspace(target: PluginWorkspaceTarget, signal: AbortSignal): Promise<void>;
   navigationRows: {
+    startSession(target: PluginWorkspaceTarget, signal: AbortSignal): Promise<void>;
     openActions(machineId: string, target: PluginNavigationRowTarget, anchor: HTMLButtonElement, useHostOrder: boolean, signal: AbortSignal): void;
     resolveLabels(target: PluginWorkspaceTarget, signal: AbortSignal): Promise<PluginNavigationRowLabels>;
   };
@@ -203,10 +203,6 @@ function createMachineHelpers(
     projects: Object.freeze<PluginProjectsV6>({ machineId, suggestDirectories, getWorktreeFolder }),
     sessions: Object.freeze<PluginSessionsV6>({
       machineId, get, pin, unpin, archive, restore, delete: remove, abort, close,
-      async startInWorkspace(target, options) {
-        const operation = operationSignal(options);
-        await selectedHost(operation).startSessionInWorkspace(workspaceTarget(target), operation);
-      },
       attention: (session) => available().sessionAttention(machineId, session),
     }),
     order: Object.freeze<PluginNavigationOrder>({
@@ -217,6 +213,10 @@ function createMachineHelpers(
       ids: (scope) => available().navigationOrder.loadedIds(navigationOrderScope(machineId, scope)),
     }),
     navigationRows: Object.freeze<PluginNavigationRows>({
+      async startSession(target, options) {
+        const operation = operationSignal(options);
+        await selectedHost(operation).navigationRows.startSession(workspaceTarget(target), operation);
+      },
       openActions(target, anchor, options) {
         const operation = operationSignal(options);
         const host = selectedHost(operation);

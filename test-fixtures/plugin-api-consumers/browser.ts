@@ -81,7 +81,7 @@ export const sharedHelpersPlugin: PiWebPluginV6 = {
         navigationRows.openActions({ kind: "workspace", ...rowTarget }, document.createElement("button"), { order: "host" });
         if (row !== undefined && pins !== undefined && sessions.attention(row).activity === "idle") {
           void labels.session(row);
-          await sessions.startInWorkspace(rowTarget);
+          await navigationRows.startSession(rowTarget);
         }
         stop();
         // @ts-expect-error A machine target does not guarantee workspace files.

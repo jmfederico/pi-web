@@ -148,8 +148,10 @@ describe("primary sidebar", () => {
 
   it("invalidates a cached sidebar row after the delete shortcut stops its transient session", async () => {
     const transient = { ...session, persisted: false, messageCount: 0 };
-    const stop = deferred<{ stopped: true }>();
-    const stopSession = vi.spyOn(api, "stop").mockReturnValue(stop.promise);
+    const stop = deferred<Response>();
+    const stopSession = vi.spyOn(api, "stop");
+    const otherFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: string, init?: RequestInit) => input.includes(`/sessions/${transient.id}/stop`) ? stop.promise : otherFetch(input, init));
     const app = await mountApp({
       selectedMachine: { id: "local", name: "Local", kind: "local", createdAt: "now", updatedAt: "now" },
       selectedWorkspace: workspace, selectedSession: transient, sessions: [transient],
@@ -173,7 +175,7 @@ describe("primary sidebar", () => {
       await settle(app);
       expect(invalidate).not.toHaveBeenCalled();
 
-      stop.resolve({ stopped: true });
+      stop.resolve(new Response(JSON.stringify({ stopped: true })));
       await vi.waitFor(() => { expect(invalidate).toHaveBeenCalledExactlyOnceWith({ kind: "sessions", sessionId: transient.id }); });
     } finally {
       unsubscribe?.();
