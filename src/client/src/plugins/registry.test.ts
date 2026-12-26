@@ -1610,11 +1610,11 @@ describe("PluginRegistry", () => {
     ]);
   });
 
-  it("advertises workspace labels only on machines with an active contribution", async () => {
+  it("renders workspace labels only on machines with an active contribution", async () => {
     let enabled = true;
     const registry = new PluginRegistry({ isContributionEnabled: () => enabled });
-    const visible = vi.fn(() => true);
-    expect(registry.hasWorkspaceLabels("remote-1")).toBe(false);
+    const items = (machineId: string) => registry.getWorkspaceLabelItems(createWorkspaceLabelContext(machineId, testWorkspace()));
+    expect(items("remote-1")).toEqual([]);
     await registry.register({
       id: machineScopedPluginId("remote-1", "shared-tools"),
       machineId: "remote-1",
@@ -1622,21 +1622,20 @@ describe("PluginRegistry", () => {
       plugin: {
         apiVersion: 4,
         name: "Remote Shared Tools",
-        activate: () => ({ contributions: { workspaceLabels: [{ id: "label", visible, items: () => [] }] } }),
+        activate: () => ({ contributions: { workspaceLabels: [{ id: "label", items: () => [{ type: "text", text: "Remote label" }] }] } }),
       },
     });
-    expect(registry.hasWorkspaceLabels("local")).toBe(false);
-    expect(registry.hasWorkspaceLabels("remote-1")).toBe(true);
-    expect(visible).not.toHaveBeenCalled();
+    expect(items("local")).toEqual([]);
+    expect(items("remote-1")).toEqual([{ type: "text", text: "Remote label" }]);
 
     enabled = false;
-    expect(registry.hasWorkspaceLabels("remote-1")).toBe(false);
+    expect(items("remote-1")).toEqual([]);
     enabled = true;
     await registry.register({
       id: "shared-tools",
       plugin: { apiVersion: 4, name: "Gateway Shared Tools", activate: () => ({ contributions: {} }) },
     });
-    expect(registry.hasWorkspaceLabels("remote-1")).toBe(false);
+    expect(items("remote-1")).toEqual([]);
   });
 
   it("collects workspace label items in contribution order", async () => {

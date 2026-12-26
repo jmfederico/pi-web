@@ -15,14 +15,14 @@ const session: PluginSessionSnapshot = {
 
 function setup(initial: readonly Workspace[] = []) {
   let workspaces = initial;
-  const mount = new AbortController();
+  const operation = new AbortController();
   const loadWorkspaces = vi.fn(() => Promise.resolve([workspace]));
   const resolve = createSidebarRowLabelResolver({
-    machineId: "remote", mount: mount.signal, currentWorkspaces: () => workspaces, loadWorkspaces,
+    machineId: "remote", signal: operation.signal, currentWorkspaces: () => workspaces, loadWorkspaces,
     workspaceLabels: (row) => [html`<a href="https://example.com/preview">${row.path}</a>`],
     sessionLabels: (row, owner) => [html`<button type="button">${row.id} in ${owner.id}</button>`],
   });
-  return { resolve, loadWorkspaces, mount, setWorkspaces: (next: readonly Workspace[]) => { workspaces = next; } };
+  return { resolve, loadWorkspaces, operation, setWorkspaces: (next: readonly Workspace[]) => { workspaces = next; } };
 }
 
 it("looks up a background workspace on the panel's machine and renders labels with its latest data", async () => {
@@ -42,22 +42,21 @@ it("looks up a background workspace on the panel's machine and renders labels wi
   expect(container.querySelector("a")?.textContent).toBe(refreshed.path);
 });
 
-it.each(["caller", "panel"] as const)("reuses a loaded workspace and renders nothing once the %s ends", async (owner) => {
-  const { resolve, loadWorkspaces, mount } = setup([workspace]);
-  const caller = new AbortController();
-  const labels = await resolve(target, { signal: caller.signal });
+it("reuses a loaded workspace and renders nothing once the operation ends", async () => {
+  const { resolve, loadWorkspaces, operation } = setup([workspace]);
+  const labels = await resolve(target);
   expect(loadWorkspaces).not.toHaveBeenCalled();
   expect(labels.workspace()).toHaveLength(1);
-  (owner === "caller" ? caller : mount).abort();
+  operation.abort();
   expect(labels.workspace()).toEqual([]);
   expect(labels.session(session)).toEqual([]);
-  await expect(resolve(target, { signal: caller.signal })).rejects.toMatchObject({ name: "AbortError" });
+  await expect(resolve(target)).rejects.toMatchObject({ name: "AbortError" });
 });
 
-it("rejects when the panel ends during the lookup or the workspace is unavailable", async () => {
-  const { resolve, mount } = setup();
+it("rejects when the caller cancels during the lookup or the workspace is unavailable", async () => {
+  const { resolve, operation } = setup();
   await expect(resolve({ ...target, workspaceId: "missing" })).rejects.toMatchObject({ code: "unavailable" });
   const pending = resolve(target);
-  mount.abort();
+  operation.abort();
   await expect(pending).rejects.toMatchObject({ name: "AbortError" });
 });

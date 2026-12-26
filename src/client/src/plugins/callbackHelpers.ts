@@ -1,10 +1,11 @@
 import type {
   MachineLifecycle, MaintenanceTerminal, PluginBrowserControls, PluginCallbackHelpers, PluginCallbackTarget, PluginCatalogChange, PluginConversationCallbackHelpers,
   PluginConversationTarget, PluginHelpersFor, PluginHistoryResultV6, PluginMachineCallbackHelpers, PluginMachineHelpers, PluginMachineTarget,
-  PluginNavigationOptions, PluginNavigationOrder, PluginNavigationOrderScope, PluginNavigationPatchDestination, PluginOperationOptionsV6,
+  PluginNavigationOptions, PluginNavigationOrder, PluginNavigationOrderScope, PluginNavigationPatchDestination, PluginNavigationRowLabels,
+  PluginNavigationRows, PluginNavigationRowTarget, PluginOperationOptionsV6,
   PluginProjectsV6, PluginPromptEditorV6, PluginSelectionControls, PluginSessionAttention, PluginSessionsV6, PluginSessionSnapshot,
   PluginStateV6, PluginTranscriptCallbackHelpers, PluginTranscriptTarget, PluginWorkspaceCallbackHelpers,
-  PluginWorkspaceFilesV6, PluginWorkspaceTarget, WorkspacePanelTerminal,
+  PluginWorkspaceFilesV6, PluginWorkspaceSelection, PluginWorkspaceTarget, WorkspacePanelTerminal,
 } from "../../../plugin-api";
 import type { Workspace } from "../api";
 import type { NavigationOrderScope } from "../controllers/navigationOrderController";
@@ -39,6 +40,11 @@ export interface BrowserCallbackHost {
   navigate(target: PluginCallbackTarget, destination: PluginNavigationPatchDestination, options?: PluginNavigationOptions): Promise<void>;
   requestRender(): void;
   sessionAttention(machineId: string, session: PluginSessionSnapshot): PluginSessionAttention;
+  startSessionInWorkspace(target: PluginWorkspaceTarget, signal: AbortSignal): Promise<void>;
+  navigationRows: {
+    openActions(machineId: string, target: PluginNavigationRowTarget, anchor: HTMLButtonElement, useHostOrder: boolean, signal: AbortSignal): void;
+    resolveLabels(target: PluginWorkspaceTarget, signal: AbortSignal): Promise<PluginNavigationRowLabels>;
+  };
   navigationOrder: {
     load(scope: NavigationOrderScope): Promise<void>;
     loadedIds(scope: NavigationOrderScope): readonly string[] | undefined;
@@ -171,22 +177,70 @@ function createMachineHelpers(
   const backend = ownerMachineId === machineId ? createPluginBackend(binding, machineId, signal, true) : undefined;
   const maintenanceTerminal = host?.maintenanceTerminal(machineId, binding.registrationPluginId, signal);
   const available = () => { signal.throwIfAborted(); return requireHost(host); };
+  const operationSignal = (options?: PluginOperationOptionsV6) => options?.signal === undefined ? signal : AbortSignal.any([signal, options.signal]);
+  const selectedHost = (operation: AbortSignal) => {
+    operation.throwIfAborted();
+    const selected = requireSelected(host, { machineId }, "machineId");
+    if (!canContribute(machineId)) throw helperError("unavailable", "This plugin is unavailable on the requested machine");
+    return selected;
+  };
+  const workspaceTarget = ({ projectId, workspaceId }: PluginWorkspaceSelection): PluginWorkspaceTarget => {
+    if (typeof projectId !== "string" || projectId === "" || typeof workspaceId !== "string" || workspaceId === "") {
+      throw new TypeError("Expected a project ID and workspace ID");
+    }
+    return { machineId, projectId, workspaceId };
+  };
   return Object.freeze<PluginMachineHelpers>({
     catalog: createPluginCatalog(machineId, signal),
-    onCatalogChange(listener) {
+    onCatalogChange(listener, options) {
+      const operation = operationSignal(options);
+      operation.throwIfAborted();
       const unsubscribe = available().onCatalogChange(machineId, listener);
-      const release = () => { signal.removeEventListener("abort", release); unsubscribe(); };
-      signal.addEventListener("abort", release, { once: true });
+      const release = () => { operation.removeEventListener("abort", release); unsubscribe(); };
+      operation.addEventListener("abort", release, { once: true });
       return release;
     },
     projects: Object.freeze<PluginProjectsV6>({ machineId, suggestDirectories, getWorktreeFolder }),
     sessions: Object.freeze<PluginSessionsV6>({
       machineId, get, pin, unpin, archive, restore, delete: remove, abort, close,
+      async startInWorkspace(target, options) {
+        const operation = operationSignal(options);
+        await selectedHost(operation).startSessionInWorkspace(workspaceTarget(target), operation);
+      },
       attention: (session) => available().sessionAttention(machineId, session),
     }),
     order: Object.freeze<PluginNavigationOrder>({
       load: async (scope) => { await available().navigationOrder.load(navigationOrderScope(machineId, scope)); },
       ids: (scope) => available().navigationOrder.loadedIds(navigationOrderScope(machineId, scope)),
+    }),
+    navigationRows: Object.freeze<PluginNavigationRows>({
+      openActions(target, anchor, options) {
+        const operation = operationSignal(options);
+        const host = selectedHost(operation);
+        const { kind, projectId } = target;
+        let row: PluginNavigationRowTarget;
+        switch (kind) {
+          case "project":
+            if (typeof projectId !== "string" || projectId === "") throw new TypeError("Expected a project ID");
+            row = { kind, projectId };
+            break;
+          case "workspace":
+            row = { kind, projectId, workspaceId: workspaceTarget(target).workspaceId };
+            break;
+          case "session": {
+            const { sessionId } = target;
+            if (typeof sessionId !== "string" || sessionId === "") throw new TypeError("Expected a session ID");
+            row = { kind, projectId, workspaceId: workspaceTarget(target).workspaceId, sessionId };
+            break;
+          }
+          default: throw new TypeError("Unknown navigation row kind");
+        }
+        host.navigationRows.openActions(machineId, row, anchor, options?.order === "host", operation);
+      },
+      async resolveLabels(target, options) {
+        const operation = operationSignal(options);
+        return selectedHost(operation).navigationRows.resolveLabels(workspaceTarget(target), operation);
+      },
     }),
     lifecycle: Object.freeze<MachineLifecycle>({
       async requestRestart(options) {

@@ -180,14 +180,15 @@ describe("primary sidebar", () => {
     }
   });
 
-  it("ends a panel's helpers when it is replaced, its machine changes, or the app disconnects", async () => {
+  it("ends a sidebar mount when it is replaced, its machine changes, or the app disconnects", async () => {
     const app = await mountApp({});
     const render = vi.fn<SidebarPanelContributionV6["render"]>(() => html`<p>Custom</p>`);
     await registerSidebar(app, { id: "custom", title: "Custom", render });
     const signal = () => {
       const context = render.mock.lastCall?.[0];
-      if (context === undefined) throw new Error("Expected a rendered panel");
-      return context.helpers.signal;
+      const mount = context?.helpers.mountSignal;
+      if (mount === undefined) throw new Error("Expected a sidebar mount signal");
+      return mount;
     };
     sidebarButton(app, "Custom").click();
     await settle(app);
@@ -220,9 +221,11 @@ describe("primary sidebar", () => {
     const order = deferred<{ ids: string[]; revision: number }>();
     vi.spyOn(navigationOrderPort, "load").mockReturnValue(order.promise);
     const app = await mountApp({});
-    await registerSidebar(app, { id: "custom", title: "Custom", render: ({ openRowActions }) => html`
+    await registerSidebar(app, { id: "custom", title: "Custom", render: ({ helpers }) => html`
       <button type="button" class="row-actions" @click=${(event: MouseEvent) => {
-        if (event.currentTarget instanceof HTMLButtonElement) openRowActions({ kind: "workspace", projectId: "background", workspaceId: "feature" }, event.currentTarget, { order: "host" });
+        if (event.currentTarget instanceof HTMLButtonElement) helpers.machine.navigationRows.openActions(
+          { kind: "workspace", projectId: "background", workspaceId: "feature" }, event.currentTarget,
+          { order: "host", signal: helpers.mountSignal ?? helpers.signal });
       }}>Actions</button>` });
     sidebarButton(app, "Custom").click();
     await settle(app);
@@ -304,8 +307,7 @@ describe("primary sidebar", () => {
     const failedContext = render.mock.lastCall?.[0];
     if (failedContext === undefined) throw new Error("Expected the failing panel to receive a context");
     const attempts = render.mock.calls.length;
-    expect(failedContext.helpers.signal.aborted).toBe(true);
-    expect(() => { failedContext.helpers.requestRender(); }).toThrow(expect.objectContaining({ name: "AbortError" }));
+    expect(failedContext.helpers.mountSignal?.aborted).toBe(true);
     await settle(app);
     expect(render).toHaveBeenCalledTimes(attempts);
 

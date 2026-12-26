@@ -1,6 +1,6 @@
 import { html } from "lit";
 import { expect, it, vi } from "vitest";
-import type { PluginCatalogChange, PluginSessionSnapshot, SidebarPanelContextV6, SidebarPanelContributionV6 } from "../../../plugin-api";
+import type { PluginCatalogChange, PluginHelpersFor, PluginSessionSnapshot, SidebarPanelContextV6, SidebarPanelContributionV6 } from "../../../plugin-api";
 import { testCallbackHost } from "./callbackHost.testSupport";
 import { PluginRegistry } from "./registry";
 import type { PiWebPlugin } from "./types";
@@ -8,8 +8,6 @@ import type { PiWebPlugin } from "./types";
 const context = {
   machine: { id: "remote", name: "Remote", kind: "remote" } as const,
   state: { selectedProject: { id: "demo", name: "Demo", path: "/demo" } },
-  startSession: vi.fn(() => Promise.resolve()),
-  openRowActions: vi.fn(),
 };
 
 it("exposes active sidebar panels with machine-bound helpers, but never as route tools", async () => {
@@ -39,7 +37,7 @@ it("exposes active sidebar panels with machine-bound helpers, but never as route
   expect(render).toHaveBeenCalledOnce();
 });
 
-it("binds activity, order and change notifications to the panel's machine and ends them with its mount", async () => {
+it("uses the shared machine helpers and lets a sidebar opt into mount-bound cleanup", async () => {
   const session: PluginSessionSnapshot = {
     id: "session", cwd: "/demo", archived: false, archivedAt: null, pinned: false, runtime: "idle", created: null, modified: null,
   };
@@ -62,7 +60,8 @@ it("binds activity, order and change notifications to the panel's machine and en
   const helpers = render.mock.calls[0]?.[0].helpers;
   if (helpers === undefined) throw new Error("Expected sidebar helpers");
   const { machine, mountSignal } = helpers;
-  expect(mountSignal?.aborted).toBe(false);
+  if (mountSignal === undefined) throw new Error("Expected a panel mount signal");
+  expect(mountSignal.aborted).toBe(false);
   registry.getSidebarPanels("remote")[0]?.render(context, mount.signal);
   expect(render.mock.calls[1]?.[0].helpers.mountSignal).toBe(mountSignal);
 
@@ -77,16 +76,54 @@ it("binds activity, order and change notifications to the panel's machine and en
 
   const kept = vi.fn();
   machine.onCatalogChange(vi.fn())();
-  machine.onCatalogChange(kept);
+  machine.onCatalogChange(kept, { signal: mountSignal });
   expect(listeners.size).toBe(1);
   for (const listener of listeners) listener({ kind: "sessions", sessionId: session.id });
   expect(kept).toHaveBeenCalledExactlyOnceWith({ kind: "sessions", sessionId: session.id });
 
   mount.abort();
-  expect(mountSignal?.aborted).toBe(true);
+  expect(mountSignal.aborted).toBe(true);
   expect(listeners.size).toBe(0);
+  expect(helpers.signal.aborted).toBe(false);
+  expect(machine.sessions.attention(session).unread).toBe(true);
+  await registry.dispose();
   expect(() => machine.sessions.attention(session)).toThrow(expect.objectContaining({ name: "AbortError" }));
   await expect(machine.order.load(pins)).rejects.toMatchObject({ name: "AbortError" });
+});
+
+it("exposes navigation operations from activation without a sidebar contribution", async () => {
+  const target = { machineId: "remote", projectId: "demo", workspaceId: "main" };
+  const startSessionInWorkspace = vi.fn(() => Promise.resolve());
+  const labels = { workspace: () => [], session: () => [] };
+  const resolveLabels = vi.fn(() => Promise.resolve(labels));
+  let selected = "remote";
+  const host = testCallbackHost();
+  const registry = new PluginRegistry({ callbackHost: {
+    ...host, currentTarget: () => ({ machineId: selected }), startSessionInWorkspace,
+    navigationRows: { ...host.navigationRows, resolveLabels },
+  } });
+  let lookup: (() => ReturnType<PluginHelpersFor>) | undefined;
+  await registry.register({ id: "background", plugin: {
+    apiVersion: 6, name: "Background", activate: ({ helpersFor }) => {
+      if (helpersFor === undefined) throw new Error("Expected v6 activation helpers");
+      lookup = () => helpersFor({ machineId: target.machineId });
+      return { contributions: {} };
+    },
+  } });
+  const helpers = await lookup?.();
+  if (helpers?.machine === undefined) throw new Error("Expected machine helpers");
+  const { sessions, navigationRows } = helpers.machine;
+  expect(helpers.mountSignal).toBeUndefined();
+  await sessions.startInWorkspace(target);
+  expect(startSessionInWorkspace).toHaveBeenCalledExactlyOnceWith(target, helpers.signal);
+  await expect(navigationRows.resolveLabels(target)).resolves.toBe(labels);
+  expect(resolveLabels).toHaveBeenCalledExactlyOnceWith(target, helpers.signal);
+
+  const operation = new AbortController();
+  operation.abort();
+  await expect(sessions.startInWorkspace(target, { signal: operation.signal })).rejects.toMatchObject({ name: "AbortError" });
+  selected = "local";
+  await expect(navigationRows.resolveLabels(target)).rejects.toMatchObject({ code: "not-selected" });
   await registry.dispose();
 });
 

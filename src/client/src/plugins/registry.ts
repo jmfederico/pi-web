@@ -782,7 +782,7 @@ export class PluginRegistry {
         render: (context, mount) => {
           const target = Object.freeze({ machineId: context.machine.id });
           if (mount.aborted || lifetimeSignal.aborted || !this.isContributionActive(runtimePluginId, machineId, target.machineId, sourcePluginId)) return undefined;
-          const helpers = callbackHelpers(target, mount, undefined, false, mount);
+          const helpers = callbackHelpers(target, undefined, undefined, false, mount);
           if (helpers.machine === undefined) throw new Error("Sidebar panels require machine helpers");
           return render.call(panel, { ...context, helpers: Object.freeze({ ...helpers, target, machine: helpers.machine }) });
         },
@@ -1226,10 +1226,6 @@ export class PluginRegistry {
       .sort((left, right) => (left.order ?? 1000) - (right.order ?? 1000) || left.name.localeCompare(right.name));
   }
 
-  hasWorkspaceLabels(machineId: string): boolean {
-    return this.workspaceLabels.some((label) => this.isContributionActive(label.pluginId, label.machineId, machineId, label.sourcePluginId));
-  }
-
   getWorkspaceLabelItems(context: WorkspaceLabelContext): WorkspaceLabelItem[] {
     return [...this.workspaceLabels]
       .sort((left, right) => (left.order ?? 1000) - (right.order ?? 1000) || left.id.localeCompare(right.id))
@@ -1237,10 +1233,6 @@ export class PluginRegistry {
         if (contribution.visible?.(context) === false) return [];
         return contribution.items(context);
       });
-  }
-
-  hasSessionLabels(machineId: string): boolean {
-    return this.sessionLabels.some((label) => this.isContributionActive(label.pluginId, label.machineId, machineId, label.sourcePluginId));
   }
 
   getSessionLabelItems(context: SessionLabelContext): SessionLabelItem[] {

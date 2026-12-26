@@ -169,8 +169,6 @@ async function mount() {
   const renderPanel = (hasSession: boolean) => required(contribution.render({
     machine: { id: "local", name: "Local", kind: "local" },
     state: hasSession ? { selectedSession: { id: "session", cwd: "/repo", archived: false, pending: false, busy: false } } : {},
-    startSession: unexpected,
-    openRowActions: () => { throw new Error("Unexpected row actions"); },
   }, signal));
   const body = document.createElement("div");
   document.body.append(body);
@@ -189,10 +187,6 @@ async function mount() {
       await panel.updateComplete;
     },
   };
-}
-
-function unexpected(): Promise<never> {
-  throw new Error("Unexpected catalog or navigation call");
 }
 
 function required<T>(value: T | null | undefined): T {

@@ -2,7 +2,7 @@ import type { TemplateResult } from "lit";
 import type {
   ContributionQueryValue, DisplayedMessageActionMessage, FileContentResponse, FileIconThemeContribution, HtmlTemplateTag,
   LocalContributionId, MachineLifecycle, MaintenanceTerminal, MarkdownExtensionToken, MessageActionMessageV5, MessageActionResult,
-  PiWebStatusResponse, PluginBackend, PluginCapability, PluginCapabilityProvision, PluginCatalog, PluginCatalogReadOptions, PluginId, PluginLocalization, PluginMachine, PluginNavigate,
+  PiWebStatusResponse, PluginBackend, PluginCapability, PluginCapabilityProvision, PluginCatalog, PluginId, PluginLocalization, PluginMachine, PluginNavigate,
   PluginProject, PluginProjectDirectorySuggestion, PluginPromptChip, PluginSelectedSession,
   PluginSessionLifecycleOptions, PluginSessionLifecycleState, PluginSessionSelection, PluginSessionSnapshot, PluginStartContext, QualifiedContributionId,
   SessionLabelItem, StylesheetContribution, SvgTemplateTag, SyntaxHighlightToken, ThemeContributionV5, ThemePairContribution,
@@ -220,6 +220,8 @@ export interface PluginSessionsV6 {
   readonly abort: (target: PluginSessionSelection, options?: PluginSessionLifecycleOptions) => Promise<void>;
   /** Stop work and unload the runtime, preserving any saved conversation. */
   readonly close: (target: PluginSessionSelection, options?: PluginSessionLifecycleOptions) => Promise<void>;
+  /** Select a workspace on this machine, start a session there and open Chat. Resolves at dispatch, not at creation. */
+  readonly startInWorkspace: (target: PluginWorkspaceSelection, options?: PluginOperationOptionsV6) => Promise<void>;
   /**
    * Current activity and unread state of a catalog row, for display. Read it during render: the host rerenders panels
    * and labels as it changes.
@@ -260,6 +262,25 @@ export type PluginCatalogChange =
   | { readonly kind: "projects" }
   | { readonly kind: "sessions"; readonly sessionId?: string };
 
+export type PluginNavigationRowTarget =
+  | { readonly kind: "project"; readonly projectId: string }
+  | { readonly kind: "workspace"; readonly projectId: string; readonly workspaceId: string }
+  | { readonly kind: "session"; readonly projectId: string; readonly workspaceId: string; readonly sessionId: string };
+
+/** Contributed labels for one workspace and its sessions. Render them outside the row's own button. */
+export interface PluginNavigationRowLabels {
+  readonly workspace: () => readonly TemplateResult[];
+  readonly session: (session: PluginSessionSnapshot) => readonly TemplateResult[];
+}
+
+/** Native navigation-row UI for the selected machine, available to any machine-targeted v6 caller. */
+export interface PluginNavigationRows {
+  /** Toggle the host menu without selecting the row. The host maintains the button's `aria-expanded` state. */
+  readonly openActions: (target: PluginNavigationRowTarget, anchor: HTMLButtonElement, options?: PluginOperationOptionsV6 & { readonly order?: "host" }) => void;
+  /** Resolve a workspace without selecting it. The renderers return an empty list when there are no labels. */
+  readonly resolveLabels: (target: PluginWorkspaceSelection, options?: PluginOperationOptionsV6) => Promise<PluginNavigationRowLabels>;
+}
+
 export interface PluginMachineHelpers {
   /** Read projects, workspaces and saved sessions. */
   readonly catalog: PluginCatalog;
@@ -267,10 +288,11 @@ export interface PluginMachineHelpers {
    * Learn when to read the catalog again. Reported for the selected machine only. Call the returned function to stop;
    * the subscription also ends with these helpers.
    */
-  readonly onCatalogChange: (listener: (change: PluginCatalogChange) => void) => () => void;
+  readonly onCatalogChange: (listener: (change: PluginCatalogChange) => void, options?: PluginOperationOptionsV6) => () => void;
   readonly projects: PluginProjectsV6;
   readonly sessions: PluginSessionsV6;
   readonly order: PluginNavigationOrder;
+  readonly navigationRows: PluginNavigationRows;
   readonly lifecycle: MachineLifecycle;
   /** Only the calling plugin's paired backend, on its own machine. Use `forScope` for project and workspace requests. */
   readonly backend?: PluginBackend;
@@ -467,40 +489,10 @@ export interface ApplicationPanelContributionV6 {
   render: (context: ApplicationPanelContextV6) => TemplateResult;
 }
 
-export type SidebarRowTarget =
-  | { readonly kind: "project"; readonly projectId: string }
-  | { readonly kind: "workspace"; readonly projectId: string; readonly workspaceId: string }
-  | { readonly kind: "session"; readonly projectId: string; readonly workspaceId: string; readonly sessionId: string };
-
-/** Contributed labels for one workspace and its sessions. Call during render, outside the row's own button. */
-export interface SidebarRowLabels {
-  readonly workspace: () => readonly TemplateResult[];
-  readonly session: (session: PluginSessionSnapshot) => readonly TemplateResult[];
-}
-
-/**
- * Input for the visible primary sidebar panel, even with nothing selected. The helpers' target is the machine alone;
- * use `helpers.for(target)` for a row. Their signal aborts when the panel is replaced or the machine changes.
- */
+/** Input for the visible primary sidebar panel. Helpers target the machine, even with nothing selected. */
 export interface SidebarPanelContextV6 {
   readonly machine: PluginMachine;
   readonly state: PluginStateSnapshotV6;
-  /**
-   * Select a workspace on this machine, start a session there and open Chat. Resolves once dispatched, not once the
-   * session exists. Later navigation by the user wins: the session is then not started.
-   */
-  readonly startSession: (target: PluginWorkspaceSelection) => Promise<void>;
-  /**
-   * Toggle the host's actions menu for a row, without selecting it. The host keeps the button's `aria-expanded` current.
-   * Pass `order: "host"` to include Move actions when the panel shows the host's order.
-   */
-  readonly openRowActions: (target: SidebarRowTarget, anchor: HTMLButtonElement, options?: { readonly order?: "host" }) => void;
-  /**
-   * Look up a workspace, without selecting it, and return a renderer for its labels. Call from an event handler or
-   * component lifecycle, and again after re-reading the workspace. Present while plugins contribute workspace or session
-   * labels on this machine.
-   */
-  readonly resolveRowLabels?: (target: PluginWorkspaceSelection, options?: PluginCatalogReadOptions) => Promise<SidebarRowLabels>;
   readonly helpers: PluginMachineCallbackHelpers;
 }
 

@@ -1,6 +1,6 @@
 import { LitElement, css, html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
-import type { PluginCatalogProject, PluginCatalogWorkspace, PluginLocalization, PluginNavigationDestination, PluginSessionAttention, PluginSessionSnapshot, PluginWorkspaceSelection, SidebarPanelContextV6, SidebarRowLabels, SidebarRowTarget, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
+import type { PluginCatalogProject, PluginCatalogWorkspace, PluginLocalization, PluginNavigationDestination, PluginNavigationRowLabels, PluginNavigationRowTarget, PluginSessionAttention, PluginSessionSnapshot, PluginWorkspaceSelection, SidebarPanelContextV6, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
 import type { ProjectTreeMessages } from "./projectTree.messages.js";
 import { ProjectTreeState, canUpdate, errorText, workspaceSessionRows, type TreeList, type WorkspaceBranch } from "./treeState.js";
 import { treeIcon } from "./treeIcons.js";
@@ -35,13 +35,13 @@ export class ProjectTree extends LitElement {
   private releaseLocalization: (() => void) | undefined;
   private releaseCatalogChanges: (() => void) | undefined;
   // Catalog refresh replaces workspace snapshots, allowing failed or stale bindings to be read again.
-  private readonly rowLabels = new WeakMap<PluginCatalogWorkspace, SidebarRowLabels | undefined>();
+  private readonly rowLabels = new WeakMap<PluginCatalogWorkspace, PluginNavigationRowLabels | undefined>();
   private readonly requestedPins = new WeakSet<PluginCatalogWorkspace>();
   private readonly requestedWorkspaceOrder = new WeakSet<PluginCatalogProject>();
   private focusedControl: HTMLElement | undefined;
   private tree: ProjectTreeState | undefined;
   /** The host ends this with the panel's time on screen for one machine. */
-  private helpersSignal: AbortSignal | undefined;
+  private mountedSignal: AbortSignal | undefined;
   private openingWorkspace: PluginWorkspaceSelection | undefined;
   private actionError: { key: "openFailed" | "openWorkspaceFailed" | "startFailed" | "pinFailed" | "unpinFailed"; error: string } | undefined;
 
@@ -66,13 +66,13 @@ export class ProjectTree extends LitElement {
     const focus = this.shadowRoot?.activeElement;
     this.focusedControl = focus instanceof HTMLElement ? focus : undefined;
     const context = this.context;
-    // Ended helpers mean the host is about to supply a new context or remove this panel.
-    if (!this.isConnected || context === undefined || context.helpers.signal.aborted) return;
-    if (this.tree === undefined || this.helpersSignal?.aborted === true) {
+    if (!this.isConnected || context === undefined) return;
+    const { machine, mountSignal = context.helpers.signal } = context.helpers;
+    if (mountSignal.aborted) return;
+    if (this.tree === undefined || this.mountedSignal !== mountSignal) {
       this.tree?.dispose();
       this.releaseCatalogChanges?.();
-      const { machine, signal } = context.helpers;
-      this.helpersSignal = signal;
+      this.mountedSignal = mountSignal;
       this.openingWorkspace = undefined;
       this.actionError = undefined;
       const tree = new ProjectTreeState(machine.catalog, () => { this.requestUpdate(); });
@@ -82,7 +82,7 @@ export class ProjectTree extends LitElement {
           case "projects": void tree.refresh(); break;
           case "sessions": tree.invalidateSessions(change.sessionId); break;
         }
-      });
+      }, { signal: mountSignal });
       void machine.order.load({ kind: "projects" }).catch(() => undefined);
       void tree.projects.load();
     }
@@ -99,8 +99,8 @@ export class ProjectTree extends LitElement {
     if (this.renderRoot instanceof ShadowRoot) this.releaseStyles ??= this.uiStyles?.registerRoot(this.renderRoot, { sharedUi: true });
     this.releaseLocalization ??= this.localization?.subscribe(() => { this.requestUpdate(); });
     const { tree, context } = this;
-    if (tree === undefined || context === undefined || context.helpers.signal.aborted) return;
-    const { order } = context.helpers.machine;
+    if (tree === undefined || context === undefined || this.mountedSignal?.aborted === true) return;
+    const { order, navigationRows } = context.helpers.machine;
     for (const project of tree.projects.rows ?? []) {
       if (!tree.project(project.id).expanded || this.requestedWorkspaceOrder.has(project)) continue;
       this.requestedWorkspaceOrder.add(project);
@@ -114,9 +114,9 @@ export class ProjectTree extends LitElement {
         // The host surfaces read failures. Refresh tree retries with a new workspace snapshot.
         void order.load({ kind: "session-pins", ...target }).catch(() => undefined);
       }
-      if (context.resolveRowLabels === undefined || this.rowLabels.has(workspace)) continue;
+      if (this.rowLabels.has(workspace)) continue;
       this.rowLabels.set(workspace, undefined);
-      void context.resolveRowLabels(target, { signal }).then((labels) => {
+      void navigationRows.resolveLabels(target, { signal }).then((labels) => {
         if (signal.aborted) return;
         this.rowLabels.set(workspace, labels);
         this.requestUpdate();
@@ -236,7 +236,7 @@ export class ProjectTree extends LitElement {
 
   protected override render() {
     const { tree, context, messages: text } = this;
-    if (tree === undefined || context === undefined || text === undefined || context.helpers.signal.aborted) return nothing;
+    if (tree === undefined || context === undefined || text === undefined || this.mountedSignal?.aborted === true) return nothing;
     const { order } = context.helpers.machine;
     const result = tree.result;
     return html`
@@ -270,11 +270,14 @@ export class ProjectTree extends LitElement {
       <ul class=${className} aria-busy=${String(list.pending !== undefined)}>${repeat(ordered, (row) => row.id, renderRow)}</ul>`;
   }
 
-  private rowActions(context: SidebarPanelContextV6, target: SidebarRowTarget, name: string, text: ProjectTreeMessages) {
+  private rowActions(context: SidebarPanelContextV6, target: PluginNavigationRowTarget, name: string, text: ProjectTreeMessages) {
     const label = text.t("rowActions", { name });
     return html`<button type="button" class="ui-button ui-button--icon ui-popup-trigger tool" aria-expanded="false"
       aria-label=${label} title=${label} @click=${(event: MouseEvent) => {
-        if (event.currentTarget instanceof HTMLButtonElement) context.openRowActions(target, event.currentTarget, { order: "host" });
+        if (event.currentTarget instanceof HTMLButtonElement) {
+          const { machine, mountSignal = context.helpers.signal } = context.helpers;
+          machine.navigationRows.openActions(target, event.currentTarget, { order: "host", signal: mountSignal });
+        }
       }}>⋯</button>`;
   }
 
@@ -321,7 +324,10 @@ export class ProjectTree extends LitElement {
           ${treeIcon("workspace")}<span class="row-name">${workspace.label}</span>
         </button>
         <button type="button" class="ui-button ui-button--icon tool" title=${startLabel} aria-label=${startLabel}
-          @click=${() => { void this.runAction("startFailed", () => context.startSession(branch.target)); }}>${treeIcon("plus")}</button>
+          @click=${() => {
+            const { machine, mountSignal = context.helpers.signal } = context.helpers;
+            void this.runAction("startFailed", () => machine.sessions.startInWorkspace(branch.target, { signal: mountSignal }));
+          }}>${treeIcon("plus")}</button>
         ${batch === undefined ? this.rowActions(context, { kind: "workspace", ...branch.target }, workspace.label, text) : nothing}
         ${branch.expanded ? html`<div class="workspace-actions" role="group" aria-label=${text.t("workspaceActions", { workspace: workspace.label })}>
           <button type="button" class="ui-button ui-button--icon tool archive-toggle" title=${archiveLabel} aria-label=${archiveLabel}

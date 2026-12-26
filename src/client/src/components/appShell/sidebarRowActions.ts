@@ -1,4 +1,4 @@
-import type { SidebarRowTarget } from "../../../../plugin-api";
+import type { PluginNavigationRowTarget } from "../../../../plugin-api";
 import { sessionsApi, workspacesApi, type SessionInfo, type Workspace } from "../../api";
 
 export type SidebarRowActionData =
@@ -7,7 +7,7 @@ export type SidebarRowActionData =
   | { kind: "session"; sessions: SessionInfo[] };
 
 export async function loadSidebarRowActionData(
-  target: SidebarRowTarget,
+  target: PluginNavigationRowTarget,
   machineId: string,
   signal: AbortSignal,
   selectedWorkspace: Workspace | undefined,

@@ -69,6 +69,21 @@ export const sharedHelpersPlugin: PiWebPluginV6 = {
         void transcript.files.listFiles("");
         const machine = await helpersFor({ machineId: "local" });
         await machine.machine.catalog.projects.list();
+        const { order, sessions, navigationRows, onCatalogChange } = machine.machine;
+        const rowTarget = { projectId: "p", workspaceId: "w" };
+        const stop = onCatalogChange((change) => {
+          if (change.kind === "sessions") { const id: string | undefined = change.sessionId; void id; }
+        }, { signal: helpers.lifetimeSignal });
+        await order.load({ kind: "workspaces", projectId: rowTarget.projectId });
+        const pins: readonly string[] | undefined = order.ids({ kind: "session-pins", ...rowTarget });
+        const row = (await machine.machine.catalog.sessions.list(rowTarget)).at(0);
+        const labels = await navigationRows.resolveLabels(rowTarget);
+        navigationRows.openActions({ kind: "workspace", ...rowTarget }, document.createElement("button"), { order: "host" });
+        if (row !== undefined && pins !== undefined && sessions.attention(row).activity === "idle") {
+          void labels.session(row);
+          await sessions.startInWorkspace(rowTarget);
+        }
+        stop();
         // @ts-expect-error A machine target does not guarantee workspace files.
         void machine.files.listFiles("");
         const workspace = await helpers.for({ machineId: "local", projectId: "p", workspaceId: "w" });
@@ -83,17 +98,9 @@ export const sharedHelpersPlugin: PiWebPluginV6 = {
     }],
     sidebarPanels: [{
       id: "summary", title: "Summary",
-      render({ helpers, startSession }) {
-        const { catalog, order, sessions, onCatalogChange } = helpers.machine;
-        const stop: () => void = onCatalogChange((change) => {
-          if (change.kind === "sessions") { const id: string | undefined = change.sessionId; void id; }
-        });
-        void order.load({ kind: "workspaces", projectId: "p" }).then(async () => {
-          const pins: readonly string[] | undefined = order.ids({ kind: "session-pins", projectId: "p", workspaceId: "w" });
-          const [row] = await catalog.sessions.list({ projectId: "p", workspaceId: "w" });
-          if (row !== undefined && pins !== undefined && sessions.attention(row).activity === "idle") await startSession({ projectId: "p", workspaceId: "w" });
-          stop();
-        });
+      render({ helpers }) {
+        const machineId: string = helpers.target.machineId;
+        void machineId;
         // @ts-expect-error A sidebar panel targets its machine, not the selected workspace.
         void helpers.files.listFiles("");
         throw new Error("Type fixture only");

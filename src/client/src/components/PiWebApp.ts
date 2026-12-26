@@ -79,7 +79,7 @@ import { pluginStyles, PluginStyleRuntime, stylesheetIntegrationCapability } fro
 import { addThemeStylesheets } from "../plugins/styleSources";
 import { loadExternalPlugins, type ExternalPluginLoadResult } from "../plugins/external";
 import { publicPluginSelection, publicPluginSession, publicPluginSnapshot } from "../plugins/publicContext";
-import type { DisplayedMessageActionAvailabilityContext, MachineLifecycle, RestartRequest, RestartResult, RestartServices, MessageActionAvailabilityContext, MessageActionContext, MessageActionResult, PluginCallbackTarget, PluginCatalogChange, PluginConversationTarget, PluginPromptEditorV6, PluginSessionAttention, PluginSessionSnapshot, PluginWorkspaceFilesV6, PluginWorkspaceSelection, PluginWorkspaceTarget, SidebarFocusTarget, SidebarPanelContextV6, SidebarRowTarget } from "../../../plugin-api";
+import type { DisplayedMessageActionAvailabilityContext, MachineLifecycle, RestartRequest, RestartResult, RestartServices, MessageActionAvailabilityContext, MessageActionContext, MessageActionResult, PluginCallbackTarget, PluginCatalogChange, PluginConversationTarget, PluginNavigationRowTarget, PluginPromptEditorV6, PluginSessionAttention, PluginSessionSnapshot, PluginWorkspaceFilesV6, PluginWorkspaceTarget, SidebarFocusTarget } from "../../../plugin-api";
 import { bindMessageActionWorkspace, messageActionMessage } from "../plugins/messageActions";
 import { bindPanelQueryFreshness } from "../plugins/v6InteractiveContributions";
 import { isArchivableSessionInfo, isTransientNewSessionInfo } from "../sessionPersistence";
@@ -254,7 +254,7 @@ export class PiWebApp extends LitElement {
   @state() private preferredSidebarPanel = readSidebarPanelPreference();
   /** The panel on screen for one machine. Replacing either ends its helpers. */
   private sidebarMount: { panel: ReturnType<PluginRegistry["getSidebarPanels"]>[number]; machineId: string; controller: AbortController } | undefined;
-  @state() private sidebarRowActions: { target: SidebarRowTarget; anchor: HTMLButtonElement; machineId: string; useHostOrder: boolean; abort: AbortController; data?: SidebarRowActionData; failed?: boolean } | undefined;
+  @state() private sidebarRowActions: { target: PluginNavigationRowTarget; anchor: HTMLButtonElement; machineId: string; useHostOrder: boolean; abort: AbortController; data?: SidebarRowActionData; failed?: boolean } | undefined;
   private readonly sidebarRowActionsPopup = new AnchoredPopupController(this, () => {
     const request = this.sidebarRowActions;
     if (request === undefined) return undefined;
@@ -517,6 +517,14 @@ export class PiWebApp extends LitElement {
       navigate: (target, destination, options) => this.navigateFromPluginCallback(target, destination, options),
       requestRender: () => { this.invalidateWorkspaceSurface(); },
       sessionAttention: (machineId, session) => this.pluginSessionAttention(machineId, session),
+      startSessionInWorkspace: (target, signal) => this.startSessionInWorkspace(target, signal),
+      navigationRows: {
+        openActions: (machineId, target, anchor, useHostOrder, signal) => {
+          if (!anchor.isConnected || anchor.ownerDocument !== this.ownerDocument) throw helperError("unavailable", "The row action button is not mounted");
+          void this.openSidebarRowActions(target, anchor, machineId, useHostOrder, signal);
+        },
+        resolveLabels: (target, signal) => this.resolveNavigationRowLabels(target, signal),
+      },
       navigationOrder: this.navigationOrder,
       onCatalogChange: (machineId, listener) => {
         const subscription = { machineId, listener };
@@ -2830,22 +2838,15 @@ export class PiWebApp extends LitElement {
     return { unread, activity, ...(indicator === undefined ? {} : { indicator }) };
   }
 
-  private sidebarPanelContext(machine: PluginMachine, mount: AbortSignal): Omit<SidebarPanelContextV6, "helpers"> {
-    const machineId = machine.id;
-    return {
-      machine,
-      state: publicPluginSnapshot(this.state),
-      startSession: (target) => this.startSessionFromSidebar(machineId, target, mount),
-      openRowActions: (target, anchor, options) => {
-        mount.throwIfAborted();
-        if (anchor.isConnected) void this.openSidebarRowActions(target, anchor, machineId, options?.order === "host");
-      },
-      ...(!this.plugins.hasSessionLabels(machineId) && !this.plugins.hasWorkspaceLabels(machineId) ? {} : { resolveRowLabels: createSidebarRowLabelResolver({
-        machineId, mount, currentWorkspaces: () => this.state.workspaces, loadWorkspaces: workspacesApi.workspaces,
-        workspaceLabels: (workspace) => renderWorkspaceLabelInlineItems(this.workspaceLabelItems(workspace)),
-        sessionLabels: (session, workspace) => renderSessionLabelItems(this.sessionLabelItems(session, workspace, machine)),
-      }) }),
-    };
+  private async resolveNavigationRowLabels(target: PluginWorkspaceTarget, signal: AbortSignal) {
+    const { machineId } = target;
+    const machine = pluginMachineFromState(this.state);
+    const isCurrent = () => selectedMachineId(this.state) === machineId;
+    return createSidebarRowLabelResolver({
+      machineId, signal, currentWorkspaces: () => isCurrent() ? this.state.workspaces : [], loadWorkspaces: workspacesApi.workspaces,
+      workspaceLabels: (workspace) => isCurrent() ? renderWorkspaceLabelInlineItems(this.workspaceLabelItems(workspace)) : [],
+      sessionLabels: (session, workspace) => isCurrent() ? renderSessionLabelItems(this.sessionLabelItems(session, workspace, machine)) : [],
+    })(target);
   }
 
   private renderSidebar() {
@@ -2865,7 +2866,7 @@ export class PiWebApp extends LitElement {
       this.sidebarMount = mount;
       const { signal } = mount.controller;
       try {
-        body = panel.render(this.sidebarPanelContext(machine, signal), signal);
+        body = panel.render({ machine, state: publicPluginSnapshot(this.state) }, signal);
         if (body !== undefined) break;
       } catch (error) {
         console.warn(`Failed to render PI WEB sidebar panel ${panel.id}`, error);
@@ -2907,7 +2908,7 @@ export class PiWebApp extends LitElement {
     `;
   }
 
-  private async openSidebarRowActions(target: SidebarRowTarget, anchor: HTMLButtonElement, machineId: string, useHostOrder: boolean): Promise<void> {
+  private async openSidebarRowActions(target: PluginNavigationRowTarget, anchor: HTMLButtonElement, machineId: string, useHostOrder: boolean, signal: AbortSignal): Promise<void> {
     const toggling = this.sidebarRowActions?.anchor === anchor;
     this.closeSidebarRowActions();
     if (toggling) return;
@@ -2915,6 +2916,7 @@ export class PiWebApp extends LitElement {
     anchor.setAttribute("aria-expanded", "true");
     const request = { target, anchor, machineId, useHostOrder, abort };
     this.sidebarRowActions = request;
+    signal.addEventListener("abort", () => { this.closeSidebarRowActions(); }, { once: true, signal: abort.signal });
     // Move and pin actions wait for the saved order; the controller reports a failed read.
     void this.navigationOrder.ensure(this.sidebarRowOrderScope(target, machineId)).catch(() => undefined);
     try {
@@ -2927,7 +2929,7 @@ export class PiWebApp extends LitElement {
     }
   }
 
-  private sidebarRowOrderScope(target: SidebarRowTarget, machineId: string): NavigationOrderScope {
+  private sidebarRowOrderScope(target: PluginNavigationRowTarget, machineId: string): NavigationOrderScope {
     switch (target.kind) {
       case "project": return { kind: "projects", machineId };
       case "workspace": return { kind: "workspaces", machineId, projectId: target.projectId };
@@ -3166,11 +3168,10 @@ export class PiWebApp extends LitElement {
     this.startSessionAndOpenChat(isCurrentSelection);
   }
 
-  private async startSessionFromSidebar(machineId: string, target: PluginWorkspaceSelection, mount: AbortSignal): Promise<void> {
-    mount.throwIfAborted();
+  private async startSessionInWorkspace(identity: PluginWorkspaceTarget, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted();
     const seq = ++this.navigationSelectionSeq;
-    const isCurrent = () => seq === this.navigationSelectionSeq && !mount.aborted && selectedMachineId(this.state) === machineId;
-    const identity = { machineId, projectId: target.projectId, workspaceId: target.workspaceId };
+    const isCurrent = () => seq === this.navigationSelectionSeq && !signal.aborted && selectedMachineId(this.state) === identity.machineId;
     const workspaceIsSelected = () => this.state.selectedWorkspace?.projectId === identity.projectId
       && this.state.selectedWorkspace.id === identity.workspaceId;
     const route = readRoute();
@@ -3178,9 +3179,11 @@ export class PiWebApp extends LitElement {
       const restored = await this.commitAndRestoreNavigation({
         ...identity, sessionId: undefined, tool: undefined, view: "navigation", surface: {},
       });
-      if (!restored) return;
+      signal.throwIfAborted();
+      if (!isCurrent()) throw helperError("not-selected", "Navigation replaced the session start");
+      if (!restored) throw helperError("unavailable", "The requested workspace could not be opened");
     }
-    if (!isCurrent() || !workspaceIsSelected() || !routeMatchesWorkspaceIdentity(readRoute(), identity)) return;
+    if (!workspaceIsSelected() || !routeMatchesWorkspaceIdentity(readRoute(), identity)) throw helperError("not-selected", "The requested workspace is no longer selected");
     this.startSessionAndOpenChat(isCurrent);
   }
 
