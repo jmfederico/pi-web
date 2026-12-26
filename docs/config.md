@@ -189,7 +189,7 @@ Process restarts depend on the key:
 - `host` / `port`: restart the gateway web/API service or process.
 - `hostAccess`: restart web/API and, if running, the development UI server. The UI compares the effective policy, including the host list, with the running web/API snapshot; it cannot confirm the development server's running policy. Legacy `allowedHosts` changes require only a development UI restart and have no effect while `hostAccess` is supplied. No session-daemon restart is needed.
 - `logLevel` / `httpAccessLog` / `maxUploadBytes`: restart both the web/API process and the session daemon on that machine.
-- `spawnSessions` / `subsessions` / `sessionMessages` / `crossProjectSessionMessages` / `askUser` / `extensionDialogsTimeoutMs` / `sessionIdleEvictionMs` / `environmentFacts`: restart the session daemon on that machine.
+- `spawnSessions` / `subsessions` / `sessionMessages` / `crossProjectSessionMessages` / `askUser` / `extensionDisplay` / `extensionDialogsTimeoutMs` / `sessionIdleEvictionMs` / `environmentFacts`: restart the session daemon on that machine.
 - `sessionArchive.directory`: restart the session daemon on that machine; changes only the destination for new archives.
 - Session naming is owned by a removable Pi package. Its config file is read for each new title. Old core file values are migrated and removed when configuration is loaded; they are no longer core settings. See [Session naming](#session-naming).
 - Single-session Relay (beta) reads its own config file after each turn. See [Handoff limit](plugins.md#handoff-limit).
@@ -348,6 +348,7 @@ Rows with JSON key `—` are runtime-only environment variables, not config-file
 | Session archive directory | `sessionArchive.directory` | `PI_WEB_SESSION_ARCHIVE` (JSON object), `PI_WEB_SESSION_ARCHIVE_DIR` alias | Global/session daemon | Not supported locally | Restart session daemon on that machine; new archives only |
 | Extension dialog auto-cancel timeout | `extensionDialogsTimeoutMs` | `PI_WEB_EXTENSION_DIALOGS_TIMEOUT_MS` | Global/session daemon | Not supported locally | Restart session daemon on that machine |
 | [Idle session runtime eviction](#idle-session-runtime-eviction) | `sessionIdleEvictionMs` | `PI_WEB_SESSION_IDLE_EVICTION_MS` | Global/session daemon | Not supported locally | Restart session daemon on that machine |
+| [Extension status and text widgets](plugins.md#pi-extension-dialogs) (off by default) | `extensionDisplay` | `PI_WEB_EXTENSION_DISPLAY` | Global/session daemon | Not supported locally | Restart session daemon on that machine |
 | Session environment facts | `environmentFacts` | `PI_WEB_ENVIRONMENT_FACTS` | Global/session daemon | Not supported locally | Restart session daemon on that machine |
 | PI WEB plugin desired enablement | `plugins.<id>.enabled` | `PI_WEB_PLUGINS` (JSON object) | Global | Not supported locally | Browser-only: reload tab. Server-backed: manually restart sessiond, then reload tab |
 | PI WEB plugin settings | `plugins.<id>.settings` | `PI_WEB_PLUGINS` (JSON object) | Global + project for server plugins supporting project settings | **Merges top-level setting keys** over global settings; no project enablement | Browser-only global settings: reload tab. Server-backed global/project settings: manually restart sessiond, then reload tab |
@@ -636,7 +637,7 @@ Agent-created tracked subsessions are collapsed under their parent. Use **Agent 
 
 New sessions inherit the parent's model and thinking level unless another model is requested, for example with a `#provider/model-id` prompt reference. Thinking levels are limited to what the chosen model supports.
 
-In **Settings → Agent permissions**, the spawning, subsession, messaging, and question-form toggles are saved on the selected machine. Configure cross-project messaging through the global config file or environment. Restart the session daemon on that machine after changing these settings.
+In **Settings → Agent permissions**, the spawning, subsession, messaging, question-form, and extension display toggles are saved on the selected machine. Configure cross-project messaging through the global config file or environment. Restart the session daemon on that machine after changing these settings.
 
 #### Self-archival
 

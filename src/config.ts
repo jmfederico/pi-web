@@ -42,6 +42,7 @@ export interface EffectivePiWebConfig extends Omit<PiWebConfig, "uploads" | "att
   subsessions: boolean;
   askUser: boolean;
   environmentFacts: boolean;
+  extensionDisplay: boolean;
   extensionDialogsTimeoutMs: number;
   sessionIdleEvictionMs: number;
   agent: EffectivePiWebAgentConfig;
@@ -264,6 +265,7 @@ export function resolveEffectivePiWebConfig(loaded: LoadedPiWebConfig, options: 
       askUser: askUserEnabled({}, config),
       // Always resolved (on by default); inert outside Docker deployments.
       environmentFacts: environmentFactsEnabled({}, config),
+      extensionDisplay: config.extensionDisplay ?? false,
       // Always resolved; the unattended-dialog safety valve, not a gate.
       extensionDialogsTimeoutMs: config.extensionDialogsTimeoutMs ?? DEFAULT_EXTENSION_DIALOGS_TIMEOUT_MS,
       sessionIdleEvictionMs: config.sessionIdleEvictionMs ?? 0,
@@ -431,6 +433,7 @@ export function parsePiWebConfig(value: Record<string, unknown>, path = "request
     ...(value["crossProjectSessionMessages"] !== undefined ? { crossProjectSessionMessages: parseBooleanKey(value["crossProjectSessionMessages"], "crossProjectSessionMessages", path) } : {}),
     ...(value["subsessions"] !== undefined ? { subsessions: parseSubsessions(value["subsessions"], path) } : {}),
     ...(value["askUser"] !== undefined ? { askUser: parseAskUser(value["askUser"], path) } : {}),
+    ...(value["extensionDisplay"] !== undefined ? { extensionDisplay: parseBooleanKey(value["extensionDisplay"], "extensionDisplay", path) } : {}),
     ...(value["environmentFacts"] !== undefined ? { environmentFacts: parseBooleanKey(value["environmentFacts"], "environmentFacts", path) } : {}),
     ...(value["extensionDialogsTimeoutMs"] !== undefined ? { extensionDialogsTimeoutMs: parseExtensionDialogsTimeoutMs(value["extensionDialogsTimeoutMs"], path) } : {}),
     ...(value["sessionIdleEvictionMs"] !== undefined ? { sessionIdleEvictionMs: parseSessionIdleEvictionMs(value["sessionIdleEvictionMs"], path) } : {}),

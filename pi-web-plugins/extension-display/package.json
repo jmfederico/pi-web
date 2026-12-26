@@ -1,0 +1,9 @@
+{
+  "name": "@pi-web/extension-display-plugin",
+  "private": true,
+  "piWeb": {
+    "plugins": [
+      { "id": "extension-display", "browserRoot": ".", "module": "pi-web-plugin.js" }
+    ]
+  }
+}

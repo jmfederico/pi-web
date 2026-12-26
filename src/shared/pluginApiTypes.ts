@@ -2,6 +2,12 @@
 
 export type MachineKind = "local" | "remote";
 
+export interface ConversationDisplayEntry {
+  readonly key: string;
+  readonly placement: "status" | "aboveEditor" | "belowEditor";
+  readonly text: string;
+}
+
 export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue = JsonPrimitive | JsonObject | readonly JsonValue[];
 export interface JsonObject {

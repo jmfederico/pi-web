@@ -45,6 +45,7 @@ export interface SessionServiceDependencyInput {
   appendSystemPromptSections: readonly string[];
   /** Auto-cancel delay for extension dialogs whose extension set no timeout; `0` waits forever. */
   extensionDialogsTimeoutMs: number;
+  extensionDisplayEnabled: boolean;
   sessionIdleEvictionMs: number;
 }
 
@@ -77,6 +78,7 @@ export function sessionServiceDependencies(input: SessionServiceDependencyInput)
     askUserEnabled: input.askUserEnabled,
     appendSystemPromptSections: input.appendSystemPromptSections,
     extensionDialogsTimeoutMs: input.extensionDialogsTimeoutMs,
+    extensionDisplayEnabled: input.extensionDisplayEnabled,
     sessionIdleEvictionMs: input.sessionIdleEvictionMs,
     notificationStore: input.notificationStore,
     unreadStore: input.unreadStore,

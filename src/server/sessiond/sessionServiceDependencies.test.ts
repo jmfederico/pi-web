@@ -38,6 +38,7 @@ function daemonCollaborators(patch: Partial<SessionServiceDependencyInput> = {})
     askUserEnabled: true,
     appendSystemPromptSections: [],
     extensionDialogsTimeoutMs: 300_000,
+    extensionDisplayEnabled: false,
     sessionIdleEvictionMs: 0,
     ...patch,
   };

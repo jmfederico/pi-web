@@ -429,7 +429,7 @@
 <p>See the <a href="config.md#default-worktree-folder">configuration reference</a> for examples and <code>PI_WEB_DEFAULT_WORKTREE_FOLDER</code> enforcement.</p>
 </section>
 <section id="session-tools"><h2>Agent capabilities</h2>
-<p>In <strong>Settings → Agent permissions</strong>, choose whether agents can start independent sessions, delegate to tracked subsessions, message other sessions, and ask you questions through browser forms. Tracked delegation also requires independent session spawning.</p>
+<p>In <strong>Settings → Agent permissions</strong>, choose whether agents can start independent sessions, delegate to tracked subsessions, message other sessions, and ask you questions through browser forms. You can also allow extensions to show status and text widgets around the message box. Tracked delegation also requires independent session spawning.</p>
 <p>These changes require restarting the selected machine’s session daemon, interrupting active sessions and terminals. Dialog timeouts and environment guidance are configured in the machine’s config file.</p>
 <details class="config-details"><summary>Technical reference: agent tools, dialogs, and session naming</summary>
 <div class="table-scroll" role="region" aria-label="Agent capabilities and dialogs" tabindex="0">
@@ -490,6 +490,13 @@
 <td>Machine config file or environment</td>
 <td><code>0</code> (off)</td>
 <td>Free memory and stop session-owned MCP processes after an idle period. For example, <code>21600000</code> is six hours. Saved conversations reopen on demand. Sessions being viewed or with work or input pending stay hosted.</td>
+<td>Sessiond restart</td>
+</tr>
+<tr>
+<th scope="row">Extension status and text widgets<br><code>extensionDisplay</code></th>
+<td>Machine</td>
+<td><code>false</code></td>
+<td>Share live extension status text and plain-text widgets with browsers and show them around the composer.</td>
 <td>Sessiond restart</td>
 </tr>
 <tr>
@@ -1102,6 +1109,11 @@ PI_WEB_PLUGINS='{"git":{"settings":{"workspaceDiscoveryHooks":false}}}'</code></
 <tr>
 <th scope="row"><code>askUser</code></th>
 <td><code>PI_WEB_ASK_USER</code></td>
+<td><code>0 | 1 | true | false</code></td>
+</tr>
+<tr>
+<th scope="row"><code>extensionDisplay</code></th>
+<td><code>PI_WEB_EXTENSION_DISPLAY</code></td>
 <td><code>0 | 1 | true | false</code></td>
 </tr>
 <tr>

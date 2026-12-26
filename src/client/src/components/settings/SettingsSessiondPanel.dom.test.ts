@@ -114,7 +114,7 @@ describe("SettingsSessiondPanel DOM", () => {
     expect(help(panel, toggle(panel, "subsessions"))).toContain("Enable “Allow agents to start sessions” first.");
     panel.saving = true;
     await panel.updateComplete;
-    for (const id of ["spawn-sessions", "subsessions", "session-messages", "ask-user"]) {
+    for (const id of ["spawn-sessions", "subsessions", "session-messages", "ask-user", "extension-display"]) {
       expect(toggle(panel, id).disabled).toBe(true);
     }
   });
@@ -127,7 +127,54 @@ describe("SettingsSessiondPanel DOM", () => {
     expect(summary?.querySelector("#restart-summary-heading")?.textContent).toBe("After the next daemon restart");
     const description = summary?.getAttribute("aria-describedby") ?? "";
     expect(panel.shadowRoot?.getElementById(description)?.textContent).toContain("This does not show the running daemon’s active settings.");
-    expect(Array.from(summary?.querySelectorAll("dd") ?? [], (item) => item.textContent)).toEqual(["Disabled", "Disabled", "Enabled", "Enabled"]);
+    expect(Array.from(summary?.querySelectorAll("dd") ?? [], (item) => item.textContent)).toEqual(["Disabled", "Disabled", "Enabled", "Enabled", "Disabled"]);
+  });
+
+  it("opts in to extension display, resets the saved choice, and respects environment enforcement", async () => {
+    const panel = await mount();
+    const onSave = vi.fn();
+    const onReset = vi.fn();
+    panel.onSave = onSave;
+    panel.onReset = onReset;
+    const display = toggle(panel, "extension-display");
+    expect(display.checked).toBe(false);
+    display.click();
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({ extensionDisplay: true });
+    const saved = { ...configResponse(), config: { extensionDisplay: true }, effectiveConfig: { extensionDisplay: true } };
+    panel.configResponse = saved;
+    await panel.updateComplete;
+    expect(display.checked).toBe(true);
+    display.closest("div")?.querySelector("button")?.click();
+    expect(onReset).toHaveBeenCalledExactlyOnceWith(["/extensionDisplay"]);
+    panel.configResponse = { ...saved, effectiveConfig: { extensionDisplay: false }, enforcedSettings: { "/extensionDisplay": "PI_WEB_EXTENSION_DISPLAY" } };
+    await panel.updateComplete;
+    expect(display.checked).toBe(false);
+    expect(display.disabled).toBe(true);
+    expect(help(panel, display)).toContain("PI_WEB_EXTENSION_DISPLAY");
+  });
+
+  it("distinguishes a pending change from a daemon-only environment override", async () => {
+    const panel = await mount({ ...configResponse(), config: { extensionDisplay: false } });
+    panel.onReset = vi.fn();
+    panel.daemonSettings = { extensionDisplay: { value: true, enforced: false } };
+    await panel.updateComplete;
+    const display = toggle(panel, "extension-display");
+    expect(display.checked).toBe(false);
+    expect(display.disabled).toBe(false);
+    expect(help(panel, display)).toContain("Last reported by the session daemon: enabled");
+    const reset = display.closest("div")?.querySelector("button");
+    expect(reset?.disabled).toBe(false);
+    panel.daemonSettings = { extensionDisplay: { value: true, enforced: true } };
+    await panel.updateComplete;
+    expect(display.checked).toBe(true);
+    expect(display.disabled).toBe(true);
+    expect(reset?.disabled).toBe(true);
+    expect(help(panel, display)).toContain("PI_WEB_EXTENSION_DISPLAY");
+    panel.daemonSettings = undefined;
+    await panel.updateComplete;
+    expect(display.checked).toBe(false);
+    expect(display.disabled).toBe(false);
+    expect(reset?.disabled).toBe(false);
   });
 
   it("keeps messaging independent of spawning, saves explicit choices, and resets saved overrides", async () => {

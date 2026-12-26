@@ -70,7 +70,7 @@ it("localizes the panel live with unchanged raw values, controls and focus", asy
     expect(path?.textContent).toBe(panel.configResponse?.path);
     expect(path?.getAttribute("dir")).toBe("ltr");
     const summary = panel.shadowRoot?.querySelector('section[aria-labelledby="restart-summary-heading"]');
-    expect(Array.from(summary?.querySelectorAll("dd") ?? [], (node) => node.textContent)).toEqual(Array<string>(4).fill(messages.t("enabled")));
+    expect(Array.from(summary?.querySelectorAll("dd") ?? [], (node) => node.textContent)).toEqual([...Array<string>(4).fill(messages.t("enabled")), messages.t("disabled")]);
     expect(input(panel, ask.id)).toBe(ask);
     expect(ask.checked).toBe(true);
     expect(panel.shadowRoot?.activeElement).toBe(ask);

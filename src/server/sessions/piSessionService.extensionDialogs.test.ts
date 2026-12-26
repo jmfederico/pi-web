@@ -14,7 +14,7 @@ const ACTIVE_SESSION_ID = "session-1";
  * timeout is `0` (wait forever) unless a test says otherwise, so parked waits
  * arm no real timers.
  */
-function dialogService(options: { extensionDialogsTimeoutMs?: number } = {}) {
+function dialogService(options: { extensionDialogsTimeoutMs?: number; extensionDisplayEnabled?: boolean } = {}) {
   const store = new PendingExtensionDialogStore({
     now: () => new Date("2026-02-01T10:00:00.000Z"),
     createDialogId: (() => {
@@ -31,6 +31,7 @@ function dialogService(options: { extensionDialogsTimeoutMs?: number } = {}) {
     archiveStore: emptyArchiveStore(),
     createAgentRuntime: runtimeCreator(fake.runtime),
     pendingExtensionDialogStore: store,
+    ...options,
     extensionDialogsTimeoutMs: options.extensionDialogsTimeoutMs ?? 0,
     heartbeatIntervalMs: 60_000,
   });
@@ -62,6 +63,107 @@ function openDialog(events: CapturingSessionEventHub): PendingExtensionDialog {
   if (opened?.event.type !== "dialog.opened") throw new Error("no dialog.opened event published");
   return opened.event.dialog;
 }
+
+it("does not publish or retain extension text by default", async () => {
+  const { service, events, fake } = dialogService();
+  try {
+    const ui = await boundUiContext(service, fake);
+    const before = events.sessionEvents.length;
+    ui.setStatus("task", "running");
+    ui.setWidget("checks", ["one"]);
+    expect(events.sessionEvents).toHaveLength(before);
+    expect(await service.transcriptSnapshot(sessionRef(ACTIVE_SESSION_ID))).not.toHaveProperty("extensionDisplay");
+  } finally {
+    await service.dispose();
+  }
+});
+
+it("publishes keyed text changes and clears only to the conversation, independently of status", async () => {
+  const { service, events, fake } = dialogService({ extensionDisplayEnabled: true });
+  try {
+    const ui = await boundUiContext(service, fake);
+    const globalCount = events.globalEvents.length;
+    const start = events.sessionEvents.length;
+    ui.setStatus("task", "planning");
+    ui.setWidget("task", ["old"]);
+    ui.setStatus("task", "\u001b[32mchecking\u001b[0m");
+    ui.setWidget("task", ["Checks", "one"], { placement: "belowEditor" });
+    const display = [
+      { key: "task", placement: "status", text: "checking" },
+      { key: "task", placement: "belowEditor", text: "Checks\none" },
+    ];
+    expect(events.sessionEvents.slice(start).every(({ event }) => event.type === "extension.display")).toBe(true);
+    expect(events.sessionEvents.at(-1)).toEqual({ sessionId: ACTIVE_SESSION_ID, event: { type: "extension.display", entries: display } });
+    expect(events.globalEvents).toHaveLength(globalCount);
+    await service.clearQueue(sessionRef(ACTIVE_SESSION_ID));
+    const status = await service.status(sessionRef(ACTIVE_SESSION_ID));
+    expect(status).not.toHaveProperty("extensionDisplay");
+    expect(events.sessionEvents.at(-1)?.event).toEqual({ type: "status.update", status });
+    expect(events.globalEvents.at(-1)).toEqual({ type: "status.update", status });
+    const before = events.sessionEvents.length;
+    ui.setStatus("task", "checking");
+    ui.setStatus("x".repeat(257), "too long");
+    expect(events.sessionEvents).toHaveLength(before);
+    expect((await service.streamSnapshot(sessionRef(ACTIVE_SESSION_ID))).extensionDisplay).toEqual(display);
+    ui.setWidget("task", () => { throw new Error("TUI component must not run"); });
+    expect(events.sessionEvents.at(-1)?.event).toEqual({ type: "extension.display", entries: [display[0]] });
+    ui.setStatus("task", undefined);
+    expect(events.sessionEvents.at(-1)?.event).toEqual({ type: "extension.display", entries: [] });
+    expect(await service.streamSnapshot(sessionRef(ACTIVE_SESSION_ID))).not.toHaveProperty("extensionDisplay");
+  } finally {
+    await service.dispose();
+  }
+});
+
+it.each(["reload", "failed reload", "runtime replacement"])("clears the old display and ignores captured callbacks on %s", async (operation) => {
+  const { service, events, fake } = dialogService({ extensionDisplayEnabled: true });
+  try {
+    const ui = await boundUiContext(service, fake);
+    ui.setStatus("task", "running");
+    const start = events.sessionEvents.length;
+    fake.session.reload = async (options) => {
+      ui.setStatus("task", "late shutdown update");
+      if (operation === "failed reload") throw new Error("resource reload failed");
+      await options?.beforeSessionStart?.();
+    };
+    if (operation === "runtime replacement") await service.reload(sessionRef(ACTIVE_SESSION_ID));
+    else await service.runCommand(sessionRef(ACTIVE_SESSION_ID), "/reload");
+    expect(events.sessionEvents.slice(start).filter(({ event }) => event.type === "extension.display")).toEqual([
+      { sessionId: ACTIVE_SESSION_ID, event: { type: "extension.display", entries: [] } },
+    ]);
+    const before = events.sessionEvents.length;
+    ui.setWidget("checks", ["late"]);
+    ui.setStatus("task", "late");
+    expect(events.sessionEvents).toHaveLength(before);
+    expect(await service.transcriptSnapshot(sessionRef(ACTIVE_SESSION_ID))).not.toHaveProperty("extensionDisplay");
+  } finally {
+    await service.dispose();
+  }
+});
+
+it("keeps text from the replacement runner when a later reload step fails", async () => {
+  const { service, events, fake } = dialogService({ extensionDisplayEnabled: true });
+  try {
+    const ui = await boundUiContext(service, fake);
+    ui.setStatus("task", "old");
+    const start = events.sessionEvents.length;
+    fake.session.reload = async (options) => {
+      await options?.beforeSessionStart?.();
+      fake.session.extensionRunner.getUIContext().setStatus("task", "replacement");
+      throw new Error("resource extension failed");
+    };
+    await service.runCommand(sessionRef(ACTIVE_SESSION_ID), "/reload");
+    ui.setStatus("task", "late");
+    const entries = [{ key: "task", placement: "status", text: "replacement" }];
+    expect(events.sessionEvents.slice(start).map(({ event }) => event).filter((event) => event.type === "extension.display")).toEqual([
+      { type: "extension.display", entries: [] },
+      { type: "extension.display", entries },
+    ]);
+    expect((await service.transcriptSnapshot(sessionRef(ACTIVE_SESSION_ID))).extensionDisplay).toEqual(entries);
+  } finally {
+    await service.dispose();
+  }
+});
 
 describe("PiSessionService extension dialog UI context", () => {
   it("opens a confirm dialog for the extension and parks its answer", async () => {

@@ -38,6 +38,35 @@ test("completions escape layout clipping, preserve editor focus, and disappear o
   await expect(page.locator("autocomplete-menu [popover]:popover-open")).toHaveCount(0);
 });
 
+test("extension text brackets the composer without replacing the draft", async ({ page }) => {
+  const input = page.locator("prompt-editor .cm-content");
+  await typeComposerText(input, "draft");
+  await page.evaluate(() => window.overlayFixture.showDisplay([
+    { key: "task", placement: "status", text: "Checking" },
+    { key: "checks", placement: "aboveEditor", text: "Checks\n<one>" },
+    { key: "queue", placement: "belowEditor", text: "Queued" },
+  ]));
+  await expect(page.getByText("Checking", { exact: true })).toBeVisible();
+  await expect(input).toBeFocused();
+  await page.getByText("Checks", { exact: true }).click();
+  const item = page.getByText("<one>", { exact: true });
+  await expect(item).toBeVisible();
+  const bounds = await page.locator("prompt-editor").boundingBox();
+  if (!bounds) throw new Error("Missing editor");
+  expect((await item.boundingBox())?.y).toBeLessThan(bounds.y);
+  expect((await page.getByText("Queued", { exact: true }).boundingBox())?.y).toBeGreaterThanOrEqual(bounds.y + bounds.height);
+  await page.evaluate(() => window.overlayFixture.showDisplay([
+    { key: "checks", placement: "aboveEditor", text: "Checks\n<two>" },
+    { key: "other", placement: "aboveEditor", text: "Other\nprivate" },
+  ]));
+  await expect(page.getByText("<two>", { exact: true })).toBeVisible();
+  await expect(page.getByText("private", { exact: true })).toBeHidden();
+  await expect(page.getByText("Checking", { exact: true })).toHaveCount(0);
+  await page.evaluate(() => window.overlayFixture.showDisplay([]));
+  await expect(page.getByText("Checks", { exact: true })).toHaveCount(0);
+  await expect(input).toHaveText("draft");
+});
+
 test("activity belongs to the boundary without changing transcript or composer geometry", async ({ page }) => {
   const chat = page.locator("chat-view");
   const input = page.locator("prompt-editor");

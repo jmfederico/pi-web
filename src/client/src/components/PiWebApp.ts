@@ -7,6 +7,8 @@ import { pickerMessages } from "../pickerMessages";
 import { LitElement, html, type TemplateResult } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { guard } from "lit/directives/guard.js";
+import { renderComposerRegions } from "../plugins/composerRegions";
+import { conversationDisplay } from "../plugins/conversationDisplay";
 import { keyed } from "lit/directives/keyed.js";
 import { markdownWorkspaceContext, type MarkdownWorkspaceContext, type WorkspaceFileOpenRequest } from "../formatting/workspaceLinks";
 import { DEFAULT_CHAT_BEHAVIORS, type ChatBehaviors } from "../chatBehaviors";
@@ -447,7 +449,7 @@ export class PiWebApp extends LitElement {
   private readonly fileIcons = new FileIconService();
   @state() private fileIconPreference: string | undefined = readStoredFileIconPreference();
   private readonly plugins = new PluginRegistry({
-    hostCapabilities: [{ capability: fileIconsCapabilityToken, value: this.fileIcons.capability }],
+    hostCapabilities: [{ capability: fileIconsCapabilityToken, value: this.fileIcons.capability }, conversationDisplay(() => this.state)],
     onPromptChipsChanged: () => { this.requestUpdate(); },
     isContributionEnabled: (pluginId, machineId) => this.pluginContributionAvailable(pluginId, machineId),
     getSelection: () => publicPluginSelection(this.state),
@@ -4932,6 +4934,9 @@ export class PiWebApp extends LitElement {
             ${this.isChatVisible() ? html`<conversation-sync-notice .state=${state.conversationSync} .onRetry=${() => { void this.sessions.resumeSelectedSession({ reconnect: true }); }}></conversation-sync-notice>` : null}
             <conversation-layout .questionActions=${questionActions} .onChatMode=${this.handleChatMode} .status=${state.status} .activity=${state.activity} .sending=${state.sendingPrompts[state.selectedSession.id] === true} .visualEffects=${this.chatBehaviors.visualEffects}>
             ${this.renderChatView(state, state.selectedSession)}
+            ${state.selectedSession.archived === true ? null : renderComposerRegions(this.plugins.getComposerRegions(selectedMachineId(state)), {
+              machineId: selectedMachineId(state), sessionId: state.selectedSession.id,
+            })}
             <div class="composer-area" slot="composer">
               <prompt-editor
                 .modelControls=${this.plugins.getComposerModelControls(selectedMachineId(state))}

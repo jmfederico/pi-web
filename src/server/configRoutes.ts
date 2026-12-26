@@ -28,6 +28,7 @@ export const SELECTED_MACHINE_CONFIG_KEYS = [
   "subsessions",
   "askUser",
   "environmentFacts",
+  "extensionDisplay",
   "extensionDialogsTimeoutMs",
   "sessionIdleEvictionMs",
   "sessionArchive",

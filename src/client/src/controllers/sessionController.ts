@@ -181,6 +181,9 @@ export class SessionController {
   // in the committed history + seeded partial and must be dropped, so every event
   // applies exactly once. Reset whenever the selection changes.
   private streamWatermark: { sessionId: string; seq: number } | undefined;
+  // Every accepted snapshot supersedes older display frames, even when the
+  // unchanged transcript fast path deliberately leaves streamWatermark alone.
+  private displayWatermark: number | undefined;
   // Fingerprint of the last applied selected-session refresh, bound to that
   // selection: a poll whose page, status, and partial all match what is already
   // held skips the redundant merge, sessionStorage rewrite, and render. The
@@ -261,7 +264,7 @@ export class SessionController {
     // that is still sending; the per-session entry is cleared by send()'s
     // finally block when the request settles.
     this.sessionConnectionOpen = false;
-    this.setState({ selectedSession: undefined, conversationSync: undefined, conversationRefreshedAt: undefined, messages: [], messagePageStart: 0, messagePageEnd: 0, messagePageTotal: 0, isLoadingEarlierMessages: false, status: undefined, activity: undefined, pendingDialogs: [], closedDialogs: [], availableThinkingLevels: [], treeDialog: undefined });
+    this.setState({ selectedSession: undefined, conversationSync: undefined, conversationRefreshedAt: undefined, messages: [], extensionDisplay: [], messagePageStart: 0, messagePageEnd: 0, messagePageTotal: 0, isLoadingEarlierMessages: false, status: undefined, activity: undefined, pendingDialogs: [], closedDialogs: [], availableThinkingLevels: [], treeDialog: undefined });
   }
 
   deselectSession(options?: { forgetRememberedSelection?: boolean | undefined; updateUrl?: boolean | undefined }) {
@@ -405,6 +408,7 @@ export class SessionController {
       selectedSession: session,
       conversationSync: session.archived === true ? undefined : "catching-up",
       conversationRefreshedAt: undefined,
+      extensionDisplay: [],
       ...cached,
       isLoadingEarlierMessages: false,
       ...(options?.preserveTreeDialog === true ? {} : { treeDialog: undefined }),
@@ -1073,7 +1077,7 @@ export class SessionController {
         sessions: nextSessions,
         sessionStatuses: omitKeys(state.sessionStatuses, affectedIds),
         sessionActivities: omitKeys(state.sessionActivities, affectedIds),
-        ...(selectedAffected ? { status: undefined, activity: undefined, pendingDialogs: [], closedDialogs: [] } : {}),
+        ...(selectedAffected ? { status: undefined, activity: undefined, extensionDisplay: [], pendingDialogs: [], closedDialogs: [] } : {}),
       });
       const expected = this.navigationSelection();
 
@@ -1593,6 +1597,7 @@ export class SessionController {
 
   private closeSessionSubscription(): void {
     this.selectedSessionSubscriptionSeq = undefined;
+    this.displayWatermark = undefined;
     this.sessionConnectionOpen = false;
     this.socket.close();
   }
@@ -1739,7 +1744,7 @@ export class SessionController {
       }, target.machineId);
       if (!this.isCurrentRefreshTarget(target) || this.transcripts.historyRevision(key) !== historyRevision) return;
       this.browserErrors.clearRecovered(recoveryError);
-      const { page, status } = snapshot;
+      const { page, status, extensionDisplay = [] } = snapshot;
       this.preserveBufferedDialogOutcomes(buffer, snapshot.seq);
       if (!this.isUnchangedSelectedRefresh(target, key, page, status, snapshot)) {
         // History, partial, and watermark describe the same daemon boundary.
@@ -1748,10 +1753,13 @@ export class SessionController {
         const history = this.transcripts.mergeSnapshot(key, page);
         const messages = this.transcripts.seedStreamingPartial(history.messages, snapshot.partial);
         this.streamWatermark = { sessionId: target.session.id, seq: snapshot.seq };
-        this.setState({ ...history, messages, status, activity: this.getState().sessionActivities[target.session.id] });
+        this.setState({ ...history, messages, extensionDisplay, status, activity: this.getState().sessionActivities[target.session.id] });
         this.applyStatus(status);
         this.lastAppliedSelectedRefresh = { selectionSeq: target.selectionSeq, partialJson: selectedRefreshPartialJson(snapshot) };
+      } else if (JSON.stringify(extensionDisplay) !== JSON.stringify(this.getState().extensionDisplay)) {
+        this.setState({ extensionDisplay });
       }
+      this.displayWatermark = snapshot.seq;
       appliedHistoryRevision = this.transcripts.historyRevision(key);
       appliedStatus = status;
     } catch (error) {
@@ -1797,8 +1805,8 @@ export class SessionController {
   }
 
   /**
-   * A selected-session refresh is redundant when everything it would apply is
-   * already held: the page is exactly the cached history tail, the status
+   * Skip the transcript merge (not display reconciliation) when the page
+   * is exactly the cached history tail, the status
    * matches the applied status, and the in-flight partial is unchanged since
    * the last applied refresh of this selection. The stream watermark is
    * deliberately not advanced on a skip: the gate says nothing about frames
@@ -1993,6 +2001,7 @@ export class SessionController {
       selectedSession: session,
       conversationSync: undefined,
       conversationRefreshedAt: undefined,
+      extensionDisplay: [],
       messages: [],
       messagePageStart: 0,
       messagePageEnd: 0,
@@ -2417,6 +2426,14 @@ export class SessionController {
     const buffer = this.refreshEventBuffer;
     if (buffer !== undefined && this.isCurrentRefreshTarget(buffer.target)) {
       buffer.events.push(event);
+      return;
+    }
+    if (event.type === "extension.display") {
+      if (event.seq !== undefined) {
+        if (this.displayWatermark !== undefined && event.seq <= this.displayWatermark) return;
+        this.displayWatermark = event.seq;
+      }
+      this.setState({ extensionDisplay: event.entries });
       return;
     }
     // Drop events already reflected in the seeded join snapshot (committed

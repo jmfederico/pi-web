@@ -111,6 +111,7 @@ import { createArchiveSelfToolDefinition, type CheckSelfArchive } from "./archiv
 import { continuesConversation, requestsHumanIntervention, SESSION_INTERVENTION_CUSTOM_TYPE, sessionInterventionRequired } from "./sessionIntervention.js";
 import { createAskUserOutcome, renderAskUserAnswersText, resolveAskUserRequest } from "./askUserDomain.js";
 import { PendingExtensionDialogStore, type ExtensionDialogCancelReason } from "./pendingExtensionDialogStore.js";
+import { createExtensionDisplay } from "./extensionDisplay.js";
 import { ExtensionDialogWaiters, effectiveExtensionDialogTimeoutMs, extensionDialogCancelValue } from "./extensionDialogWaiters.js";
 import { DEFAULT_EXTENSION_DIALOGS_TIMEOUT_MS } from "../../config.js";
 import { createSpawnSessionToolDefinition, type SpawnSessionInvocation, type SpawnSessionResult } from "./spawnSessionTool.js";
@@ -1166,6 +1167,7 @@ export interface PiSessionServiceDependencies {
   heartbeatIntervalMs?: number;
   /** Minimum idle age for runtime eviction. Zero disables eviction. */
   sessionIdleEvictionMs?: number;
+  extensionDisplayEnabled?: boolean;
   /** Monotonic time for runtime idleness, independent of persisted timestamps. */
   idleNow?: () => number;
   onSessionRuntimeEvicted?: (cwd: string) => void | Promise<void>;
@@ -1357,6 +1359,7 @@ export class PiSessionService implements SessionRouteService {
   private readonly activityMarker: SessionActivityMarker;
   private readonly now: () => Date;
   private readonly notificationStore: SessionNotificationStore;
+  private readonly extensionDisplays?: WeakMap<PiAgentSession, ReturnType<typeof createExtensionDisplay>>;
   private readonly notificationGenerationBySession = new WeakMap<PiAgentSession, SessionNotificationGeneration>();
   /** Last idle-poll transcript file resolution per runtime, throttled; entries die with their runtime. */
   private readonly idleSessionFileResolutions = new WeakMap<PiAgentSession, { at: number; path: string | undefined }>();
@@ -1395,6 +1398,7 @@ export class PiSessionService implements SessionRouteService {
       now: () => this.now().getTime(),
       onError: (error) => { this.logger.info({ err: error }, "Could not update advisory session activity marker"); },
     });
+    if (deps.extensionDisplayEnabled === true) this.extensionDisplays = new WeakMap();
     this.notificationStore = deps.notificationStore ?? new SessionNotificationStore();
     this.unreadStore = deps.unreadStore ?? new SessionUnreadStore();
     this.onUnreadChanged = deps.onUnreadChanged;
@@ -3045,6 +3049,7 @@ export class PiSessionService implements SessionRouteService {
       status: this.statusFromSession(session, transcriptMessageCount(branch) + echoes.length),
       seq: this.events.currentSeq(session.sessionId),
       partial: this.publishedAssistantPartials.get(session) ?? null,
+      ...this.extensionDisplays?.get(session)?.snapshot(),
     };
   }
 
@@ -3116,7 +3121,7 @@ export class PiSessionService implements SessionRouteService {
         annotateAssistantThinkingLevel(projectBrowserMessage(streamingMessage), session.thinkingLevel),
         this.assistantStreamIds.get(session),
       );
-    return { seq, partial };
+    return { seq, partial, ...this.extensionDisplays?.get(session)?.snapshot() };
   }
 
   async getSessionDefaults(ref: PiSessionRef): Promise<SessionDefaults> {
@@ -3915,6 +3920,8 @@ export class PiSessionService implements SessionRouteService {
         const priorGeneration = this.notificationGenerationBySession.get(session);
         let candidateGeneration: SessionNotificationGeneration | undefined;
         const reloadBoundary = { beforeSessionStart: false };
+        // The SDK can invalidate the old runner and fail before its replacement hook.
+        this.retireExtensionDisplay(session);
         try {
           await session.reload({
             beforeSessionStart: () => {
@@ -3922,10 +3929,11 @@ export class PiSessionService implements SessionRouteService {
               // replacement session_start handlers can open new ones.
               this.endSessionExtensionDialogs(session.sessionId);
               reloadBoundary.beforeSessionStart = true;
-              if (priorGeneration === undefined) return;
-              candidateGeneration = this.notificationStore.beginReplacement(priorGeneration, notificationIdentityForSession(session));
-              this.notificationGenerationBySession.set(session, candidateGeneration);
-              this.replaceSessionNotificationContext(session, candidateGeneration);
+              if (priorGeneration !== undefined) {
+                candidateGeneration = this.notificationStore.beginReplacement(priorGeneration, notificationIdentityForSession(session));
+                this.notificationGenerationBySession.set(session, candidateGeneration);
+              }
+              session.extensionRunner.setUIContext(this.sessionUiContext(session, candidateGeneration), "rpc");
             },
           });
           if (candidateGeneration !== undefined) {
@@ -5183,8 +5191,10 @@ export class PiSessionService implements SessionRouteService {
     });
   }
 
-  private replaceSessionNotificationContext(session: PiAgentSession, generation: SessionNotificationGeneration): void {
-    session.extensionRunner.setUIContext(this.sessionUiContext(session, generation), "rpc");
+  private retireExtensionDisplay(session: PiAgentSession): void {
+    const display = this.extensionDisplays?.get(session);
+    this.extensionDisplays?.delete(session);
+    display?.clear();
   }
 
   private sessionUiContext(
@@ -5210,14 +5220,21 @@ export class PiSessionService implements SessionRouteService {
       const added = this.notificationStore.addNotification(generation, message, type);
       this.publishNotificationMutations(added.mutations);
     };
+    const displays = this.extensionDisplays;
+    const display = displays === undefined ? undefined : createExtensionDisplay(
+      (): boolean => displays.get(session) === display && this.isCurrentActiveSession(session),
+      (entries) => { this.events.publish(session.sessionId, { type: "extension.display", entries }); },
+    );
+    if (display !== undefined) displays?.set(session, display);
     // PI WEB owns the browser-facing dialog, notification, and text-formatting
     // boundaries: the three dialog primitives park daemon-held Promises that
-    // the browser answers, while every other UI method delegates to Pi's
+    // the browser answers, while each unhandled UI method delegates to Pi's
     // headless defaults so unsupported surfaces cancel safely instead of
     // hanging.
     return new Proxy(baseUiContext, {
       get: (target, property, receiver): unknown => {
         if (property === "notify") return notify;
+        if (display !== undefined && (property === "setStatus" || property === "setWidget")) return display[property];
         if (property === "theme") return plainTextTheme;
         if (property === "confirm") {
           return (title: string, message: string, opts?: ExtensionUIDialogOptions) =>
@@ -5491,6 +5508,7 @@ export class PiSessionService implements SessionRouteService {
       this.updateSubsessionTracking(session, eventType === "agent_start", eventType === "agent_settled");
     });
     active.unsubscribe = () => {
+      this.retireExtensionDisplay(session);
       this.commandService.clearPendingSelections(session);
       this.clearSubsessionDelivery(session);
       this.sessionEvents.close(session);

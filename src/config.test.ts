@@ -511,6 +511,17 @@ describe("maxUploadBytes", () => {
   });
 });
 
+it("opts in to extension display per machine and respects environment enforcement", async () => {
+  expect(effectivePiWebConfig(testOptions()).config.extensionDisplay).toBe(false);
+  savePiWebConfig({ extensionDisplay: true }, testOptions());
+  expect(effectivePiWebConfig(testOptions()).config.extensionDisplay).toBe(true);
+  const env = { ...testOptions().env, PI_WEB_EXTENSION_DISPLAY: "0" };
+  expect(effectivePiWebConfig({ ...testOptions(), env }).config.extensionDisplay).toBe(false);
+  expect(piWebConfigEnforcedSettings(env)).toMatchObject({ "/extensionDisplay": "PI_WEB_EXTENSION_DISPLAY" });
+  await writeFile(configPath, JSON.stringify({ extensionDisplay: "yes" }));
+  expect(() => loadPiWebConfig(testOptions())).toThrow("extensionDisplay");
+});
+
 describe("sessionIdleEvictionMs", () => {
   it("defaults to off and supports a saved timeout overridden by the deployment", () => {
     expect(effectivePiWebConfig(testOptions()).config.sessionIdleEvictionMs).toBe(0);

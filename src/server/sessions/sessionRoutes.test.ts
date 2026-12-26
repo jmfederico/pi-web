@@ -32,7 +32,7 @@ import type {
 } from "../../shared/apiTypes.js";
 import { SessionEventHub } from "../realtime/sessionEventHub.js";
 import { PiSessionService, type PiSessionManagerGateway } from "./piSessionService.js";
-import { testModelRuntime } from "./piSessionService.testSupport.js";
+import { emptyArchiveStore, fakeRuntime, runtimeCreator, sessionGateway, sessionRecord, testModelRuntime } from "./piSessionService.testSupport.js";
 import { SessionNotificationStore } from "./sessionNotificationStore.js";
 import type { SessionRouteRef, SessionRouteService } from "./sessionService.js";
 import type { ClientSession } from "../types.js";
@@ -1189,6 +1189,44 @@ describe("session routes", () => {
     } finally {
       inline.terminate();
       reference.terminate();
+      await routeApp.close();
+    }
+  });
+
+  it("delivers live extension text and both reconnect snapshots at the same conversation watermark", async () => {
+    const routeApp = Fastify({ logger: false });
+    await routeApp.register(fastifyWebsocket);
+    const hub = new SessionEventHub();
+    const fake = fakeRuntime();
+    const routeService = new PiSessionService(hub, {
+      agentDir: TEST_AGENT_DIR,
+      modelRuntime: testModelRuntime,
+      sessionManager: sessionGateway([sessionRecord(fake.session.sessionId)]),
+      archiveStore: emptyArchiveStore(),
+      createAgentRuntime: runtimeCreator(fake.runtime),
+      extensionDisplayEnabled: true,
+    });
+    registerSessionRoutes(routeApp, routeService, hub);
+    const path = `/sessions/${fake.session.sessionId}`;
+    const query = `?cwd=${encodeURIComponent(resolve(fake.runtime.cwd))}&media=reference`;
+    try {
+      const initial = await routeApp.inject({ method: "GET", url: `${path}/stream-snapshot${query}` });
+      expect(initial.statusCode).toBe(200);
+      const socket = await routeApp.injectWS(`${path}/events${query}`);
+      try {
+        const frame: Promise<unknown[]> = once(socket, "message");
+        fake.session.extensionRunner.getUIContext().setWidget("task", ["checking"]);
+        const [payload] = await frame;
+        const entries = [{ key: "task", placement: "aboveEditor", text: "checking" }];
+        const seq = initial.json<SessionStreamSnapshot>().seq + 1;
+        expect(JSON.parse(String(payload))).toEqual({ type: "extension.display", entries, seq });
+        for (const route of ["stream-snapshot", "transcript-snapshot"]) {
+          const response = await routeApp.inject({ method: "GET", url: `${path}/${route}${query}` });
+          expect(response.json()).toMatchObject({ seq, extensionDisplay: entries });
+        }
+      } finally { socket.terminate(); }
+    } finally {
+      await routeService.dispose();
       await routeApp.close();
     }
   });

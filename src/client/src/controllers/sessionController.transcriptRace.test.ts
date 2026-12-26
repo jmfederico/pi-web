@@ -19,7 +19,7 @@ function snapshot(overrides: Partial<SessionTranscriptSnapshot> = {}): SessionTr
   return { page: oldPage, status: status(oldSession.id), seq: 10, partial: null, ...overrides };
 }
 
-function harness() {
+function harness(overrides: Partial<typeof defaultApi> = {}) {
   const socket = new EmitSocket();
   let nextSnapshot = Promise.resolve(snapshot());
   let state: AppState = { ...initialAppState(), selectedWorkspace: workspace, sessions: [oldSession, replacementSession] };
@@ -29,7 +29,7 @@ function harness() {
     (patch) => { state = { ...state, ...patch }; },
     () => undefined,
     undefined,
-    { socket, api: { ...defaultApi, transcriptSnapshot, thinkingLevels: () => Promise.resolve({ levels: [] }) } },
+    { socket, api: { ...defaultApi, transcriptSnapshot, thinkingLevels: () => Promise.resolve({ levels: [] }), ...overrides } },
   );
   return {
     socket, controller, transcriptSnapshot,
@@ -56,6 +56,7 @@ const secondQuestionPage = {
 };
 
 const streamingStatus = { ...status(oldSession.id), isStreaming: true };
+const task = { key: "task", placement: "status" as const, text: "running" };
 
 function partial(text: string): unknown {
   return { role: "assistant", content: [{ type: "text", text }] };
@@ -255,6 +256,51 @@ describe("SessionController snapshot reconciliation", () => {
     }
   });
 
+  it("keeps live display replacements and clears independent of direct and queued statuses", async () => {
+    const h = harness({ setModel: () => Promise.resolve(status(oldSession.id)) });
+    try {
+      await h.controller.selectSession(oldSession, { updateUrl: false });
+      h.socket.emit({ type: "extension.display", entries: [task] });
+      await h.controller.setModel("provider", "model");
+      h.controller.applyGlobalEvent({ type: "status.update", status: streamingStatus });
+      runPendingAnimationFrames();
+      expect(h.state().extensionDisplay).toEqual([task]);
+      expect(h.state().status?.isStreaming).toBe(true);
+
+      h.socket.emit({ type: "status.update", status: status(oldSession.id) });
+      h.socket.emit({ type: "extension.display", entries: [] });
+      runPendingAnimationFrames();
+      expect(h.state().extensionDisplay).toEqual([]);
+    } finally {
+      h.controller.dispose();
+    }
+  });
+
+  it("reconciles display frames against each snapshot even when the transcript is unchanged", async () => {
+    const h = harness();
+    try {
+      h.nextSnapshot(Promise.resolve(snapshot({ extensionDisplay: [task] })));
+      await h.controller.selectSession(oldSession, { updateUrl: false });
+      expect(h.state().extensionDisplay).toEqual([task]);
+
+      h.nextSnapshot(Promise.resolve(snapshot({ seq: 12 })));
+      const clearing = h.controller.refreshSelectedSession();
+      h.socket.emit({ type: "extension.display", entries: [task], seq: 11 });
+      await clearing;
+      expect(h.state().extensionDisplay).toEqual([]);
+
+      h.nextSnapshot(Promise.resolve(snapshot({ seq: 13, extensionDisplay: [task] })));
+      const refreshing = h.controller.refreshSelectedSession();
+      const latest = { ...task, text: "checking" };
+      h.socket.emit({ type: "extension.display", entries: [latest], seq: 14 });
+      await refreshing;
+      h.socket.emit({ type: "extension.display", entries: [], seq: 13 });
+      expect(h.state().extensionDisplay).toEqual([latest]);
+    } finally {
+      h.controller.dispose();
+    }
+  });
+
   it("replays buffered events after a failed refresh and keeps the socket live", async () => {
     const h = harness();
     try {
@@ -324,17 +370,22 @@ describe("SessionController snapshot reconciliation", () => {
     const h = harness();
     try {
       await h.controller.selectSession(oldSession, { updateUrl: false });
+      h.socket.emit({ type: "extension.display", entries: [task], seq: 11 });
       const response = deferred<SessionTranscriptSnapshot>();
       h.nextSnapshot(response.promise);
       const refresh = h.controller.refreshSelectedSession();
       await Promise.resolve();
       h.socket.emit(secondUserEvent());
+      h.socket.emit({ type: "extension.display", entries: [task], seq: 13 });
       h.nextSnapshot(Promise.resolve(snapshot({ page: { messages: [{ role: "user", content: "replacement" }], start: 0, total: 1 }, status: status(replacementSession.id) })));
-      await h.controller.selectSession(replacementSession, { updateUrl: false });
-      response.resolve(snapshot());
+      const switching = h.controller.selectSession(replacementSession, { updateUrl: false });
+      expect(h.state().extensionDisplay).toEqual([]);
+      await switching;
+      response.resolve(snapshot({ extensionDisplay: [task] }));
       await refresh;
       runPendingAnimationFrames();
       expect(h.state().selectedSession?.id).toBe(replacementSession.id);
+      expect(h.state().extensionDisplay).toEqual([]);
       expect(h.state().messages).toEqual([{ role: "user", parts: [{ type: "text", text: "replacement" }] }]);
     } finally {
       h.controller.dispose();

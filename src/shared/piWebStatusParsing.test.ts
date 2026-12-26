@@ -32,6 +32,23 @@ describe("PI WEB status parsing", () => {
     });
   });
 
+  it("only forwards declared boolean reports from the session daemon", () => {
+    const daemon = { component: "sessiond", label: "Daemon", available: true, capabilities: [] };
+    const settings = {
+      extensionDisplay: { value: false, enforced: true, extra: "private" },
+      askUser: { value: true, enforced: false },
+      agent: { dir: "/private" },
+    };
+    expect(parsePiWebRuntimeComponent({ ...daemon, settings })?.settings).toEqual({
+      extensionDisplay: { value: false, enforced: true },
+    });
+    expect(parsePiWebRuntimeComponent({ ...daemon, component: "web", settings })).not.toHaveProperty("settings");
+    for (const extensionDisplay of [{ value: true }, { value: "false", enforced: true }, { value: false, enforced: 1 }]) {
+      const parsed = parsePiWebRuntimeComponent({ ...daemon, settings: { extensionDisplay } });
+      expect(parsed).toEqual(daemon);
+    }
+  });
+
   it("rejects runtime responses with malformed component capability arrays", () => {
     expect(parsePiWebRuntimeResponse({
       packageName: "@jmfederico/pi-web",

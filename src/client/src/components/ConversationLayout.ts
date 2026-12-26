@@ -92,7 +92,11 @@ export class ConversationLayout extends LitElement {
           </div>
         `}
         <div class="question-actions" ?hidden=${!answering}>${this.questionActions?.content ?? nothing}</div>
-        <div class="chat-composer" ?hidden=${answering} ?inert=${answering}><slot name="composer"></slot></div>
+        <div class="chat-composer" ?hidden=${answering} ?inert=${answering}>
+          <slot name="above-composer"></slot>
+          <slot name="composer"></slot>
+          <slot name="below-composer"></slot>
+        </div>
         <div class=${this.visualEffects ? "activity-region" : "activity-region plain"} aria-live="polite">${activity === undefined ? nothing : html`
           <div class="activity-dock"><span class="dot"></span><span class="activity-text">${activity}</span></div>
         `}</div>

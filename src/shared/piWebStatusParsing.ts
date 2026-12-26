@@ -1,4 +1,4 @@
-import type { PiWebComponentStatus, PiWebDeprecatedAgentInput, PiWebInstallationInfo, PiWebRuntimeComponent, PiWebRuntimeResponse, PiWebVersionResponse } from "./apiTypes.js";
+import { PI_WEB_RUNTIME_BOOLEAN_SETTINGS, type PiWebComponentStatus, type PiWebDeprecatedAgentInput, type PiWebInstallationInfo, type PiWebRuntimeComponent, type PiWebRuntimeResponse, type PiWebRuntimeSettings, type PiWebServiceComponent, type PiWebVersionResponse } from "./apiTypes.js";
 import { parsePiWebRuntimeIdentity } from "./piWebRuntime.js";
 import { parseActiveAgentProfileDescriptor } from "./activeAgentProfile.js";
 import { parseKnownPiWebCapabilities } from "./capabilities.js";
@@ -44,6 +44,7 @@ export function parsePiWebRuntimeComponent(value: unknown): PiWebRuntimeComponen
   if (component !== "web" && component !== "sessiond") return undefined;
   if (typeof label !== "string" || label === "" || typeof available !== "boolean" || capabilities === undefined) return undefined;
   if (activeAgentProfileValue !== undefined && (component !== "sessiond" || activeAgentProfile === undefined)) return undefined;
+  const settings = parsePiWebRuntimeSettings(component, value["settings"]);
   return {
     component,
     label,
@@ -53,9 +54,21 @@ export function parsePiWebRuntimeComponent(value: unknown): PiWebRuntimeComponen
     ...(runtime === undefined ? {} : { runtime }),
     capabilities,
     ...(activeAgentProfile === undefined ? {} : { activeAgentProfile }),
+    ...(settings === undefined ? {} : { settings }),
     ...(deprecatedAgentInputs === undefined ? {} : { deprecatedAgentInputs }),
     ...(typeof error === "string" ? { error } : {}),
   };
+}
+
+export function parsePiWebRuntimeSettings(component: PiWebServiceComponent, value: unknown): PiWebRuntimeSettings | undefined {
+  if (component !== "sessiond" || !isRecord(value)) return undefined;
+  const settings: PiWebRuntimeSettings = {};
+  for (const key of PI_WEB_RUNTIME_BOOLEAN_SETTINGS) {
+    const report = value[key];
+    if (!isRecord(report) || typeof report["value"] !== "boolean" || typeof report["enforced"] !== "boolean") continue;
+    settings[key] = { value: report["value"], enforced: report["enforced"] };
+  }
+  return Object.keys(settings).length === 0 ? undefined : settings;
 }
 
 /**
