@@ -109,7 +109,7 @@ import { applyActiveShortcutPreferences } from "../shortcutPreferences";
 import { loadNavigationPreferences, saveNavigationPreferences, pinnedNavigationTabs, orderedNavigationTabs, type NavigationPreferences } from "../navigationPreferences";
 import "./appShell/NavigationDialog";
 import { canDeleteWorkspace, isWorkspaceDeletionPending, isWorkspaceDeletionRunPending, latestWorkspaceDeletionRuns, targetWorkspaceIdForRun, workspaceDeletionRunFilter, workspaceRemovalConfirmation, workspaceRemovalStatuses } from "../workspaceDeletion";
-import "./MachineList";
+import { MachineList } from "./MachineList";
 import "./ProjectList";
 import "./WorkspaceList";
 import { sessionLabel } from "../sessionLabels";
@@ -2858,6 +2858,19 @@ export class PiWebApp extends LitElement {
     })(target);
   }
 
+  private renderMobileMachineList() {
+    if (this.state.machines.length <= 1 || this.navigationSections.isCollapsed("machines")) return null;
+    return html`<machine-list
+      .machines=${this.state.machines} .selected=${this.state.selectedMachine}
+      .statuses=${this.state.machineStatuses} .statusSnapshots=${this.state.machineStatusSnapshots}
+      .collapsible=${true} .onToggleCollapsed=${() => this.navigationSections.toggle("machines")}
+      .onSelect=${this.navigationActions.selectMachine} .onDetails=${this.openMachineDetails}
+      .onEdit=${this.navigationActions.editMachine} .onRemove=${this.navigationActions.removeMachine}
+      .onFocusNextSection=${() => this.focusNavigationSection("projects")}
+      .onCancelKeyboardNavigation=${this.navigationActions.cancelKeyboardNavigation}
+    ></machine-list>`;
+  }
+
   private renderSidebar() {
     const machine = pluginMachineFromState(this.state);
     const machineId = machine.id;
@@ -2889,17 +2902,17 @@ export class PiWebApp extends LitElement {
     const rendered = this.renderedSidebarPanel;
     return html`
       ${failed ? html`<div class="error warning" role="status">${appShellText.t("sidebarPanelFailed")}</div>` : null}
-      <app-sidebar-header .machines=${this.state.machines} .selectedMachine=${this.state.selectedMachine}
+      ${mobile ? this.renderMobileMachineList() : html`<app-sidebar-header .machines=${this.state.machines} .selectedMachine=${this.state.selectedMachine}
         .machineStatuses=${this.state.machineStatuses} .machineStatusSnapshots=${this.state.machineStatusSnapshots}
         .onEditMachine=${this.navigationActions.editMachine} .onRemoveMachine=${this.navigationActions.removeMachine}
         .onSelectMachine=${this.navigationActions.selectMachine}
         .onMachineDetails=${this.openMachineDetails}
         .onShowActions=${this.navigationActions.showActions}
-        .onTogglePanel=${this.appShell.isMobileNavigationLayout ? undefined : this.navigationPanelActions.toggle}
+        .onTogglePanel=${this.navigationPanelActions.toggle}
         .onFocusNextSection=${() => { void this.focusNavigationSection("projects"); }}
         .onCancelKeyboardNavigation=${this.navigationActions.cancelKeyboardNavigation}
         .refreshControl=${this.appShell.shouldShowAppRefreshInHeader() ? this.renderAppRefresh() : undefined}
-      ></app-sidebar-header>
+      ></app-sidebar-header>`}
       ${rendered === undefined ? null : keyed(rendered, html`
         <div class="sidebar-panel-body" data-panel-id=${rendered.id} tabindex="-1"
           role="region" aria-label=${rendered.title}>${body}</div>`)}
@@ -3284,6 +3297,11 @@ export class PiWebApp extends LitElement {
     await nextFrame();
     if (!isCurrent()) return;
     if (section === "machines") {
+      const list = this.renderRoot.querySelector("machine-list");
+      if (list instanceof MachineList) {
+        await list.focusSelectedOrFirst();
+        return;
+      }
       const header = this.renderRoot.querySelector("app-sidebar-header");
       if (header instanceof SidebarHeader) await header.focusMachine();
       return;

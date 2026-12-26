@@ -117,13 +117,16 @@ describe("primary sidebar", () => {
     const frame = app.shadowRoot?.querySelector(mobile ? ".mobile-navigation-panel" : "aside");
     expect(frame?.querySelector(".sidebar-panel-switcher")).toBeNull();
     expect(frame?.querySelector("pi-web-standard-sidebar")).not.toBeNull();
-    const sharedHeader = frame?.querySelector("app-sidebar-header");
+    const headerSelector = mobile ? "app-context-bar" : "app-sidebar-header";
+    const sharedHeader = app.shadowRoot?.querySelector(headerSelector);
+    if (mobile) expect(frame?.querySelector("app-sidebar-header")).toBeNull();
     await registerSidebar(app, panel);
     const custom = sidebarButton(app, "Custom");
     custom.focus();
     custom.click();
     await settle(app);
-    expect(frame?.querySelector("app-sidebar-header")).toBe(sharedHeader);
+    expect(app.shadowRoot?.querySelector(headerSelector)).toBe(sharedHeader);
+    if (mobile) expect(frame?.querySelector("app-sidebar-header")).toBeNull();
     expect(frame?.querySelector("pi-web-standard-sidebar")).toBeNull();
     expect(namedButton(sharedHeader?.shadowRoot, "Show Actions").disabled).toBe(false);
     expect(deepActiveElement(document)).toBe(custom);
