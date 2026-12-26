@@ -27,8 +27,13 @@ function approved(reviews, sha) {
   return latest?.state === "APPROVED" && latest.commit_id === sha;
 }
 
+// Include review guides that .coderabbit.yaml maps from outside .agents/.
+const policyFiles = new Set([
+  "AGENTS.md", ".coderabbit.yaml", "docs/testing.md", "docs/config-architecture.md",
+]);
+
 function sensitivePath(path) {
-  return path === "AGENTS.md" || path === ".coderabbit.yaml" ||
+  return policyFiles.has(path) ||
     path === ".github" || path.startsWith(".github/") ||
     path === ".agents" || path.startsWith(".agents/");
 }
