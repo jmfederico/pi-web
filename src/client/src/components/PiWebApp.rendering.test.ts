@@ -209,8 +209,17 @@ describe("primary sidebar", () => {
     sidebarButton(app, "Custom").click();
     await settle(app);
     const third = signal();
-    app.remove();
+    const shell: unknown = Reflect.get(app, "appShell");
+    if (!(shell instanceof AppShellController)) throw new Error("Expected shell controller");
+    shell.isDesktopSideBySideLayout = false;
+    shell.isMobileNavigationLayout = true;
+    app.requestUpdate();
+    await settle(app);
     expect(third.aborted).toBe(true);
+    const fourth = signal();
+    expect(fourth.aborted).toBe(false);
+    app.remove();
+    expect(fourth.aborted).toBe(true);
   });
 
   it("offers Move on a background row only once its saved order loads, and never an untracked removal", async () => {

@@ -73,6 +73,9 @@ it("uses the shared machine helpers and lets a sidebar opt into mount-bound clea
   expect(machine.order.ids({ kind: "projects" })).toEqual(["session"]);
   expect(loadedIds).toHaveBeenCalledExactlyOnceWith({ kind: "projects", machineId: "remote" });
   await expect(machine.order.load({ ...pins, workspaceId: "" })).rejects.toBeInstanceOf(TypeError);
+  let finish: (() => void) | undefined;
+  load.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  const interrupted = machine.order.load(pins);
 
   const kept = vi.fn();
   machine.onCatalogChange(vi.fn())();
@@ -89,6 +92,8 @@ it("uses the shared machine helpers and lets a sidebar opt into mount-bound clea
   await registry.dispose();
   expect(() => machine.sessions.attention(session)).toThrow(expect.objectContaining({ name: "AbortError" }));
   await expect(machine.order.load(pins)).rejects.toMatchObject({ name: "AbortError" });
+  finish?.();
+  await expect(interrupted).rejects.toMatchObject({ name: "AbortError" });
 });
 
 it("exposes navigation operations from activation without a sidebar contribution", async () => {

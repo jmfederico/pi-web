@@ -18,7 +18,12 @@ function orderRows<Row extends { readonly id: string }>(rows: readonly Row[], id
 
 export function focusProjectTree(body: HTMLElement): boolean {
   const tree = body.querySelector(tag);
-  return tree instanceof ProjectTree && tree.focusEntry();
+  return isProjectTree(tree) && tree.focusEntry();
+}
+
+function isProjectTree(element: Element | null): element is HTMLElement & Pick<ProjectTree, "focusEntry"> {
+  // Another machine's copy of this plugin can have defined the element first.
+  return element instanceof HTMLElement && "focusEntry" in element && typeof element.focusEntry === "function";
 }
 
 export class ProjectTree extends LitElement {

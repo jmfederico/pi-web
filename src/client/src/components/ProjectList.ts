@@ -86,7 +86,7 @@ export class ProjectList extends LitElement implements KeyboardNavigableSection 
     if (changed.has("projects") && this.focusAfterReorder?.isConnected === true) {
       const control = this.focusAfterReorder;
       const target = control instanceof HTMLButtonElement && control.disabled
-        ? control.closest(".action-menu-panel")?.querySelector<HTMLElement>("button[data-move]:not(:disabled)")
+        ? control.closest(".ui-menu--grouped")?.querySelector<HTMLElement>("button[data-move]:not(:disabled)")
         : control;
       target?.focus({ preventScroll: true });
     }
@@ -104,7 +104,9 @@ export class ProjectList extends LitElement implements KeyboardNavigableSection 
     if (this.actionsFor !== undefined) {
       const index = this.projects.findIndex(({ id }) => id === this.actionsFor);
       const project = this.projects[index];
-      return project === undefined ? nothing : html`<div class="ui-menu--grouped" data-ui-context="project-actions">${this.renderProjectActions(project, index)}</div>`;
+      return project === undefined ? nothing : html`<div class="ui-menu--grouped" data-ui-context="project-actions"
+        @focusin=${(event: FocusEvent) => { this.focusedControl = event.target instanceof HTMLElement ? event.target : undefined; }}
+        @focusout=${() => { this.focusedControl = undefined; }}>${this.renderProjectActions(project, index)}</div>`;
     }
     return html`
       <span class="list-reorder-status" role="status">${this.reorder.announcement}</span>

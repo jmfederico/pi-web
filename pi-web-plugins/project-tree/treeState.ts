@@ -150,6 +150,11 @@ export class ProjectTreeState {
   }
 
   async refresh(): Promise<void> {
+    // Collapsed branches read again when reopened.
+    for (const { workspaces, children } of this.branches.values()) {
+      workspaces.invalidate();
+      for (const { sessions } of children.values()) sessions.invalidate();
+    }
     await this.projects.load(true);
     await Promise.all((this.projects.rows ?? []).map(async ({ id }) => {
       const branch = this.project(id);

@@ -90,7 +90,7 @@ export class WorkspaceList extends LitElement implements KeyboardNavigableSectio
     if (changed.has("workspaces") && this.focusAfterReorder?.isConnected === true) {
       const control = this.focusAfterReorder;
       const target = control instanceof HTMLButtonElement && control.disabled
-        ? control.closest(".action-menu-panel")?.querySelector<HTMLElement>("button[data-move]:not(:disabled)")
+        ? control.closest(".ui-menu--grouped")?.querySelector<HTMLElement>("button[data-move]:not(:disabled)")
         : control;
       target?.focus({ preventScroll: true });
     }
@@ -121,7 +121,9 @@ export class WorkspaceList extends LitElement implements KeyboardNavigableSectio
     if (this.actionsFor !== undefined) {
       const index = this.workspaces.findIndex(({ id }) => id === this.actionsFor);
       const workspace = this.workspaces[index];
-      return workspace === undefined ? nothing : html`<div class="ui-menu--grouped" data-ui-context="workspace-actions">
+      return workspace === undefined ? nothing : html`<div class="ui-menu--grouped" data-ui-context="workspace-actions"
+        @focusin=${(event: FocusEvent) => { this.focusedControl = event.target instanceof HTMLElement ? event.target : undefined; }}
+        @focusout=${() => { this.focusedControl = undefined; }}>
         ${this.renderWorkspaceActionGroups(workspacePrimaryLabel(workspace), this.workspaceLabelItems(workspace), workspace, index)}
       </div>`;
     }

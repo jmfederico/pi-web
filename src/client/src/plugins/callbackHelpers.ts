@@ -210,7 +210,10 @@ function createMachineHelpers(
       attention: (session) => available().sessionAttention(machineId, session),
     }),
     order: Object.freeze<PluginNavigationOrder>({
-      load: async (scope) => { await available().navigationOrder.load(navigationOrderScope(machineId, scope)); },
+      load: async (scope) => {
+        await available().navigationOrder.load(navigationOrderScope(machineId, scope));
+        signal.throwIfAborted();
+      },
       ids: (scope) => available().navigationOrder.loadedIds(navigationOrderScope(machineId, scope)),
     }),
     navigationRows: Object.freeze<PluginNavigationRows>({

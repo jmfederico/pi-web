@@ -41,6 +41,28 @@ it("keeps existing rows and rereads when invalidated during an in-flight read", 
   expect(read).toHaveBeenCalledTimes(3);
 });
 
+it("rereads branches that were collapsed during a refresh when they reopen", async () => {
+  const unused = () => Promise.reject(new Error("Unexpected request"));
+  const workspaces = vi.fn(() => Promise.resolve([]));
+  const sessions = vi.fn(() => Promise.resolve([idle]));
+  const state = new ProjectTreeState({
+    version: 1, machineId: "machine",
+    projects: { list: () => Promise.resolve([{ id: target.projectId, name: "Project", path: "/project" }]), get: unused },
+    workspaces: { list: workspaces, get: unused }, sessions: { list: sessions, get: unused },
+  }, () => undefined);
+  const project = state.project(target.projectId);
+  const workspace = state.workspace(target);
+  await project.workspaces.load();
+  await workspace.sessions.load();
+  await state.refresh();
+  expect(workspaces).toHaveBeenCalledOnce();
+  expect(sessions).toHaveBeenCalledOnce();
+  await project.workspaces.load();
+  await workspace.sessions.load();
+  expect(workspaces).toHaveBeenCalledTimes(2);
+  expect(sessions).toHaveBeenCalledTimes(2);
+});
+
 it("reports a partial batch and refuses to archive a checked session that became busy", async () => {
   const busy = { ...idle, id: "became-busy", runtime: "busy" } satisfies PluginSessionSnapshot;
   const get = vi.fn<PluginCatalog["sessions"]["get"]>().mockResolvedValueOnce(idle).mockResolvedValueOnce(busy);

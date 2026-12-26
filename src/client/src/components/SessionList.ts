@@ -308,7 +308,7 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
     if (changed.has("pinnedRootIds") && this.menuFocusAfterReorder?.isConnected === true) {
       const control = this.menuFocusAfterReorder;
       const target = control instanceof HTMLButtonElement && control.disabled
-        ? control.closest(".action-menu-panel")?.querySelector<HTMLElement>("button[data-pin-move]:not(:disabled)")
+        ? control.closest(".ui-menu--grouped")?.querySelector<HTMLElement>("button[data-pin-move]:not(:disabled)")
         : control;
       target?.focus({ preventScroll: true });
     }
@@ -343,7 +343,9 @@ export class SessionList extends LitElement implements KeyboardNavigableSection 
       const session = this.sessions.find(({ id }) => id === this.actionsFor);
       if (session === undefined) return nothing;
       const row = sessionRows(this.sessions.filter((candidate) => (candidate.archived === true) === (session.archived === true))).find((candidate) => candidate.session === session);
-      return row === undefined ? nothing : html`<div class="ui-menu--grouped" data-ui-context="session-actions">
+      return row === undefined ? nothing : html`<div class="ui-menu--grouped" data-ui-context="session-actions"
+        @focusin=${(event: FocusEvent) => { this.focusedMenuControl = event.target instanceof HTMLElement ? event.target : undefined; }}
+        @focusout=${() => { this.focusedMenuControl = undefined; }}>
         ${this.renderSessionActionGroups(row, unarchivedDescendantCounts(this.sessions))}
       </div>`;
     }

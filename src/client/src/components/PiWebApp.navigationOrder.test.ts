@@ -204,7 +204,6 @@ it("reloads cached pins for the captured machine on socket opens without followi
   Reflect.apply(connectRealtime, app, []);
   const onOpen = connect.mock.calls[0]?.[1];
   if (onOpen === undefined) throw new Error("Missing socket open handler");
-  Reflect.set(app, "state", { ...initialAppState(), selectedMachine: { id: "remote", name: "Remote", kind: "remote", createdAt: "now", updatedAt: "now" } });
   const plugins: unknown = Reflect.get(app, "plugins");
   const options: unknown = plugins instanceof PluginRegistry ? Reflect.get(plugins, "options") : undefined;
   const host: unknown = typeof options === "object" && options !== null ? Reflect.get(options, "callbackHost") : undefined;
@@ -215,7 +214,14 @@ it("reloads cached pins for the captured machine on socket opens without followi
   onOpen();
   // Changes during the gap were never broadcast, so both kinds of read are suspect.
   expect(changed.mock.calls).toEqual([[{ kind: "projects" }], [{ kind: "sessions" }]]);
+  const handle: unknown = Reflect.get(app, "handleRealtimeEvent");
+  if (typeof handle !== "function") throw new Error("Missing event handler");
+  Reflect.apply(handle, app, ["local", { type: "session.metadata", sessionId: "background", metadata: {} }]);
+  expect(changed).toHaveBeenLastCalledWith({ kind: "sessions", sessionId: "background" });
+  changed.mockClear();
+  Reflect.set(app, "state", { ...initialAppState(), selectedMachine: { id: "remote", name: "Remote", kind: "remote", createdAt: "now", updatedAt: "now" } });
   onOpen();
+  expect(changed).not.toHaveBeenCalled();
   expect(refreshPins.mock.calls).toEqual([["local"], ["local"]]);
 });
 

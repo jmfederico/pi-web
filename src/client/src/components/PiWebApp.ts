@@ -252,8 +252,8 @@ export class PiWebApp extends LitElement {
     this.sidebarSessionList = element instanceof SessionList ? element : undefined;
   };
   @state() private preferredSidebarPanel = readSidebarPanelPreference();
-  /** The panel on screen for one machine. Replacing either ends its helpers. */
-  private sidebarMount: { panel: ReturnType<PluginRegistry["getSidebarPanels"]>[number]; machineId: string; controller: AbortController } | undefined;
+  /** The panel on screen for one machine and layout, which has its own container. Replacing any of them ends the mount. */
+  private sidebarMount: { panel: ReturnType<PluginRegistry["getSidebarPanels"]>[number]; machineId: string; mobile: boolean; controller: AbortController } | undefined;
   @state() private sidebarRowActions: { target: PluginNavigationRowTarget; anchor: HTMLButtonElement; machineId: string; useHostOrder: boolean; abort: AbortController; data?: SidebarRowActionData; failed?: boolean } | undefined;
   private readonly sidebarRowActionsPopup = new AnchoredPopupController(this, () => {
     const request = this.sidebarRowActions;
@@ -2404,7 +2404,7 @@ export class PiWebApp extends LitElement {
         if (idleSessionId !== undefined) this.invalidateFilesForSessionActivity(machineId, idleSessionId);
         if (previous !== this.sessionWorkTransitions.isActive(machineId, sessionId)) this.notifySessionCatalogChange(machineId, sessionId);
       } else if (event.type === "session.created") this.notifySessionCatalogChange(machineId);
-      else if (event.type === "session.name") this.notifySessionCatalogChange(machineId, event.sessionId);
+      else if (event.type === "session.name" || event.type === "session.metadata") this.notifySessionCatalogChange(machineId, event.sessionId);
       this.sessions.applyGlobalEvent(event);
     }
   }
@@ -2415,6 +2415,8 @@ export class PiWebApp extends LitElement {
   }
 
   private notifyCatalogChange(machineId: string, change: PluginCatalogChange): void {
+    // Work started before a machine switch can finish after it.
+    if (machineId !== selectedMachineId(this.state)) return;
     for (const subscription of [...this.catalogChangeListeners]) {
       if (subscription.machineId !== machineId) continue;
       try {
@@ -2856,12 +2858,13 @@ export class PiWebApp extends LitElement {
     const active = this.sidebarPanelFor(panels);
     const standard = panels.find(({ id }) => id === STANDARD_SIDEBAR_PANEL_ID);
     const previous = this.sidebarMount;
+    const mobile = this.appShell.isMobileNavigationLayout;
     let body: TemplateResult | undefined;
     let failed = false;
     this.sidebarMount = undefined;
     for (const panel of active === standard ? [active] : [active, standard]) {
       if (panel === undefined) continue;
-      const mount = previous?.panel === panel && previous.machineId === machineId ? previous : { panel, machineId, controller: new AbortController() };
+      const mount = previous?.panel === panel && previous.machineId === machineId && previous.mobile === mobile ? previous : { panel, machineId, mobile, controller: new AbortController() };
       // Publish the candidate during render so Standard's lists work on first mount.
       this.sidebarMount = mount;
       const { signal } = mount.controller;
