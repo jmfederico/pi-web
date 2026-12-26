@@ -6,6 +6,24 @@ import { InMemorySessionSelectionMemory } from "./sessionSelection";
 import { emptyTranscriptApi as defaultApi, deferred, emptyPage, FakeSocket, oldSession, sessionLookupId, status, workspace, type AppState } from "./sessionController.testSupport";
 
 describe("SessionController archive and cleanup", () => {
+  it.each(["tree", "bulk"] as const)("announces a catalog change when a %s archive only partly succeeds", async (kind) => {
+    let state: AppState = initialAppState();
+    const onSessionCatalogChanged = vi.fn();
+    const controller = new SessionController(() => state, (patch) => { state = { ...state, ...patch }; }, () => undefined, undefined, {
+      socket: new FakeSocket(), onSessionCatalogChanged,
+      api: {
+        ...defaultApi,
+        archiveWithDescendants: () => Promise.reject(new Error("Archived 1 of 2 sessions")),
+        archiveMany: () => Promise.resolve({ archived: true, archivedSessionIds: [oldSession.id], failures: [{ sessionId: "other", error: "busy" }], generatedAt: "now" }),
+      },
+    });
+    const target = { ...oldSession, persisted: true };
+    if (kind === "tree") await controller.archiveSessionWithDescendants(target);
+    else await controller.archiveSessions([target, { ...target, id: "other" }]);
+    expect(onSessionCatalogChanged.mock.calls).toEqual([["local"]]);
+    controller.dispose();
+  });
+
   it.each([
     { action: "archive", sessionId: oldSession.id },
     { action: "archive-tree", sessionId: undefined },

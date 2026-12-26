@@ -1002,6 +1002,8 @@ export class SessionController {
       if (selectionChange.type === "select") await this.selectSessionAfterNavigation(selectionChange.session, expected);
       else if (selectionChange.type === "clear") await this.clearSessionAfterNavigation(expected);
     } catch (error) {
+      // The service can archive part of a tree before failing.
+      this.onSessionCatalogChanged?.(machineId);
       this.reportSessionError(session, machineId, error, errorOwner);
     }
   }
