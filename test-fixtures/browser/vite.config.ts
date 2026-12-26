@@ -12,6 +12,7 @@ export default defineConfig({
     // Fixtures are not shipped; their chunk sizes are not a production budget.
     chunkSizeWarningLimit: Infinity,
     rolldownOptions: {
+      preserveEntrySignatures: "exports-only",
       input: {
         shellViewport: fileURLToPath(new URL("shell-viewport.html", import.meta.url)),
         overlays: fileURLToPath(new URL("overlays.html", import.meta.url)),
@@ -25,6 +26,9 @@ export default defineConfig({
         navigation: fileURLToPath(new URL("navigation.html", import.meta.url)),
         navigationReorder: fileURLToPath(new URL("navigation-reorder.html", import.meta.url)),
         navigationTabs: fileURLToPath(new URL("navigation-tabs.html", import.meta.url)),
+        primarySidebar: fileURLToPath(new URL("primary-sidebar.html", import.meta.url)),
+        "primary-sidebar-plugin": fileURLToPath(new URL("primary-sidebar-plugin.ts", import.meta.url)),
+        "project-tree-plugin": fileURLToPath(new URL("../../pi-web-plugins/project-tree/pi-web-plugin.ts", import.meta.url)),
         terminal: fileURLToPath(new URL("terminal.html", import.meta.url)),
         localization: fileURLToPath(new URL("localization.html", import.meta.url)),
         themes: fileURLToPath(new URL("themes.html", import.meta.url)),
@@ -40,6 +44,11 @@ export default defineConfig({
         privateInput: fileURLToPath(new URL("private-input.html", import.meta.url)),
         markdownExtensions: fileURLToPath(new URL("markdown-extensions.html", import.meta.url)),
         transcriptExample: fileURLToPath(new URL("transcript-example.html", import.meta.url)),
+      },
+      output: {
+        // The fixture manifest discovers this entry at runtime, as plugins do in production.
+        entryFileNames: (chunk) => chunk.name === "primary-sidebar-plugin" || chunk.name === "project-tree-plugin"
+          ? "pi-web-plugins/[name].js" : "assets/[name]-[hash].js",
       },
     },
   },

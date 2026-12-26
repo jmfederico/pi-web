@@ -2,11 +2,11 @@ import type { TemplateResult } from "lit";
 import type {
   ContributionQueryValue, DisplayedMessageActionMessage, FileContentResponse, FileIconThemeContribution, HtmlTemplateTag,
   LocalContributionId, MachineLifecycle, MaintenanceTerminal, MarkdownExtensionToken, MessageActionMessageV5, MessageActionResult,
-  PluginBackend, PluginCapability, PluginCapabilityProvision, PluginCatalog, PluginId, PluginLocalization, PluginMachine, PluginNavigate,
-  PluginProjectDirectorySuggestion, PluginPromptChip, PiWebStatusResponse, PluginProject, PluginSelectedSession,
-  PluginSessionLifecycleOptions, PluginSessionLifecycleState, PluginSessionSelection, PluginStartContext, QualifiedContributionId,
+  PiWebStatusResponse, PluginBackend, PluginCapability, PluginCapabilityProvision, PluginCatalog, PluginId, PluginLocalization, PluginMachine, PluginNavigate,
+  PluginProject, PluginProjectDirectorySuggestion, PluginPromptChip, PluginSelectedSession,
+  PluginSessionLifecycleOptions, PluginSessionLifecycleState, PluginSessionSelection, PluginSessionSnapshot, PluginStartContext, QualifiedContributionId,
   SessionLabelItem, StylesheetContribution, SvgTemplateTag, SyntaxHighlightToken, ThemeContributionV5, ThemePairContribution,
-  TranscriptMessageEntry, TranscriptToolEntry, Workspace, WorkspaceFilesCapabilityV1, WorkspaceFilesContextValue, WorkspaceInvalidation,
+  PluginWorkspaceSelection, TranscriptMessageEntry, TranscriptToolEntry, Workspace, WorkspaceFilesCapabilityV1, WorkspaceFilesContextValue, WorkspaceInvalidation,
   WorkspaceLabelItem, WorkspacePanelTerminal, WorkspaceResource,
 } from "./plugin-api.js";
 
@@ -66,6 +66,7 @@ export interface PluginActivationResultV6 {
 export interface PluginContributionsV6 {
   actions?: PluginActionV6[];
   applicationPanels?: ApplicationPanelContributionV6[];
+  sidebarPanels?: SidebarPanelContributionV6[];
   workspacePanels?: WorkspacePanelContributionV6[];
   workspaceLabels?: WorkspaceLabelContributionV6[];
   sessionLabels?: SessionLabelContributionV6[];
@@ -219,13 +220,83 @@ export interface PluginSessionsV6 {
   readonly abort: (target: PluginSessionSelection, options?: PluginSessionLifecycleOptions) => Promise<void>;
   /** Stop work and unload the runtime, preserving any saved conversation. */
   readonly close: (target: PluginSessionSelection, options?: PluginSessionLifecycleOptions) => Promise<void>;
+  /**
+   * Current activity and unread state of a catalog row, for display. Read it during render: the host rerenders panels
+   * and labels as it changes.
+   */
+  readonly attention: (session: PluginSessionSnapshot) => PluginSessionAttention;
+}
+
+/** An active session can also have unread activity. */
+export interface PluginSessionAttention {
+  readonly unread: boolean;
+  readonly activity: "idle" | "working" | "sending" | "needs-input";
+  /** The host's own mark for this state, if any, for roots using the shared UI styles. */
+  readonly indicator?: TemplateResult;
+}
+
+/** Which saved order to use. Session pins belong to a workspace; a catalog row's `pinned` covers every pin scope. */
+export type PluginNavigationOrderScope =
+  | { readonly kind: "projects" }
+  | { readonly kind: "workspaces"; readonly projectId: string }
+  | { readonly kind: "session-pins"; readonly projectId: string; readonly workspaceId: string };
+
+/** The order people save in the host's own navigation. Reusing it is optional. */
+export interface PluginNavigationOrder {
+  /** Read the saved order from the machine. Call from an event handler or component lifecycle, not render. */
+  readonly load: (scope: PluginNavigationOrderScope) => Promise<void>;
+  /**
+   * The last loaded order, or undefined before the first load. Put these IDs first and keep catalog order for the rest;
+   * IDs can outlive their rows. The host rerenders panels and labels when an order changes.
+   */
+  readonly ids: (scope: PluginNavigationOrderScope) => readonly string[] | undefined;
+}
+
+/**
+ * A hint to read the catalog again, not proof that it changed. Session writes made through this browser give one when
+ * they settle, even if they fail. Changes made elsewhere can arrive late or not at all. `projects` covers the project list and every project's workspaces.
+ * `sessions` names the affected session when it is known. Ignore kinds you don't know; later minors can add some.
+ */
+export type PluginCatalogChange =
+  | { readonly kind: "projects" }
+  | { readonly kind: "sessions"; readonly sessionId?: string };
+
+export type PluginNavigationRowTarget =
+  | { readonly kind: "project"; readonly projectId: string }
+  | { readonly kind: "workspace"; readonly projectId: string; readonly workspaceId: string }
+  | { readonly kind: "session"; readonly projectId: string; readonly workspaceId: string; readonly sessionId: string };
+
+/** Contributed labels for one workspace and its sessions. Render them outside the row's own button. */
+export interface PluginNavigationRowLabels {
+  readonly workspace: () => readonly TemplateResult[];
+  readonly session: (session: PluginSessionSnapshot) => readonly TemplateResult[];
+}
+
+/** Native navigation-row UI for the selected machine, available to any machine-targeted v6 caller. */
+export interface PluginNavigationRows {
+  /**
+   * Start a session in a workspace row, as the host's own control does: selects the workspace and opens Chat. Resolves at
+   * dispatch, not at creation. For the workspace already selected, `selection.startSession` does the same.
+   */
+  readonly startSession: (target: PluginWorkspaceSelection, options?: PluginOperationOptionsV6) => Promise<void>;
+  /** Toggle the host menu without selecting the row. The host maintains the button's `aria-expanded` state. */
+  readonly openActions: (target: PluginNavigationRowTarget, anchor: HTMLButtonElement, options?: PluginOperationOptionsV6 & { readonly order?: "host" }) => void;
+  /** Resolve a workspace without selecting it. The renderers return an empty list when there are no labels. */
+  readonly resolveLabels: (target: PluginWorkspaceSelection, options?: PluginOperationOptionsV6) => Promise<PluginNavigationRowLabels>;
 }
 
 export interface PluginMachineHelpers {
   /** Read projects, workspaces and saved sessions. */
   readonly catalog: PluginCatalog;
+  /**
+   * Learn when to read the catalog again. Reported for the selected machine only. Call the returned function to stop;
+   * the subscription also ends with these helpers.
+   */
+  readonly onCatalogChange: (listener: (change: PluginCatalogChange) => void, options?: PluginOperationOptionsV6) => () => void;
   readonly projects: PluginProjectsV6;
   readonly sessions: PluginSessionsV6;
+  readonly order: PluginNavigationOrder;
+  readonly navigationRows: PluginNavigationRows;
   readonly lifecycle: MachineLifecycle;
   /** Only the calling plugin's paired backend, on its own machine. Use `forScope` for project and workspace requests. */
   readonly backend?: PluginBackend;
@@ -420,6 +491,27 @@ export interface ApplicationPanelContributionV6 {
   /** Refreshes the panel after navigation restore or manual invalidation. */
   onInvalidate?: (context: ApplicationPanelContextV6) => void | Promise<void>;
   render: (context: ApplicationPanelContextV6) => TemplateResult;
+}
+
+/** Input for the visible primary sidebar panel. Helpers target the machine, even with nothing selected. */
+export interface SidebarPanelContextV6 {
+  readonly machine: PluginMachine;
+  readonly state: PluginStateSnapshotV6;
+  readonly helpers: PluginMachineCallbackHelpers;
+}
+
+/** Host commands that focus one kind of row name it, so the panel can choose the closest match. */
+export type SidebarFocusTarget = "projects" | "workspaces" | "sessions";
+
+/** A selectable primary sidebar panel. The host owns the header and switcher. Its ID is a browser preference, not a route. */
+export interface SidebarPanelContributionV6 {
+  id: LocalContributionId;
+  title: string;
+  /** Switcher icon. Without one the host shows the title's first character. */
+  icon?: TemplateResult;
+  render: (context: SidebarPanelContextV6) => TemplateResult;
+  /** Move focus inside the mounted body. Return false to focus the body itself. */
+  focus?: (body: HTMLElement, target?: SidebarFocusTarget) => boolean | Promise<boolean>;
 }
 
 export interface WorkspacePanelContextV6 {

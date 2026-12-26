@@ -103,7 +103,7 @@ test("Playground menu cues survive theme changes and forced colours without addi
     expect((await current.evaluate(cue)).content).not.toBe("none");
     expect((await current.evaluate(cue)).border).toBeGreaterThan(0);
     expect(await current.boundingBox()).toEqual(before);
-    await owner.locator(".ui-popup-trigger").nth(1).click();
+    await owner.getByRole("button", { name: "Actions for Remote", exact: true }).click();
     const nested = owner.locator('[data-ui-context="machine-actions"]');
     await expect(nested.locator(".ui-menu-item.danger")).not.toHaveCSS("text-decoration-line", "none");
     const path = test.info().outputPath(`menus-${scheme}.png`);
@@ -121,6 +121,6 @@ test("Playground menu cues survive theme changes and forced colours without addi
   await page.emulateMedia({ forcedColors: "none" });
   await page.evaluate(() => window.overlayFixture.applyTheme("themes:pi-web-dark"));
   expect((await current.evaluate(cue)).content).toBe("none");
-  await owner.locator(".ui-popup-trigger").nth(1).click();
+  await owner.getByRole("button", { name: "Actions for Remote", exact: true }).click();
   await expect(owner.locator('[data-ui-context="machine-actions"] .danger')).toHaveCSS("text-decoration-line", "none");
 });

@@ -1,10 +1,14 @@
 import type {
-  MachineLifecycle, MaintenanceTerminal, PluginBrowserControls, PluginCallbackHelpers, PluginCallbackTarget, PluginConversationCallbackHelpers,
-  PluginConversationTarget, PluginHelpersFor, PluginHistoryResultV6, PluginOperationOptionsV6, PluginStateV6, PluginTranscriptCallbackHelpers, PluginTranscriptTarget, PluginMachineCallbackHelpers, PluginMachineHelpers, PluginMachineTarget, PluginNavigationOptions,
-  PluginNavigationPatchDestination, PluginProjectsV6, PluginPromptEditorV6, PluginSelectionControls, PluginSessionsV6, PluginWorkspaceCallbackHelpers,
-  PluginWorkspaceFilesV6, PluginWorkspaceTarget, WorkspacePanelTerminal,
+  MachineLifecycle, MaintenanceTerminal, PluginBrowserControls, PluginCallbackHelpers, PluginCallbackTarget, PluginCatalogChange, PluginConversationCallbackHelpers,
+  PluginConversationTarget, PluginHelpersFor, PluginHistoryResultV6, PluginMachineCallbackHelpers, PluginMachineHelpers, PluginMachineTarget,
+  PluginNavigationOptions, PluginNavigationOrder, PluginNavigationOrderScope, PluginNavigationPatchDestination, PluginNavigationRowLabels,
+  PluginNavigationRows, PluginNavigationRowTarget, PluginOperationOptionsV6,
+  PluginProjectsV6, PluginPromptEditorV6, PluginSelectionControls, PluginSessionAttention, PluginSessionsV6, PluginSessionSnapshot,
+  PluginStateV6, PluginTranscriptCallbackHelpers, PluginTranscriptTarget, PluginWorkspaceCallbackHelpers,
+  PluginWorkspaceFilesV6, PluginWorkspaceSelection, PluginWorkspaceTarget, WorkspacePanelTerminal,
 } from "../../../plugin-api";
 import type { Workspace } from "../api";
+import type { NavigationOrderScope } from "../controllers/navigationOrderController";
 import { projectsApi } from "../api/clients";
 import { snapshotTarget, targetDepths } from "./callbackTarget";
 import type { PluginObservations } from "./selection";
@@ -35,6 +39,18 @@ export interface BrowserCallbackHost {
   maintenanceTerminal(machineId: string, pluginId: string, signal: AbortSignal): MaintenanceTerminal | undefined;
   navigate(target: PluginCallbackTarget, destination: PluginNavigationPatchDestination, options?: PluginNavigationOptions): Promise<void>;
   requestRender(): void;
+  sessionAttention(machineId: string, session: PluginSessionSnapshot): PluginSessionAttention;
+  navigationRows: {
+    startSession(target: PluginWorkspaceTarget, signal: AbortSignal): Promise<void>;
+    openActions(machineId: string, target: PluginNavigationRowTarget, anchor: HTMLButtonElement, useHostOrder: boolean, signal: AbortSignal): void;
+    resolveLabels(target: PluginWorkspaceTarget, signal: AbortSignal): Promise<PluginNavigationRowLabels>;
+  };
+  navigationOrder: {
+    load(scope: NavigationOrderScope): Promise<void>;
+    loadedIds(scope: NavigationOrderScope): readonly string[] | undefined;
+  };
+  /** Returns an idempotent unsubscribe function. */
+  onCatalogChange(machineId: string, listener: (change: PluginCatalogChange) => void): () => void;
   browser: HostCommands<Omit<PluginBrowserControls, "logoutAuth">> & { logoutAuth: OpenAfterLoading };
   selection: HostCommands<Omit<PluginSelectionControls, "fork" | "goBack" | "openModelPicker" | "openThinkingLevelPicker">>
     & { openModelPicker: OpenAfterLoading; openThinkingLevelPicker: OpenAfterLoading };
@@ -104,6 +120,19 @@ function createSelectionControls(host: BrowserCallbackHost | undefined, target: 
   });
 }
 
+function navigationOrderScope(machineId: string, scope: PluginNavigationOrderScope): NavigationOrderScope {
+  const id = (value: unknown, name: string): string => {
+    if (typeof value !== "string" || value === "") throw new TypeError(`Navigation order ${name} must be a non-empty string`);
+    return value;
+  };
+  switch (scope.kind) {
+    case "projects": return { kind: "projects", machineId };
+    case "workspaces": return { kind: "workspaces", machineId, projectId: id(scope.projectId, "projectId") };
+    case "session-pins": return { kind: "sessionPins", machineId, projectId: id(scope.projectId, "projectId"), workspaceId: id(scope.workspaceId, "workspaceId") };
+    default: throw new TypeError("Unknown navigation order scope");
+  }
+}
+
 export function createHelpersFor(
   host: BrowserCallbackHost | undefined,
   /** Without a machine, whether the plugin is running at all. */
@@ -147,10 +176,75 @@ function createMachineHelpers(
   });
   const backend = ownerMachineId === machineId ? createPluginBackend(binding, machineId, signal, true) : undefined;
   const maintenanceTerminal = host?.maintenanceTerminal(machineId, binding.registrationPluginId, signal);
+  const available = () => { signal.throwIfAborted(); return requireHost(host); };
+  const operationSignal = (options?: PluginOperationOptionsV6) => options?.signal === undefined ? signal : AbortSignal.any([signal, options.signal]);
+  const selectedHost = (operation: AbortSignal) => {
+    operation.throwIfAborted();
+    const selected = requireSelected(host, { machineId }, "machineId");
+    if (!canContribute(machineId)) throw helperError("unavailable", "This plugin is unavailable on the requested machine");
+    return selected;
+  };
+  const workspaceTarget = ({ projectId, workspaceId }: PluginWorkspaceSelection): PluginWorkspaceTarget => {
+    if (typeof projectId !== "string" || projectId === "" || typeof workspaceId !== "string" || workspaceId === "") {
+      throw new TypeError("Expected a project ID and workspace ID");
+    }
+    return { machineId, projectId, workspaceId };
+  };
   return Object.freeze<PluginMachineHelpers>({
     catalog: createPluginCatalog(machineId, signal),
+    onCatalogChange(listener, options) {
+      const operation = operationSignal(options);
+      operation.throwIfAborted();
+      const unsubscribe = available().onCatalogChange(machineId, listener);
+      const release = () => { operation.removeEventListener("abort", release); unsubscribe(); };
+      operation.addEventListener("abort", release, { once: true });
+      return release;
+    },
     projects: Object.freeze<PluginProjectsV6>({ machineId, suggestDirectories, getWorktreeFolder }),
-    sessions: Object.freeze<PluginSessionsV6>({ machineId, get, pin, unpin, archive, restore, delete: remove, abort, close }),
+    sessions: Object.freeze<PluginSessionsV6>({
+      machineId, get, pin, unpin, archive, restore, delete: remove, abort, close,
+      attention: (session) => available().sessionAttention(machineId, session),
+    }),
+    order: Object.freeze<PluginNavigationOrder>({
+      load: async (scope) => {
+        await available().navigationOrder.load(navigationOrderScope(machineId, scope));
+        signal.throwIfAborted();
+      },
+      ids: (scope) => available().navigationOrder.loadedIds(navigationOrderScope(machineId, scope)),
+    }),
+    navigationRows: Object.freeze<PluginNavigationRows>({
+      async startSession(target, options) {
+        const operation = operationSignal(options);
+        await selectedHost(operation).navigationRows.startSession(workspaceTarget(target), operation);
+      },
+      openActions(target, anchor, options) {
+        const operation = operationSignal(options);
+        const host = selectedHost(operation);
+        const { kind, projectId } = target;
+        let row: PluginNavigationRowTarget;
+        switch (kind) {
+          case "project":
+            if (typeof projectId !== "string" || projectId === "") throw new TypeError("Expected a project ID");
+            row = { kind, projectId };
+            break;
+          case "workspace":
+            row = { kind, projectId, workspaceId: workspaceTarget(target).workspaceId };
+            break;
+          case "session": {
+            const { sessionId } = target;
+            if (typeof sessionId !== "string" || sessionId === "") throw new TypeError("Expected a session ID");
+            row = { kind, projectId, workspaceId: workspaceTarget(target).workspaceId, sessionId };
+            break;
+          }
+          default: throw new TypeError("Unknown navigation row kind");
+        }
+        host.navigationRows.openActions(machineId, row, anchor, options?.order === "host", operation);
+      },
+      async resolveLabels(target, options) {
+        const operation = operationSignal(options);
+        return selectedHost(operation).navigationRows.resolveLabels(workspaceTarget(target), operation);
+      },
+    }),
     lifecycle: Object.freeze<MachineLifecycle>({
       async requestRestart(options) {
         signal.throwIfAborted();

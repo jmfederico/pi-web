@@ -69,6 +69,21 @@ export const sharedHelpersPlugin: PiWebPluginV6 = {
         void transcript.files.listFiles("");
         const machine = await helpersFor({ machineId: "local" });
         await machine.machine.catalog.projects.list();
+        const { order, sessions, navigationRows, onCatalogChange } = machine.machine;
+        const rowTarget = { projectId: "p", workspaceId: "w" };
+        const stop = onCatalogChange((change) => {
+          if (change.kind === "sessions") { const id: string | undefined = change.sessionId; void id; }
+        }, { signal: helpers.lifetimeSignal });
+        await order.load({ kind: "workspaces", projectId: rowTarget.projectId });
+        const pins: readonly string[] | undefined = order.ids({ kind: "session-pins", ...rowTarget });
+        const row = (await machine.machine.catalog.sessions.list(rowTarget)).at(0);
+        const labels = await navigationRows.resolveLabels(rowTarget);
+        navigationRows.openActions({ kind: "workspace", ...rowTarget }, document.createElement("button"), { order: "host" });
+        if (row !== undefined && pins !== undefined && sessions.attention(row).activity === "idle") {
+          void labels.session(row);
+          await navigationRows.startSession(rowTarget);
+        }
+        stop();
         // @ts-expect-error A machine target does not guarantee workspace files.
         void machine.files.listFiles("");
         const workspace = await helpers.for({ machineId: "local", projectId: "p", workspaceId: "w" });
@@ -80,6 +95,17 @@ export const sharedHelpersPlugin: PiWebPluginV6 = {
           if (error.code !== "not-selected" && minor >= 0) throw error;
         });
       },
+    }],
+    sidebarPanels: [{
+      id: "summary", title: "Summary",
+      render({ helpers }) {
+        const machineId: string = helpers.target.machineId;
+        void machineId;
+        // @ts-expect-error A sidebar panel targets its machine, not the selected workspace.
+        void helpers.files.listFiles("");
+        throw new Error("Type fixture only");
+      },
+      focus: (_body, target) => target === "projects",
     }],
     filePreviewers: [{
       id: "preview", title: "Preview", fileExtensions: ["demo"],
@@ -444,6 +470,8 @@ export const modernContributions: PluginContributionsV5 = { themes: [modernTheme
 export function checkVersionBoundaries(legacy: PluginContributions, modern: PluginContributionsV5,
   renderer: ContentRendererContribution, modernRenderer: ContentRendererContributionV5,
   availability: MessageActionAvailabilityContext, modernAvailability: MessageActionAvailabilityContextV5): void {
+  // @ts-expect-error Sidebar panels belong to v6.
+  modern.sidebarPanels;
   // @ts-expect-error New contribution kinds belong to v5.
   legacy.stylesheets;
   // @ts-expect-error New contribution kinds belong to v5.

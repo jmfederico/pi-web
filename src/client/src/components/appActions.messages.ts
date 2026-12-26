@@ -13,6 +13,8 @@ export default {
   openNavigationTitle: message("Open Navigation", "Command to open the navigation view."),
   openNavigationDescription: message("Find destinations and manage pinned tabs", "Description of the navigation view command."),
   groupNavigation: message("Navigation", "Group for navigation and keyboard focus commands."),
+  focusSidebarTitle: message("Focus Sidebar", "Command to move keyboard focus to the active primary sidebar."),
+  focusSidebarDescription: message("Move keyboard focus to the active sidebar", "Description of the sidebar focus command."),
   machineDetailsTitle: message("Machine Details", "Command to open details for the selected machine."),
   machineDetailsDescription: message("View or change the selected machine’s installation name.", "Description of the machine details command."),
   toggleSessionPinDescription: message("Pin or unpin the selected session in the sidebar", "Description of the single shortcut for toggling a session pin."),

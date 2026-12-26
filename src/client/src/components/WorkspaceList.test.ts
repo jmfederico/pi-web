@@ -194,6 +194,20 @@ describe("workspace move actions", () => {
     expect(list.shadowRoot?.querySelector(".workspace-menu-panel")).not.toBeNull();
   });
 
+  it("moves focus to the enabled direction at a boundary in a standalone row menu", async () => {
+    const [first, second] = [workspace("a"), workspace("b")];
+    const list = await mountWorkspaceList([first, second]);
+    list.actionsFor = second.id;
+    list.onMove = () => { list.workspaces = [second, first]; };
+    await list.updateComplete;
+    const up = moveButton(list, "Move up");
+    up.focus();
+    up.click();
+    await list.updateComplete;
+    expect(up.disabled).toBe(true);
+    expect(list.shadowRoot?.activeElement).toBe(moveButton(list, "Move down"));
+  });
+
   it("disables both directions for a single workspace", async () => {
     const list = await mountWorkspaceList([workspace("only")]);
     list.onMove = vi.fn();
@@ -330,6 +344,7 @@ describe("workspace-list removal actions", () => {
     } });
     const list = await mountWorkspaceList([target]);
     list.onSelect = vi.fn();
+    list.onDelete = vi.fn();
     list.onViewRemovalOutput = vi.fn();
     list.workspaceRemovalStatuses = new Map([[target.id, "removing"]]);
     openMenu(list, target.label);

@@ -1,13 +1,16 @@
 // @vitest-environment happy-dom
 import { installNativeDialogFake } from "./nativeDialog.testSupport";
 installNativeDialogFake();
+import { installPopoverFake } from "./anchoredPopup.testSupport";
+installPopoverFake();
 
 import { LitElement, html } from "lit";
 import { useDeferredContent, settleDeferredContent } from "../formatting/deferredContent.testSupport";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initialAppState, type AppState } from "../appState";
 import type { SessionInfo, SessionStatus, SessionWarning, Workspace } from "../api";
-import { configApi } from "../api";
+import { api, configApi, trustApi, workspacesApi } from "../api";
+import { navigationOrderPort } from "../api/navigationOrder";
 import { SessionController } from "../controllers/sessionController";
 import { reportBrowserError, sessionBrowserErrorScope, workspaceBrowserErrorScope, type BrowserErrorRecovery } from "../browserErrors";
 import { machineSessionKey } from "../machineKeys";
@@ -17,7 +20,7 @@ import { PromptEditor } from "./PromptEditor";
 import { StatusBar } from "./StatusBar";
 import { PluginRegistry } from "../plugins/registry";
 import type { ExternalPluginLoadResult } from "../plugins/external";
-import type { ContentRendererInput } from "../../../plugin-api";
+import type { ContentRendererInput, PluginCatalogChange, SidebarPanelContributionV6 } from "../../../plugin-api";
 import * as core from "../plugins/core";
 import type { WorkspacePanelContext } from "../plugins/types";
 import { PiWebApp } from "./PiWebApp";
@@ -37,7 +40,7 @@ import { NavigationDialog } from "./appShell/NavigationDialog";
 import type { AppMobileMainTabs } from "./appShell/AppMobileMainTabs";
 import { deepActiveElement } from "./modalLayerRegistry";
 import { AppShellController } from "../appShell/appShellController";
-import { configResponse } from "./SettingsDialog.testSupport";
+import { configResponse, deferred } from "./SettingsDialog.testSupport";
 import { localization } from "../localization/browser";
 import { appFeedbackMessages } from "../appFeedbackMessages";
 
@@ -70,7 +73,7 @@ beforeEach(() => {
 useDeferredContent();
 
 function panelToggle(app: PiWebApp, label: string): HTMLButtonElement {
-  for (const host of app.renderRoot.querySelectorAll("app-navigation-panel, workspace-panel, app-mobile-main-tabs")) {
+  for (const host of app.renderRoot.querySelectorAll("app-sidebar-header, workspace-panel, app-mobile-main-tabs")) {
     const button = host.shadowRoot?.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
     if (button !== undefined && button !== null) return button;
   }
@@ -87,6 +90,242 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   expect(unexpectedRequest).not.toHaveBeenCalled();
+});
+
+describe("primary sidebar", () => {
+  it.each([false, true])("switches and remembers the panel outside navigation state (mobile: %s)", async (mobile) => {
+    const url = "/?project=project&workspace=workspace&session=session";
+    window.history.replaceState(null, "", url);
+    const push = vi.spyOn(window.history, "pushState");
+    const replace = vi.spyOn(window.history, "replaceState");
+    const patch: Partial<AppState> = { selectedWorkspace: workspace, selectedSession: session, sessions: [session], mainView: "navigation" };
+    const mount = async () => {
+      const app = mobile ? (await mountMobileNavigationApp(patch)).app : await mountApp(patch);
+      await settle(app);
+      return app;
+    };
+    let count = 0;
+    const panel: SidebarPanelContributionV6 = {
+      id: "custom", title: "Custom",
+      render: ({ state, helpers }) => html`
+        <button type="button" @click=${() => { count += 1; helpers.requestRender(); }}>
+          ${state.selectedSession?.name}: ${count}
+        </button>
+      `,
+    };
+    const app = await mount();
+    const frame = app.shadowRoot?.querySelector(mobile ? ".mobile-navigation-panel" : "aside");
+    expect(frame?.querySelector(".sidebar-panel-switcher")).toBeNull();
+    expect(frame?.querySelector("pi-web-standard-sidebar")).not.toBeNull();
+    const sharedHeader = frame?.querySelector("app-sidebar-header");
+    await registerSidebar(app, panel);
+    const custom = sidebarButton(app, "Custom");
+    custom.focus();
+    custom.click();
+    await settle(app);
+    expect(frame?.querySelector("app-sidebar-header")).toBe(sharedHeader);
+    expect(frame?.querySelector("pi-web-standard-sidebar")).toBeNull();
+    expect(namedButton(sharedHeader?.shadowRoot, "Show Actions").disabled).toBe(false);
+    expect(deepActiveElement(document)).toBe(custom);
+    namedButton(frame, "Current chat: 0").click();
+    await settle(app);
+    expect(namedButton(frame, "Current chat: 1")).toBeDefined();
+    custom.blur();
+    app.remove();
+
+    const reloaded = await mount();
+    expect(reloaded.shadowRoot?.querySelector("pi-web-standard-sidebar")).not.toBeNull();
+    await registerSidebar(reloaded, panel);
+    expect(sidebarButton(reloaded, "Custom").getAttribute("aria-pressed")).toBe("true");
+    sidebarButton(reloaded, "Standard").click();
+    await settle(reloaded);
+    const standard = reloaded.shadowRoot?.querySelector("pi-web-standard-sidebar");
+    expect(standard?.shadowRoot?.querySelector("session-list")?.shadowRoot?.textContent).toContain("Current chat");
+    expect(window.location.pathname + window.location.search).toBe(url);
+    expect(push).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("invalidates a cached sidebar row after the delete shortcut stops its transient session", async () => {
+    const transient = { ...session, persisted: false, messageCount: 0 };
+    const stop = deferred<Response>();
+    const stopSession = vi.spyOn(api, "stop");
+    const otherFetch = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: string, init?: RequestInit) => input.includes(`/sessions/${transient.id}/stop`) ? stop.promise : otherFetch(input, init));
+    const app = await mountApp({
+      selectedMachine: { id: "local", name: "Local", kind: "local", createdAt: "now", updatedAt: "now" },
+      selectedWorkspace: workspace, selectedSession: transient, sessions: [transient],
+    });
+    Reflect.set(app, "shortcutConfig", { "core:session.delete": "mod+shift+d" });
+    const invalidate = vi.fn<(change: PluginCatalogChange) => void>();
+    const sidebar = vi.fn<SidebarPanelContributionV6["render"]>(() => html`<p>Cached sidebar</p>`);
+    await registerSidebar(app, { id: "cached", title: "Cached", render: sidebar });
+    sidebarButton(app, "Cached").click();
+    await settle(app);
+    const unsubscribe = sidebar.mock.lastCall?.[0].helpers.machine.onCatalogChange(invalidate);
+    expect(unsubscribe).toBeDefined();
+
+    try {
+      const dispatch: unknown = Reflect.get(app, "onKeyDown");
+      if (typeof dispatch !== "function") throw new Error("Expected keyboard dispatcher");
+      const event = new KeyboardEvent("keydown", { key: "D", ctrlKey: true, shiftKey: true, cancelable: true });
+      Reflect.apply(dispatch, app, [event]);
+      expect(event.defaultPrevented).toBe(true);
+      expect(stopSession).toHaveBeenCalledExactlyOnceWith(transient, "local");
+      await settle(app);
+      expect(invalidate).not.toHaveBeenCalled();
+
+      stop.resolve(new Response(JSON.stringify({ stopped: true })));
+      await vi.waitFor(() => { expect(invalidate).toHaveBeenCalledExactlyOnceWith({ kind: "sessions", sessionId: transient.id }); });
+    } finally {
+      unsubscribe?.();
+    }
+  });
+
+  it("ends a sidebar mount when it is replaced, its machine changes, or the app disconnects", async () => {
+    const app = await mountApp({});
+    const render = vi.fn<SidebarPanelContributionV6["render"]>(() => html`<p>Custom</p>`);
+    await registerSidebar(app, { id: "custom", title: "Custom", render });
+    const signal = () => {
+      const context = render.mock.lastCall?.[0];
+      const mount = context?.helpers.mountSignal;
+      if (mount === undefined) throw new Error("Expected a sidebar mount signal");
+      return mount;
+    };
+    sidebarButton(app, "Custom").click();
+    await settle(app);
+    const first = signal();
+    app.requestUpdate();
+    await settle(app);
+    expect(first.aborted).toBe(false);
+
+    patchState(app, { selectedMachine: { id: "remote", name: "Remote", kind: "remote", createdAt: "now", updatedAt: "now" } });
+    await settle(app);
+    expect(first.aborted).toBe(true);
+    const second = signal();
+    expect(second.aborted).toBe(false);
+
+    sidebarButton(app, "Standard").click();
+    await settle(app);
+    expect(second.aborted).toBe(true);
+    sidebarButton(app, "Custom").click();
+    await settle(app);
+    const third = signal();
+    const shell: unknown = Reflect.get(app, "appShell");
+    if (!(shell instanceof AppShellController)) throw new Error("Expected shell controller");
+    shell.isDesktopSideBySideLayout = false;
+    shell.isMobileNavigationLayout = true;
+    app.requestUpdate();
+    await settle(app);
+    expect(third.aborted).toBe(true);
+    const fourth = signal();
+    expect(fourth.aborted).toBe(false);
+    app.remove();
+    expect(fourth.aborted).toBe(true);
+  });
+
+  it("offers Move on a background row only once its saved order loads, and never an untracked removal", async () => {
+    const background = { ...workspace, projectId: "background" };
+    const feature = { ...background, id: "feature", label: "feature", isMain: false, removal: { actionLabel: "Remove", confirmation: "Remove?", precondition: "token" } };
+    vi.spyOn(workspacesApi, "workspaces").mockResolvedValue([background, feature]);
+    vi.spyOn(trustApi, "workspaceTrust").mockResolvedValue({ path: feature.path, decision: null, trusted: false });
+    const order = deferred<{ ids: string[]; revision: number }>();
+    vi.spyOn(navigationOrderPort, "load").mockReturnValue(order.promise);
+    const app = await mountApp({});
+    await registerSidebar(app, { id: "custom", title: "Custom", render: ({ helpers }) => html`
+      <button type="button" class="row-actions" @click=${(event: MouseEvent) => {
+        if (event.currentTarget instanceof HTMLButtonElement) helpers.machine.navigationRows.openActions(
+          { kind: "workspace", projectId: "background", workspaceId: "feature" }, event.currentTarget,
+          { order: "host", signal: helpers.mountSignal ?? helpers.signal });
+      }}>Actions</button>` });
+    sidebarButton(app, "Custom").click();
+    await settle(app);
+    app.shadowRoot?.querySelector<HTMLButtonElement>(".row-actions")?.click();
+    const menu = () => app.shadowRoot?.querySelector(".sidebar-row-actions workspace-list")?.shadowRoot;
+    await vi.waitFor(() => { expect(menu()?.querySelector(".workspace-menu-trust")).toBeTruthy(); });
+    expect(menu()?.querySelector("[data-move]")).toBeNull();
+    order.resolve({ ids: ["feature", workspace.id], revision: 1 });
+    await vi.waitFor(() => {
+      expect([...menu()?.querySelectorAll<HTMLButtonElement>("[data-move]") ?? []].map(({ disabled }) => disabled)).toEqual([true, false]);
+    });
+    expect(menu()?.querySelector(".danger")).toBeNull();
+  });
+
+  it("applies Standard's collapsed section to automatic selection only while Standard is shown", async () => {
+    const app = await mountApp({ sessions: [session] });
+    await registerSidebar(app, { id: "custom", title: "Custom", render: () => html`<p>Custom</p>` });
+    const sections: unknown = Reflect.get(app, "navigationSections");
+    if (typeof sections !== "object" || sections === null) throw new Error("Expected navigation sections");
+    Reflect.set(sections, "isCollapsed", () => true);
+    app.requestUpdate();
+    await settle(app);
+    const candidates = (): unknown => {
+      const controller: unknown = Reflect.get(app, "sessions");
+      const read: unknown = controller instanceof SessionController ? Reflect.get(controller, "automaticSessionCandidates") : undefined;
+      if (typeof read !== "function") throw new Error("Expected automatic candidates");
+      return Reflect.apply(read, undefined, [[session]]);
+    };
+    expect(candidates()).toEqual([]);
+    sidebarButton(app, "Custom").click();
+    await settle(app);
+    expect(candidates()).toEqual([session]);
+  });
+
+  it("shows local machine status in the stock lists before a machine is selected", async () => {
+    const localStatus = {
+      epochId: "local", revision: 1, generatedAt: "now", machine: {}, projects: {}, workspaces: {}, sessions: {}, unattributed: {},
+    };
+    const app = await mountApp({ machineStatusSnapshots: { local: localStatus } });
+    await settle(app);
+    const sidebar = app.shadowRoot?.querySelector("pi-web-standard-sidebar")?.shadowRoot;
+    expect(sidebar?.querySelector("project-list")).toHaveProperty("statusSnapshot", localStatus);
+    expect(sidebar?.querySelector("workspace-list")).toHaveProperty("statusSnapshot", localStatus);
+    expect(sidebar?.querySelector("session-list")).toHaveProperty("sessionFlags", localStatus.sessions);
+  });
+
+  it("falls back when the selected machine no longer offers the panel and restores it when available again", async () => {
+    const app = await mountApp({});
+    await registerSidebar(app, { id: "global", title: "Global", render: () => html`<p>Global panel</p>` });
+    await registerSidebar(app, { id: "local", title: "Local only", render: () => html`<p>Local panel</p>` }, "local");
+    sidebarButton(app, "Local only").click();
+    await settle(app);
+    expect(app.shadowRoot?.querySelector("aside p")?.textContent).toBe("Local panel");
+
+    patchState(app, { selectedMachine: { id: "remote", name: "Remote", kind: "remote", createdAt: "now", updatedAt: "now" } });
+    await settle(app);
+    expect(sidebarButton(app, "Standard").getAttribute("aria-pressed")).toBe("true");
+    expect(app.shadowRoot?.querySelector("pi-web-standard-sidebar")).not.toBeNull();
+
+    patchState(app, { selectedMachine: undefined });
+    await settle(app);
+    expect(sidebarButton(app, "Local only").getAttribute("aria-pressed")).toBe("true");
+    expect(app.shadowRoot?.querySelector("aside p")?.textContent).toBe("Local panel");
+  });
+
+  it("keeps Standard and the picker usable when a plugin throws while rendering", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const error = new Error("Broken panel");
+    const app = await mountApp({});
+    const render = vi.fn<SidebarPanelContributionV6["render"]>(() => { throw error; });
+    await registerSidebar(app, { id: "broken", title: "Broken", render });
+    sidebarButton(app, "Broken").click();
+    await settle(app);
+    expect(app.shadowRoot?.querySelector("aside [role=status]")).not.toBeNull();
+    expect(app.shadowRoot?.querySelector('aside [role="region"][aria-label="Standard"] pi-web-standard-sidebar')).not.toBeNull();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("sidebar-test:broken"), error);
+    expect(sidebarButton(app, "Standard").getAttribute("aria-pressed")).toBe("true");
+
+    const failedContext = render.mock.lastCall?.[0];
+    if (failedContext === undefined) throw new Error("Expected the failing panel to receive a context");
+    const attempts = render.mock.calls.length;
+    expect(failedContext.helpers.mountSignal?.aborted).toBe(true);
+    await settle(app);
+    expect(render).toHaveBeenCalledTimes(attempts);
+
+    sidebarButton(app, "Standard").click();
+    await settle(app);
+    expect(app.shadowRoot?.querySelector("aside [role=status]")).toBeNull();
+  });
 });
 
 describe("application rendering boundaries", () => {
@@ -128,7 +367,7 @@ describe("application rendering boundaries", () => {
     expect(app.shadowRoot?.querySelector("chat-view")).toBeNull();
     expect(app.shadowRoot?.querySelector("prompt-editor")).toBeNull();
     expect(load).not.toHaveBeenCalled();
-    expect(app.shadowRoot?.querySelector("app-navigation-panel")?.shadowRoot?.querySelector("session-list")?.shadowRoot?.textContent).toContain("Current chat");
+    expect(app.shadowRoot?.querySelector("pi-web-standard-sidebar")?.shadowRoot?.querySelector("session-list")?.shadowRoot?.textContent).toContain("Current chat");
 
     const selectTab = async (title: string) => {
       const tab = app.shadowRoot?.querySelector("app-mobile-main-tabs")?.shadowRoot?.querySelector<HTMLButtonElement>(`.mobile-tabs button[title="${title}"]`);
@@ -174,7 +413,7 @@ describe("application rendering boundaries", () => {
     await settle(app);
     expect(app.shadowRoot?.querySelector("chat-view")).toBeNull();
     expect(app.shadowRoot?.querySelector("prompt-editor")).toBeNull();
-    expect(app.shadowRoot?.querySelector("app-navigation-panel")?.shadowRoot?.querySelector("session-list")?.shadowRoot?.textContent).toContain("Current chat");
+    expect(app.shadowRoot?.querySelector("pi-web-standard-sidebar")?.shadowRoot?.querySelector("session-list")?.shadowRoot?.textContent).toContain("Current chat");
     expect(load).not.toHaveBeenCalled();
 
     if (mobile) {
@@ -634,7 +873,7 @@ describe("application rendering boundaries", () => {
     await settle(app);
     frame();
     await settle(app);
-    const list = app.shadowRoot?.querySelector("app-navigation-panel")?.shadowRoot?.querySelector("session-list");
+    const list = app.shadowRoot?.querySelector("pi-web-standard-sidebar")?.shadowRoot?.querySelector("session-list");
     expect(list?.shadowRoot?.activeElement).toBeTruthy();
     expect(editor.view?.state.doc.toString()).toBe("unfinished");
     const dispatch: unknown = Reflect.get(app, "onKeyDown");
@@ -1294,7 +1533,7 @@ describe("application rendering boundaries", () => {
     expect(panelRender).toHaveBeenCalledOnce();
     expect(app.shadowRoot?.querySelector("workspace-panel")?.shadowRoot?.textContent).toContain("Refreshed: no session");
     expect(app.shadowRoot?.querySelector("app-mobile-main-tabs")?.shadowRoot?.querySelector(".tab-badge")?.textContent).toBe("Refreshed");
-    const navigation = app.shadowRoot?.querySelector("app-navigation-panel");
+    const navigation = app.shadowRoot?.querySelector("pi-web-standard-sidebar");
     expect(navigation?.shadowRoot?.querySelector("workspace-list")?.shadowRoot?.textContent).toContain("Refreshed");
 
     panelRender.mockClear();
@@ -1490,7 +1729,7 @@ it.each([false, true])("hides only folder workspace UI and retains its workspace
   shell.isMobileNavigationLayout = mobile;
   app.requestUpdate();
   await settle(app);
-  const navigation = () => app.shadowRoot?.querySelector("app-navigation-panel");
+  const navigation = () => app.shadowRoot?.querySelector("pi-web-standard-sidebar");
   expect(navigation()?.shadowRoot?.querySelector("workspace-list")).toBeNull();
   if (mobile) expect(app.shadowRoot?.querySelector("app-context-bar")?.shadowRoot?.querySelector('button[aria-label^="Workspace:"]')).toBeNull();
   expect(app.shadowRoot?.querySelector("workspace-panel")?.shadowRoot?.textContent).toContain("/repo/subdir");
@@ -1563,6 +1802,25 @@ async function mountApp(patch: Partial<AppState>, panelRender?: (context: Worksp
   Reflect.set(app, "state", { ...initialAppState(), ...patch });
   document.body.append(app);
   return app;
+}
+
+function sidebarButton(app: PiWebApp, label: string): HTMLButtonElement {
+  const button = app.shadowRoot?.querySelector(`.sidebar-panel-buttons button[aria-label="${label}"]`);
+  if (!(button instanceof HTMLButtonElement)) throw new Error(`Expected sidebar panel button ${label}`);
+  return button;
+}
+
+async function registerSidebar(app: PiWebApp, panel: SidebarPanelContributionV6, machineId?: string): Promise<void> {
+  const registry: unknown = Reflect.get(app, "plugins");
+  if (!(registry instanceof PluginRegistry)) throw new Error("Expected plugin registry");
+  Reflect.set(app, "verifiedPluginModeByMachine", new Map([["local", "recovery-disabled"], ["remote", "recovery-disabled"]]));
+  await registry.register({
+    id: machineId === undefined ? "sidebar-test" : `sidebar-${machineId}`,
+    ...(machineId === undefined ? {} : { machineId, machineSpecific: true }),
+    plugin: { apiVersion: 6, name: panel.title, activate: () => ({ contributions: { sidebarPanels: [panel] } }) },
+  });
+  app.requestUpdate();
+  await settle(app);
 }
 
 function manualAnimationFrames(): () => void {

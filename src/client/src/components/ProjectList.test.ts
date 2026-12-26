@@ -166,6 +166,19 @@ describe("project move actions", () => {
     expect(list.shadowRoot?.querySelector(".action-menu-panel")).not.toBeNull();
   });
 
+  it("moves focus to the enabled direction at a boundary in a standalone row menu", async () => {
+    const list = await mountProjectList([project("a"), project("b")], undefined);
+    list.actionsFor = "b";
+    list.onMove = () => { list.projects = [...list.projects].reverse(); };
+    await list.updateComplete;
+    const up = moveButton(list, "Move up");
+    up.focus();
+    up.click();
+    await list.updateComplete;
+    expect(up.disabled).toBe(true);
+    expect(list.shadowRoot?.activeElement).toBe(moveButton(list, "Move down"));
+  });
+
   it("disables both directions for a single project", async () => {
     const list = await mountProjectList([project("only")], undefined);
     list.onMove = vi.fn();
@@ -257,7 +270,7 @@ function openMenu(list: ProjectList, name: string): void {
 }
 
 function moveButton(list: ProjectList, label: string): HTMLButtonElement {
-  const button = [...(list.shadowRoot?.querySelectorAll<HTMLButtonElement>(".action-menu-panel button") ?? [])]
+  const button = [...(list.shadowRoot?.querySelectorAll<HTMLButtonElement>(".ui-menu--grouped button") ?? [])]
     .find((candidate) => candidate.textContent === label);
   if (button === undefined) throw new Error(`Expected ${label}`);
   return button;

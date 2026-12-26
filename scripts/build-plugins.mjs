@@ -17,6 +17,8 @@ const mermaidPluginSourceDir = resolve(bundledPluginsSourceDir, "mermaid");
 const mermaidPluginOutputDir = resolve(bundledPluginsOutputDir, "mermaid");
 const codeHighlightSourceDir = resolve(bundledPluginsSourceDir, "code-highlight");
 const codeHighlightOutputDir = resolve(bundledPluginsOutputDir, "code-highlight");
+const projectTreeSourceDir = resolve(bundledPluginsSourceDir, "project-tree");
+const projectTreeOutputDir = resolve(bundledPluginsOutputDir, "project-tree");
 // elkjs 0.12 and later, bundled by Mermaid; PI WEB uses the EPL-2.0 option.
 const ELKJS_DUAL_LICENSE = "EPL-2.0 OR GPL-3.0-or-later";
 
@@ -25,8 +27,8 @@ const ELKJS_DUAL_LICENSE = "EPL-2.0 OR GPL-3.0-or-later";
 // packages that ship alongside them without being discovered that way (for
 // example a Pi package that is installed rather than scanned). They retain
 // separate output roots so neither becomes a discovery root for the other.
-// Files, Terminal, Mermaid, and Code highlighting are exceptions to plain transpilation: each
-// browser entry is replaced below by a self-contained bundle. Terminal also
+// Plugins that import browser dependencies use a self-contained bundle
+// instead of plain transpilation. Terminal also
 // keeps a package-local transpiled server graph. Workflows bundles its server
 // entry against the public host API for standalone delivery.
 const buildTargets = [
@@ -56,16 +58,18 @@ async function buildAll() {
           await realpath(terminalPluginSourceDir),
           await realpath(mermaidPluginSourceDir),
           await realpath(codeHighlightSourceDir),
+          await realpath(projectTreeSourceDir),
         ])
       : new Set();
     const result = target.label === "package"
       ? await buildPiPackages(target.rootDir, target.outDir)
       : await buildDirectory(target.rootDir, target.outDir, new Set(), excludedDirectories);
     if (target.rootDir === bundledPluginsSourceDir) {
-      await buildFilesBrowserPackage(filesPluginSourceDir, filesPluginOutputDir);
+      await buildBrowserPackage(filesPluginSourceDir, filesPluginOutputDir);
       await buildTerminalPackage(terminalPluginSourceDir, terminalPluginOutputDir);
       await buildMermaidPackage(mermaidPluginSourceDir, mermaidPluginOutputDir);
-      await buildFilesBrowserPackage(codeHighlightSourceDir, codeHighlightOutputDir);
+      await buildBrowserPackage(codeHighlightSourceDir, codeHighlightOutputDir);
+      await buildBrowserPackage(projectTreeSourceDir, projectTreeOutputDir);
     } else {
       for (const [packageName, config] of [
         ["relays", "vite.config.mjs"],
@@ -90,7 +94,7 @@ async function buildAll() {
       });
     }
     const suffix = result.transpiled === 1 ? "file" : "files";
-    const bundleSuffix = target.rootDir === bundledPluginsSourceDir ? " and the Files/Terminal/Mermaid/Code highlighting browser bundles" : "";
+    const bundleSuffix = target.rootDir === bundledPluginsSourceDir ? " and self-contained browser bundles" : "";
     console.log(`[plugins] built ${String(result.transpiled)} TypeScript ${target.label} ${suffix}${bundleSuffix} into ${relative(cwd, target.outDir)}`);
   }
   await writeFile(readyPath, "ready\n");
@@ -236,11 +240,11 @@ export function complexBrowserBuildConfig(sourceDir, targetDir) {
   };
 }
 
-export async function buildFilesBrowserPackage(sourceDir, targetDir, buildBrowser = viteBuild) {
+async function buildBrowserPackage(sourceDir, targetDir, buildBrowser = viteBuild) {
   await rm(targetDir, { recursive: true, force: true });
   await mkdir(targetDir, { recursive: true });
   await copyFile(resolve(sourceDir, "package.json"), resolve(targetDir, "package.json"));
-  await buildBrowser(filesBrowserBuildConfig(sourceDir, targetDir));
+  await buildBrowser(complexBrowserBuildConfig(sourceDir, targetDir));
 }
 
 export async function buildMermaidPackage(sourceDir, targetDir, buildBrowser = viteBuild) {
@@ -254,7 +258,7 @@ export async function buildMermaidPackage(sourceDir, targetDir, buildBrowser = v
   // Minification drops these upstream headers; EPL-2.0 requires keeping them.
   const headers = [...new Set((await readFile(resolve(elkRoot, "lib/elk.bundled.js"), "utf8")).match(/\/\*[\s\S]*?\*\//gu) ?? [])]
     .filter((comment) => /copyright|@license|SPDX-License-Identifier/iu.test(comment));
-  await buildFilesBrowserPackage(sourceDir, targetDir, buildBrowser);
+  await buildBrowserPackage(sourceDir, targetDir, buildBrowser);
   await buildBrowser({
     configFile: false,
     root: sourceDir,

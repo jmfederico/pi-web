@@ -17,6 +17,7 @@ This is the documentation entry point for agents and developers building PI WEB 
 - [Remote machines](#remote-machines)
 - [Contracts, examples, and design boundaries](#agent-development)
 - [Shared UI styles](#host-provided-ui-styles), [CSS integration](#css-files-and-shadow-roots), and [themes](#css-first-themes)
+- [Primary sidebar panels](#primary-sidebar-panels)
 - [Transcript renderers](#transcript-renderers)
 - [Shared Markdown and syntax extensions](#shared-markdown-and-syntax-extensions)
 - [Shared browser helpers](#shared-browser-helpers)
@@ -31,6 +32,7 @@ This is the documentation entry point for agents and developers building PI WEB 
 | Show project health, service links, or environment information | Workspace labels and panels |
 | Identify a conversation's workflow and link to its saved context | Session-list labels and public session metadata |
 | Add a dashboard, file viewer, or project-specific tool | Workspace panels, file helpers, and browser UI |
+| Show a workflow summary or alternate navigation in the primary sidebar | Browser v6 sidebar panels |
 | Make common actions easier to find | Action-palette commands and shortcuts |
 | Act on a chat message | Message-action callbacks |
 | Run builds, tests, or development servers | Workspace terminal commands |
@@ -47,7 +49,7 @@ This is the documentation entry point for agents and developers building PI WEB 
 | Start a Pi conversation or collaborate with a Pi extension | Host session capabilities and session-local messaging |
 | Replace Git's workspace discovery with another system | A workspace provider |
 
-Panels can support deep links and browser history, and refresh when workspace files change or agent work finishes. File and terminal helpers target the panel's machine and workspace, including remote machines.
+Workspace panels can support deep links and browser history, and refresh when workspace files change or agent work finishes. File and terminal helpers target the panel's machine and workspace, including remote machines.
 
 For example, ask an agent to build “a panel that runs our checks and shows their results,” “a badge linking to this workspace's preview deployment,” or “a review tool that starts a conversation and saves its findings.”
 
@@ -91,6 +93,7 @@ Every contribution gets the same host capabilities for the same target. Availabi
 | --- | --- | --- |
 | Action availability and execution | Selection snapshot; can be empty | Nothing. Even `machine` can be absent. |
 | Application panel | Machine; selection when there is one | `machine` |
+| Primary sidebar panel | Machine only | `machine` |
 | Workspace panel | Workspace; open conversation when there is one | `machine`, `files` |
 | Workspace label | The row's workspace | `machine`, `files` |
 | Session label | The row's conversation, even when unselected | `machine`, `files` |
@@ -104,7 +107,10 @@ Every contribution gets the same host capabilities for the same target. Availabi
 
 - **Another target:** `await helpers.for({ machineId, projectId, workspaceId, sessionId })` returns the same helpers for any target, without changing the selection. Use `{}` for browser-only work. All other targets require a machine, and a workspace requires its project. A session can be identified even without a known workspace. Every host-issued target, including a transcript, can be passed to `helpers.for(helpers.target)`. Use `satisfies PluginTargetV6` when constructing IDs. The host looks up the workspace; an unknown one rejects. The plugin must be active on that machine, which currently means the selected machine.
 - **Outside a callback:** activation provides `helpersFor(target)`, which works the same way for background work. It lasts as long as the plugin and rejects until the plugin has started. Activation also has `state`, the same service as `helpers.state`, so a plugin without any visible contribution can start from a state change.
-- **Machine:** `helpers.machine` includes `catalog`, `projects`, `sessions` and `lifecycle`. Only a paired plugin on its own machine gets `machine.backend`; `maintenanceTerminal` needs a Terminal provider.
+- **Machine:** `helpers.machine` includes `catalog`, `projects`, `sessions`, `order`, `navigationRows` and `lifecycle`. Only a paired plugin on its own machine gets `machine.backend`; `maintenanceTerminal` needs a Terminal provider.
+- **Live navigation state:** `machine.sessions.attention(session)` gives a catalog row's activity and unread state. `machine.order` gives the saved project order, workspace order and workspace pins: `load(scope)` reads one, then `ids(scope)` returns it during render, or `undefined` before the first load. Panels and labels rerender when either changes. A catalog row's `pinned` flag covers every pin scope, so use `ids({ kind: "session-pins", projectId, workspaceId })` to choose between Pin and Unpin.
+- **Catalog changes:** `machine.onCatalogChange(listener, { signal })` says when earlier catalog reads can be out of date on the selected machine. `projects` covers projects and their workspaces. `sessions` includes `sessionId` when one session is known to be affected. Treat it as a hint to read again, not as new data or a guarantee. Session changes made through this browser, by PI WEB or any plugin, give a hint when the request settles, even if it fails. Changes made elsewhere can arrive late or not at all. Ignore unknown kinds. The returned function unsubscribes; the optional signal can end the subscription earlier.
+- **Native navigation rows:** what the host UI does for any row on the selected machine. `machine.navigationRows.startSession({ projectId, workspaceId }, { signal })` selects a workspace, starts a session there and opens Chat. Call it from a user action. It resolves at dispatch, not at creation, and rejects without creating a session if the user navigates away first. `machine.navigationRows.openActions(target, button, options)` toggles the host menu without selecting the row. Start the button at `aria-expanded="false"`; the host keeps it current. Pass `order: "host"` to include Move actions if you show the host's order. Removing a workspace is only offered in the selected project. `machine.navigationRows.resolveLabels({ projectId, workspaceId }, { signal })` returns live `workspace()` and `session(row)` renderers, which return empty lists when no labels apply. Look them up from an event handler or component lifecycle and render labels outside the row button. Both operations require the machine to be selected, not the row.
 - **Files and terminal:** `helpers.files` and `helpers.terminal` act on the target's workspace, selected or not. Terminal needs a provider, and opening it in the UI needs that workspace to be selected. File handles you already hold keep working for their captured workspace after the user switches machine, so an upload or save can finish. Session operations recheck that the plugin is active on the machine before each request.
 - **Draft:** `helpers.prompt` exists only for the selected, unarchived conversation. Text operations need the editor that was mounted when the helpers were created; chips don't. If the editor wasn't ready, call `helpers.for(helpers.target)` once it is. An empty string from `getText()` means an empty draft. Revocation does not withdraw staged chips.
 - **Selection:** each `helpers.selection` command needs only its own level to still be selected. A workspace label can call `startSession()` whichever chat is open, while `focusPrompt()` needs a conversation. `selection.archiveSession()` acts like the Archive button and moves to another chat; `machine.sessions.archive(target)` archives any saved session and leaves navigation alone.
@@ -162,6 +168,49 @@ Application-panel command helpers keep their execution scope explicit. `context.
 
 Older hosts may omit application tabs or maintenance commands; update PI WEB to use them.
 
+### Primary sidebar panels
+
+Use `activate().contributions.sidebarPanels` in a browser v6 plugin to add a selectable panel to the primary sidebar, shown in the **Navigation** view on mobile. The API is stable. One panel shows at a time. The host owns the machine switcher, Actions button and the icon switcher at the bottom, which appears once there is a choice. **Standard** is PI WEB's own navigation. If the chosen panel is unavailable or fails to render, the host shows Standard and keeps the preference.
+
+```ts
+import type { PiWebPluginV6 } from "@jmfederico/pi-web/plugin-api";
+
+export default {
+  apiVersion: 6,
+  name: "Location summary",
+  activate: ({ html }) => ({
+    contributions: {
+      sidebarPanels: [{
+        id: "location-summary",
+        title: "Location summary",
+        render: ({ machine, state }) =>
+          html`<p>${machine.name}: ${state.selectedProject?.name ?? "No project selected"}</p>`,
+      }],
+    },
+  }),
+} satisfies PiWebPluginV6;
+```
+
+The `title` names the switcher button. Supply an optional decorative SVG `icon` that uses `currentColor` and fits a 20×20 px box; without one, the button shows the title's first character. Keep `render` synchronous and repeatable, and return any UI you like: no navigation tree is required.
+
+Switching panels is a browser preference. It does not change the selection, URL or history, and shared links open without the sender's plugin. A sidebar panel ID is not a `view` or `tool`.
+
+| Need | Use |
+| --- | --- |
+| Projects, workspaces and sessions, including unselected ones | `helpers.machine.catalog`, with `onCatalogChange` to know when to read again |
+| Activity, unread state, saved order and pins | `helpers.machine.sessions.attention()` and `helpers.machine.order` |
+| Open a row | `helpers.navigate()` with a complete [destination](#panel-and-tab-navigation), from an event handler |
+| Start a session in any workspace and open Chat | `helpers.machine.navigationRows.startSession({ projectId, workspaceId })` |
+| Show the host's menu for a row | `helpers.machine.navigationRows.openActions(target, button)` |
+| Show contributed workspace and session labels | `helpers.machine.navigationRows.resolveLabels({ projectId, workspaceId })` |
+
+These are shared [v6 helpers](#shared-browser-helpers), not sidebar-only operations.
+
+- **State and lifetime:** Like other panels, a sidebar gets the v6 browser snapshot and uses `helpers.mountSignal` for work that should end on replacement, a machine change, or plugin disposal. The helpers themselves follow the plugin lifetime. Their target is the machine alone; use `helpers.for(target)` for workspace files or a terminal.
+- **`focus(body, target?)`** chooses where **Focus Sidebar** lands. Commands such as **Focus Sessions** name a target, which you can ignore. Return `false` to let the host focus the panel body.
+
+To show the host's activity marks and label links in a shadow root, opt it into the [shared UI styles](#host-provided-ui-styles). Hosts without v6 reject the plugin; v4 and v5 plugins cannot contribute sidebar panels.
+
 ### Dismiss a completed workspace command
 
 Workspace terminal commands are kept in Terminal history by default, even with `open: false`. To discard a run your plugin no longer needs, call `dismiss()` on the handle returned by that `context.helpers.terminal.runCommand()` call. For example, keep failed probes available for diagnosis:
@@ -217,7 +266,7 @@ Older hosts may lack this capability. After upgrading, restart the session daemo
 
 Plugins can add text, links, or custom indicators to conversations, including unselected and archived rows. Indicators can use public session metadata to open saved workflow context on the row's machine and workspace without a live Pi connection.
 
-They appear only in the session list, not the top Session pill or transcript bubbles. Older hosts ignore session labels; update PI WEB to use them.
+They appear on session rows in the sidebar, not in the top Session pill or transcript bubbles. Older hosts ignore session labels; update PI WEB to use them.
 
 ### Discover projects on the context's machine
 
@@ -776,6 +825,17 @@ Edits apply from the next turn, including in an active Relay. Remove `handoffTok
 
 To override the file, set `PI_WEB_RELAY_HANDOFF_TOKENS` to a whole number and restart the session daemon. An empty variable is treated as unset.
 
+### Project Tree (beta)
+
+Browse projects, workspaces and sessions together in one tree, as an alternative to the Standard sidebar. It is off by default. While it is a beta, its look and behavior may change between releases; the [sidebar panel API](#primary-sidebar-panels) it uses is stable.
+
+Enable `project-tree` in **Settings → Packages** and reload the browser; no session-daemon restart is needed. Then choose the **Project Tree (beta)** icon at the bottom of the sidebar. Disabling it brings back Standard.
+
+- **Open:** select a workspace by its name, or use the chevron to show or hide its sessions. Use the plus button to start a session there.
+- **Follow activity:** session rows show activity, unread state and [indicators from plugins](#add-indicators-to-session-list-rows), including in workspaces you haven't opened.
+- **Manage:** open **⋯** on any row to copy its details or manage it, even in the background. To remove a workspace, open its project first. Expand a workspace for **Archived sessions** and **Select sessions**. Use **Clean Up Sessions** in the Actions palette for rule-based cleanup.
+- **Keyboard:** **Focus Sidebar** (`w` then `b`) starts on the visible current session or the first project. Up, Down, Home and End move between rows. Left and Right collapse, expand, or move between parent and child rows. Enter or Space activates a row, and Tab reaches its controls.
+
 ### Language packs
 
 Enable `language-spanish` or `language-swedish` in **Settings → Packages** on the gateway machine, then reload the browser. These are browser-only plugins; no session-daemon restart is needed.
@@ -883,7 +943,7 @@ The current contracts are **browser API v6** and **server API v5**. Browser v5 r
 
 **Styling is mostly experimental.** The [initial theme styling contract](theme-styling-contract.md) supports specific conversation, choice, navigation-row, composer-control, and popup/menu hooks. Other shared classes, theme properties, visual design, and layout may change between releases; test custom styling when upgrading PI WEB.
 
-Plugins can reuse the host's button, select, toolbar, tab, and file/tree-row styles without receiving CSS text or creating stylesheet elements. Request `{ pluginId: "pi-web", id: "stylesheet-integration", version: 1 }`, resolve it in `start`, and opt each participating shadow root into the single shared UI bundle. See [integrating plugin components](#integrating-plugin-components) for the complete capability setup.
+Plugins can reuse the host's button, select, toolbar, tab, and file/tree-row styles without receiving CSS text or creating stylesheet elements. The shared bundle also styles the activity indicators and label links that sidebar panels can render. Request `{ pluginId: "pi-web", id: "stylesheet-integration", version: 1 }`, resolve it in `start`, and opt each participating shadow root into the single shared UI bundle. See [integrating plugin components](#integrating-plugin-components) for the complete capability setup.
 
 For Lit, call once in the component constructor:
 

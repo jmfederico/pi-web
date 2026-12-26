@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { installNativeDialogFake } from "../nativeDialog.testSupport";
+import { installPopoverFake } from "../anchoredPopup.testSupport";
 installNativeDialogFake();
+installPopoverFake();
 
 import { afterEach, expect, it, vi } from "vitest";
 import { html, LitElement } from "lit";
@@ -9,7 +11,10 @@ import { appShellMessages as m } from "../../appShellMessages";
 import { NavigationDialog } from "./NavigationDialog";
 import { AppContextBar } from "./AppContextBar";
 import { AppMobileMainTabs } from "./AppMobileMainTabs";
-import { AppNavigationPanel } from "./AppNavigationPanel";
+import { SidebarHeader } from "./SidebarHeader";
+import { MachineSwitcher } from "../MachineSwitcher";
+import type { Machine } from "../../api";
+import { machineStatusSnapshot } from "../../machineStatus.testSupport";
 import { AppPanelEdgeControl } from "./AppPanelEdgeControl";
 import { AppRefreshControl } from "./AppRefreshControl";
 import { NavigationSectionResizeHandle } from "./NavigationSectionResizeHandle";
@@ -146,17 +151,51 @@ it("updates panel and section controls in place and mirrors width keys in RTL", 
   section.sectionLabel = "User section";
   await mount(section);
   expect(section.shadowRoot?.querySelector("div")?.getAttribute("aria-label")).toBe(m.t("resizeSection", { section: "User section" }));
-  const navigation = await mount(new AppNavigationPanel());
+  const navigation = new SidebarHeader();
   navigation.onTogglePanel = vi.fn();
   navigation.onShowActions = vi.fn();
+  await mount(navigation);
+  const actions = required(navigation.shadowRoot?.querySelector<HTMLButtonElement>(".actions-button"));
+  actions.focus();
   const refresh = await mount(new AppRefreshControl());
   refresh.onReload = vi.fn();
   await locale("en-XA", navigation, refresh, section, edge);
-  expect(navigation.shadowRoot?.querySelector(".actions-button")?.getAttribute("aria-label")).toBe(m.t("showActions"));
+  expect(navigation.shadowRoot?.activeElement).toBe(actions);
+  expect(actions.getAttribute("aria-label")).toBe(m.t("showActions"));
+  expect(actions.title).toBe(m.t("showActions"));
+  expect(actions.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+  expect(actions.textContent).toContain(m.t("actions"));
+  actions.click();
+  expect(navigation.onShowActions).toHaveBeenCalledOnce();
   expect(navigation.shadowRoot?.querySelector("[data-panel-toggle]")?.getAttribute("aria-label")).toBe(m.t("collapseNavigation"));
   required(refresh.shadowRoot?.querySelector("button")).click();
   expect(refresh.onReload).toHaveBeenCalledOnce();
   expect(refresh.shadowRoot?.querySelector("button")?.title).toBe(m.t("reload"));
+});
+
+it("keeps machine identity and rollups in the switcher and only focuses it when there is a choice", async () => {
+  const local: Machine = { id: "local", name: "Local machine", kind: "local", createdAt: "", updatedAt: "" };
+  const remote: Machine = { ...local, id: "remote", name: "Remote machine", kind: "remote" };
+  const snapshots = {
+    local: machineStatusSnapshot({ machine: { "core:working": true } }),
+    remote: machineStatusSnapshot({ machine: { "core:unread": true } }),
+  };
+  const header = new SidebarHeader();
+  header.machines = [local];
+  header.selectedMachine = local;
+  header.machineStatusSnapshots = snapshots;
+  await mount(header);
+  const switcher = header.shadowRoot?.querySelector("machine-switcher");
+  if (!(switcher instanceof MachineSwitcher)) throw new Error("Missing machine switcher");
+
+  expect(header.shadowRoot?.querySelector("header")?.textContent).not.toContain("PI WEB");
+  expect(switcher.shadowRoot?.textContent).toContain(local.name);
+  expect(await header.focusMachine()).toBe(false);
+  header.machines = [local, remote];
+  header.selectedMachine = remote;
+  expect(await header.focusMachine()).toBe(true);
+  expect(switcher.statusSnapshots).toBe(snapshots);
+  expect(switcher.shadowRoot?.activeElement?.textContent).toContain(remote.name);
 });
 
 it("reports physical scroll overflow at both RTL and LTR edges", () => {

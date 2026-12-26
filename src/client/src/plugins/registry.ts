@@ -14,7 +14,7 @@ import { createPluginSessionLifecycle } from "./sessionLifecycle";
 import { stylesheetIntegrationCapability, stylesheetIntegrationCapabilityToken } from "./styles";
 import type { QualifiedStylesheetContribution, StylesheetContribution } from "./types";
 import { createPluginBackend } from "./pluginPeer";
-import type { ContentRenderRequest, DisplayedMessageActionAvailabilityContext, DisplayedMessageActionContext, MessageActionAvailabilityContext, MessageActionContext, MessageActionContribution, MessageActionResult, PluginSelectionSnapshot, PluginStateSnapshotV6 } from "../../../plugin-api";
+import type { ContentRenderRequest, DisplayedMessageActionAvailabilityContext, DisplayedMessageActionContext, MessageActionAvailabilityContext, MessageActionContext, MessageActionContribution, MessageActionResult, PluginSelectionSnapshot, PluginStateSnapshotV6, SidebarPanelContextV6, SidebarPanelContributionV6 } from "../../../plugin-api";
 import { availableDisplayedMessageActions, availableMessageActions, type RegisteredMessageAction } from "./messageActions";
 import { PluginObservations, PluginSelectionHost } from "./selection";
 import { PromptChipStore, type PromptChipTarget } from "../promptChips";
@@ -98,6 +98,15 @@ type RegisteredPluginAction = Omit<PluginAction, "id"> & {
   sourcePluginId?: string;
 };
 
+type RegisteredSidebarPanel = Readonly<Pick<SidebarPanelContributionV6, "title" | "icon" | "focus">> & {
+  readonly id: QualifiedContributionId;
+  readonly pluginId: string;
+  readonly machineId?: string;
+  readonly sourcePluginId?: string;
+  /** The signal ends with this panel's time on screen for one machine. */
+  readonly render: (context: Omit<SidebarPanelContextV6, "helpers">, mount: AbortSignal) => ReturnType<SidebarPanelContributionV6["render"]> | undefined;
+};
+
 interface NormalizedPluginDeclaration {
   readonly id: string;
   readonly sourcePluginId: string;
@@ -127,6 +136,7 @@ interface PreparedPluginContributions {
   readonly messageActions: readonly RegisteredMessageAction[];
   readonly workspacePanels: readonly QualifiedWorkspacePanelContribution[];
   readonly applicationPanels: readonly QualifiedApplicationPanelContribution[];
+  readonly sidebarPanels: readonly RegisteredSidebarPanel[];
   readonly workspaceLabels: readonly QualifiedWorkspaceLabelContribution[];
   readonly sessionLabels: readonly QualifiedSessionLabelContribution[];
   readonly themes: readonly QualifiedThemeContribution[];
@@ -308,6 +318,7 @@ export class PluginRegistry {
   private readonly actions: RegisteredPluginAction[] = [];
   private readonly workspacePanels: QualifiedWorkspacePanelContribution[] = [];
   private readonly applicationPanels: QualifiedApplicationPanelContribution[] = [];
+  private readonly sidebarPanels: RegisteredSidebarPanel[] = [];
   private readonly workspaceLabels: QualifiedWorkspaceLabelContribution[] = [];
   private readonly sessionLabels: QualifiedSessionLabelContribution[] = [];
   private readonly composerModelControls: RegisteredComposerModelControl[] = [];
@@ -433,6 +444,7 @@ export class PluginRegistry {
     this.syntaxHighlightingViews.clear();
     this.workspacePanels.splice(0);
     this.applicationPanels.splice(0);
+    this.sidebarPanels.splice(0);
     this.workspaceLabels.splice(0);
     this.sessionLabels.splice(0);
     this.composerModelControls.splice(0);
@@ -751,6 +763,31 @@ export class PluginRegistry {
     })));
     const actions = (contributions.actions ?? []).map((action) => this.qualifyAction(runtimePluginId, action, registration.machineId, registration.sourcePluginId, contributionIds));
     const applicationPanels = (contributions.applicationPanels ?? []).map((panel) => this.qualifyApplicationPanel(runtimePluginId, panel, apiVersion, registration.machineId, registration.sourcePluginId, contributionIds));
+    const sidebarPanels = (contributions.sidebarPanels ?? []).map((panel): RegisteredSidebarPanel => {
+      const { id: localId, title, render, focus } = panel;
+      if (typeof localId !== "string" || typeof title !== "string" || title.trim() === "" || typeof render !== "function") {
+        throw new BrowserPluginIncompatibleError(`Sidebar panels in ${runtimePluginId} need an ID, a non-empty title, and a render callback`);
+      }
+      if (focus !== undefined && typeof focus !== "function") {
+        throw new BrowserPluginIncompatibleError(`Sidebar panel focus in ${runtimePluginId} must be a callback`);
+      }
+      const id = this.qualify(runtimePluginId, localId, contributionIds);
+      const { machineId, sourcePluginId } = registration;
+      return Object.freeze(snapshotDisplayMetadata<RegisteredSidebarPanel>(panel, {
+        id, title, pluginId: runtimePluginId,
+        ...(panel.icon === undefined ? {} : { icon: panel.icon }),
+        ...(focus === undefined ? {} : { focus: (body, target) => !lifetimeSignal.aborted && focus.call(panel, body, target) }),
+        ...(machineId === undefined ? {} : { machineId }),
+        ...(sourcePluginId === undefined ? {} : { sourcePluginId }),
+        render: (context, mount) => {
+          const target = Object.freeze({ machineId: context.machine.id });
+          if (mount.aborted || lifetimeSignal.aborted || !this.isContributionActive(runtimePluginId, machineId, target.machineId, sourcePluginId)) return undefined;
+          const helpers = callbackHelpers(target, undefined, undefined, false, mount);
+          if (helpers.machine === undefined) throw new Error("Sidebar panels require machine helpers");
+          return render.call(panel, { ...context, helpers: Object.freeze({ ...helpers, target, machine: helpers.machine }) });
+        },
+      }));
+    });
     const workspacePanels = (contributions.workspacePanels ?? []).map((panel) => this.qualifyWorkspacePanel(runtimePluginId, panel, apiVersion, registration.machineId, registration.sourcePluginId, backendRevision, pairedRequestVersion, pairedChannelVersion, pairedResourceVersion, contributionIds));
     const workspaceLabels = (contributions.workspaceLabels ?? []).map((contribution) => this.qualifyWorkspaceLabelContribution(runtimePluginId, contribution, registration.machineId, registration.sourcePluginId, backendRevision, pairedRequestVersion, pairedChannelVersion, pairedResourceVersion, contributionIds));
     const sessionLabels = (contributions.sessionLabels ?? []).map((contribution) => this.qualifySessionLabelContribution(runtimePluginId, contribution, registration.machineId, registration.sourcePluginId, backendRevision, pairedRequestVersion, pairedChannelVersion, pairedResourceVersion, contributionIds));
@@ -803,7 +840,7 @@ export class PluginRegistry {
     const themePairs = registration.machineId === undefined
       ? (contributions.themePairs ?? []).map((pair) => this.qualifyThemePair(runtimePluginId, pair, contributionIds))
       : [];
-    return Object.freeze({ ids: contributionIds, filePreviewers, contentRenderers, transcriptRenderers, syntaxHighlighters, markdownExtensions, actions, messageActions, applicationPanels, workspacePanels, workspaceLabels, sessionLabels, composerModelControls, stylesheets, themes, fileIconThemes, themePairs });
+    return Object.freeze({ ids: contributionIds, filePreviewers, contentRenderers, transcriptRenderers, syntaxHighlighters, markdownExtensions, actions, messageActions, applicationPanels, sidebarPanels, workspacePanels, workspaceLabels, sessionLabels, composerModelControls, stylesheets, themes, fileIconThemes, themePairs });
   }
 
   private dependencyFailure(
@@ -916,6 +953,7 @@ export class PluginRegistry {
     this.messageActions.push(...staged.contributions.messageActions);
     this.workspacePanels.push(...staged.contributions.workspacePanels);
     this.applicationPanels.push(...staged.contributions.applicationPanels);
+    this.sidebarPanels.push(...staged.contributions.sidebarPanels);
     this.workspaceLabels.push(...staged.contributions.workspaceLabels);
     this.sessionLabels.push(...staged.contributions.sessionLabels);
     this.composerModelControls.push(...staged.contributions.composerModelControls);
@@ -1089,6 +1127,10 @@ export class PluginRegistry {
 
   getApplicationPanels(): QualifiedApplicationPanelContribution[] {
     return [...this.applicationPanels].sort((left, right) => (left.order ?? 1000) - (right.order ?? 1000) || left.title.localeCompare(right.title));
+  }
+
+  getSidebarPanels(selectedMachineId: string): readonly RegisteredSidebarPanel[] {
+    return this.sidebarPanels.filter((panel) => this.isContributionActive(panel.pluginId, panel.machineId, selectedMachineId, panel.sourcePluginId));
   }
 
   getWorkspacePanels(): QualifiedWorkspacePanelContribution[] {
@@ -1337,6 +1379,7 @@ export class PluginRegistry {
       pluginId,
       localId: contribution.id,
       ...(machineId === undefined ? {} : { machineId }),
+      ...(sourcePluginId === undefined ? {} : { sourcePluginId }),
       visible: (context) => this.isContributionActive(pluginId, machineId, context.machine.id, sourcePluginId) && (visible?.(workspaceLabelContextFor(context, binding)) ?? true),
       items: (context) => this.isContributionActive(pluginId, machineId, context.machine.id, sourcePluginId) ? items(workspaceLabelContextFor(context, binding)) : [],
     };
@@ -1364,6 +1407,7 @@ export class PluginRegistry {
       pluginId,
       localId: contribution.id,
       ...(machineId === undefined ? {} : { machineId }),
+      ...(sourcePluginId === undefined ? {} : { sourcePluginId }),
       visible: (context) => this.isContributionActive(pluginId, machineId, context.machine.id, sourcePluginId)
         && (visible?.(scopedContext(context)) ?? true),
       items: (context) => this.isContributionActive(pluginId, machineId, context.machine.id, sourcePluginId)
@@ -1657,6 +1701,9 @@ function sameDeclaration(left: NormalizedPluginDeclaration, right: NormalizedPlu
 
 /** Freeze legacy entrypoint shapes; independently versioned capabilities remain available to both versions. */
 function contributionsForVersion(contributions: PluginContributions, apiVersion: BrowserPluginApiVersion): PluginContributions {
+  if (apiVersion !== 6 && contributions.sidebarPanels !== undefined) {
+    throw new BrowserPluginIncompatibleError("Sidebar panel contributions require browser API v6");
+  }
   if (apiVersion !== 4) {
     if (contributions.themes?.some((theme) => theme.tokens !== undefined) === true) {
       throw new BrowserPluginIncompatibleError(`Browser API v${String(apiVersion)} themes use stylesheets, not tokens`);
@@ -2033,7 +2080,7 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-const contributionNames: readonly string[] = ["actions", "applicationPanels", "workspacePanels", "workspaceLabels", "sessionLabels", "stylesheets", "themes", "fileIconThemes", "themePairs", "contentRenderers", "transcriptRenderers", "syntaxHighlighters", "markdownExtensions", "filePreviewers", "messageActions", "composerModelControls"];
+const contributionNames: readonly string[] = ["actions", "applicationPanels", "sidebarPanels", "workspacePanels", "workspaceLabels", "sessionLabels", "stylesheets", "themes", "fileIconThemes", "themePairs", "contentRenderers", "transcriptRenderers", "syntaxHighlighters", "markdownExtensions", "filePreviewers", "messageActions", "composerModelControls"];
 
 function isPluginContributions(value: unknown): value is PluginContributions {
   if (!isRecord(value)) return false;

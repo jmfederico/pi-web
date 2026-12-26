@@ -134,6 +134,21 @@ describe("session root pins", () => {
     expect((await openMenu(list, "transient")).textContent).toContain("Pin session");
   });
 
+  it("moves focus to the enabled direction at a boundary in a standalone row menu", async () => {
+    const list = await mount([session("b"), session("a")], ["a", "b"]);
+    list.actionsFor = "b";
+    list.onMovePin = () => { list.pinnedRootIds = ["b", "a"]; };
+    await list.updateComplete;
+    const menu = shadow(list).querySelector<HTMLElement>("[data-ui-context=session-actions]");
+    if (menu === null) throw new Error("Expected standalone session actions");
+    const up = button(menu, "Move up");
+    up.focus();
+    up.click();
+    await list.updateComplete;
+    expect(up.disabled).toBe(true);
+    expect(shadow(list).activeElement).toBe(button(menu, "Move down"));
+  });
+
   it("keeps the menu open for repeated pin moves and updates boundary controls", async () => {
     const a = session("a");
     const b = session("b");

@@ -77,7 +77,7 @@ it("uses bundled Info with no project, workspace or session and follows selectio
   expect(panel.shadowRoot?.textContent).toContain("remote machine");
   expect(panel.shadowRoot?.textContent).toContain("Workspace");
   expect(panel.shadowRoot?.textContent).toContain("/repo");
-  expect(app.shadowRoot?.querySelector("app-navigation-panel")?.shadowRoot?.querySelector("workspace-list")?.shadowRoot?.textContent).toContain("folder");
+  expect(app.shadowRoot?.querySelector("pi-web-standard-sidebar")?.shadowRoot?.querySelector("workspace-list")?.shadowRoot?.textContent).toContain("folder");
 
   patchState(app, { selectedProject: undefined, selectedWorkspace: undefined });
   await settle(app);
@@ -96,7 +96,7 @@ it("runs the selected project's workspace creation action and refreshes just its
     { id: "disabled", title: "Disabled", placement: "workspace-create", enabled: () => false, run: unrelated },
     { id: "new", title: "New workspace", placement: "workspace-create", run: create },
   ] } }) });
-  const navigation = () => app.shadowRoot?.querySelector("app-navigation-panel")?.shadowRoot;
+  const navigation = () => app.shadowRoot?.querySelector("pi-web-standard-sidebar")?.shadowRoot;
   const workspaces = () => navigation()?.querySelector("workspace-list")?.shadowRoot;
   const newButton = () => workspaces()?.querySelector<HTMLButtonElement>('button[aria-label="New workspace"]');
   expect(newButton()).toBeFalsy();

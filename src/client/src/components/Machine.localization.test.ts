@@ -94,7 +94,7 @@ it("updates machine menus, statuses, accessible labels and counts without changi
   requiredElement(list.shadowRoot?.querySelector<HTMLButtonElement>(`[data-machine-id="${remote.id}"] .action-menu-toggle`), "remote list actions").click();
   requiredElement(switcher.shadowRoot?.querySelector<HTMLButtonElement>(".machine-switcher-button"), "switcher").click();
   await Promise.all([list.updateComplete, switcher.updateComplete]);
-  requiredElement(switcher.shadowRoot?.querySelector<HTMLButtonElement>(".machine-option-actions-toggle"), "switcher actions").click();
+  requiredElement(switcher.shadowRoot?.querySelector<HTMLButtonElement>(`[aria-controls="machine-option-actions-${remote.id}"]`), "remote switcher actions").click();
   await switcher.updateComplete;
   for (const language of ["de", "en-XA", "ar-XB"]) {
     await localization.setPreferences({ language, formatLocale: "ar-EG" });

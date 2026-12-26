@@ -14,6 +14,8 @@ const catalogs: Record<string, Record<string, string>> = {
     "openNavigationTitle": "Abrir navegación",
     "openNavigationDescription": "Buscar destinos y gestionar pestañas fijadas",
     "groupNavigation": "Navegación",
+    "focusSidebarTitle": "Enfocar barra lateral",
+    "focusSidebarDescription": "Mover el foco del teclado a la barra lateral activa",
     "machineDetailsTitle": "Detalles de la máquina",
     "machineDetailsDescription": "Consulta o cambia el nombre de la instalación en la máquina seleccionada.",
     "focusMachinesTitle": "Enfocar máquinas",
@@ -40,6 +42,11 @@ const catalogs: Record<string, Record<string, string>> = {
     "dismissActivity": "Descartar y continuar",
     "loadingConversation": "Cargando conversación…"
   },
+  "plugin:pi-web.standard-sidebar:sidebar": {
+    "standardSidebar": "Estándar",
+    "projects": "Proyectos",
+    "workspaces": "Espacios de trabajo",
+  },
   // src/client/src/components/appShell/appShell.messages.ts
   "core.appShell": {
     "navigation": "Navegación",
@@ -58,8 +65,6 @@ const catalogs: Record<string, Record<string, string>> = {
     "resizeWorkspace": "Cambiar tamaño del panel de trabajo",
     "resizeHint": "{label}. Haz doble clic o toca dos veces para restablecer.",
     "resizeSection": "Cambiar tamaño de {section}",
-    "projects": "Proyectos",
-    "workspaces": "Espacios de trabajo",
     "search": "Buscar en la navegación",
     "searchPlaceholder": "Buscar en la navegación...",
     "close": "Cerrar",

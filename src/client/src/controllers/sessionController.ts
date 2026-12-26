@@ -1151,17 +1151,15 @@ export class SessionController {
 
   async deleteCachedNewSession(session = this.getState().selectedSession) {
     if (session === undefined || !isTransientNewSessionInfo(session, this.statusForSession(session))) return;
+    const machineId = selectedMachineId(this.getState());
     const pendingStart = isClientPendingStartSessionInfo(session) ? this.pendingSessionStarts.get(session.id) : undefined;
     if (pendingStart !== undefined) {
       pendingStart.discarded = true;
       pendingStart.queuedSends = [];
+    } else {
+      void this.stopDiscardedSession(session, machineId);
     }
-    else {
-      void this.api.stop(session, selectedMachineId(this.getState())).catch(() => {
-        // Best-effort cleanup for transient sessions that may not exist server-side anymore.
-      });
-    }
-    forgetCachedNewSession(session.id, selectedMachineId(this.getState()));
+    forgetCachedNewSession(session.id, machineId);
     clearDraft(this.sessionCacheKey(session.id));
     clearStagedAttachments(this.sessionCacheKey(session.id));
     const state = this.getState();
@@ -1178,6 +1176,14 @@ export class SessionController {
     const next = this.automaticReplacementSession(sessions);
     if (next !== undefined) await this.selectSessionAfterNavigation(next, expected);
     else await this.clearSessionAfterNavigation(expected);
+  }
+
+  private async stopDiscardedSession(session: SessionInfo, machineId: string): Promise<void> {
+    try {
+      await this.api.stop(session, machineId);
+    } catch {
+      // Best-effort cleanup for transient sessions that may not exist server-side anymore.
+    }
   }
 
   async restoreSession(session = this.getState().selectedSession): Promise<SessionInfo | undefined> {
@@ -2033,9 +2039,7 @@ export class SessionController {
       clearStagedAttachments(machineSessionKey(pending.machineId, tempId));
       this.setState({ clientQueuedSessionMessages: omitKey(this.getState().clientQueuedSessionMessages, tempId) });
       this.applyReleasedCreatedSessions(releasedCreatedSessions, pending.machineId);
-      void this.api.stop(session, pending.machineId).catch(() => {
-        // Best-effort cleanup for a backend session whose temporary UI row was discarded before creation finished.
-      });
+      void this.stopDiscardedSession(session, pending.machineId);
       return;
     }
 
