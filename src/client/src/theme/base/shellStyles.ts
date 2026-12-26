@@ -64,6 +64,7 @@ export const appStyles = css`
   .mobile-tabs { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 8px; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: thin; }
   .mobile-tabs button { flex: 0 0 auto; white-space: nowrap; }
   .mobile-navigation-tab, .mobile-navigation-panel { display: none; }
+  .mobile-navigation-panel > machine-list { flex: 0 1 auto; max-height: 50%; min-height: 0; overflow: hidden; border-bottom: 1px solid var(--pi-border-muted); }
   .mobile-tabs button.selected { border-color: var(--pi-accent); background: var(--pi-selection-bg); }
   .tab-badge { display: inline-block; min-width: 14px; margin-left: 4px; border: 1px solid var(--pi-success-border); border-radius: 999px; background: var(--pi-success-surface); color: var(--pi-success); padding: 0 5px; font-size: 11px; line-height: 16px; text-align: center; }
   workspace-panel { grid-column: 5; min-width: 0; min-height: 0; overflow: hidden; }

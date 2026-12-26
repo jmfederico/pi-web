@@ -4,10 +4,10 @@ import { stylesheetIntegrationCapability } from "../plugins/styles";
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import type { Machine, MachineHealth, MachineStatus } from "../api";
-import { rollUpStatusFlags, type MachineStatusSnapshot } from "../../../shared/machineStatus";
+import type { MachineStatusSnapshot } from "../../../shared/machineStatus";
 import { browserGatewayDisplayUrl, machineIconUrl } from "../instanceIdentity";
 import { AnchoredPopupController } from "./anchoredPopup";
-import { hasStatusUnread, renderActivityIndicator, statusActivityKind, statusWorkKind } from "./activityBadge";
+import { machineStatus, renderMachineActivity, renderOtherMachinesActivity } from "./machineActivity";
 import { canRemoveMachine } from "./MachineList";
 import { renderCopyIdAction } from "./copyIdAction";
 import { DetailCopyController } from "./detailCopy";
@@ -86,12 +86,12 @@ export class MachineSwitcher extends LitElement implements KeyboardNavigableSect
           @keydown=${(event: KeyboardEvent) => { this.handleSwitcherButtonKeydown(event); }}
         >
           ${this.renderMachineIcon(selected)}
-          ${this.renderActivity(selected)}
+          ${renderMachineActivity(selected, this)}
           <span class="machine-switcher-text">
             <span class="machine-switcher-kicker">${messages.t("machine")}</span>
             <span class="machine-switcher-label"><bdi>${label}</bdi></span>
           </span>
-          ${this.renderOtherMachinesActivity(selected)}
+          ${renderOtherMachinesActivity(selected, this)}
           <span class="machine-chevron" aria-hidden="true">▾</span>
         </button>
         ${this.open ? html`
@@ -122,7 +122,7 @@ export class MachineSwitcher extends LitElement implements KeyboardNavigableSect
           @click=${() => { this.select(machine); }}
           @keydown=${(event: KeyboardEvent) => { this.handleMachineOptionKeydown(event); }}
         >
-          <span class="machine-option-name">${this.renderMachineIcon(machine)}${this.renderActivity(machine)}<span><bdi>${machine.name}</bdi></span></span>
+          <span class="machine-option-name">${this.renderMachineIcon(machine)}${renderMachineActivity(machine, this)}<span><bdi>${machine.name}</bdi></span></span>
           <small>${messages.t("subtitle", { location: machineSubtitle(machine), status: machineStatusLabel(status) })}</small>
         </button>
         <div class="machine-option-actions">
@@ -159,7 +159,7 @@ export class MachineSwitcher extends LitElement implements KeyboardNavigableSect
     const status = machineStatus(machine, this.statuses);
     const content = html`
       ${this.renderMachineIcon(machine)}
-      ${this.renderActivity(machine)}
+      ${renderMachineActivity(machine, this)}
       <span class="machine-switcher-text">
         <span class="machine-switcher-label"><bdi>${machine.name}</bdi></span>
       </span>
@@ -184,33 +184,6 @@ export class MachineSwitcher extends LitElement implements KeyboardNavigableSect
     // rather than showing a broken image.
     if (event.currentTarget instanceof HTMLImageElement) event.currentTarget.style.display = "none";
   };
-
-  private renderActivity(machine: Machine): TemplateResult | undefined {
-    const flags = this.statusSnapshots[machine.id]?.machine;
-    const status = machineStatus(machine, this.statuses);
-    // Unread survives offline: an offline machine keeps its last-known unread
-    // state (stale-but-present still counts), so only the work dot is gated.
-    const kind = status === "offline" || status === "error" ? undefined : statusActivityKind(flags);
-    const unreadLabel = hasStatusUnread(flags) ? messages.t("unread") : undefined;
-    const workKind = kind === undefined ? undefined : statusWorkKind(flags);
-    return renderActivityIndicator(kind, workKind === "terminal" ? messages.t("terminal") : messages.t("active"), unreadLabel, workKind);
-  }
-
-  private renderOtherMachinesActivity(selected: Machine): TemplateResult | undefined {
-    const others = this.machines.filter((machine) => machine.id !== selected.id);
-    // Offline machines retain unread attention, but their stale work flags
-    // must not imply that work is still running.
-    const activeFlags = rollUpStatusFlags(others
-      .filter((machine) => !["offline", "error"].includes(machineStatus(machine, this.statuses)))
-      .map((machine) => this.statusSnapshots[machine.id]?.machine ?? {}));
-    const unread = others.some((machine) => hasStatusUnread(this.statusSnapshots[machine.id]?.machine));
-    const kind = statusActivityKind(activeFlags);
-    const workKind = statusWorkKind(activeFlags);
-    const indicator = renderActivityIndicator(kind,
-      workKind === "terminal" ? messages.t("otherTerminal") : messages.t("otherActive"),
-      unread ? messages.t("otherUnread") : undefined, workKind);
-    return indicator === undefined ? undefined : html`<span class="other-machines-activity">${indicator}</span>`;
-  }
 
   private selectedMachine(): Machine | undefined {
     return this.selected ?? this.machines.find((machine) => machine.id === "local") ?? this.machines[0];
@@ -386,10 +359,6 @@ export class MachineSwitcher extends LitElement implements KeyboardNavigableSect
     @keyframes machine-activity-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
     }
   `];
-}
-
-function machineStatus(machine: Machine, statuses: Record<string, MachineHealth>): MachineStatus {
-  return statuses[machine.id]?.status ?? machine.status ?? "unknown";
 }
 
 function machineStatusLabel(status: MachineStatus): string {

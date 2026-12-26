@@ -35,6 +35,7 @@ import { WorkspacePanel } from "./WorkspacePanel";
 import { WorkspaceList } from "./WorkspaceList";
 import { ProjectList } from "./ProjectList";
 import { SessionList } from "./SessionList";
+import { machineStatusSnapshot } from "../machineStatus.testSupport";
 import { loadNavigationPreferences, moveNavigationTab, saveNavigationPreferences } from "../navigationPreferences";
 import { NavigationDialog } from "./appShell/NavigationDialog";
 import type { AppMobileMainTabs } from "./appShell/AppMobileMainTabs";
@@ -117,13 +118,16 @@ describe("primary sidebar", () => {
     const frame = app.shadowRoot?.querySelector(mobile ? ".mobile-navigation-panel" : "aside");
     expect(frame?.querySelector(".sidebar-panel-switcher")).toBeNull();
     expect(frame?.querySelector("pi-web-standard-sidebar")).not.toBeNull();
-    const sharedHeader = frame?.querySelector("app-sidebar-header");
+    const headerSelector = mobile ? "app-context-bar" : "app-sidebar-header";
+    const sharedHeader = app.shadowRoot?.querySelector(headerSelector);
+    if (mobile) expect(frame?.querySelector("app-sidebar-header")).toBeNull();
     await registerSidebar(app, panel);
     const custom = sidebarButton(app, "Custom");
     custom.focus();
     custom.click();
     await settle(app);
-    expect(frame?.querySelector("app-sidebar-header")).toBe(sharedHeader);
+    expect(app.shadowRoot?.querySelector(headerSelector)).toBe(sharedHeader);
+    if (mobile) expect(frame?.querySelector("app-sidebar-header")).toBeNull();
     expect(frame?.querySelector("pi-web-standard-sidebar")).toBeNull();
     expect(namedButton(sharedHeader?.shadowRoot, "Show Actions").disabled).toBe(false);
     expect(deepActiveElement(document)).toBe(custom);
@@ -269,6 +273,25 @@ describe("primary sidebar", () => {
     sidebarButton(app, "Custom").click();
     await settle(app);
     expect(candidates()).toEqual([session]);
+  });
+
+  it("keeps selected and other machine activity visible when the mobile list is closed", async () => {
+    const { app } = await mountMobileNavigationApp({
+      mainView: "navigation",
+      machines: [
+        { id: "local", name: "Local", kind: "local", createdAt: "now", updatedAt: "now" },
+        { id: "remote", name: "Remote", kind: "remote", createdAt: "now", updatedAt: "now" },
+      ],
+      machineStatusSnapshots: {
+        local: machineStatusSnapshot({ machine: { "core:unread": true } }),
+        remote: machineStatusSnapshot({ machine: { "core:intervention-required": true } }),
+      },
+    });
+    await settle(app);
+    expect(app.shadowRoot?.querySelector("machine-list")).toBeNull();
+    const chip = app.shadowRoot?.querySelector("app-context-bar")?.shadowRoot?.querySelector(".machine-chip");
+    expect(chip?.querySelector(".unread")).toBeTruthy();
+    expect(chip?.querySelector(".other-machines-activity .intervention-required")).toBeTruthy();
   });
 
   it("shows local machine status in the stock lists before a machine is selected", async () => {

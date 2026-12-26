@@ -64,6 +64,34 @@ async function serveFixture(page: Page, pluginEnabled: () => boolean, options?: 
   });
 }
 
+test("mobile navigation has one Actions button and opens machines from the context bar", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 660 });
+  await serveFixture(page, () => false);
+  await page.route("**/api/machines", (route) => route.fulfill({ json: { machines: [
+    { id: "local", name: "Local", kind: "local", createdAt: timestamp, updatedAt: timestamp },
+    { id: "remote", name: "Remote", kind: "remote", baseUrl: "https://remote.invalid", createdAt: timestamp, updatedAt: timestamp },
+  ] } }));
+  await page.route("**/api/machines/remote/**", (route) => route.fulfill({ json: { machineId: "remote", ok: false, checkedAt: timestamp } }));
+  await page.routeWebSocket("**/api/machines/remote/events", () => {
+    // The offline machine emits no events.
+  });
+  await page.goto("/primary-sidebar.html?project=alpha&workspace=main-alpha&view=navigation");
+  const remote = page.locator('[data-machine-id="remote"]');
+  await expect(page.getByRole("button", { name: "Show Actions", exact: true })).toBeVisible();
+  await expect(remote).toHaveCount(0);
+  const machine = page.getByRole("button", { name: /^Machine: Local/ });
+  await machine.click();
+  await expect(remote).toBeInViewport({ ratio: 1 });
+  await page.getByRole("button", { name: /Machines 2/ }).press("Enter");
+  await expect(remote).toHaveCount(0);
+  await expect(machine).toBeFocused();
+  await machine.press("Enter");
+  const projectsToggle = page.getByRole("button", { name: /Projects Alpha/ });
+  await expect(projectsToggle).toBeInViewport({ ratio: 1 });
+  await projectsToggle.click();
+  await expect(remote).toHaveCount(0);
+});
+
 for (const layout of ["desktop", "mobile"]) {
   test(`${layout} sidebar switches independently of navigation and opens a shareable workspace`, async ({ page, hasTouch }) => {
     await page.setViewportSize(layout === "desktop" ? { width: 1440, height: 900 } : { width: 390, height: 660 });
