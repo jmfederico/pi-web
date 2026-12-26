@@ -44,6 +44,25 @@ describe("PiWebApp global shortcut modality boundary", () => {
     expect(targetKeyDown).not.toHaveBeenCalled();
   });
 
+  it("opens Chat with an assigned shortcut even without a selected session", async () => {
+    const app = new PiWebApp();
+    await waitForBuiltInPlugins(app);
+    Reflect.set(app, "shortcutConfig", { "core:view.chat": "mod+shift+c" });
+    setAppState(app, { mainView: "navigation" });
+    dispatchShortcutThroughApp(app, appendKeyTarget(), { key: "C", ctrlKey: true, shiftKey: true });
+    expect(Reflect.get(app, "state")).toMatchObject({ mainView: "chat" });
+    const restore: unknown = Reflect.get(app, "routeRestoreSeq");
+    dispatchShortcutThroughApp(app, appendKeyTarget(), { key: "C", ctrlKey: true, shiftKey: true });
+    expect(Reflect.get(app, "routeRestoreSeq")).toBe(restore);
+
+    const shell: unknown = Reflect.get(app, "appShell");
+    if (!(shell instanceof AppShellController)) throw new Error("Expected app shell");
+    window.history.replaceState(null, "", "/app?view=unknown");
+    shell.isMobileNavigationLayout = true;
+    dispatchShortcutThroughApp(app, appendKeyTarget(), { key: "C", ctrlKey: true, shiftKey: true });
+    expect(new URL(window.location.href).searchParams.get("view")).toBe("chat");
+  });
+
   it("restores the selected archived session with an assigned shortcut, but not a current session", async () => {
     const app = new PiWebApp();
     await waitForBuiltInPlugins(app);
@@ -416,7 +435,11 @@ function actionPaletteIsOpen(app: PiWebApp): boolean {
 }
 
 function setAppState(app: PiWebApp, patch: Partial<AppState>): void {
-  if (!Reflect.set(app, "state", { ...initialAppState(), ...patch })) throw new Error("Could not set PiWebApp state");
+  const selection = patch.selectedSession === undefined ? {} : {
+    selectedMachine: { id: "local", kind: "local", name: "Local", createdAt: "now", updatedAt: "now" },
+    selectedWorkspace: { id: "workspace", projectId: "project", path: patch.selectedSession.cwd, label: "main", isMain: true, effectiveConfig: {} },
+  } satisfies Partial<AppState>;
+  if (!Reflect.set(app, "state", { ...initialAppState(), ...selection, ...patch })) throw new Error("Could not set PiWebApp state");
 }
 
 function appendKeyTarget(): HTMLButtonElement {

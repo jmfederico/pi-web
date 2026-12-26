@@ -96,6 +96,7 @@
             <a href="#what-it-is">Reach your machines</a>
             <a href="#when-to-use">When to use it</a>
             <a href="#what-is-proxied">What works remotely</a>
+            <a href="#same-version">Use the same version</a>
             <a href="#prepare-machines">Prepare a machine</a>
             <a href="#add-machine">Add a machine</a>
             <a href="#instance-identity">Which instance is this?</a>
@@ -148,6 +149,20 @@
                 <li>Pi package listing, install, remove, and update from <strong>Settings → Packages</strong> when supported by the target PI WEB runtime.</li>
                 <li>Compatible plugins installed on the selected machine.</li>
               </ul>
+            </section>
+
+            <section id="same-version">
+              <h2>Use the same version everywhere</h2>
+              <p>
+                Run the same PI WEB version on the gateway and every machine you add. Mixed versions are unsupported,
+                whichever side is newer: some features may fail, and remote plugins, including Git, may be unavailable or
+                return <code>404</code>.
+              </p>
+              <p>
+                When you upgrade, update every machine, restart each one's web/API process and session daemon, then reload
+                the browser. Restarting a session daemon interrupts its active sessions and terminals, so review active
+                work first.
+              </p>
             </section>
 
             <section id="prepare-machines">
@@ -280,10 +295,8 @@
                 web/API is not enough.
               </p>
               <p>
-                Upgrade the gateway and target together: mixed-version plugin operation is unsupported in either
-                upgrade order. Remote plugins, including Git, may be unavailable or return <code>404</code>. Restart
-                the updated web/API processes and the target session daemon, then reload the gateway page. See
-                <a href="config#plugin-config">plugin configuration and recovery</a> for the rollout steps.
+                When upgrading PI WEB, <a href="#same-version">keep every machine on the same version</a>. See
+                <a href="config#plugin-config">plugin configuration and recovery</a> for plugin rollout steps.
               </p>
               <p>
                 Run offline disable and safe-start commands directly on the affected target machine. For the native
@@ -318,6 +331,7 @@
                 <li>Use <strong>Actions → Refresh Selected Machine</strong> to re-check health.</li>
                 <li>Make sure the remote URL is reachable from the gateway server.</li>
                 <li>Open the remote PI WEB directly to verify it is running and to complete model-provider login flows.</li>
+                <li>Check that the gateway and target run the <a href="#same-version">same PI WEB version</a>.</li>
                 <li>For plugin compatibility errors, follow the <a href="#plugins">plugin upgrade and recovery steps</a>. Review active work before any session-daemon restart.</li>
                 <li>Check <code>pi-web logs</code> on both gateway and target for proxy, plugin activation, health, conflict, or revision diagnostics.</li>
                 <li>Use the target's offline <code>pi-web plugins disable</code> or <code>safe-start</code> commands when sessiond cannot start normally.</li>

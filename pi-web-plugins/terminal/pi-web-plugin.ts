@@ -1,4 +1,4 @@
-import type { StylesheetIntegrationCapabilityV1, PluginCapability, PiWebPlugin, PluginActivationContextV5, PluginActivationResultV5, ApplicationPanelContextV5, PluginStartContext, PluginRuntimeContext } from "@jmfederico/pi-web/plugin-api";
+import type { StylesheetIntegrationCapabilityV1, PluginCapability, PiWebPluginV6, PluginActivationContextV6, PluginActivationResultV6, ApplicationPanelContextV6, PluginStartContext, PluginRuntimeContextV6 } from "@jmfederico/pi-web/plugin-api";
 import { html as staticHtml, unsafeStatic } from "lit/static-html.js";
 import { applicationTerminalContext } from "./TerminalContext";
 import { TerminalBrowserRuntime } from "./TerminalBrowserRuntime";
@@ -31,22 +31,21 @@ function isStylesheetIntegration(value: unknown): value is StylesheetIntegration
 
 const plugin = {
   requires: [stylesheetIntegrationCapability],
-  apiVersion: 5,
+  apiVersion: 6,
   name: "Terminal",
   activate: (context) => activateTerminalPlugin(context),
-} satisfies PiWebPlugin;
+} satisfies PiWebPluginV6;
 
 export default plugin;
 
 export function activateTerminalPlugin(
-  context: PluginActivationContextV5,
+  context: PluginActivationContextV6,
   runtime = new TerminalBrowserRuntime(),
   facade: RequiredTerminalBrowserFacadeV1 & Partial<Pick<TerminalFacade, "dispose">> = new TerminalFacade({ requestMaintenanceTerminal: (machineId, terminalId) => { runtime.requestMaintenanceTerminal(machineId, terminalId); } }),
-): PluginActivationResultV5 {
+): PluginActivationResultV6 {
   if (context.pluginId !== "pi-web.terminal") {
     throw new Error(`Terminal browser entry must activate as plugin id pi-web.terminal, received ${context.pluginId}`);
   }
-  if (context.localization === undefined) throw new Error("The Terminal plugin requires a localization-capable PI WEB host");
   const content = createTerminalContent(context.localization);
   const panelElement = terminalPanelElementName(context.runtimePluginId);
   const softKeysElement = terminalSoftKeysElementName(context.runtimePluginId);
@@ -82,9 +81,9 @@ export function activateTerminalPlugin(
         get title() { return content.messages.t("terminal"); },
         icon,
         order: 30,
-        badge: (applicationContext: ApplicationPanelContextV5) => runtime.activeTerminalBadge(applicationTerminalContext(applicationContext)),
-        onInvalidate: (applicationContext: ApplicationPanelContextV5) => runtime.invalidate(applicationTerminalContext(applicationContext)),
-        render: (applicationContext: ApplicationPanelContextV5) => {
+        badge: (applicationContext: ApplicationPanelContextV6) => runtime.activeTerminalBadge(applicationTerminalContext(applicationContext)),
+        onInvalidate: (applicationContext: ApplicationPanelContextV6) => runtime.invalidate(applicationTerminalContext(applicationContext)),
+        render: (applicationContext: ApplicationPanelContextV6) => {
           const terminalContext = applicationTerminalContext(applicationContext);
           return context.html`${staticHtml`<${panelTag} .content=${content} .stylesheetIntegration=${stylesheetIntegration} .context=${terminalContext} .runtime=${runtime} .softKeysElementName=${softKeysElement}></${panelTag}>`}`;
         },
@@ -94,7 +93,11 @@ export function activateTerminalPlugin(
         get title() { return content.messages.t("goTerminal"); },
         shortcutAliases: ["core:view.terminal"],
         get group() { return content.messages.t("navigation"); },
-        run: (runtimeContext: PluginRuntimeContext) => { runtimeContext.openTerminal(); },
+        run: ({ helpers }: PluginRuntimeContextV6) => {
+          const terminal = helpers.target.workspaceId === undefined ? helpers.machine?.maintenanceTerminal : helpers.terminal;
+          if (terminal === undefined) throw new Error("Terminal unavailable for this target");
+          terminal.open();
+        },
       }],
     },
   });

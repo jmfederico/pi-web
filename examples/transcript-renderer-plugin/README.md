@@ -1,8 +1,8 @@
 # Transcript renderer example
 
-A presentation-only browser API v5 plugin for PI WEB. It replaces matching transcript entries with a compact check-results card or task-status notice, using the host's HTML template tag and theme tokens.
+A presentation-only browser API v6 plugin for PI WEB. It replaces matching transcript entries with a compact check-results card or task-status notice, using the host's HTML template tag and theme tokens.
 
-**Requires an unreleased development build** exposing browser API v5 and the `pi-web/transcript-rendering@1` capability. Installing the latest published package alone may not provide this API. The package's `*` development dependency is not a compatibility guarantee; use a matching development package when building.
+**Requires an unreleased development build** exposing browser API v6 and the `pi-web/transcript-rendering@1` capability. Installing the latest published package alone may not provide this API. The package's `*` development dependency is not a compatibility guarantee; use a matching development package when building.
 
 ## Build and install locally
 
@@ -44,7 +44,7 @@ Resolvers can **delegate** with `return next()`, **replace** by returning their 
 
 Custom-message contributions retain `{ id, target: "custom-message", customType, render }`. The first eligible exact, case-sensitive `customType` match in discovery order wins, with no `next` callback and no retry after decline or failure.
 
-Both tool and message renderers supply their entire body rather than decorating the default tool/message frame. `render({ scope, entry, signal, fail })` synchronously returns a Lit `TemplateResult` or `undefined`. Returning `undefined` from rendering uses the default view without restarting selection; the wrapper propagates this result instead of showing its notice alone. An empty template intentionally shows an empty body. All callbacks are synchronous and perform no fetching or background work.
+Both tool and message renderers supply their entire body rather than decorating the default tool/message frame. `render({ entry, fail, helpers })` synchronously returns a Lit `TemplateResult` or `undefined`. Returning `undefined` from rendering uses the default view without restarting selection; the wrapper propagates this result instead of showing its notice alone. An empty template intentionally shows an empty body. All callbacks are synchronous and perform no fetching or background work.
 
 The stylesheet contribution resolves its URL relative to the emitted browser module. All rules are plugin-prefixed within `@layer pi-web-base`, and colors/fonts use `--pi-*` tokens. The transcript host already participates in stylesheet integration; this plugin needs no extra shadow root registration, Lit runtime import, or custom components.
 

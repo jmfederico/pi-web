@@ -1,10 +1,10 @@
-import type { WorkspacePanelContext } from "@jmfederico/pi-web/plugin-api";
+import type { WorkspacePanelContextV6 } from "@jmfederico/pi-web/plugin-api";
 
 const legacyDiffNamespace = "core.workspace.git";
 const diffQueryKey = "diff";
 
 export interface GitDiffRoute {
-  matches(context: WorkspacePanelContext): boolean;
+  matches(context: Pick<WorkspacePanelContextV6, "machine" | "workspace">): boolean;
   read(): string | undefined;
   write(path: string | undefined, options?: { replace?: boolean }): void;
 }
@@ -29,7 +29,7 @@ export function createGitDiffRoute(panelContributionId: string): GitDiffRoute {
   };
 }
 
-function routeMatchesWorkspace(context: WorkspacePanelContext): boolean {
+function routeMatchesWorkspace(context: Pick<WorkspacePanelContextV6, "machine" | "workspace">): boolean {
   const params = new URLSearchParams(window.location.search);
   return (params.get("machine") ?? "local") === context.machine.id
     && params.get("project") === context.workspace.projectId

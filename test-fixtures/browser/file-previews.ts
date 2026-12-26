@@ -6,9 +6,9 @@ import type { FileContentResponse, WorkspaceFilesCapabilityV1 } from "../../src/
 import { LocalizationService } from "../../src/client/src/localization/service";
 import { FileIconService, fileIconsCapabilityToken } from "../../src/client/src/fileIconService";
 import { createPluginLocalization } from "../../src/client/src/plugins/localization";
-import { adaptPublicPlugin } from "../../src/client/src/plugins/publicContext";
+import { parsePluginModule } from "../../src/client/src/plugins/external";
 import { PluginRegistry } from "../../src/client/src/plugins/registry";
-import type { PiWebPlugin as InternalPlugin } from "../../src/client/src/plugins/types";
+
 
 const service = new LocalizationService();
 const lifetime = new AbortController();
@@ -16,11 +16,11 @@ const registry = new PluginRegistry({
   localization: service,
   hostCapabilities: [{ capability: fileIconsCapabilityToken, value: new FileIconService().capability }],
 });
-const filesEntry: unknown = filesPlugin;
-// The real loader validates opaque external callbacks; this fixture supplies a known public-v5 entry at that boundary.
-// oxlint-disable-next-line typescript/consistent-type-assertions -- Public-v5 callbacks are adapted to internal services by PluginRegistry at runtime.
-await registry.register({ id: "pi-web.files", plugin: adaptPublicPlugin(filesEntry as InternalPlugin) });
-await registry.register({ id: "pi-web.audio", sourcePluginId: "pi-web.audio", backendRevision: "audio-fixture-r1", pairedResourceVersion: 1, plugin: adaptPublicPlugin(audioPlugin) });
+
+
+
+await registry.register({ id: "pi-web.files", plugin: parsePluginModule({ default: filesPlugin }, "files") });
+await registry.register({ id: "pi-web.audio", sourcePluginId: "pi-web.audio", backendRevision: "audio-fixture-r1", pairedResourceVersion: 1, machineSpecific: true, plugin: parsePluginModule({ default: audioPlugin }, "audio") });
 const viewer = new WorkspaceFileViewer();
 viewer.content = createFilesContent(createPluginLocalization(service, "files", "fixture-files", lifetime.signal));
 viewer.machineId = "local";

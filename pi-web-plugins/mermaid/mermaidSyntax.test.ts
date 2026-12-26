@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { machineHelpers } from "../../test-fixtures/pluginHelpers";
 import { highlightMermaid, mermaidSyntaxHighlighter } from "./mermaidSyntax";
 
 function highlight(text: string) {
@@ -97,8 +98,8 @@ describe("Mermaid lexical highlighting", () => {
   });
 
   it("offers the standalone function as a contribution without integration side effects", () => {
-    expect(mermaidSyntaxHighlighter).toEqual({
-      id: "syntax", languages: ["mermaid"], fileExtensions: ["mmd", "mermaid"], highlight: highlightMermaid,
-    });
+    const helpers = machineHelpers("mermaid", { machineId: "local" }, new AbortController().signal);
+    expect(mermaidSyntaxHighlighter).toMatchObject({ id: "syntax", languages: ["mermaid"], fileExtensions: ["mmd", "mermaid"] });
+    expect(mermaidSyntaxHighlighter.highlight({ text: "graph LR", helpers })).toEqual(highlight("graph LR"));
   });
 });

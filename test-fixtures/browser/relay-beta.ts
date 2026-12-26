@@ -1,15 +1,20 @@
+import { activationServices, workspaceHelpers } from "../pluginHelpers";
+import { LocalizationService } from "../../src/client/src/localization/service";
+import { createPluginLocalization } from "../../src/client/src/plugins/localization";
 import { html, render } from "lit";
-import type { WorkspacePanelContextV5 } from "../../src/plugin-api";
+import type { WorkspacePanelContextV6 } from "../../src/plugin-api";
 import { ChatView } from "../../src/client/src/components/ChatView";
 import { WorkspacePanel } from "../../src/client/src/components/WorkspacePanel";
 import { normalizeMessages } from "../../src/client/src/chatMessages";
+import { adaptPublicPlugin } from "../../src/client/src/plugins/publicContext";
 import { PluginRegistry } from "../../src/client/src/plugins/registry";
 import plugin from "../../pi-packages/relays-beta/browser/pi-web-plugin";
 import "../../pi-web-plugins/themes/assets/classic.css";
 
 const registry = new PluginRegistry();
 const lifetime = new AbortController();
-const activation = plugin.activate({ apiVersion: 5, pluginId: "relays-beta", runtimePluginId: "relays-beta", signal: lifetime.signal, lifetimeSignal: lifetime.signal, html, svg: html });
+const activation = plugin.activate({ apiVersion: 6, ...activationServices, pluginId: "relays-beta", runtimePluginId: "relays-beta", signal: lifetime.signal, lifetimeSignal: lifetime.signal, html, svg: html,
+  localization: createPluginLocalization(new LocalizationService(), "relays-beta", "relays-beta", lifetime.signal) });
 activation.start({ signal: lifetime.signal, capabilities: { resolve: (token) => token.parse(registry.markdownRendering) } });
 const [contribution] = activation.contributions.workspacePanels;
 if (!contribution) throw new Error("Missing beta Relay panel");
@@ -32,55 +37,53 @@ const documents = new Map([
 let empty = false;
 let relayQuery: string | undefined;
 const mainWorkspace = { id: "main", path: "/fixture/main", projectId: "fixture", label: "Main", isMain: true };
-const unused = (): never => { throw new Error("Unused fixture operation"); };
-const context: WorkspacePanelContextV5 = {
+const context: WorkspacePanelContextV6 = {
   machine: { id: "local", kind: "local", name: "Local" },
   workspace: mainWorkspace,
-  catalog: { version: 1, machineId: "local", projects: { list: unused, get: unused },
-    workspaces: { list: unused, get: unused }, sessions: { list: unused, get: unused } },
-  files: {
-    listFiles(path) {
-      if (empty) return Promise.reject(new Error("Path does not exist"));
-      if (path === root) return Promise.resolve({ path, scannedAt: "", truncated: false, entries: [
-        { name: "draft", path: `${root}/draft`, type: "directory", modifiedAt: "2026-01-01T00:00:00Z" },
-        { name: otherRelay, path: `${root}/${otherRelay}`, type: "directory", modifiedAt: "2026-02-01T00:00:00Z" },
-        { name: "linked", path: `${root}/linked`, type: "symlink" },
-      ] });
-      const entries = new Map<string, "directory" | "file">();
-      for (const file of documents.keys()) {
-        if (!file.startsWith(`${path}/`)) continue;
-        const [name, rest] = file.slice(path.length + 1).split("/");
-        if (name !== undefined) entries.set(name, rest === undefined ? "file" : "directory");
+  state: {},
+  navigation: { contributionId: "relays-beta:workspace.relays", query: {}, set: () => undefined, patch: () => undefined },
+  helpers: {
+    ...workspaceHelpers("relays-beta", { machineId: "local", projectId: mainWorkspace.projectId, workspaceId: mainWorkspace.id }, lifetime.signal, {
+      listFiles(path) {
+        if (empty) return Promise.reject(new Error("Path does not exist"));
+        if (path === root) return Promise.resolve({ path, scannedAt: "", truncated: false, entries: [
+          { name: "draft", path: `${root}/draft`, type: "directory", modifiedAt: "2026-01-01T00:00:00Z" },
+          { name: otherRelay, path: `${root}/${otherRelay}`, type: "directory", modifiedAt: "2026-02-01T00:00:00Z" },
+          { name: "linked", path: `${root}/linked`, type: "symlink" },
+        ] });
+        const entries = new Map<string, "directory" | "file">();
+        for (const file of documents.keys()) {
+          if (!file.startsWith(`${path}/`)) continue;
+          const [name, rest] = file.slice(path.length + 1).split("/");
+          if (name !== undefined) entries.set(name, rest === undefined ? "file" : "directory");
+        }
+        return Promise.resolve({ path, scannedAt: "", truncated: false, entries: [...entries].map(([name, type]) => ({ name, path: `${path}/${name}`, type })) });
+      },
+      readFile(path) {
+        const content = documents.get(path);
+        if (empty || content === undefined) return Promise.reject(new Error("Path does not exist"));
+        return Promise.resolve({ path, content, encoding: "utf8", size: content.length, modifiedAt: "", truncated: false, binary: false });
+      },
+    }),
+    requestRender: () => { panel.requestUpdate(); },
+    navigate(destination) {
+      if (destination.view !== "workspace" || destination.tool !== id || destination.workspaceId !== mainWorkspace.id) {
+        return Promise.reject(new Error("Unexpected Relay navigation destination"));
       }
-      return Promise.resolve({ path, scannedAt: "", truncated: false, entries: [...entries].map(([name, type]) => ({ name, path: `${path}/${name}`, type })) });
+      const value = destination.query?.["relay"];
+      if (typeof value !== "string") return Promise.reject(new Error("Missing Relay navigation target"));
+      relayQuery = value;
+      showWorkspace();
+      return Promise.resolve();
     },
-    readFile(path) {
-      const content = documents.get(path);
-      if (empty || content === undefined) return Promise.reject(new Error("Path does not exist"));
-      return Promise.resolve({ path, content, encoding: "utf8", size: content.length, modifiedAt: "", truncated: false, binary: false });
-    },
-    writeFile: unused, deleteFile: unused, moveFile: unused,
   },
-  host: { requestRender: () => { panel.requestUpdate(); } },
-  navigate(destination) {
-    if (destination.view !== "workspace" || destination.tool !== id || destination.workspaceId !== mainWorkspace.id) {
-      return Promise.reject(new Error("Unexpected Relay navigation destination"));
-    }
-    const value = destination.query?.["relay"];
-    if (typeof value !== "string") return Promise.reject(new Error("Missing Relay navigation target"));
-    relayQuery = value;
-    showWorkspace();
-    return Promise.resolve();
-  },
-  prompt: { insertText: unused, getText: unused, getSelection: unused },
-  terminal: { open: unused, runCommand: unused },
 };
 const id = "relays-beta:workspace.relays";
 const showWorkspace = (): void => {
   const workspace = empty ? { ...mainWorkspace, id: "empty", path: "/fixture/empty", label: "Empty" } : mainWorkspace;
   panel.workspace = { ...workspace, effectiveConfig: {} };
   panel.panels = [{ id, title: contribution.title, render: () => contribution.render({ ...context, workspace,
-    navigation: { version: 1, contributionId: id, query: relayQuery === undefined || empty ? {} : { relay: relayQuery },
+    navigation: { ...context.navigation, query: relayQuery === undefined || empty ? {} : { relay: relayQuery },
       set(key, value) {
         if (key !== "relay" || typeof value !== "string") throw new Error("Unexpected Relay selection");
         relayQuery = value;
@@ -105,15 +108,14 @@ const linkedSession = { id: "linked-session", cwd: mainWorkspace.path, name: "Re
   metadata: { "@jmfederico/pi-relays-beta": { version: 1, sessionId: "linked-session", name: "draft" } } };
 const unrelatedSession = { ...linkedSession, id: "separate-session", name: "Relay draft", metadata: {} };
 render(html`${[linkedSession, unrelatedSession].map((session) => html`<div>${session.name}
-  ${sessionLabel.items({ ...context, session }).map((item) => item.render())}</div>`)}`, sessionRows);
+  ${sessionLabel.items({ ...context, session, helpers: { ...context.helpers, target: { ...context.helpers.target, sessionId: session.id } } }).map((item) => item.render())}</div>`)}`, sessionRows);
 document.body.prepend(switchWorkspace, updateStatus, sessionRows);
 const chat = new ChatView();
 chat.style.cssText = "display: block; width: min(100%, 400px); height: 320px; border: 1px solid var(--pi-border); box-sizing: border-box; margin-top: 12px";
 chat.sessionId = "linked-session";
 chat.machineId = "local";
-chat.transcriptRenderers = activation.contributions.transcriptRenderers.map((renderer) => ({
-  ...renderer, id: `relays-beta:${renderer.id}`, pluginId: "relays-beta", localId: renderer.id,
-}));
+await registry.register({ id: "relays-beta", plugin: adaptPublicPlugin(plugin) });
+chat.transcriptRenderers = registry.getTranscriptRenderers("local");
 chat.messages = normalizeMessages([
   {
     role: "custom", customType: "relay-beta.v1", display: true, entryId: "relay-leg",

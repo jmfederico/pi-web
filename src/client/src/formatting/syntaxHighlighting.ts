@@ -1,4 +1,5 @@
 import type { PluginCapability, SyntaxHighlighterContribution, SyntaxHighlightingCapability, SyntaxHighlightRequest, SyntaxHighlightToken, SyntaxHighlightTokenKind } from "../../../plugin-api";
+import { renderingTarget } from "../plugins/callbackTarget";
 import { snapshotContentSelectors } from "../plugins/contentRenderers";
 
 /** Bound parser work independently of a consumer's file-size allowance. */
@@ -25,6 +26,7 @@ export interface RegisteredSyntaxHighlighter extends SyntaxHighlighterContributi
   label: string;
   machineId?: string;
   sourcePluginId?: string;
+  highlight(input: Parameters<SyntaxHighlighterContribution["highlight"]>[0], machineId?: string, target?: SyntaxHighlightRequest["target"]): ReturnType<SyntaxHighlighterContribution["highlight"]>;
 }
 
 const tokenKinds: ReadonlySet<string> = new Set<SyntaxHighlightTokenKind>([
@@ -91,8 +93,9 @@ export function createSyntaxHighlightingCapability(select: (request: Pick<Syntax
     async highlight(request: SyntaxHighlightRequest) {
       request.signal.throwIfAborted();
       if (request.text.length > MAX_SYNTAX_HIGHLIGHT_LENGTH) return undefined;
+      const target = renderingTarget(request);
       const highlighter = select(request);
-      return highlighter?.highlight({ text: request.text, signal: request.signal });
+      return highlighter?.highlight({ text: request.text, signal: request.signal }, target.machineId, target);
     },
   });
 }

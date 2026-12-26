@@ -9,7 +9,7 @@ import type {
   WorkspaceFilesContextValue,
   WorkspaceInvalidation,
   WorkspacePanelContext,
-  WorkspacePanelNavigationV1,
+  PluginPanelNavigationV6,
   WriteWorkspaceFileResponse,
 } from "@jmfederico/pi-web/plugin-api";
 
@@ -22,6 +22,10 @@ import {
 } from "./filesRuntimeMessages";
 
 import { createExplorerViewStateStore, type ExplorerViewStateStore } from "./explorerViewState";
+
+export type FilesPanelContext = Pick<WorkspacePanelContext, "machine" | "workspace" | "host" | "files"> & { readonly navigation?: FilesNavigation };
+/** The part of panel navigation Files uses. */
+export type FilesNavigation = Pick<PluginPanelNavigationV6, "contributionId" | "query" | "set">;
 
 const MAX_RECENT_SCOPES = 8;
 
@@ -91,17 +95,19 @@ export interface WorkspaceUploadRun {
   done: Promise<void>;
 }
 
-type FilesScopeListener = (snapshot: FilesScopeState, context: WorkspacePanelContext) => void;
+type FilesScopeListener = (snapshot: FilesScopeState, context: FilesPanelContext) => void;
 
 interface ScopeRecord extends FilesScopeState {
-  context: WorkspacePanelContext;
+  context: FilesPanelContext;
   files: WorkspaceFilesCapabilityV1 | undefined;
-  navigationSnapshot: WorkspacePanelNavigationV1 | undefined;
+  navigationSnapshot: FilesNavigation | undefined;
   pendingReveal: { id: number; path: string } | undefined;
   listeners: Set<FilesScopeListener>;
   selectedRequestGeneration: number;
   selectedAbort: AbortController | undefined;
   selectedNeedsRestore: boolean;
+  panelLifetime: symbol;
+  navigationGeneration: number;
   treeRequestGeneration: number;
   treeAbort: AbortController | undefined;
   expandedAborts: Map<string, AbortController>;
@@ -174,7 +180,7 @@ export class FilesRuntime {
     else Object.defineProperty(target, key, { configurable: true, enumerable: true, writable: true, value: errorMessage(error) });
   }
 
-  prepare(context: WorkspacePanelContext): FilesScopeState {
+  prepare(context: FilesPanelContext): FilesScopeState {
     const scope = this.bindContext(context);
     void this.synchronizeNavigation(scope);
     if (!scope.initialized && !scope.suspended && scope.capabilityError === undefined) {
@@ -184,14 +190,14 @@ export class FilesRuntime {
     return scope;
   }
 
-  snapshot(context: WorkspacePanelContext): FilesScopeState {
+  snapshot(context: FilesPanelContext): FilesScopeState {
     const existing = this.scopes.get(scopeKey(context));
     if (existing === undefined) return this.bindContext(context);
     existing.lastUsed = ++this.useSequence;
     return existing;
   }
 
-  subscribe(context: WorkspacePanelContext, listener: FilesScopeListener): () => void {
+  subscribe(context: FilesPanelContext, listener: FilesScopeListener): () => void {
     const scope = this.bindContext(context);
     scope.suspended = false;
     scope.listeners.add(listener);
@@ -199,6 +205,7 @@ export class FilesRuntime {
       scope.listeners.delete(listener);
       if (scope.listeners.size === 0) {
         scope.suspended = true;
+        scope.panelLifetime = Symbol();
         if (scope.selectedAbort !== undefined) {
           this.cancelSelectedRequest(scope);
           scope.selectedNeedsRestore = scope.selectedFilePath !== undefined;
@@ -209,7 +216,7 @@ export class FilesRuntime {
     };
   }
 
-  async refreshFiles(context: WorkspacePanelContext): Promise<void> {
+  async refreshFiles(context: FilesPanelContext): Promise<void> {
     const scope = this.bindContext(context);
     const files = this.requireFiles(scope);
     if (files === undefined) return;
@@ -243,7 +250,7 @@ export class FilesRuntime {
     }
   }
 
-  async expandDir(context: WorkspacePanelContext, path: string): Promise<void> {
+  async expandDir(context: FilesPanelContext, path: string): Promise<void> {
     const scope = this.bindContext(context);
     const files = this.requireFiles(scope);
     if (files === undefined) return;
@@ -280,22 +287,29 @@ export class FilesRuntime {
   }
 
   /** Tree clicks open in place; uploads and other explicit destinations also reveal. */
-  async selectFile(context: WorkspacePanelContext, path: string, intent: "open" | "reveal" = "open"): Promise<void> {
+  async selectFile(context: FilesPanelContext, path: string, intent: "open" | "reveal" = "open"): Promise<void> {
     const scope = this.bindContext(context);
+    try {
+      context.navigation?.set("file", path);
+    } catch (error) {
+      // A committed upload can outlive the host route even while the panel is mounted.
+      if (intent !== "reveal") throw error;
+      return this.revealFile(scope, path);
+    }
+    scope.navigationGeneration++;
     this.cancelReveal(scope);
-    context.navigation?.set("file", path);
     const reveal = intent === "reveal" ? this.revealFile(scope, path) : Promise.resolve();
     await Promise.all([this.restoreFile(scope, path), reveal]);
   }
 
-  rememberScroll(context: WorkspacePanelContext, scrollTop: number): void {
+  rememberScroll(context: FilesPanelContext, scrollTop: number): void {
     const scope = this.bindContext(context);
     if (!Number.isFinite(scrollTop) || scrollTop < 0 || scope.scrollTop === scrollTop) return;
     scope.scrollTop = scrollTop;
     this.saveExplorerView(scope);
   }
 
-  acknowledgeReveal(context: WorkspacePanelContext, id: number, scrollTop: number): void {
+  acknowledgeReveal(context: FilesPanelContext, id: number, scrollTop: number): void {
     const scope = this.bindContext(context);
     if (scope.revealRequest?.id !== id) return;
     this.cancelReveal(scope);
@@ -330,9 +344,10 @@ export class FilesRuntime {
     }
   }
 
-  clearSelection(context: WorkspacePanelContext): void {
+  clearSelection(context: FilesPanelContext): void {
     const scope = this.bindContext(context);
     context.navigation?.set("file", undefined);
+    scope.navigationGeneration++;
     this.cancelReveal(scope);
     this.lastSelections.set(scope.key, undefined);
     this.cancelSelectedRequest(scope);
@@ -344,7 +359,7 @@ export class FilesRuntime {
   }
 
   startWorkspaceUpload(
-    context: WorkspacePanelContext,
+    context: FilesPanelContext,
     filesToUpload: readonly File[],
     options: StartWorkspaceUploadOptions,
   ): WorkspaceUploadRun | undefined {
@@ -374,7 +389,7 @@ export class FilesRuntime {
     return { batchId: batch.id, done };
   }
 
-  cancelWorkspaceUpload(context: WorkspacePanelContext, batchId: string): void {
+  cancelWorkspaceUpload(context: FilesPanelContext, batchId: string): void {
     const scope = this.bindContext(context);
     const batch = scope.uploadBatches[batchId];
     if (batch?.status !== "uploading") return;
@@ -384,7 +399,7 @@ export class FilesRuntime {
     this.notify(scope);
   }
 
-  clearWorkspaceUpload(context: WorkspacePanelContext, batchId: string): void {
+  clearWorkspaceUpload(context: FilesPanelContext, batchId: string): void {
     const scope = this.bindContext(context);
     const batch = scope.uploadBatches[batchId];
     const task = scope.uploadTasks.get(batchId);
@@ -401,7 +416,7 @@ export class FilesRuntime {
     this.evictInactiveScopes();
   }
 
-  async invalidate(context: WorkspacePanelContext, _invalidation?: WorkspaceInvalidation): Promise<void> {
+  async invalidate(context: FilesPanelContext, _invalidation?: WorkspaceInvalidation): Promise<void> {
     void _invalidation;
     const scope = this.bindContext(context);
     const treeGeneration = scope.treeRequestGeneration;
@@ -422,7 +437,7 @@ export class FilesRuntime {
     await Promise.all([navigationRestore, treeRefresh]);
   }
 
-  private bindContext(context: WorkspacePanelContext): ScopeRecord {
+  private bindContext(context: FilesPanelContext): ScopeRecord {
     const key = scopeKey(context);
     let scope = this.scopes.get(key);
     if (scope === undefined) {
@@ -454,6 +469,8 @@ export class FilesRuntime {
         expandedAborts: new Map(),
         initialized: false,
         suspended: false,
+        panelLifetime: Symbol(),
+        navigationGeneration: 0,
         lastUsed: 0,
         uploadTasks: new Map(),
         cancelledUploads: new Set(),
@@ -488,6 +505,7 @@ export class FilesRuntime {
     if (scope.capabilityError !== undefined) return;
     const selectedPath = firstQueryString(scope.navigationSnapshot?.query["file"]);
     const destinationChanged = selectedPath !== scope.selectedFilePath;
+    if (destinationChanged) scope.navigationGeneration++;
     if (scope.suspended) {
       if (destinationChanged) {
         this.cancelReveal(scope);
@@ -597,6 +615,7 @@ export class FilesRuntime {
     batch: WorkspaceUploadBatchState,
     options: StartWorkspaceUploadOptions,
   ): Promise<void> {
+    const origin = { lifetime: scope.panelLifetime, generation: scope.navigationGeneration };
     const successful: WriteWorkspaceFileResponse[] = [];
     try {
       for (let index = 0; index < filesToUpload.length; index += 1) {
@@ -658,7 +677,7 @@ export class FilesRuntime {
 
       if (scope.uploadBatches[batch.id] !== batch) return;
       if (batch.status === "cancelled") {
-        await this.refreshAfterUploadSuccess(scope, batch, successful, options);
+        await this.refreshAfterUploadSuccess(scope, batch, successful, options, origin);
         return;
       }
       const failed = batch.files.filter((file) => file.status === "error");
@@ -675,7 +694,7 @@ export class FilesRuntime {
       this.recalculateUploadProgress(batch, true);
       this.notify(scope);
 
-      await this.refreshAfterUploadSuccess(scope, batch, successful, options);
+      await this.refreshAfterUploadSuccess(scope, batch, successful, options, origin);
     } finally {
       scope.uploadTasks.delete(batch.id);
       scope.cancelledUploads.delete(batch.id);
@@ -688,28 +707,22 @@ export class FilesRuntime {
     batch: WorkspaceUploadBatchState,
     successful: readonly WriteWorkspaceFileResponse[],
     options: StartWorkspaceUploadOptions,
+    origin: { lifetime: symbol; generation: number },
   ): Promise<void> {
     if (successful.length === 0 || scope.uploadBatches[batch.id] !== batch) return;
-    const firstPath = successful[0]?.path;
+    if (!scope.suspended) await this.refreshFiles(scope.context);
+    if (scope.uploadBatches[batch.id] !== batch) return;
     if (scope.suspended) {
       scope.initialized = false;
       scope.treeStale = true;
-      if (options.selectUploadedFile !== false && firstPath !== undefined) {
-        scope.context.navigation?.set("file", firstPath);
-        this.cancelSelectedRequest(scope);
-        scope.selectedFilePath = firstPath;
-        this.lastSelections.set(scope.key, firstPath);
-        void this.revealFile(scope, firstPath);
-        delete scope.selectedFileContent;
-        delete scope.selectedFileLoadError;
-        scope.selectedNeedsRestore = true;
-      }
-      return;
     }
-    await this.refreshFiles(scope.context);
-    if (options.selectUploadedFile !== false && firstPath !== undefined && scope.uploadBatches[batch.id] === batch) {
-      await this.selectFile(scope.context, firstPath, "reveal");
-    }
+    const firstPath = successful[0]?.path;
+    if (options.selectUploadedFile === false || firstPath === undefined) return;
+    if (origin.generation !== scope.navigationGeneration) return;
+    // A reconnected panel can have the same query after intervening navigation.
+    // Reveal the upload in the tree without replaying a selection into that route.
+    if (scope.suspended || scope.panelLifetime !== origin.lifetime) await this.revealFile(scope, firstPath);
+    else await this.selectFile(scope.context, firstPath, "reveal");
   }
 
   private isLiveUploadingBatch(scope: ScopeRecord, batch: WorkspaceUploadBatchState): boolean {
@@ -807,13 +820,13 @@ export function workspaceUploadPath(destinationFolder: string, fileName: string)
   return folder === "" ? name : `${folder}/${name}`;
 }
 
-function filesCapabilityError(files: WorkspaceFilesContextValue, navigation: WorkspacePanelNavigationV1 | undefined): FilesRuntimeDiagnostic | undefined {
+function filesCapabilityError(files: WorkspaceFilesContextValue, navigation: FilesNavigation | undefined): FilesRuntimeDiagnostic | undefined {
   if (files.capabilityVersion !== 1) return { key: "filesCapability" };
-  if (navigation?.version !== 1) return { key: "navigationCapability" };
+  if (navigation === undefined) return { key: "navigationCapability" };
   return undefined;
 }
 
-function scopeKey(context: WorkspacePanelContext): string {
+function scopeKey(context: FilesPanelContext): string {
   return JSON.stringify([context.machine.id, context.workspace.projectId, context.workspace.id]);
 }
 

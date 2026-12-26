@@ -1,4 +1,4 @@
-import type { PiWebPluginV5, PluginCapability, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
+import type { PiWebPluginV6, PluginCapability, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
 import { defineManagedMcpPanel } from "./ManagedMcpPanel.js";
 import { createManagedMcpPanel } from "./panel.js";
 import source from "./managedMcp.messages.js";
@@ -21,11 +21,10 @@ function isStylesheetIntegration(value: unknown): value is StylesheetIntegration
 }
 
 export default {
-  apiVersion: 5,
+  apiVersion: 6,
   name: "MCP manager",
   requires: [stylesheetIntegration],
   activate({ localization, runtimePluginId }) {
-    if (!localization) throw new Error("MCP manager requires a localization-capable PI WEB host");
     const messages = localization.registerMessages("panel", source);
     let styles: StylesheetIntegrationCapabilityV1;
     return {
@@ -41,9 +40,9 @@ export default {
           get title() { return messages.t("action"); },
           get description() { return messages.t("actionDescription"); },
           get group() { return messages.t("title"); },
-          run: (context) => context.navigate({ tool: `${runtimePluginId}:mcp`, view: "workspace" }, { mode: "patch" }),
+          run: (context) => context.helpers.navigate({ tool: `${runtimePluginId}:mcp`, view: "workspace" }, { mode: "patch" }),
         }],
       },
     };
   },
-} satisfies PiWebPluginV5;
+} satisfies PiWebPluginV6;

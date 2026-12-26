@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import type { JsonValue, PluginCatalog, PluginPeerRequestOptions, PluginRuntimeContextV5, PluginSelectionService } from "@jmfederico/pi-web/plugin-api";
+import { machineHelpers } from "../../../test-fixtures/pluginHelpers";
+import type { JsonValue, PluginCatalog, PluginPeerRequestOptions, PluginRuntimeContextV6, PluginStateV6 } from "@jmfederico/pi-web/plugin-api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import plugin from "./pi-web-plugin.js";
 import { LocalizationService } from "../../../src/client/src/localization/service.js";
@@ -10,11 +11,11 @@ const prepared = { workspaceId: "main-tree", workspacePath: "/repo", branches: [
 const disposals: (() => void)[] = [];
 afterEach(() => { for (const dispose of disposals.splice(0)) dispose(); document.body.replaceChildren(); vi.restoreAllMocks(); });
 
-function setup(request = vi.fn<(operation: string, input: JsonValue, options?: PluginPeerRequestOptions) => Promise<JsonValue>>((operation) => Promise.resolve(operation === "prepare" ? prepared : { workspaceId: "main-tree", sessionId: "fresh-session" })), selection?: PluginSelectionService) {
+function setup(request = vi.fn<(operation: string, input: JsonValue, options?: PluginPeerRequestOptions) => Promise<JsonValue>>((operation) => Promise.resolve(operation === "prepare" ? prepared : { workspaceId: "main-tree", sessionId: "fresh-session" })), state?: PluginStateV6) {
   const lifetime = new AbortController();
   const service = new LocalizationService({ development: true, preferences: { language: "en", formatLocale: "en-US" } });
   const localization = createPluginLocalization(service, "workflows", "@jmfederico/pi-web-workflows", lifetime.signal);
-  const activation = plugin.activate({ lifetimeSignal: lifetime.signal, localization, ...(selection ? { selection } : {}) });
+  const activation = plugin.activate({ lifetimeSignal: lifetime.signal, localization });
   const releaseStyles = vi.fn();
   const registerRoot = vi.fn(() => releaseStyles);
   activation.start({
@@ -35,17 +36,25 @@ function setup(request = vi.fn<(operation: string, input: JsonValue, options?: P
     request: (...[operation, input, options]: Parameters<typeof request>) => request(requirePluginBackendOperation(operation), input, options),
     openChannel: vi.fn(),
   }));
+  const helpers = machineHelpers("workflows", { machineId: "remote", projectId: "project" }, lifetime.signal);
   const context = {
     state: { mainView: "workspace", selectedProject: { id: "project", name: "Example", path: "/repo" }, selectedWorkspace: { id: "feature-tree", projectId: "project", label: "Feature", path: "/repo-feature", isMain: false } },
-    catalog, backend: { machineId: "remote", forScope }, navigate: vi.fn(() => Promise.resolve()),
-    prompt: { insertText: vi.fn(), getText: () => "existing draft", getSelection: () => null },
-    projects: {
-      machineId: "remote", listProjects: vi.fn(),
-      suggestDirectories: vi.fn<(query: string) => Promise<{ path: string }[]>>().mockResolvedValue([]),
-      getWorktreeFolder: vi.fn().mockResolvedValue({ path: "/repo-worktrees", configured: false }),
+    helpers: {
+      ...helpers,
+      navigate: vi.fn(() => Promise.resolve()),
+      ...(state === undefined ? {} : { state }),
+      prompt: { insertText: vi.fn(), getText: () => "existing draft", getSelection: () => null, setChip: vi.fn(), removeChip: vi.fn() },
+      machine: {
+        ...helpers.machine, catalog, backend: { machineId: "remote", forScope },
+        projects: {
+          machineId: "remote",
+          suggestDirectories: vi.fn<(query: string) => Promise<{ path: string }[]>>().mockResolvedValue([]),
+          getWorktreeFolder: vi.fn().mockResolvedValue({ path: "/repo-worktrees", configured: false }),
+        },
+      },
+      selection: { ...helpers.selection, refreshProjectWorkspaces: vi.fn<() => Promise<void>>().mockResolvedValue(undefined) },
     },
-    refreshAppData: vi.fn(), refreshProjectWorkspaces: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
-  } satisfies Pick<PluginRuntimeContextV5, "state" | "catalog" | "backend" | "navigate" | "prompt" | "projects" | "refreshAppData" | "refreshProjectWorkspaces">;
+  } satisfies PluginRuntimeContextV6;
   return { action, manualAction, activation, context, request, forScope, listWorkspaces, lifetime, service, localization, registerRoot, releaseStyles };
 }
 function root(): ShadowRoot {
@@ -155,12 +164,12 @@ describe("Workflows worktree dialog", () => {
     expect(control("#starting-point", HTMLInputElement).value).toBe("HEAD");
     expect(Array.from(control("#branches", HTMLDataListElement).options, (option) => option.value)).toEqual(["HEAD", ...prepared.manual.startingRefs]);
     expect(control("#main-workspace", Element).textContent).toContain("/repo");
-    expect(target.context.prompt.insertText).not.toHaveBeenCalled();
+    expect(target.context.helpers.prompt.insertText).not.toHaveBeenCalled();
     control("#description", HTMLTextAreaElement).value = " Fix login redirects ";
     control("#starting-point", HTMLInputElement).value = "refs/remotes/origin/main";
     submit(); submit();
     await vi.waitFor(() => { expect(control("#status", Element).textContent).toContain("Conversation started"); });
-    expect(target.context.navigate).not.toHaveBeenCalled();
+    expect(target.context.helpers.navigate).not.toHaveBeenCalled();
     expect(control("#folder-hint", HTMLElement).hidden).toBe(true);
     const calls = target.request.mock.calls.filter(([operation]) => operation === "dispatch");
     expect(calls).toHaveLength(1);
@@ -169,14 +178,15 @@ describe("Workflows worktree dialog", () => {
     expect(control("#agent-fields", HTMLElement).hidden).toBe(true);
     control("#cancel", HTMLButtonElement).click();
     expect(document.body.children).toHaveLength(0);
-    expect(target.context.navigate).not.toHaveBeenCalled();
-    expect(target.context.prompt.insertText).not.toHaveBeenCalled();
+    expect(target.context.helpers.navigate).not.toHaveBeenCalled();
+    expect(target.context.helpers.prompt.insertText).not.toHaveBeenCalled();
   });
 
   it("requires a selected project and paired backend, not an empty Chat prompt", () => {
     const target = setup();
     expect(target.action.enabled({ ...target.context, state: {} })).toBe(false);
-    expect(target.action.enabled({ state: target.context.state })).toBe(false);
+    const helpers = machineHelpers("unpaired", { machineId: "remote" }, target.lifetime.signal);
+    expect(target.action.enabled({ state: target.context.state, helpers })).toBe(false);
     target.action.run({ ...target.context, state: {} });
     expect(target.request).not.toHaveBeenCalled();
     expect(document.body.children).toHaveLength(0);
@@ -198,7 +208,7 @@ describe("Workflows worktree dialog", () => {
     target.action.run(target.context);
     await vi.waitFor(() => { expect(control("#error", Element).textContent).toBe("No main workspace"); });
     expect(control("button[type=submit]", HTMLButtonElement).disabled).toBe(true);
-    expect(target.context.navigate).not.toHaveBeenCalled();
+    expect(target.context.helpers.navigate).not.toHaveBeenCalled();
   });
 
   it("does not offer blind retries after an uncertain dispatch failure", async () => {
@@ -216,9 +226,9 @@ describe("Workflows worktree dialog", () => {
   it("uses the branch suggestions and configured parent even when manual creation is unavailable", async () => {
     const target = setup(vi.fn((operation) => Promise.resolve(operation === "prepare" ? { ...prepared, manual: null } : { workspaceId: "main-tree", sessionId: "fresh-session" })));
     const worktreeParent = "/configured parent/Project";
-    target.context.projects.getWorktreeFolder.mockResolvedValue({ path: worktreeParent, configured: true });
+    target.context.helpers.machine.projects.getWorktreeFolder.mockResolvedValue({ path: worktreeParent, configured: true });
     await open(target);
-    expect(target.context.projects.getWorktreeFolder).toHaveBeenCalledExactlyOnceWith("project");
+    expect(target.context.helpers.machine.projects.getWorktreeFolder).toHaveBeenCalledExactlyOnceWith("project");
     expect(Array.from(control("#branches", HTMLDataListElement).options, (option) => option.value)).toEqual(["HEAD", ...prepared.branches]);
     const hint = control("#folder-hint", HTMLElement);
     expect(hint.hidden).toBe(false);
@@ -233,7 +243,7 @@ describe("Workflows worktree dialog", () => {
     const parent = "/srv/team\\archive";
     const path = `${parent}/fix: build`;
     const target = setup(vi.fn((operation) => Promise.resolve(operation === "prepare" ? prepared : { path })));
-    target.context.projects.getWorktreeFolder.mockResolvedValue({ path: parent, configured: true });
+    target.context.helpers.machine.projects.getWorktreeFolder.mockResolvedValue({ path: parent, configured: true });
     expect(target.manualAction.placement).toBe("workspace-create");
     target.manualAction.run(target.context);
     await vi.waitFor(() => { expect(control("#manual-fields", HTMLFieldSetElement).disabled).toBe(false); });
@@ -249,15 +259,15 @@ describe("Workflows worktree dialog", () => {
     expect(target.request.mock.calls.map((call) => call.slice(0, 2))).toEqual([
       ["prepare", null], ["create-worktree", { destination: path, branch: "fix-build", base: "HEAD" }],
     ]);
-    expect(target.context.refreshProjectWorkspaces).toHaveBeenCalledOnce();
-    expect(target.context.navigate).not.toHaveBeenCalled();
-    expect(target.context.prompt.insertText).not.toHaveBeenCalled();
+    expect(target.context.helpers.selection.refreshProjectWorkspaces).toHaveBeenCalledOnce();
+    expect(target.context.helpers.navigate).not.toHaveBeenCalled();
+    expect(target.context.helpers.prompt.insertText).not.toHaveBeenCalled();
   });
 
   it("retries the folder lookup without rerunning Git preparation or bypassing the configured parent", async () => {
     const target = setup();
     const parent = "/configured parent";
-    target.context.projects.getWorktreeFolder.mockRejectedValueOnce(new Error("Temporary lookup failure"))
+    target.context.helpers.machine.projects.getWorktreeFolder.mockRejectedValueOnce(new Error("Temporary lookup failure"))
       .mockResolvedValueOnce({ path: parent, configured: true });
     target.action.run(target.context);
     await vi.waitFor(() => { expect(control("#error", HTMLElement).textContent).toContain("Temporary lookup failure"); });
@@ -288,11 +298,11 @@ describe("Workflows worktree dialog", () => {
     });
     go.click();
     await vi.waitFor(() => { expect(control("#error", HTMLElement).hidden).toBe(false); });
-    expect(target.context.navigate).not.toHaveBeenCalled();
+    expect(target.context.helpers.navigate).not.toHaveBeenCalled();
     target.listWorkspaces.mockResolvedValue([{ id: "new-worktree", path, projectId: "project", label: "Task", isMain: false }]);
     go.click();
     await vi.waitFor(() => { expect(document.body.children).toHaveLength(0); });
-    expect(target.context.navigate).toHaveBeenCalledExactlyOnceWith({ machineId: "remote", projectId: "project", workspaceId: "new-worktree" });
+    expect(target.context.helpers.navigate).toHaveBeenCalledExactlyOnceWith({ machineId: "remote", projectId: "project", workspaceId: "new-worktree" });
     expect(target.request).toHaveBeenCalledTimes(2);
   });
 
@@ -312,7 +322,7 @@ describe("Workflows worktree dialog", () => {
     const alert = control("#error", HTMLElement);
     expect(alert.hidden).toBe(false);
     expect(alert.textContent).toContain(warning);
-    expect(target.context.refreshProjectWorkspaces).toHaveBeenCalledOnce();
+    expect(target.context.helpers.selection.refreshProjectWorkspaces).toHaveBeenCalledOnce();
     expect(control("button[type=submit]", HTMLButtonElement).hidden).toBe(true);
     submit();
     expect(target.request).toHaveBeenCalledTimes(2);
@@ -327,7 +337,7 @@ describe("Workflows worktree dialog", () => {
     submit();
     await vi.waitFor(() => { expect(control("#error", Element).textContent).toContain("branch already exists"); });
     expect(control("#manual-fields", HTMLElement).hidden).toBe(false);
-    expect(target.context.refreshProjectWorkspaces).not.toHaveBeenCalled();
+    expect(target.context.helpers.selection.refreshProjectWorkspaces).not.toHaveBeenCalled();
     control("#agent-mode", HTMLButtonElement).click();
     expect(control("#manual-fields", HTMLElement).hidden).toBe(true);
     control("#manual-mode", HTMLButtonElement).click();
@@ -346,14 +356,14 @@ describe("Workflows worktree dialog", () => {
     resolve(prepared);
     await Promise.resolve();
     expect(document.body.children).toHaveLength(0);
-    expect(target.context.navigate).not.toHaveBeenCalled();
+    expect(target.context.helpers.navigate).not.toHaveBeenCalled();
   });
 
   it("closes on project/machine changes and unsubscribes on plugin shutdown", async () => {
-    let changed: Parameters<PluginSelectionService["subscribe"]>[0] = () => undefined;
+    let changed: Parameters<PluginStateV6["subscribe"]>[0] = () => undefined;
     const unsubscribe = vi.fn();
-    const selection: PluginSelectionService = { getSnapshot: () => ({}), subscribe: (listener) => { changed = listener; return unsubscribe; } };
-    const target = setup(undefined, selection);
+    const state: PluginStateV6 = { getSnapshot: () => ({}), subscribe: (listener) => { changed = listener; return unsubscribe; } };
+    const target = setup(undefined, state);
     await open(target);
     await changed({ selectedMachine: { id: "other-machine", name: "Other", kind: "remote" } });
     expect(document.body.children).toHaveLength(0);

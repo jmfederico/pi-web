@@ -5,14 +5,13 @@
 // copying this plugin as a starting point, keep this file's shape and swap
 // the internals for your own.
 
-import type { PiWebPlugin } from "@jmfederico/pi-web/plugin-api";
+import type { PiWebPluginV6 } from "@jmfederico/pi-web/plugin-api";
 import { createInfoContent } from "./infoInternals.js";
 
 const plugin = {
-  apiVersion: 4,
+  apiVersion: 6,
   name: "Info Plugin",
   activate: ({ html, svg, localization }) => {
-    if (localization === undefined) throw new Error("The Info plugin requires a localization-capable PI WEB host");
     const { messages, copyDiagnostics, renderInfoPanel } = createInfoContent(localization);
     return { contributions: {
       actions: [
@@ -48,6 +47,6 @@ const plugin = {
       ],
     } };
   },
-} satisfies PiWebPlugin;
+} satisfies PiWebPluginV6;
 
 export default plugin;

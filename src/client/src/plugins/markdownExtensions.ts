@@ -6,4 +6,5 @@ export interface RegisteredMarkdownExtension extends MarkdownExtensionContributi
   readonly machineId?: string;
   readonly sourcePluginId?: string;
   readonly lifetime: AbortSignal;
+  readonly forMachine?: (machineId: string) => MarkdownExtensionContribution;
 }

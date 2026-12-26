@@ -1,7 +1,21 @@
+import type { Workspace } from "../api";
 import { snapshotDisplayMetadata } from "./displayMetadata";
-import type { ContentRendererContributionV5 as ContentRendererContribution, ContentRenderRequest } from "../../../plugin-api";
+import type { ContentRendererContributionV5 as ContentRendererContribution, ContentRenderRequest, PluginCallbackTarget } from "../../../plugin-api";
 
-export interface RegisteredContentRenderer extends ContentRendererContribution {
+export interface ContentRenderScope {
+  readonly target: PluginCallbackTarget;
+  readonly workspace?: Workspace;
+  readonly signal?: AbortSignal;
+  /** The caller named this target, but the host has not verified it: no workspace handles. */
+  readonly metadataOnly?: boolean;
+}
+
+export interface HostContentRenderer extends ContentRendererContribution {
+  supports?(request: Readonly<ContentRenderRequest>, scope?: ContentRenderScope): boolean;
+  render(input: Parameters<ContentRendererContribution["render"]>[0], scope?: ContentRenderScope): ReturnType<ContentRendererContribution["render"]>;
+}
+
+export interface RegisteredContentRenderer extends HostContentRenderer {
   pluginId: string;
   localId: string;
   label: string;
@@ -12,7 +26,7 @@ export interface RegisteredContentRenderer extends ContentRendererContribution {
 export interface ContentRendererChoice {
   id: string;
   label: string;
-  renderer: ContentRendererContribution;
+  renderer: HostContentRenderer;
 }
 
 /** Choices remain in discovery order; manual contributions never displace automatic defaults. */
@@ -24,7 +38,7 @@ export function defaultContentRendererChoice(choices: readonly ContentRendererCh
   return choices[0];
 }
 
-export function contentRendererMatches(renderer: Pick<ContentRendererContribution, "languages" | "fileExtensions" | "supports">, request: ContentRenderRequest): boolean {
+export function contentRendererMatches(renderer: Pick<HostContentRenderer, "languages" | "fileExtensions" | "supports">, request: ContentRenderRequest, scope?: ContentRenderScope): boolean {
   const language = request.language?.trim().split(/\s/u)[0]?.toLowerCase();
   const fileName = request.filePath?.split(/[\\/]/u).at(-1)?.toLowerCase();
   const hasSelectors = (renderer.languages?.length ?? 0) + (renderer.fileExtensions?.length ?? 0) > 0;
@@ -33,7 +47,8 @@ export function contentRendererMatches(renderer: Pick<ContentRendererContributio
   if (hasSelectors && !matches) return false;
   try {
     if (renderer.supports === undefined) return matches;
-    const supported: unknown = renderer.supports(Object.freeze({ ...request }));
+    const snapshot = Object.freeze({ ...request });
+    const supported: unknown = scope === undefined ? renderer.supports(snapshot) : renderer.supports(snapshot, scope);
     // A plugin may violate the synchronous contract. Consume a rejected promise
     // as well as excluding the renderer, so eligibility never leaks a rejection.
     if (supported !== null && typeof supported === "object" && "then" in supported && typeof supported.then === "function") {

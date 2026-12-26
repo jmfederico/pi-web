@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PiWebComponentStatus, PiWebStatusMessage, PiWebStatusResponse, PluginRuntimeState } from "@jmfederico/pi-web/plugin-api";
+import type { PiWebComponentStatus, PiWebStatusMessage, PiWebStatusResponse, PluginStateSnapshotV6 } from "@jmfederico/pi-web/plugin-api";
 import { additionalCommands, fallbackDockerStatus, formatVersion, installationLabel, messageCount, recommendedCommand, shouldShowUpdatesPanel } from "./updatesLogic";
 
 function component(overrides: Partial<PiWebComponentStatus> = {}): PiWebComponentStatus {
@@ -29,7 +29,7 @@ function status(overrides: Partial<PiWebStatusResponse> = {}): PiWebStatusRespon
   };
 }
 
-function stateWith(value: PiWebStatusResponse | undefined): PluginRuntimeState {
+function stateWith(value: PiWebStatusResponse | undefined): PluginStateSnapshotV6 {
   return value === undefined ? {} : { piWebStatus: value };
 }
 

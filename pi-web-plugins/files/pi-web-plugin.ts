@@ -1,11 +1,11 @@
-import type { FileIconsCapability, StylesheetIntegrationCapabilityV1, FilePreviewingCapability, MarkdownRenderingCapability, PluginCapability, PiWebPlugin, PluginActivationContextV5, PluginActivationResultV5 } from "@jmfederico/pi-web/plugin-api";
+import type { FileIconsCapability, StylesheetIntegrationCapabilityV1, FilePreviewingCapability, MarkdownRenderingCapability, PluginCapability, PiWebPluginV6, PluginActivationContextV6, PluginActivationResultV6, WorkspacePanelContextV6 } from "@jmfederico/pi-web/plugin-api";
 import { createFilesContent } from "./filesLocalization";
 import { FileIcon } from "./FileIcon";
 import { FilesCodeViewer } from "./FilesCodeViewer";
 import { FilesDocumentPreview } from "./FilesDocumentPreview";
 import { createDocumentPreviewers } from "./documentPreviewers";
 import { WorkspaceFilesPanel } from "./FilesPanel";
-import { FilesRuntime } from "./FilesRuntime";
+import { FilesRuntime, type FilesPanelContext } from "./FilesRuntime";
 import { WorkspaceFileViewer } from "./FilesViewer";
 import filesIconUrl from "./files-icon.svg?url";
 import filesStyles from "./files.css?inline";
@@ -83,15 +83,18 @@ function isStylesheetIntegration(value: unknown): value is StylesheetIntegration
 
 const plugin = {
   requires: [stylesheetIntegrationCapability, markdownRenderingCapability, filePreviewingCapability, fileIconsCapability],
-  apiVersion: 5,
+  apiVersion: 6,
   name: "Files",
   activate: (context) => activateFilesPlugin(context, new FilesRuntime()),
-} satisfies PiWebPlugin;
+} satisfies PiWebPluginV6;
 
 export default plugin;
 
-export function activateFilesPlugin(context: PluginActivationContextV5, filesRuntime: FilesRuntime): PluginActivationResultV5 {
-  if (context.localization === undefined) throw new Error("The Files plugin requires a localization-capable PI WEB host");
+function panelContext({ machine, workspace, navigation, helpers }: WorkspacePanelContextV6): FilesPanelContext {
+  return { machine, workspace, files: helpers.files, navigation, host: { requestRender: helpers.requestRender } };
+}
+
+export function activateFilesPlugin(context: PluginActivationContextV6, filesRuntime: FilesRuntime): PluginActivationResultV6 {
   const content = createFilesContent(context.localization);
   filesRuntime.setLocalization(context.localization);
   defineFilesCustomElements();
@@ -126,8 +129,8 @@ export function activateFilesPlugin(context: PluginActivationContextV5, filesRun
         order: 10,
         invalidationResources: ["workspace.files"],
         fileOpenQuery: (_workspaceContext, path) => ({ file: path }),
-        onInvalidate: (workspaceContext, invalidation) => filesRuntime.invalidate(workspaceContext, invalidation),
-        render: (workspaceContext) => context.html`<pi-web-files-panel .content=${content} .stylesheetIntegration=${stylesheetIntegration} .context=${workspaceContext} .runtime=${filesRuntime} .fileIcons=${fileIcons} .filePreviewing=${filePreviewing}></pi-web-files-panel>`,
+        onInvalidate: (workspaceContext, invalidation) => filesRuntime.invalidate(panelContext(workspaceContext), invalidation),
+        render: (workspaceContext) => context.html`<pi-web-files-panel .content=${content} .stylesheetIntegration=${stylesheetIntegration} .context=${panelContext(workspaceContext)} .runtime=${filesRuntime} .fileIcons=${fileIcons} .filePreviewing=${filePreviewing}></pi-web-files-panel>`,
       }],
       actions: [
         {
@@ -136,7 +139,7 @@ export function activateFilesPlugin(context: PluginActivationContextV5, filesRun
           shortcutAliases: ["core:view.files"],
           get group() { return content.messages.t("navigation"); },
           enabled: (runtimeContext) => runtimeContext.state.selectedWorkspace !== undefined,
-          run: (runtimeContext) => { runtimeContext.selectWorkspaceTool(panelId); },
+          run: (runtimeContext) => runtimeContext.helpers.selection.selectWorkspaceTool(panelId),
         },
         {
           id: "workspace.refresh-files",
@@ -144,7 +147,7 @@ export function activateFilesPlugin(context: PluginActivationContextV5, filesRun
           shortcutAliases: ["core:workspace.refresh-files"],
           get group() { return content.messages.t("workspace"); },
           enabled: (runtimeContext) => runtimeContext.state.selectedWorkspace !== undefined,
-          run: (runtimeContext) => runtimeContext.refreshWorkspacePanels(panelId),
+          run: (runtimeContext) => runtimeContext.helpers.selection.refreshWorkspacePanels(panelId),
         },
       ],
     },

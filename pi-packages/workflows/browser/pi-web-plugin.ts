@@ -1,4 +1,4 @@
-import type { PiWebPluginV5, PluginActivationContextV5, PluginCapability, PluginRuntimeContextV5, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
+import type { PiWebPluginV6, PluginActivationContextV6, PluginCapability, PluginRuntimeContextV6, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
 import { openWorktreeDialog, type WorktreeMode } from "./worktreeDialog.js";
 import definitions from "./workflows.messages.js";
 
@@ -17,32 +17,34 @@ function isStylesheetIntegration(value: unknown): value is StylesheetIntegration
     && "subscribe" in value && typeof value.subscribe === "function";
 }
 
-type WorktreeContext = Pick<PluginRuntimeContextV5, "state" | "backend" | "catalog" | "navigate" | "projects" | "refreshAppData" | "refreshProjectWorkspaces">;
-function canCreateWorktree({ state, backend }: Pick<WorktreeContext, "state" | "backend">): boolean {
-  return state.selectedProject !== undefined && backend !== undefined;
+function canCreateWorktree({ state, helpers }: PluginRuntimeContextV6): boolean {
+  return state.selectedProject !== undefined && helpers.machine?.backend !== undefined;
 }
 
 const plugin = {
-  apiVersion: 5,
+  apiVersion: 6,
   name: "Workflows",
   requires: [stylesCapability],
-  activate: ({ lifetimeSignal, selection, localization }: Pick<PluginActivationContextV5, "lifetimeSignal" | "selection" | "localization">) => {
-    if (!localization) throw new Error("The Workflows plugin requires a localization-capable PI WEB host");
+  activate: ({ lifetimeSignal, localization }: Pick<PluginActivationContextV6, "lifetimeSignal" | "localization">) => {
     const messages = localization.registerMessages("worktree", definitions);
     let styles: StylesheetIntegrationCapabilityV1 | undefined;
     let closeDialog: (() => void) | undefined;
     let unsubscribe: (() => void) | undefined;
     const close = () => { closeDialog?.(); closeDialog = undefined; unsubscribe?.(); unsubscribe = undefined; };
     lifetimeSignal.addEventListener("abort", close, { once: true });
-    const open = (context: WorktreeContext, mode: WorktreeMode) => {
+    const open = (context: PluginRuntimeContextV6, mode: WorktreeMode) => {
       const project = context.state.selectedProject;
-      if (!project || !context.backend || lifetimeSignal.aborted) return;
+      const { machine, navigate, selection: controls } = context.helpers;
+      if (!project || !machine?.backend || lifetimeSignal.aborted) return;
       if (!styles) throw new Error("Workflows stylesheet integration not started");
       close();
-      const peer = context.backend.forScope({ kind: "project", projectId: project.id });
-      closeDialog = openWorktreeDialog(context, peer, mode, localization, messages, styles, () => { closeDialog = undefined; unsubscribe?.(); unsubscribe = undefined; });
-      unsubscribe = selection?.subscribe((snapshot) => {
-        if (snapshot.selectedProject?.id !== project.id || snapshot.selectedMachine?.id !== context.catalog.machineId) close();
+      const peer = machine.backend.forScope({ kind: "project", projectId: project.id });
+      closeDialog = openWorktreeDialog({
+        state: context.state, catalog: machine.catalog, projects: machine.projects, navigate,
+        refreshProjectWorkspaces: controls.refreshProjectWorkspaces,
+      }, peer, mode, localization, messages, styles, () => { closeDialog = undefined; unsubscribe?.(); unsubscribe = undefined; });
+      unsubscribe = context.helpers.state.subscribe((snapshot) => {
+        if (snapshot.selectedProject?.id !== project.id || snapshot.selectedMachine?.id !== machine.catalog.machineId) close();
       });
     };
     const common = { get group() { return messages.t("group"); }, enabled: canCreateWorktree, disabledReason: () => messages.t("disabled") };
@@ -56,7 +58,7 @@ const plugin = {
           get group() { return common.group; },
           enabled: common.enabled,
           disabledReason: common.disabledReason,
-          run: (context: WorktreeContext) => { open(context, "agent"); },
+          run: (context: PluginRuntimeContextV6) => { open(context, "agent"); },
         }, {
           id: "worktree.set-path",
           placement: "workspace-create",
@@ -65,12 +67,12 @@ const plugin = {
           get group() { return common.group; },
           enabled: common.enabled,
           disabledReason: common.disabledReason,
-          run: (context: WorktreeContext) => { open(context, "manual"); },
+          run: (context: PluginRuntimeContextV6) => { open(context, "manual"); },
         }],
       },
       dispose() { close(); lifetimeSignal.removeEventListener("abort", close); },
     };
   },
-} satisfies PiWebPluginV5;
+} satisfies PiWebPluginV6;
 
 export default plugin;

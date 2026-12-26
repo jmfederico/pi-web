@@ -3,9 +3,10 @@ import { html as staticHtml, unsafeStatic } from "lit/static-html.js";
 import { ref } from "lit/directives/ref.js";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { marked, type Tokens } from "marked";
+import { renderingTarget } from "../plugins/callbackTarget";
 import { snapshotDisplayMetadata } from "../plugins/displayMetadata";
 import type { ContentRendererOption, ContentRenderingCapability, ContentRenderRequest, ContentMarkdownRenderRequest, ContentTextRenderRequest, PluginCapability } from "../../../plugin-api";
-import type { ContentRendererChoice } from "../plugins/contentRenderers";
+import type { ContentRendererChoice, ContentRenderScope } from "../plugins/contentRenderers";
 import "../components/ContentRendererHost";
 import "../components/ContentRenderingBoundary";
 import { renderIntentMemory } from "./renderIntentMemory";
@@ -30,7 +31,7 @@ function isContentRenderingCapability(value: unknown): value is ContentRendering
 /** Limit plugin work independently of the surrounding Markdown/file size limit. */
 export const MAX_CONTENT_RENDERER_LENGTH = 100_000;
 
-type SelectRenderer = (request: ContentRenderRequest) => readonly ContentRendererChoice[];
+type SelectRenderer = (request: ContentRenderRequest, scope?: ContentRenderScope) => readonly ContentRendererChoice[];
 
 function isCodeToken(token: Tokens.Generic | Tokens.Code): token is Tokens.Code {
   return token.type === "code" && typeof token.text === "string";
@@ -53,7 +54,7 @@ export interface ParsedMarkdownRenderRequest extends ContentMarkdownRenderReques
 export interface ChatContentRendering {
   readonly machineId?: string;
   readonly markdown: MarkdownEngine;
-  renderMarkdown(request: ParsedMarkdownRenderRequest, intentKey?: string, sourcePolicy?: CodeBlockSourcePolicy): TemplateResult;
+  renderMarkdown(request: ParsedMarkdownRenderRequest, intentKey?: string, sourcePolicy?: CodeBlockSourcePolicy, scope?: ContentRenderScope): TemplateResult;
 }
 
 type RenderingRevision = (request: ContentRenderRequest) => unknown;
@@ -62,16 +63,24 @@ export function createContentRenderingCapability(select: SelectRenderer, revisio
   return createContentRenderingService(select, revision).capability;
 }
 
-export function createContentRenderingService(select: SelectRenderer, revision?: RenderingRevision, markdown: MarkdownEngine = defaultMarkdownEngine): ChatContentRendering & { capability: ContentRenderingCapability } {
-  const selection = (request: ContentRenderRequest): readonly ContentRendererChoice[] => {
+/** A caller can name any origin. Nested callbacks get its IDs and can ask for handles with `helpers.for`. */
+export function forwardedScope(request: Pick<ContentRenderRequest, "machineId" | "target">): ContentRenderScope | undefined {
+  return request.target === undefined ? undefined : { target: renderingTarget(request), metadataOnly: true };
+}
+
+export function createContentRenderingService(select: SelectRenderer, revision?: RenderingRevision, markdown: MarkdownEngine = defaultMarkdownEngine) {
+  const selection = (request: ContentRenderRequest, scope?: ContentRenderScope): readonly ContentRendererChoice[] => {
     if (request.truncated === true || request.text.length > MAX_CONTENT_RENDERER_LENGTH) return [];
-    return select(request);
+    if (scope === undefined) return select(request);
+    // Never expose the routing envelope to legacy callbacks.
+    const { target: _target, ...input } = request;
+    return select(input, scope);
   };
-  const host = (request: ContentRenderRequest, choices: readonly ContentRendererChoice[], externalControls = false, rendererId?: string, allowManualPreview = false, intentKey?: string, sourcePolicy?: CodeBlockSourcePolicy): TemplateResult => html`<pi-web-content-renderer
-    .renderingRevision=${revision?.(request)} .codeBlocks=${sourcePolicy} .intentKey=${intentKey} .externalControls=${externalControls} .text=${request.text} .machineId=${request.machineId} .language=${request.language} .filePath=${request.filePath} .choices=${choices} .rendererId=${rendererId} .allowManualPreview=${allowManualPreview}
+  const host = (request: ContentRenderRequest, choices: readonly ContentRendererChoice[], externalControls = false, rendererId?: string, allowManualPreview = false, intentKey?: string, sourcePolicy?: CodeBlockSourcePolicy, scope?: ContentRenderScope): TemplateResult => html`<pi-web-content-renderer
+    .callbackScope=${scope} .renderingRevision=${revision?.(request)} .codeBlocks=${sourcePolicy} .intentKey=${intentKey} .externalControls=${externalControls} .text=${request.text} .machineId=${request.machineId} .language=${request.language} .filePath=${request.filePath} .choices=${choices} .rendererId=${rendererId} .allowManualPreview=${allowManualPreview}
   ></pi-web-content-renderer>`;
 
-  const renderMarkdown = (request: ParsedMarkdownRenderRequest, identity?: string, sourcePolicy?: CodeBlockSourcePolicy): TemplateResult => {
+  const renderMarkdown: ChatContentRendering["renderMarkdown"] = (request, identity, sourcePolicy, scope) => {
       const template = document.createElement("template");
       template.innerHTML = request.parsed?.html ?? request.toSafeHtml(request.text);
       const tokens = request.parsed?.codeBlocks ?? legacyCodeTokens(request.text);
@@ -85,14 +94,14 @@ export function createContentRenderingService(select: SelectRenderer, revision?:
           machineId: request.machineId, text,
           ...(token.lang === undefined ? {} : { language: token.lang }),
           ...(request.truncated === undefined ? {} : { truncated: request.truncated }),
-        }) : [];
+        }, scope) : [];
         const intentKey = identity === undefined ? undefined : JSON.stringify([request.machineId, identity, index]);
         // Validate even when no host will mount (e.g. its plugin was disabled).
         if (intentKey !== undefined) renderIntentMemory.read(intentKey, text, selected.map(({ id }) => id));
         if (selected.length > 0) {
           // Replace the whole source block, including its optional copy controls.
           const root = block.parentElement?.classList.contains("code-block-wrapper") === true ? block.parentElement : block;
-          hosts.set(root, host({ machineId: request.machineId, text, ...(token.lang === undefined ? {} : { language: token.lang }) }, selected, false, undefined, request.allowManualPreview, intentKey, sourcePolicy));
+          hosts.set(root, host({ machineId: request.machineId, text, ...(token.lang === undefined ? {} : { language: token.lang }) }, selected, false, undefined, request.allowManualPreview, intentKey, sourcePolicy, scope));
         }
       });
 
@@ -115,26 +124,33 @@ export function createContentRenderingService(select: SelectRenderer, revision?:
       };
       return html`${[...template.content.childNodes].map(renderNode)}`;
   };
+  const renderText = (request: ContentTextRenderRequest, scope?: ContentRenderScope): TemplateResult | undefined => {
+    const selected = selection(request, scope);
+    const external = request.controls === "external";
+    return selected.length === 0 ? undefined : host(request, selected, external, external ? request.rendererId : undefined,
+      request.allowManualPreview, undefined, undefined, scope);
+  };
+  const supportsRenderer = (id: string, request: ContentRenderRequest, scope: ContentRenderScope) => selection(request, scope).some((choice) => choice.id === id);
   const capability: ContentRenderingCapability = Object.freeze({
     listRenderers(request: ContentRenderRequest) {
-      return selection(request).map((choice) => snapshotDisplayMetadata<ContentRendererOption>(choice.renderer, { id: choice.id,
+      return selection(request, forwardedScope(request)).map((choice) => snapshotDisplayMetadata<ContentRendererOption>(choice.renderer, { id: choice.id,
         get label() { return choice.label; },
         ...(choice.renderer.title === undefined ? {} : { title: choice.renderer.title }),
         renderMode: choice.renderer.renderMode ?? "manual",
       }));
     },
-    renderText(request: ContentTextRenderRequest): TemplateResult | undefined {
-      const selected = selection(request);
-      const external = request.controls === "external";
-      return selected.length === 0 ? undefined : host(request, selected, external, external ? request.rendererId : undefined, request.allowManualPreview);
-    },
+    renderText: (request: ContentTextRenderRequest) => renderText(request, forwardedScope(request)),
     // Plain templates cross Lit copies, but directive instances do not (notably
     // the dev host's unsafeHTML/ref inside the production-bundled Files plugin).
-    renderMarkdown: (request: ContentMarkdownRenderRequest) => html`<pi-web-content-rendering-boundary
-      style="display: contents" .source=${request.text} .renderContent=${() => renderMarkdown(request)}
-    ></pi-web-content-rendering-boundary>`,
+    renderMarkdown: (request: ContentMarkdownRenderRequest) => {
+      const input = { ...request };
+      const scope = forwardedScope(input);
+      return html`<pi-web-content-rendering-boundary
+        style="display: contents" .source=${input.text} .renderContent=${() => renderMarkdown(input, undefined, undefined, scope)}
+      ></pi-web-content-rendering-boundary>`;
+    },
   });
-  return { capability, renderMarkdown, markdown };
+  return { capability, renderMarkdown, renderText, supportsRenderer, markdown };
 }
 
 /** Compatibility for content-rendering@1 callers that still own their parser. */

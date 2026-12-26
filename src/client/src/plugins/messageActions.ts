@@ -1,6 +1,19 @@
 import type { DisplayedMessageActionAvailabilityContext, DisplayedMessageActionMessage, MessageActionAvailabilityContextV5 as MessageActionAvailabilityContext, MessageActionContribution, MessageActionMessageV5 as MessageActionMessage } from "../../../plugin-api";
 import { chatFallbackParts, type ChatLine, type ChatPart } from "../chatTypes";
 import type { WorkspacePluginBinding } from "./types";
+import type { Workspace } from "../api";
+
+// Entry and display checks share a detached session snapshot. Preserve the
+// host's workspace provenance without adding fields to legacy public inputs.
+const messageWorkspaces = new WeakMap<MessageActionAvailabilityContext["session"], Workspace>();
+
+export function bindMessageActionWorkspace(session: MessageActionAvailabilityContext["session"], workspace: Workspace): void {
+  messageWorkspaces.set(session, workspace);
+}
+
+export function messageActionWorkspace(session: MessageActionAvailabilityContext["session"]): Workspace | undefined {
+  return messageWorkspaces.get(session);
+}
 
 export type RegisteredMessageAction = MessageActionContribution & {
   readonly binding: WorkspacePluginBinding;
@@ -69,7 +82,8 @@ export class MessageActionAvailabilityCache {
     displayed: ChatLine = message,
     includeEntryActions = true,
   ): readonly AvailableMessageAction[] {
-    const inputs = JSON.stringify([context.machine, context.session]);
+    const workspace = messageActionWorkspace(context.session);
+    const inputs = JSON.stringify([context.machine, context.session, workspace?.projectId, workspace?.id]);
     if (inputs !== this.inputs || actions.length !== this.actions.length || actions.some((action, index) => action !== this.actions[index])) {
       this.inputs = inputs;
       this.actions = actions;

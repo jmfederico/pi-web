@@ -4,11 +4,12 @@ import { coreMessageActionMessages as m } from "./messages";
 class CopyMessageError extends Error {
   override get message(): string { return m.t("copyFailed"); }
 }
-import type { MessageActionAvailabilityContextV5 as MessageActionAvailabilityContext, MessageActionContribution } from "../../../../plugin-api";
+import type { MessageActionAvailabilityContextV6, MessageActionContribution } from "../../../../plugin-api";
 import { writeClipboardText } from "../../clipboard";
 import { renderCopyIcon, renderGoBackIcon } from "../../components/messageActionIcons";
 
 export function createCoreMessageActions(writeText = writeClipboardText): MessageActionContribution[] {
+  type MessageActionAvailabilityContext = Pick<MessageActionAvailabilityContextV6, "message" | "session">;
   const historyAction = {
     visible: ({ message }: MessageActionAvailabilityContext) => message.role === "user" || message.role === "assistant" || (message.role === "tool" && message.isQuestion === true),
     enabled: ({ session }: MessageActionAvailabilityContext) => !session.archived && !session.pending && !session.busy,
@@ -26,7 +27,7 @@ export function createCoreMessageActions(writeText = writeClipboardText): Messag
     id: "message.back",
     get title() { return m.t("back"); },
     icon: renderGoBackIcon(),
-    run: ({ history }) => history.goBack(),
+    run: async ({ history }) => { await history.goBack(); },
   }, {
     target: "display",
     id: "message.copy",

@@ -3,14 +3,14 @@ import type {
   HtmlTemplateTag,
   PluginLocalization,
   JsonValue,
-  PluginAction,
-  PluginContributions,
-  PluginRuntimeContext,
+  PluginActionV6,
+  PluginContributionsV6,
+  PluginRuntimeContextV6,
   SvgTemplateTag,
   StylesheetIntegrationCapabilityV1,
   Workspace,
-  WorkspacePanelContext,
-  WorkspacePanelContribution,
+  WorkspacePanelContextV6,
+  WorkspacePanelContributionV6,
 } from "@jmfederico/pi-web/plugin-api";
 import {
   GIT_DIFF_OPERATION,
@@ -39,7 +39,7 @@ const GIT_WORKSPACE_STATE_LIMIT = 8;
 const activityElementTag = "pi-web-git-panel-activity";
 
 interface GitWorkspaceUiState {
-  context: WorkspacePanelContext;
+  context: WorkspacePanelContextV6;
   retained: boolean;
   routeInitialized: boolean;
   status: GitStatusResponse | undefined;
@@ -84,7 +84,7 @@ export function createGitBrowserContributions(
   stylesheetIntegration: () => StylesheetIntegrationCapabilityV1 | undefined,
   localization: PluginLocalization,
   fileIcons: () => FileIconsCapability | undefined,
-): PluginContributions {
+): PluginContributionsV6 {
   const panelId = `${runtimePluginId}:${GIT_PANEL_LOCAL_ID}`;
   const controller = new GitUiController(sourcePluginId, createGitDiffRoute(panelId), localization, fileIcons);
   defineGitFileIconElement();
@@ -120,11 +120,11 @@ class GitUiController {
       (workspace.provider === undefined || workspace.provider.pluginId === this.sourcePluginId);
   }
 
-  state(context: WorkspacePanelContext): GitWorkspaceUiState {
+  state(context: WorkspacePanelContextV6): GitWorkspaceUiState {
     return this.stateFor(context);
   }
 
-  connect(context: WorkspacePanelContext): void {
+  connect(context: WorkspacePanelContextV6): void {
     const key = workspaceContextKey(context);
     const changedWorkspace = this.activeWorkspaceKey !== key;
     if (changedWorkspace) this.releaseInactiveDiff();
@@ -139,26 +139,26 @@ class GitUiController {
     }
   }
 
-  disconnect(context: WorkspacePanelContext): void {
+  disconnect(context: WorkspacePanelContextV6): void {
     if (this.connectedWorkspaceKey === workspaceContextKey(context)) this.connectedWorkspaceKey = undefined;
   }
 
-  handlePopState(context: WorkspacePanelContext): void {
+  handlePopState(context: WorkspacePanelContextV6): void {
     this.routeNavigationPending = true;
     if (!this.route.matches(context)) return;
     this.connect(context);
     this.requestRender(this.stateFor(context));
   }
 
-  poll(context: WorkspacePanelContext): void {
+  poll(context: WorkspacePanelContextV6): void {
     void this.refresh(context, true);
   }
 
-  pendingRefresh(context: WorkspacePanelContext): Promise<void> | undefined {
+  pendingRefresh(context: WorkspacePanelContextV6): Promise<void> | undefined {
     return this.states.get(workspaceContextKey(context))?.statusRequest;
   }
 
-  invalidate(context: WorkspacePanelContext): Promise<void> {
+  invalidate(context: WorkspacePanelContextV6): Promise<void> {
     if (!this.canInspectWorkspace(context.workspace)) return Promise.resolve();
     const state = this.stateFor(context);
     state.stale = state.status !== undefined;
@@ -166,7 +166,7 @@ class GitUiController {
     return this.refresh(context);
   }
 
-  refresh(context: WorkspacePanelContext, background = false): Promise<void> {
+  refresh(context: WorkspacePanelContextV6, background = false): Promise<void> {
     const state = this.stateFor(context);
     if (state.statusRequest !== undefined) {
       if (!background && !state.statusLoading) {
@@ -216,7 +216,7 @@ class GitUiController {
     return request;
   }
 
-  selectDiff(context: WorkspacePanelContext, path: string): void {
+  selectDiff(context: WorkspacePanelContextV6, path: string): void {
     const state = this.stateFor(context);
     state.selectedDiffPath = path;
     state.selectedDiff = undefined;
@@ -228,7 +228,7 @@ class GitUiController {
     void this.refreshDiff(state, path, context);
   }
 
-  setView(context: WorkspacePanelContext, view: GitFileView): void {
+  setView(context: WorkspacePanelContextV6, view: GitFileView): void {
     if (this.view === view) return;
     this.view = view;
     writeGitFileView(view);
@@ -251,7 +251,7 @@ class GitUiController {
     return viewState;
   }
 
-  toggleDirectory(context: WorkspacePanelContext, path: string): void {
+  toggleDirectory(context: WorkspacePanelContextV6, path: string): void {
     const state = this.stateFor(context);
     const next = new Set(state.expandedDirectories);
     if (next.has(path)) next.delete(path);
@@ -260,13 +260,13 @@ class GitUiController {
     this.requestRender(state);
   }
 
-  toggleExpandAll(context: WorkspacePanelContext, paths: readonly string[], collapse: boolean): void {
+  toggleExpandAll(context: WorkspacePanelContextV6, paths: readonly string[], collapse: boolean): void {
     const state = this.stateFor(context);
     state.expandedDirectories = collapse ? new Set() : new Set(paths);
     this.requestRender(state);
   }
 
-  private stateFor(context: WorkspacePanelContext): GitWorkspaceUiState {
+  private stateFor(context: WorkspacePanelContextV6): GitWorkspaceUiState {
     const key = workspaceContextKey(context);
     const existing = this.states.get(key);
     if (existing !== undefined) {
@@ -348,7 +348,7 @@ class GitUiController {
     }
   }
 
-  private async refreshDiff(state: GitWorkspaceUiState, path: string, context: WorkspacePanelContext, background = false): Promise<void> {
+  private async refreshDiff(state: GitWorkspaceUiState, path: string, context: WorkspacePanelContextV6, background = false): Promise<void> {
     const sequence = state.diffRequestSequence + 1;
     state.diffRequestSequence = sequence;
     const previousDiff = state.selectedDiff;
@@ -382,12 +382,12 @@ class GitUiController {
   }
 
   private requestRender(state: GitWorkspaceUiState): void {
-    if (state.retained) state.context.host.requestRender();
+    if (state.retained) state.context.helpers.requestRender();
   }
 }
 
-function createGitActions(panelId: string, controller: GitUiController): PluginAction[] {
-  const hasGitWorkspace = (context: PluginRuntimeContext): boolean => controller.canInspectWorkspace(context.state.selectedWorkspace);
+function createGitActions(panelId: string, controller: GitUiController): PluginActionV6[] {
+  const hasGitWorkspace = (context: PluginRuntimeContextV6): boolean => controller.canInspectWorkspace(context.state.selectedWorkspace);
   return [
     {
       id: "view.git",
@@ -395,7 +395,7 @@ function createGitActions(panelId: string, controller: GitUiController): PluginA
       shortcutAliases: ["core:view.git"],
       get group() { return controller.messages.t("navigation"); },
       enabled: hasGitWorkspace,
-      run: (context) => { context.selectWorkspaceTool(panelId); },
+      run: (context) => context.helpers.selection.selectWorkspaceTool(panelId),
     },
     {
       id: "workspace.refresh-git",
@@ -403,7 +403,7 @@ function createGitActions(panelId: string, controller: GitUiController): PluginA
       shortcutAliases: ["core:workspace.refresh-git"],
       get group() { return controller.messages.t("workspace"); },
       enabled: hasGitWorkspace,
-      run: (context) => context.refreshWorkspacePanels(panelId),
+      run: (context) => context.helpers.selection.refreshWorkspacePanels(panelId),
     },
   ];
 }
@@ -413,7 +413,7 @@ function createGitPanel(
   svg: SvgTemplateTag,
   controller: GitUiController,
   stylesheetIntegration: () => StylesheetIntegrationCapabilityV1 | undefined,
-): WorkspacePanelContribution {
+): WorkspacePanelContributionV6 {
   return {
     id: GIT_PANEL_LOCAL_ID,
     get title() { return controller.messages.t("git"); },
@@ -434,14 +434,14 @@ function createGitPanel(
   };
 }
 
-function requestGitBackend(context: WorkspacePanelContext, operation: string, input: JsonValue): Promise<JsonValue> {
-  if (context.peer?.request === undefined) {
-    return Promise.reject(new GitBackendUnavailableError());
-  }
-  return context.peer.request(operation, input);
+function requestGitBackend(context: WorkspacePanelContextV6, operation: string, input: JsonValue): Promise<JsonValue> {
+  const { projectId, id: workspaceId } = context.workspace;
+  const peer = context.helpers.machine.backend?.forScope({ kind: "workspace", projectId, workspaceId });
+  if (peer?.request === undefined) return Promise.reject(new GitBackendUnavailableError());
+  return peer.request(operation, input);
 }
 
-function renderGitPanel(html: HtmlTemplateTag, controller: GitUiController, context: WorkspacePanelContext, stylesheetIntegration: StylesheetIntegrationCapabilityV1 | undefined) {
+function renderGitPanel(html: HtmlTemplateTag, controller: GitUiController, context: WorkspacePanelContextV6, stylesheetIntegration: StylesheetIntegrationCapabilityV1 | undefined) {
   const state = controller.state(context);
   const viewState = controller.viewState(state);
   return html`
@@ -466,7 +466,7 @@ function renderGitPanel(html: HtmlTemplateTag, controller: GitUiController, cont
   `;
 }
 
-function renderViewToggle(html: HtmlTemplateTag, controller: GitUiController, context: WorkspacePanelContext) {
+function renderViewToggle(html: HtmlTemplateTag, controller: GitUiController, context: WorkspacePanelContextV6) {
   return html`
     <div class="ui-toolbar-group" role="group" aria-label=${controller.messages.t("changedFilesView")}>
       ${renderViewToggleButton(html, controller, context, "list", controller.messages.t("list"))}
@@ -475,7 +475,7 @@ function renderViewToggle(html: HtmlTemplateTag, controller: GitUiController, co
   `;
 }
 
-function renderViewToggleButton(html: HtmlTemplateTag, controller: GitUiController, context: WorkspacePanelContext, view: GitFileView, label: string) {
+function renderViewToggleButton(html: HtmlTemplateTag, controller: GitUiController, context: WorkspacePanelContextV6, view: GitFileView, label: string) {
   const active = controller.currentView() === view;
   return html`<button type="button" class="ui-button" aria-pressed=${String(active)} @click=${() => { controller.setView(context, view); }}>${label}</button>`;
 }
@@ -483,7 +483,7 @@ function renderViewToggleButton(html: HtmlTemplateTag, controller: GitUiControll
 function renderExpandCollapseAll(
   html: HtmlTemplateTag,
   controller: GitUiController,
-  context: WorkspacePanelContext,
+  context: WorkspacePanelContextV6,
   state: GitWorkspaceUiState,
   expandablePaths: readonly string[],
 ) {
@@ -494,7 +494,7 @@ function renderExpandCollapseAll(
 function renderFileList(
   html: HtmlTemplateTag,
   controller: GitUiController,
-  context: WorkspacePanelContext,
+  context: WorkspacePanelContextV6,
   state: GitWorkspaceUiState,
   viewState: GitViewState,
 ) {
@@ -512,7 +512,7 @@ function renderFileList(
 function renderListBody(
   html: HtmlTemplateTag,
   controller: GitUiController,
-  context: WorkspacePanelContext,
+  context: WorkspacePanelContextV6,
   state: GitWorkspaceUiState,
   model: GitFileListModel,
 ) {
@@ -525,7 +525,7 @@ function renderListBody(
 function renderSubmoduleGroup(
   html: HtmlTemplateTag,
   controller: GitUiController,
-  context: WorkspacePanelContext,
+  context: WorkspacePanelContextV6,
   state: GitWorkspaceUiState,
   group: GitFileListSubmoduleGroup,
 ) {
@@ -545,7 +545,7 @@ function renderSubmoduleGroup(
 function renderSubmoduleFileRow(
   html: HtmlTemplateTag,
   controller: GitUiController,
-  context: WorkspacePanelContext,
+  context: WorkspacePanelContextV6,
   state: GitWorkspaceUiState,
   entry: GitFileListSubmoduleFile,
 ) {
@@ -555,7 +555,7 @@ function renderSubmoduleFileRow(
 function renderTreeNode(
   html: HtmlTemplateTag,
   controller: GitUiController,
-  context: WorkspacePanelContext,
+  context: WorkspacePanelContextV6,
   state: GitWorkspaceUiState,
   node: GitFileTreeNode,
   depth: number,
@@ -576,7 +576,7 @@ function renderTreeNode(
 function renderFileRow(
   html: HtmlTemplateTag,
   controller: GitUiController,
-  context: WorkspacePanelContext,
+  context: WorkspacePanelContextV6,
   state: GitWorkspaceUiState,
   file: GitStatusFile,
 ) {
@@ -586,7 +586,7 @@ function renderFileRow(
 function renderSelectableRow(
   html: HtmlTemplateTag,
   controller: GitUiController,
-  context: WorkspacePanelContext,
+  context: WorkspacePanelContextV6,
   state: GitWorkspaceUiState,
   path: string,
   label: string,
@@ -672,7 +672,7 @@ function defineGitPanelActivityElement(): void {
   if (typeof customElements === "undefined" || typeof HTMLElement === "undefined" || customElements.get(activityElementTag) !== undefined) return;
   class GitPanelActivityElement extends HTMLElement {
     private controllerValue: GitUiController | undefined;
-    private contextValue: WorkspacePanelContext | undefined;
+    private contextValue: WorkspacePanelContextV6 | undefined;
     private pollTimer: number | undefined;
     private pollGeneration = 0;
     private integration: StylesheetIntegrationCapabilityV1 | undefined;
@@ -692,7 +692,7 @@ function defineGitPanelActivityElement(): void {
 
     private subscribeIcons(): void {
       if (!this.isConnected || this.releaseIcons !== undefined) return;
-      this.releaseIcons = this.icons?.subscribe(() => this.contextValue?.host.requestRender());
+      this.releaseIcons = this.icons?.subscribe(() => this.contextValue?.helpers.requestRender());
     }
 
     set localization(value: PluginLocalization | undefined) {
@@ -705,7 +705,7 @@ function defineGitPanelActivityElement(): void {
 
     private subscribeLocalization(): void {
       if (!this.isConnected || this.releaseLocalization !== undefined) return;
-      this.releaseLocalization = this.localizationValue?.subscribe(() => this.contextValue?.host.requestRender());
+      this.releaseLocalization = this.localizationValue?.subscribe(() => this.contextValue?.helpers.requestRender());
     }
 
     set stylesheetIntegration(value: StylesheetIntegrationCapabilityV1 | undefined) {
@@ -729,7 +729,7 @@ function defineGitPanelActivityElement(): void {
       this.restart();
     }
 
-    set context(value: WorkspacePanelContext | undefined) {
+    set context(value: WorkspacePanelContextV6 | undefined) {
       const previousKey = this.contextValue === undefined ? undefined : workspaceContextKey(this.contextValue);
       this.contextValue = value;
       if (previousKey !== (value === undefined ? undefined : workspaceContextKey(value))) this.restart();
@@ -739,7 +739,7 @@ function defineGitPanelActivityElement(): void {
       this.registerStyles();
       this.subscribeLocalization();
       this.subscribeIcons();
-      this.contextValue?.host.requestRender();
+      this.contextValue?.helpers.requestRender();
       window.addEventListener("popstate", this.onPopState);
       document.addEventListener("visibilitychange", this.onVisibilityChange);
       this.restart();
@@ -839,7 +839,7 @@ function createDiffView(response: GitDiffResponse, previous: GitDiffView | undef
   return { response, lines: previous.lines };
 }
 
-function workspaceContextKey(context: WorkspacePanelContext): string {
+function workspaceContextKey(context: WorkspacePanelContextV6): string {
   return JSON.stringify([context.machine.id, context.workspace.projectId, context.workspace.id]);
 }
 

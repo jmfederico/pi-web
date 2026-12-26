@@ -1870,7 +1870,6 @@ const catalogs: Record<string, Record<string, string>> = {
     "updates": "Uppdateringar",
     "check": "Sök efter PI WEB-uppdateringar",
     "checkDescription": "Hoppa över cachade utgåvedata och kontrollera vald maskin nu",
-    "disabled": "Uppdateringskontroller kräver en nyare PI WEB-gateway",
     "unavailable": "inte tillgänglig",
     "restartNeeded": "omstart behövs",
     "current": "aktuell",

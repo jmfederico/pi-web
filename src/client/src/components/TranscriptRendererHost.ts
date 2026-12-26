@@ -84,7 +84,7 @@ export class TranscriptRendererHost extends LitElement {
       let preview: unknown;
       if (request.kind === "tool") {
         const { toolCallId, toolName, args, status, content, details, resultText } = request.entry;
-        const selection = request.selection ?? selectTranscriptToolRenderer(toolName, request.renderers);
+        const selection = request.selection ?? selectTranscriptToolRenderer(toolName, request.renderers, input.scope);
         if ("error" in selection) throw selection.error;
         const { renderer } = selection;
         // Unchanged delegation is still the ordinary view, not a custom presentation.

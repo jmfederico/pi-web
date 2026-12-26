@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 
+import { activationServices, workspaceHelpers } from "../../test-fixtures/pluginHelpers.js";
 import { html, render, svg } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { FileIconsCapability, JsonValue, PluginCapability, PluginPeer, PluginRuntimeContext, Workspace, WorkspacePanelContext } from "@jmfederico/pi-web/plugin-api";
+import type { FileIconsCapability, JsonValue, PluginCapability, PluginPeer, PluginRuntimeContextV6, Workspace, WorkspacePanelContextV6 } from "@jmfederico/pi-web/plugin-api";
 import { GIT_FILE_VIEW_STORAGE_KEY } from "./browser/gitFileViewPreference.js";
 import plugin from "./browser/pi-web-plugin.js";
 import { LocalizationService } from "../../src/client/src/localization/service.js";
@@ -47,7 +48,7 @@ describe("bundled Git browser plugin", () => {
     };
     const panel = requiredPanel(activate("git", "git", new LocalizationService(), new AbortController(), icons));
     const requestRender = vi.fn();
-    const context = { ...panelContext(backendFixture().request), host: { requestRender } };
+    const context = panelContext(backendFixture().request, gitWorkspace, "local", requestRender);
     const container = document.createElement("div");
     document.body.append(container);
     await panel.onInvalidate?.(context);
@@ -185,7 +186,7 @@ describe("bundled Git browser plugin", () => {
     const source = [...container.querySelectorAll(".git-content")].map((node) => node.textContent);
     expect(source.length).toBeGreaterThan(0);
     backend.request.mockClear();
-    const requests = vi.spyOn(context.host, "requestRender").mockClear();
+    const requests = vi.spyOn(context.helpers, "requestRender").mockClear();
 
     await service.setPreferences({ language: "en-XA", formatLocale: "de-DE" });
     expect(requests).toHaveBeenCalled();
@@ -224,7 +225,7 @@ describe("bundled Git browser plugin", () => {
     const container = document.createElement("div");
     document.body.append(container);
     render(panel.render(context), container);
-    const requests = vi.spyOn(context.host, "requestRender");
+    const requests = vi.spyOn(context.helpers, "requestRender");
     requests.mockClear();
     await service.setPreferences({ language: "en-XA", formatLocale: "en" });
     expect(requests).toHaveBeenCalledTimes(1);
@@ -313,8 +314,8 @@ describe("bundled Git browser plugin", () => {
       provider: { pluginId: "jj", capabilities: { remove: false } },
     }))).toBe(false);
 
-    const selectWorkspaceTool = vi.fn<PluginRuntimeContext["selectWorkspaceTool"]>();
-    const refreshWorkspacePanels = vi.fn<PluginRuntimeContext["refreshWorkspacePanels"]>(() => panel.onInvalidate?.(context));
+    const selectWorkspaceTool = vi.fn<PluginRuntimeContextV6["helpers"]["selection"]["selectWorkspaceTool"]>();
+    const refreshWorkspacePanels = vi.fn<PluginRuntimeContextV6["helpers"]["selection"]["refreshWorkspacePanels"]>(async () => { await panel.onInvalidate?.(context); });
     const runtime = runtimeContext({ selectWorkspaceTool, refreshWorkspacePanels });
     const goToGit = contributions.actions?.find((action) => action.id === "view.git");
     const refresh = contributions.actions?.find((action) => action.id === "workspace.refresh-git");
@@ -363,7 +364,7 @@ describe("bundled Git browser plugin", () => {
       provider: { pluginId: runtimePluginId, capabilities: { remove: false } },
     }))).toBe(false);
 
-    const selectWorkspaceTool = vi.fn<PluginRuntimeContext["selectWorkspaceTool"]>();
+    const selectWorkspaceTool = vi.fn<PluginRuntimeContextV6["helpers"]["selection"]["selectWorkspaceTool"]>();
     const action = contributions.actions?.find((candidate) => candidate.id === "view.git");
     await action?.run(runtimeContext({ selectWorkspaceTool }));
     expect(selectWorkspaceTool).toHaveBeenCalledWith(`${runtimePluginId}:workspace.git`);
@@ -394,7 +395,7 @@ describe("bundled Git browser plugin", () => {
     );
   });
 
-  it("loads status and diffs through context.peer, preserves URL selection, views, grouping, and rich diff rendering", async () => {
+  it("loads status and diffs through its paired backend, preserves URL selection, views, grouping, and rich diff rendering", async () => {
     window.history.replaceState({}, "", `/?project=${projectId}&workspace=${workspaceId}`);
     const backend = backendFixture({
       files: [
@@ -455,7 +456,7 @@ describe("bundled Git browser plugin", () => {
     const backend = backendFixture();
     const panel = requiredPanel(activate("git"));
     const requestRender = vi.fn();
-    const context = { ...panelContext(backend.request), host: { requestRender } };
+    const context = panelContext(backend.request, gitWorkspace, "local", requestRender);
     const container = document.createElement("div");
     document.body.append(container);
     render(panel.render(context), container);
@@ -501,7 +502,7 @@ describe("bundled Git browser plugin", () => {
     const backend = backendFixture();
     const panel = requiredPanel(activate("git"));
     const requestRender = vi.fn();
-    const context = { ...panelContext(backend.request), host: { requestRender } };
+    const context = panelContext(backend.request, gitWorkspace, "local", requestRender);
     const container = document.createElement("div");
     document.body.append(container);
     render(panel.render(context), container);
@@ -538,7 +539,7 @@ describe("bundled Git browser plugin", () => {
     const panel = requiredPanel(activate("git"));
     const container = document.createElement("div");
     const requestRender = vi.fn();
-    const context = { ...panelContext(backend.request), host: { requestRender } };
+    const context = panelContext(backend.request, gitWorkspace, "local", requestRender);
     document.body.append(container);
     render(panel.render(context), container);
     await settleBackend();
@@ -572,7 +573,7 @@ describe("bundled Git browser plugin", () => {
     const panel = requiredPanel(activate("git"));
     const container = document.createElement("div");
     const requestRender = vi.fn();
-    const context = { ...panelContext(backend.request), host: { requestRender } };
+    const context = panelContext(backend.request, gitWorkspace, "local", requestRender);
     document.body.append(container);
     render(panel.render(context), container);
     await settleBackend();
@@ -615,7 +616,7 @@ describe("bundled Git browser plugin", () => {
     const backend = backendFixture();
     const panel = requiredPanel(activate("git"));
     const requestRender = vi.fn();
-    const context = { ...panelContext(backend.request), host: { requestRender } };
+    const context = panelContext(backend.request, gitWorkspace, "local", requestRender);
     const container = document.createElement("div");
     document.body.append(container);
     render(panel.render(context), container);
@@ -805,7 +806,7 @@ describe("bundled Git browser plugin", () => {
 
 function activate(pluginId: string, runtimePluginId = pluginId, service = new LocalizationService(), lifetime = new AbortController(), icons: FileIconsCapability = { resolveIcon: () => undefined, subscribe: () => () => undefined }) {
   const result = plugin.activate({
-    apiVersion: 4,
+    apiVersion: 6, ...activationServices,
     pluginId,
     runtimePluginId,
     localization: createPluginLocalization(service, pluginId, runtimePluginId, lifetime.signal),
@@ -861,51 +862,22 @@ function changedFile(path: string, patch: Record<string, JsonValue> = {}) {
   return { path, index: "unmodified", workingTree: "modified", ...patch };
 }
 
-function panelContext(request: NonNullable<PluginPeer["request"]> | undefined, workspace = gitWorkspace, machineId = "local"): WorkspacePanelContext {
-  const noop = () => undefined;
+function panelContext(request: NonNullable<PluginPeer["request"]> | undefined, workspace = gitWorkspace, machineId = "local", requestRender: () => void = () => undefined): WorkspacePanelContextV6 {
+  const helpers = workspaceHelpers("git", { machineId, projectId: workspace.projectId, workspaceId: workspace.id }, new AbortController().signal);
   return {
-    navigate: () => Promise.resolve(),
+    helpers: { ...helpers, requestRender, machine: { ...helpers.machine, ...(request === undefined ? {} : { backend: { machineId, forScope: () => ({ request }) } }) } },
+    navigation: { contributionId: "git:workspace.git", query: {}, set: vi.fn(), patch: vi.fn() },
     machine: { id: machineId, name: machineId, kind: machineId === "local" ? "local" : "remote" },
     workspace,
     state: { selectedWorkspace: workspace, workspaceTool: "git:workspace.git", mainView: "workspace" },
-    files: {
-      readFile: () => Promise.reject(new Error("not implemented")),
-      listFiles: () => Promise.reject(new Error("not implemented")),
-      writeFile: () => Promise.reject(new Error("not implemented")),
-      deleteFile: () => Promise.reject(new Error("not implemented")),
-      moveFile: () => Promise.reject(new Error("not implemented")),
-    },
-    ...(request === undefined ? {} : { peer: { request } }),
-    host: { requestRender: noop },
-    prompt: { insertText: noop, getText: () => "", getSelection: () => null },
-    terminal: { open: noop, runCommand: () => Promise.reject(new Error("not implemented")) },
   };
 }
 
-function runtimeContext(patch: Partial<PluginRuntimeContext> = {}): PluginRuntimeContext {
-  const noop = () => undefined;
+function runtimeContext(patch: Partial<PluginRuntimeContextV6["helpers"]["selection"]>): PluginRuntimeContextV6 {
+  const helpers = workspaceHelpers("git", { machineId: "local", projectId: gitWorkspace.projectId, workspaceId: gitWorkspace.id }, new AbortController().signal);
   return {
-    navigate: () => Promise.resolve(),
     state: { selectedWorkspace: gitWorkspace, workspaceTool: "git:workspace.git", mainView: "workspace" },
-    prompt: { insertText: noop, getText: () => "", getSelection: () => null },
-    openActionPalette: noop,
-    focusPrompt: noop,
-    addProject: noop,
-    configureAuth: noop,
-    logoutAuth: noop,
-    openThemePicker: noop,
-    selectMainView: noop,
-    selectWorkspaceTool: noop,
-    openTerminal: noop,
-    // oxlint-disable-next-line typescript/no-deprecated -- Fakes implement the full host action contract, including the deprecated alias.
-    refreshFiles: noop,
-    refreshWorkspacePanels: noop,
-    refreshAppData: noop,
-    reloadPage: noop,
-    startSession: noop,
-    archiveSession: noop,
-    stopActiveWork: noop,
-    ...patch,
+    helpers: { ...helpers, selection: { ...helpers.selection, ...patch } },
   };
 }
 

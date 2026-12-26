@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 
-import type { FilePreviewerInput, PluginActivationContextV5, PluginCapability, PluginRuntimeContextV5, WorkspacePanelContextV5, PluginCatalog } from "@jmfederico/pi-web/plugin-api";
+import { activationServices, workspaceHelpers } from "../../test-fixtures/pluginHelpers";
+import type { FilePreviewerInputV6, PluginActivationContextV6, PluginCapability, PluginRuntimeContextV6, WorkspacePanelContextV6, PluginSelectionControls } from "@jmfederico/pi-web/plugin-api";
 import { html, render, svg } from "lit";
 import { FilesDocumentPreview } from "./FilesDocumentPreview";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -42,10 +43,9 @@ describe("Files plugin activation", () => {
     const markdownRendering = { render: vi.fn(() => html`<b>Host Markdown</b>`) };
     const requests: string[] = [];
     const previewer = result.contributions.filePreviewers?.[0];
-    const previewInput: FilePreviewerInput = {
-      machineId: "local", projectId: "project-1", workspaceId: "workspace-1",
+    const previewInput: FilePreviewerInputV6 = {
       file: { path: "image.png", content: "", size: 10, modifiedAt: "revision", encoding: "utf8", truncated: false, binary: true, mediaType: "image" },
-      files: createWorkspaceContext().files, signal: new AbortController().signal, fail: vi.fn(),
+      helpers: createWorkspaceContext().helpers, previewFiles: createWorkspaceContext().helpers.files, fail: vi.fn(),
     };
     expect(previewer?.render(previewInput).values).not.toContain(integration);
     await result.start?.({ signal: new AbortController().signal, capabilities: {
@@ -87,7 +87,7 @@ describe("Files plugin activation", () => {
     const actions = result.contributions.actions ?? [];
 
     expect(panel?.fileOpenQuery?.(createWorkspaceContext(), "reports/a #1.txt")).toEqual({ file: "reports/a #1.txt" });
-    expect(plugin).toMatchObject({ apiVersion: 5, name: "Files" });
+    expect(plugin).toMatchObject({ apiVersion: 6, name: "Files" });
     expect(panel).toMatchObject({
       id: "workspace.files",
       title: "Files",
@@ -115,8 +115,8 @@ describe("Files plugin activation", () => {
     const firstRuntime = firstRendered?.values.find((value) => value instanceof FilesRuntime);
     const secondRuntime = secondRendered?.values.find((value) => value instanceof FilesRuntime);
 
-    expect(firstRendered?.values).toContain(firstContext);
-    expect(secondRendered?.values).toContain(secondContext);
+    expect(firstRendered?.values).toContainEqual(expect.objectContaining({ files: firstContext.helpers.files, machine: firstContext.machine }));
+    expect(secondRendered?.values).toContainEqual(expect.objectContaining({ files: secondContext.helpers.files, machine: secondContext.machine }));
     expect(firstRuntime).toBeInstanceOf(FilesRuntime);
     expect(secondRuntime).toBeInstanceOf(FilesRuntime);
     expect(secondRuntime).not.toBe(firstRuntime);
@@ -143,11 +143,11 @@ describe("Files plugin activation", () => {
     const rendered = panel?.render(workspaceContext);
     if (rendered === undefined) throw new Error("Files panel contribution was unavailable");
 
-    expect(rendered.values).toContain(workspaceContext);
+    expect(rendered.values).toContainEqual(expect.objectContaining({ files: workspaceContext.helpers.files, machine: workspaceContext.machine }));
     expect(rendered.values).toContain(runtime);
 
-    const selectWorkspaceTool = vi.fn<PluginRuntimeContextV5["selectWorkspaceTool"]>();
-    const refreshWorkspacePanels = vi.fn<PluginRuntimeContextV5["refreshWorkspacePanels"]>();
+    const selectWorkspaceTool = vi.fn<PluginSelectionControls["selectWorkspaceTool"]>();
+    const refreshWorkspacePanels = vi.fn<PluginSelectionControls["refreshWorkspacePanels"]>();
     const actionContext = createRuntimeContext({ selectWorkspaceTool, refreshWorkspacePanels });
     const view = result.contributions.actions?.find((action) => action.id === "view.files");
     const refresh = result.contributions.actions?.find((action) => action.id === "workspace.refresh-files");
@@ -160,9 +160,9 @@ describe("Files plugin activation", () => {
   });
 });
 
-function activationContext(runtimePluginId = "files"): PluginActivationContextV5 {
+function activationContext(runtimePluginId = "files"): PluginActivationContextV6 {
   return Object.freeze({
-    apiVersion: 5,
+    apiVersion: 6, ...activationServices,
     pluginId: "files",
     runtimePluginId,
     localization: filesLocalizationFixture().localization,
@@ -173,65 +173,16 @@ function activationContext(runtimePluginId = "files"): PluginActivationContextV5
   });
 }
 
-function createRuntimeContext(overrides: Partial<PluginRuntimeContextV5> = {}): PluginRuntimeContextV5 {
-  const context = {
-    catalog: catalog(),
-    navigate: () => Promise.resolve(),
-    state: { selectedWorkspace: { id: "workspace-1", projectId: "project-1", path: "/repo", label: "main", isMain: true } },
-    prompt: { insertText: vi.fn(), getText: vi.fn(() => ""), getSelection: vi.fn(() => null) },
-    openActionPalette: vi.fn(),
-    focusPrompt: vi.fn(),
-    addProject: vi.fn(),
-    configureAuth: vi.fn(),
-    logoutAuth: vi.fn(),
-    openThemePicker: vi.fn(),
-    selectMainView: vi.fn(),
-    selectWorkspaceTool: vi.fn(),
-    openTerminal: vi.fn(),
-    // oxlint-disable-next-line typescript/no-deprecated -- Fakes implement the full host action contract, including the deprecated alias.
-    refreshFiles: vi.fn(),
-    refreshWorkspacePanels: vi.fn(),
-    refreshAppData: vi.fn(),
-    reloadPage: vi.fn(),
-    startSession: vi.fn(),
-    archiveSession: vi.fn(),
-    stopActiveWork: vi.fn(),
-    ...overrides,
-  } satisfies PluginRuntimeContextV5;
-  return context;
+function createRuntimeContext(overrides: Partial<PluginSelectionControls>): PluginRuntimeContextV6 {
+  const { workspace, helpers } = createWorkspaceContext();
+  return { state: { selectedWorkspace: workspace }, helpers: { ...helpers, selection: { ...helpers.selection, ...overrides } } };
 }
 
-function createWorkspaceContext(): WorkspacePanelContextV5 {
+function createWorkspaceContext(): WorkspacePanelContextV6 {
+  const workspace = { id: "workspace-1", projectId: "project-1", path: "/repo", label: "main", isMain: true };
   return {
-    catalog: catalog(),
-    navigate: () => Promise.resolve(),
-    machine: { id: "local", name: "Local", kind: "local" },
-    workspace: { id: "workspace-1", projectId: "project-1", path: "/repo", label: "main", isMain: true },
-    files: {
-      capabilityVersion: 1,
-      defaultUploadFolder: ".pi-web/uploads",
-      maxInlinePreviewBytes: 1024 * 1024,
-      readFile: vi.fn(),
-      listFiles: vi.fn(),
-      writeFile: vi.fn(),
-      deleteFile: vi.fn(),
-      moveFile: vi.fn(),
-      previewUrl: vi.fn(() => "about:blank"),
-      downloadUrl: vi.fn(() => "about:blank"),
-      uploadFile: vi.fn(),
-    },
-    host: { requestRender: vi.fn() },
-    prompt: { insertText: vi.fn(), getText: vi.fn(() => ""), getSelection: vi.fn(() => null) },
-    terminal: { open: vi.fn(), runCommand: vi.fn() },
-    navigation: { version: 1, contributionId: "files:workspace.files", query: {}, set: vi.fn() },
-  };
-}
-
-function catalog(): PluginCatalog {
-  return {
-    version: 1, machineId: "local",
-    projects: { list: vi.fn(), get: vi.fn() },
-    workspaces: { list: vi.fn(), get: vi.fn() },
-    sessions: { list: vi.fn(), get: vi.fn() },
+    helpers: workspaceHelpers("files", { machineId: "local", projectId: workspace.projectId, workspaceId: workspace.id }, new AbortController().signal),
+    machine: { id: "local", name: "Local", kind: "local" }, workspace,
+    state: {}, navigation: { contributionId: "files:workspace.files", query: {}, set: vi.fn(), patch: vi.fn() },
   };
 }

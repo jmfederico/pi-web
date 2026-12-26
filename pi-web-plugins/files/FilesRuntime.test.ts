@@ -10,7 +10,7 @@ import type {
 import { describe, expect, it, vi } from "vitest";
 import { LocalizationService } from "../../src/client/src/localization/service";
 import { createPluginLocalization } from "../../src/client/src/plugins/localization";
-import { FilesRuntime, workspaceUploadPath } from "./FilesRuntime";
+import { type FilesPanelContext, FilesRuntime, workspaceUploadPath } from "./FilesRuntime";
 import { createExplorerViewStateStore } from "./explorerViewState";
 
 describe("FilesRuntime tree and selection", () => {
@@ -158,7 +158,7 @@ describe("FilesRuntime tree and selection", () => {
     const first = createContext({ files, navigation: createNavigation({ file: "a.txt" }) });
     const scope = runtime.prepare(first);
     await vi.waitFor(() => { expect(scope.selectedFileContent?.content).toBe("loaded:a.txt"); });
-    const contexts: WorkspacePanelContext[] = [];
+    const contexts: FilesPanelContext[] = [];
     runtime.subscribe(first, (_snapshot, context) => { contexts.push(context); });
 
     const second = { ...first, navigation: createNavigation({ file: "b.txt", mode: "raw" }) };
@@ -520,6 +520,62 @@ describe("FilesRuntime uploads", () => {
 
     runtime.clearWorkspaceUpload(context, "batch-1");
     expect(runtime.snapshot(context).uploadBatches).toEqual({});
+  });
+
+  it("does not replace a newer A to B to A navigation with an uploaded file", async () => {
+    const uploads = controllableUploads();
+    const set = vi.fn();
+    const context = createContext({ files: createFiles({ uploadFile: uploads.fn }), navigation: createNavigation({ file: "a.txt" }, set) });
+    const runtime = new FilesRuntime();
+    runtime.subscribe(context, vi.fn());
+    const scope = runtime.prepare(context);
+    const run = runtime.startWorkspaceUpload(context, [new File(["x"], "x.txt")], { destinationFolder: "uploads" });
+    for (const file of ["b.txt", "a.txt"]) {
+      await runtime.invalidate({ ...context, navigation: createNavigation({ file }, set) });
+    }
+    uploads.resolve(0, writeResponse("uploads/x.txt", 1));
+    await run?.done;
+    expect(set).not.toHaveBeenCalled();
+    expect(scope.selectedFilePath).toBe("a.txt");
+  });
+
+  it("keeps the completed upload and reveals it locally when the host refuses navigation", async () => {
+    const uploads = controllableUploads();
+    const set = vi.fn(() => { throw new Error("Retired route"); });
+    const listFiles = (path: string) => Promise.resolve(treeResponse(path, path === "" ? [directoryEntry("uploads")] : [fileEntry("uploads/x.txt")]));
+    const context = createContext({ files: createFiles({ uploadFile: uploads.fn, listFiles }), navigation: createNavigation({ file: "a.txt" }, set) });
+    const runtime = new FilesRuntime({ createUploadBatchId: () => "batch" });
+    runtime.subscribe(context, vi.fn());
+    const scope = runtime.prepare(context);
+    const run = runtime.startWorkspaceUpload(context, [new File(["x"], "x.txt")], { destinationFolder: "uploads" });
+    uploads.resolve(0, writeResponse("uploads/x.txt", 1));
+    await run?.done;
+    expect(set).toHaveBeenCalledOnce();
+    expect(scope.uploadBatches["batch"]?.status).toBe("completed");
+    expect(scope.selectedFilePath).toBe("a.txt");
+    expect(scope.revealRequest?.path).toBe("uploads/x.txt");
+  });
+
+  it.each(["old.txt", "new.txt"])("keeps the current file %s on reconnect after a detached upload", async (file) => {
+    const uploads = controllableUploads();
+    const set = vi.fn();
+    const listFiles = (path: string) => Promise.resolve(treeResponse(path, path === "" ? [directoryEntry("uploads")] : [fileEntry("uploads/a.txt")]));
+    const context = createContext({ files: createFiles({ uploadFile: uploads.fn, listFiles }), navigation: createNavigation({ file: "old.txt" }, set) });
+    const runtime = new FilesRuntime();
+    const unsubscribe = runtime.subscribe(context, vi.fn());
+    runtime.prepare(context);
+    const run = runtime.startWorkspaceUpload(context, [new File(["a"], "a.txt")], { destinationFolder: "uploads" });
+    unsubscribe();
+    uploads.resolve(0, writeResponse("uploads/a.txt", 1));
+    await run?.done;
+    expect(set).not.toHaveBeenCalled();
+    expect(runtime.snapshot(context).selectedFilePath).toBe("old.txt");
+    const current = { ...context, navigation: createNavigation({ file }, set) };
+    runtime.subscribe(current, vi.fn());
+    const scope = runtime.prepare(current);
+    if (file === "old.txt") await vi.waitFor(() => { expect(scope.revealRequest?.path).toBe("uploads/a.txt"); });
+    expect(set).not.toHaveBeenCalled();
+    expect(scope.selectedFilePath).toBe(file);
   });
 
   it("never evicts an inactive scope while its upload is in flight", async () => {

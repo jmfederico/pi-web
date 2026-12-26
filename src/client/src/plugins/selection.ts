@@ -1,50 +1,73 @@
-import type { PluginSelectionService, PluginSelectionSnapshot } from "../../../plugin-api";
+import type { PluginOperationOptionsV6, PluginSelectionSnapshot, PluginStateSnapshotV6, PluginWorkspaceTarget, WorkspaceInvalidation } from "../../../plugin-api";
 
-/** Registry-owned notifications; the host remains the owner of current selection. */
-export class PluginSelectionHost {
-  private readonly subscribers = new Set<(snapshot: PluginSelectionSnapshot) => void>();
+/** Synchronous delivery, isolated listeners and lifetime-bound cleanup for public browser events. */
+class PluginEvents<Value> {
+  constructor(private readonly name: string) {}
+  private readonly subscribers = new Set<(value: Value) => void>();
+
+  get observed(): boolean { return this.subscribers.size !== 0; }
+
+  publish(value: Value): void {
+    for (const notify of [...this.subscribers]) {
+      if (this.subscribers.has(notify)) notify(value);
+    }
+  }
+
+  subscribe(pluginId: string, signal: AbortSignal, listener: (value: Value) => void | Promise<void>, options?: PluginOperationOptionsV6): () => void {
+    const lifetime = options?.signal === undefined ? signal : AbortSignal.any([signal, options.signal]);
+    if (lifetime.aborted) return () => undefined;
+    const reportFailure = (error: unknown) => { console.warn(`PI WEB plugin ${pluginId} ${this.name} subscriber failed`, error); };
+    const notify = (value: Value) => {
+      try {
+        const result = listener(structuredClone(value));
+        if (result !== undefined) void Promise.resolve(result).catch(reportFailure);
+      } catch (error) { reportFailure(error); }
+    };
+    const unsubscribe = () => {
+      this.subscribers.delete(notify);
+      lifetime.removeEventListener("abort", unsubscribe);
+    };
+    this.subscribers.add(notify);
+    lifetime.addEventListener("abort", unsubscribe, { once: true });
+    return unsubscribe;
+  }
+}
+
+/** The shell owns current state. Only changes to the public projection trigger notifications. */
+export class PluginSelectionHost<Snapshot = PluginSelectionSnapshot> {
+  private readonly events: PluginEvents<Snapshot>;
   private lastSelection: string;
 
-  constructor(private readonly readSelection: () => PluginSelectionSnapshot) {
+  constructor(private readonly readSelection: () => Snapshot, name = "selection") {
+    this.events = new PluginEvents(name);
     this.lastSelection = JSON.stringify(readSelection());
   }
 
   notifyChanged(): void {
+    if (!this.events.observed) return;
     const snapshot = this.readSelection();
     const selection = JSON.stringify(snapshot);
     if (selection === this.lastSelection) return;
     this.lastSelection = selection;
-    // A callback may unsubscribe another callback before its turn.
-    for (const notify of [...this.subscribers]) {
-      if (this.subscribers.has(notify)) notify(snapshot);
-    }
+    this.events.publish(snapshot);
   }
 
-  forPlugin(pluginId: string, lifetimeSignal: AbortSignal): PluginSelectionService {
+  forPlugin(pluginId: string, signal: AbortSignal) {
     return Object.freeze({
       getSnapshot: () => structuredClone(this.readSelection()),
-      subscribe: (listener: (snapshot: PluginSelectionSnapshot) => void | Promise<void>) => {
-        if (lifetimeSignal.aborted) return () => undefined;
-        const reportFailure = (error: unknown) => {
-          console.warn(`PI WEB plugin ${pluginId} selection subscriber failed`, error);
-        };
-        const notify = (snapshot: PluginSelectionSnapshot) => {
-          try {
-            // Each consumer gets detached data, including nested workspace metadata.
-            const result = listener(structuredClone(snapshot));
-            if (result !== undefined) void Promise.resolve(result).catch(reportFailure);
-          } catch (error) {
-            reportFailure(error);
-          }
-        };
-        const unsubscribe = () => {
-          this.subscribers.delete(notify);
-          lifetimeSignal.removeEventListener("abort", unsubscribe);
-        };
-        this.subscribers.add(notify);
-        lifetimeSignal.addEventListener("abort", unsubscribe, { once: true });
-        return unsubscribe;
+      subscribe: (listener: (snapshot: Snapshot) => void | Promise<void>, options?: PluginOperationOptionsV6) => {
+        if (!this.events.observed) this.lastSelection = JSON.stringify(this.readSelection());
+        return this.events.subscribe(pluginId, signal, listener, options);
       },
     });
+  }
+}
+
+export class PluginObservations {
+  readonly state: PluginSelectionHost<PluginStateSnapshotV6>;
+  readonly invalidations = new PluginEvents<{ target: PluginWorkspaceTarget; invalidation: WorkspaceInvalidation }>("workspace");
+
+  constructor(readState: () => PluginStateSnapshotV6) {
+    this.state = new PluginSelectionHost(readState, "state");
   }
 }

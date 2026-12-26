@@ -4,7 +4,13 @@ import { isSessionActive } from "../../../../shared/activity";
 import type { AppState } from "../../appState";
 import { isArchivableSessionInfo, isTransientNewSessionInfo } from "../../sessionPersistence";
 import { canDeleteWorkspace, isWorkspaceDeletionPending } from "../../workspaceDeletion";
-import type { PluginAction } from "../types";
+import type { PluginCallbackHelpers } from "../../../../plugin-api";
+import type { PluginAction, PluginRuntimeContext } from "../types";
+
+function helpers(context: PluginRuntimeContext): PluginCallbackHelpers {
+  if (context.helpers === undefined) throw new Error("Core commands require browser API v6");
+  return context.helpers;
+}
 
 export function createCoreActions(): PluginAction[] {
   return [
@@ -14,7 +20,7 @@ export function createCoreActions(): PluginAction[] {
       get description() { return m.t("actions_show_description"); },
       shortcut: "mod+k",
       get group() { return m.t("groupGeneral"); },
-      run: (context) => { context.openActionPalette(); },
+      run: (context) => helpers(context).browser.openActionPalette(),
     },
     {
       id: "prompt.focus",
@@ -22,20 +28,22 @@ export function createCoreActions(): PluginAction[] {
       get description() { return m.t("prompt_focus_description"); },
       shortcut: "w c",
       get group() { return m.t("groupGeneral"); },
-      run: (context) => { context.focusPrompt(); },
+      enabled: (context) => helpers(context).target.sessionId !== undefined,
+      run: (context) => helpers(context).selection.focusPrompt(),
     },
     {
       id: "machine.add",
       get title() { return m.t("machine_add_title"); },
       get description() { return m.t("machine_add_description"); },
       get group() { return m.t("groupMachine"); },
-      run: (context) => context.addMachine(),
+      run: (context) => helpers(context).browser.addMachine(),
     },
     {
       id: "machine.refresh",
       get title() { return m.t("machine_refresh_title"); },
       get description() { return m.t("machine_refresh_description"); },
       get group() { return m.t("groupMachine"); },
+      enabled: (context) => helpers(context).machine !== undefined,
       run: (context) => context.refreshSelectedMachine(),
     },
     {
@@ -58,21 +66,21 @@ export function createCoreActions(): PluginAction[] {
       id: "project.add",
       get title() { return m.t("project_add_title"); },
       get group() { return m.t("groupProject"); },
-      run: (context) => context.addProject(),
+      run: (context) => helpers(context).browser.addProject(),
     },
     {
       id: "auth.login",
       get title() { return m.t("auth_login_title"); },
       get description() { return m.t("auth_login_description", { command: "/login" }); },
       get group() { return m.t("groupGeneral"); },
-      run: (context) => context.configureAuth(),
+      run: (context) => helpers(context).browser.configureAuth(),
     },
     {
       id: "auth.logout",
       get title() { return m.t("auth_logout_title"); },
       get description() { return m.t("auth_logout_description", { command: "/logout" }); },
       get group() { return m.t("groupGeneral"); },
-      run: (context) => context.logoutAuth(),
+      run: (context) => helpers(context).browser.logoutAuth(),
     },
     {
       id: "mcp.login",
@@ -97,7 +105,7 @@ export function createCoreActions(): PluginAction[] {
       get title() { return m.t("theme_select_title"); },
       get description() { return m.t("theme_select_description"); },
       get group() { return m.t("groupPreferences"); },
-      run: (context) => { context.openThemePicker(); },
+      run: (context) => helpers(context).browser.openThemePicker(),
     },
     {
       id: "settings.open",
@@ -105,28 +113,31 @@ export function createCoreActions(): PluginAction[] {
       get description() { return m.t("settings_open_description"); },
       shortcut: "w ,",
       get group() { return m.t("groupPreferences"); },
-      run: (context) => { context.piWebUnstable?.openSettings?.(); },
+      run: (context) => helpers(context).browser.openSettings(),
     },
     {
       id: "app.restart",
       get title() { return restartMessages.t("action"); },
       get description() { return restartMessages.t("actionDescription"); },
       get group() { return m.t("groupGeneral"); },
-      enabled: (context) => context.lifecycle !== undefined,
-      run: async (context) => { await context.lifecycle?.requestRestart(); },
+      enabled: (context) => helpers(context).machine !== undefined,
+      run: async (context) => { await helpers(context).machine?.lifecycle.requestRestart(); },
     },
     {
       id: "app.reload-page",
       get title() { return m.t("app_reloadPage_title"); },
       get description() { return m.t("app_reloadPage_description"); },
       get group() { return m.t("groupGeneral"); },
-      run: (context) => { context.reloadPage(); },
+      run: (context) => helpers(context).browser.reloadPage(),
     },
     {
       id: "view.chat",
       get title() { return m.t("view_chat_title"); },
       get group() { return m.t("groupNavigation"); },
-      run: (context) => { context.focusPrompt(); },
+      run: (context) => {
+        const { target, browser, selection } = helpers(context);
+        return target.sessionId === undefined ? browser.selectMainView("chat") : selection.focusPrompt();
+      },
     },
     {
       id: "workspace.delete",
@@ -142,7 +153,7 @@ export function createCoreActions(): PluginAction[] {
       shortcut: "mod+enter",
       get group() { return m.t("groupSession"); },
       enabled: hasWorkspace,
-      run: (context) => context.startSession(),
+      run: (context) => helpers(context).selection.startSession(),
     },
     {
       id: "model.select",
@@ -150,7 +161,7 @@ export function createCoreActions(): PluginAction[] {
       get description() { return m.t("model_select_description"); },
       get group() { return m.t("groupSession"); },
       enabled: hasSelectableSession,
-      run: (context) => context.openModelPicker(),
+      run: (context) => helpers(context).selection.openModelPicker(),
     },
     {
       id: "thinking.select",
@@ -158,7 +169,7 @@ export function createCoreActions(): PluginAction[] {
       get description() { return m.t("thinking_select_description"); },
       get group() { return m.t("groupSession"); },
       enabled: hasSelectableSession,
-      run: (context) => context.openThinkingLevelPicker(),
+      run: (context) => helpers(context).selection.openThinkingLevelPicker(),
     },
     {
       id: "session.archive",
@@ -166,7 +177,7 @@ export function createCoreActions(): PluginAction[] {
       get description() { return m.t("session_archive_description"); },
       get group() { return m.t("groupSession"); },
       enabled: hasArchivableSession,
-      run: (context) => context.archiveSession(),
+      run: (context) => helpers(context).selection.archiveSession(),
     },
     {
       id: "session.archive-with-descendants",
@@ -190,7 +201,7 @@ export function createCoreActions(): PluginAction[] {
       get description() { return m.t("session_reload_description", { command: "/reload" }); },
       get group() { return m.t("groupSession"); },
       enabled: hasReloadableSession,
-      run: (context) => context.reloadSession(),
+      run: (context) => helpers(context).selection.reloadSession(),
     },
     {
       id: "session.delete",
@@ -206,7 +217,7 @@ export function createCoreActions(): PluginAction[] {
       shortcut: "mod+.",
       get group() { return m.t("groupSession"); },
       enabled: (context) => context.state.selectedSession !== undefined && isSessionActive(context.state.status, context.state.activity),
-      run: (context) => context.stopActiveWork(),
+      run: (context) => helpers(context).selection.stopActiveWork(),
     },
   ];
 }

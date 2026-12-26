@@ -29,7 +29,7 @@ describe("plugin peer", () => {
     const binding = { registrationPluginId: "remote.example", sourcePluginId: "example", backendRevision: "r1", pairedResourceVersion: 1 as const };
     const resourceUrl = vi.fn(() => "https://pi.test/resource");
     const lifetime = new AbortController();
-    const backend = createPluginBackend(binding, "remote", lifetime.signal, vi.fn(), vi.fn(), resourceUrl);
+    const backend = createPluginBackend(binding, "remote", lifetime.signal, false, vi.fn(), vi.fn(), resourceUrl);
     if (backend === undefined) throw new Error("Expected resource backend");
     const peer = backend.forScope({ kind: "project", projectId: "p1" });
     expect(Object.keys(peer)).toEqual(["resourceUrl"]);
@@ -60,7 +60,7 @@ describe("plugin peer", () => {
   it("captures machine/package scope and cancels retained scoped peers on disposal", async () => {
     const lifetime = new AbortController();
     const request = vi.fn<PluginPeerRequester>(() => Promise.resolve(null));
-    const backend = createPluginBackend({ registrationPluginId: "remote.plugin", sourcePluginId: "example.plugin", backendRevision: "r1", pairedRequestVersion: 1 }, "remote", lifetime.signal, request);
+    const backend = createPluginBackend({ registrationPluginId: "remote.plugin", sourcePluginId: "example.plugin", backendRevision: "r1", pairedRequestVersion: 1 }, "remote", lifetime.signal, false, request);
     if (backend === undefined) throw new Error("Expected backend");
     const machine = backend.forScope({ kind: "machine" });
     await machine.request?.("list", null);
@@ -75,6 +75,8 @@ describe("plugin peer", () => {
     lifetime.abort();
     expect(signal?.aborted).toBe(true);
     expect(() => machine.request?.("list", null)).toThrow();
+    const v6 = createPluginBackend({ registrationPluginId: "remote.plugin", sourcePluginId: "example.plugin", backendRevision: "r1", pairedRequestVersion: 1 }, "remote", new AbortController().signal, true, request);
+    await expect(v6?.forScope({ kind: "machine" }).request?.("list", null, { signal: AbortSignal.abort() })).rejects.toMatchObject({ name: "AbortError" });
     expect(() => backend.forScope({ kind: "machine" })).toThrow();
     expect(request).toHaveBeenCalledTimes(3);
   });

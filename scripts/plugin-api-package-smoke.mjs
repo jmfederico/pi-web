@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import ts from "typescript";
 
 const publicApiDeclarationPaths = [
+  "browser-plugin-v6.d.ts",
   "plugin-api.d.ts",
   "server-plugin-api.d.ts",
   "shared/pluginApiTypes.d.ts",
@@ -26,7 +27,7 @@ const expectedPackageDeclarationPaths = [
   "plugin-api.d.ts",
   "server-plugin-api.d.ts",
 ].sort();
-const minimalPluginPlatformReleaseFloor = "1.202609.1";
+const minimalPluginPlatformReleaseFloor = "1.202612.7";
 const workspaceProviderExamplePiWebRange = `^${minimalPluginPlatformReleaseFloor}`;
 const pluginConsumerCompilerModes = [
   {
@@ -77,6 +78,7 @@ export async function smokeInstalledPluginApi({ packageRoot, fixtureRoot, repoRo
   for (const mode of pluginConsumerCompilerModes) {
     assertPluginApiResolution(browserPath, mode.options, packageRoot);
     assertStrictPluginConsumer("browser-only", [browserPath], mode, packageRoot, repoRoot, [
+      "dist/browser-plugin-v6.d.ts",
       "dist/plugin-api.d.ts",
       "dist/shared/pluginApiTypes.d.ts",
       "dist/shared/pluginCatalogTypes.d.ts",

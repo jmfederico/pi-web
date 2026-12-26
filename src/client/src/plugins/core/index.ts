@@ -6,7 +6,7 @@ import { createCoreNoticesPanel } from "./notices";
 
 export function createCorePlugin(getApplicationNotices?: () => readonly ChatSessionWarningRow[]): PiWebPlugin {
   return {
-    apiVersion: 5,
+    apiVersion: 6,
     name: "PI WEB Core",
     activate: () => ({
       contributions: {

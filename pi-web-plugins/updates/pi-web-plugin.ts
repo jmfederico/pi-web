@@ -1,5 +1,5 @@
 import type { TemplateResult } from "lit";
-import type { HtmlTemplateTag, PiWebComponentStatus, PiWebPluginV5, PiWebStatusMessage, MaintenanceTerminal, PluginLocalization, PiWebInstallationInfo, PiWebStatusResponse, ApplicationPanelContextV5, RestartServices } from "@jmfederico/pi-web/plugin-api";
+import type { HtmlTemplateTag, PiWebComponentStatus, PiWebPluginV6, PiWebStatusMessage, MaintenanceTerminal, PluginLocalization, PiWebInstallationInfo, PiWebStatusResponse, ApplicationPanelContextV6, RestartServices } from "@jmfederico/pi-web/plugin-api";
 import { additionalCommands, fallbackDockerStatus, messageCount, recommendedCommand, shouldShowUpdatesPanel, statusFor, type CommandEntry, type UpdatesRuntimeHint } from "./updatesLogic.js";
 
 import definitions from "./updates.messages.js";
@@ -51,32 +51,32 @@ function createUpdatesContent(localization: PluginLocalization, lifetimeSignal: 
     `;
   }
 
-  async function requestRestart(context: ApplicationPanelContextV5, services: RestartServices): Promise<void> {
-    const { lifecycle, machine, host } = context;
+  async function requestRestart(context: ApplicationPanelContextV6, services: RestartServices): Promise<void> {
+    const { machine, helpers } = context;
     const machineId = machine.id;
-    if (lifetimeSignal.aborted || lifecycle === undefined || pendingRestarts.has(machineId)) return;
+    if (lifetimeSignal.aborted || pendingRestarts.has(machineId)) return;
     // Guard immediately, before a rerender can disable the controls.
     pendingRestarts.set(machineId, services);
-    host.requestRender();
+    helpers.requestRender();
     try {
-      await lifecycle.requestRestart({ services, confirm: false });
+      await helpers.machine.lifecycle.requestRestart({ services, confirm: false });
     } catch (error: unknown) {
       // Core presents failures; consume the rejection without attempting a fallback.
       console.error("Updates plugin restart request failed", error);
     } finally {
       // Teardown clears the map, preventing late completion from rendering a disposed host.
-      if (pendingRestarts.delete(machineId)) host.requestRender();
+      if (pendingRestarts.delete(machineId)) helpers.requestRender();
     }
   }
 
-  function renderCommandActions(html: HtmlTemplateTag, context: ApplicationPanelContextV5, entry: CommandEntry): TemplateResult {
-    const { lifecycle, maintenanceTerminal } = context;
+  function renderCommandActions(html: HtmlTemplateTag, context: ApplicationPanelContextV6, entry: CommandEntry): TemplateResult {
+    const { maintenanceTerminal } = context.helpers.machine;
     const pending = pendingRestarts.get(context.machine.id);
     return html`
       <span class="updates-command-actions">
         <button type="button" class="ui-button ui-button--action ui-button--compact" @click=${() => { void navigator.clipboard.writeText(entry.command); }}>${t("copy")}</button>
         ${entry.kind === "restart"
-          ? lifecycle === undefined ? null : html`<button type="button" class="ui-button ui-button--action ui-button--compact ui-button--primary" ?disabled=${pending !== undefined} @click=${() => {
+          ? html`<button type="button" class="ui-button ui-button--action ui-button--compact ui-button--primary" ?disabled=${pending !== undefined} @click=${() => {
             void requestRestart(context, entry.services);
           }}>${pending === entry.services ? t("starting") : entry.label}</button>`
           : maintenanceTerminal === undefined ? null : html`<button type="button" class="ui-button ui-button--action ui-button--compact ui-button--primary" @click=${() => { runCommandInTerminal(maintenanceTerminal, entry.label, entry.command); }}>${t("run")}</button>`}
@@ -84,14 +84,14 @@ function createUpdatesContent(localization: PluginLocalization, lifetimeSignal: 
     `;
   }
 
-  function renderCommand(html: HtmlTemplateTag, context: ApplicationPanelContextV5, entry: CommandEntry): TemplateResult {
+  function renderCommand(html: HtmlTemplateTag, context: ApplicationPanelContextV6, entry: CommandEntry): TemplateResult {
     return html`
       <div class="updates-command">
         <span>${entry.label}</span>
         <code>${entry.command}</code>
         ${renderCommandActions(html, context, entry)}
         ${entry.kind === "updatePi" ? html`<small class="updates-restart-warning">${t("updatePiWarning")}</small>` : null}
-        ${entry.kind !== "restart" ? null : html`<small class="updates-restart-warning">${t(entry.services === "web" ? "restartWebWarning" : entry.services === "sessiond" ? "restartSessiondWarning" : "restartAllWarning")}${context.lifecycle === undefined ? ` ${t("restartUnavailable")}` : ""}</small>`}
+        ${entry.kind !== "restart" ? null : html`<small class="updates-restart-warning">${t(entry.services === "web" ? "restartWebWarning" : entry.services === "sessiond" ? "restartSessiondWarning" : "restartAllWarning")}</small>`}
       </div>
     `;
   }
@@ -148,7 +148,7 @@ function createUpdatesContent(localization: PluginLocalization, lifetimeSignal: 
     `;
   }
 
-  function renderRecommended(html: HtmlTemplateTag, context: ApplicationPanelContextV5, recommended: CommandEntry, messages: readonly PiWebStatusMessage[]): TemplateResult {
+  function renderRecommended(html: HtmlTemplateTag, context: ApplicationPanelContextV6, recommended: CommandEntry, messages: readonly PiWebStatusMessage[]): TemplateResult {
     return html`
       <section class="updates-recommended">
         <strong>${t("recommended")}</strong>
@@ -160,7 +160,7 @@ function createUpdatesContent(localization: PluginLocalization, lifetimeSignal: 
     `;
   }
 
-  function renderAdditionalCommands(html: HtmlTemplateTag, context: ApplicationPanelContextV5, additional: readonly CommandEntry[], hasRecommended: boolean): TemplateResult | undefined {
+  function renderAdditionalCommands(html: HtmlTemplateTag, context: ApplicationPanelContextV6, additional: readonly CommandEntry[], hasRecommended: boolean): TemplateResult | undefined {
     if (additional.length === 0) return undefined;
     return html`
       <section>
@@ -171,7 +171,7 @@ function createUpdatesContent(localization: PluginLocalization, lifetimeSignal: 
     `;
   }
 
-  function renderUpdatesPanel(html: HtmlTemplateTag, context: ApplicationPanelContextV5): TemplateResult {
+  function renderUpdatesPanel(html: HtmlTemplateTag, context: ApplicationPanelContextV6): TemplateResult {
     const status = statusFor(context.state) ?? fallbackDockerStatus(runtimeHint);
     if (status === undefined) {
       return html`
@@ -212,7 +212,7 @@ function createUpdatesContent(localization: PluginLocalization, lifetimeSignal: 
       <section class="viewer updates-status">
         <section>
           <strong>${t("machine", { name: context.machine.name })}</strong>
-          ${context.lifecycle !== undefined && (recommended?.kind === "restart" || additional.some((entry) => entry.kind === "restart")) ? html`<p>${t("restartDirect")}</p>` : null}
+          ${(recommended?.kind === "restart" || additional.some((entry) => entry.kind === "restart")) ? html`<p>${t("restartDirect")}</p>` : null}
         </section>
         ${recommended === undefined
           ? renderNotices(html, messages)
@@ -241,10 +241,9 @@ function createUpdatesContent(localization: PluginLocalization, lifetimeSignal: 
 }
 
 const plugin = {
-  apiVersion: 5,
+  apiVersion: 6,
   name: "Updates",
   activate: ({ html, svg, localization, lifetimeSignal }) => {
-    if (localization === undefined) throw new Error("Updates requires a localization-capable PI WEB host");
     const { messages, renderUpdatesPanel, runtimeHint } = createUpdatesContent(localization, lifetimeSignal);
     return {
       contributions: {
@@ -254,9 +253,8 @@ const plugin = {
             get title() { return messages.t("check"); },
             get description() { return messages.t("checkDescription"); },
             get group() { return messages.t("updates"); },
-            enabled: (context) => context.checkForPiWebUpdates !== undefined,
-            disabledReason: () => messages.t("disabled"),
-            run: (context) => context.checkForPiWebUpdates?.(),
+            enabled: (context) => context.helpers.machine !== undefined,
+            run: (context) => context.helpers.selection.checkForPiWebUpdates(),
           },
         ],
         applicationPanels: [
@@ -283,6 +281,6 @@ const plugin = {
       },
     };
   },
-} satisfies PiWebPluginV5;
+} satisfies PiWebPluginV6;
 
 export default plugin;

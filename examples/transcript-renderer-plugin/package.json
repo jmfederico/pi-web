@@ -7,7 +7,7 @@
     "build": "tsc -p tsconfig.json && node scripts/copy-styles.mjs"
   },
   "devDependencies": {
-    "@jmfederico/pi-web": "*",
+    "@jmfederico/pi-web": "^1.202612.7",
     "typescript": "^7.0.2"
   },
   "piWeb": {

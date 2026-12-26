@@ -1,20 +1,20 @@
 # PI WEB dual-entry workspace-provider example
 
-This standalone package is a copyable starting point for a trusted PI WEB plugin with browser API v4 and server API v3 entries. It claims only projects that opt in with a marker file, publishes non-secret metadata to the browser, and demonstrates a bounded request from the browser entry to its exact-revision package peer. The peer contract is independent of workspace-provider ownership.
+This standalone package is a copyable starting point for a trusted PI WEB plugin with browser API v6 and server API v3 entries. It claims only projects that opt in with a marker file, publishes non-secret metadata to the browser, and demonstrates a bounded request from the browser entry to its exact-revision package peer. The peer contract is independent of workspace-provider ownership.
 
 The example imports only the supported package declarations:
 
 - `@jmfederico/pi-web/plugin-api`
 - `@jmfederico/pi-web/server-plugin-api`
 
-It requires PI WEB `^1.202609.1`; `1.202609.1` is the first release of the API v4/v3 plugin platform used here.
+Build and run with a matching PI WEB package that exposes browser API v6. The development dependency range also includes older releases that cannot load this browser entry.
 
 ## Build and install
 
 Copy `examples/workspace-provider-plugin/` out of the PI WEB repository or installed `@jmfederico/pi-web` package, then run:
 
 ```bash
-npm install
+npm install --no-save /absolute/path/to/pi-web-development-package
 npm run build
 mkdir -p ~/.pi-web/plugins
 ln -s "$PWD" ~/.pi-web/plugins/example-workspaces
@@ -37,7 +37,7 @@ systemctl --user restart pi-web-sessiond
 
 Restarting `pi-web-sessiond.service` may interrupt active sessions and runtime ownership. A browser or web/API restart alone does not activate a server entry.
 
-Open the opted-in project. The **Example Provider** panel displays the public marker metadata and its button calls the package peer's `summary` operation. Remove the marker and restart sessiond (or trigger a later workspace resolution) to stop claiming that project.
+Open the opted-in project. The **Example Provider** panel displays the public marker metadata and its button calls the `summary` operation through `helpers.machine.backend`. Remove the marker and restart sessiond (or trigger a later workspace resolution) to stop claiming that project.
 
 ## Boundary demonstrated by the package
 

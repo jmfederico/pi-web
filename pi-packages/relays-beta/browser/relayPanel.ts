@@ -1,6 +1,6 @@
 import type {
-  FileContentResponse, MarkdownRenderingCapability, MessageDefinition, PluginActivationContextV5,
-  PluginCapability, WorkspacePanelContextV5, WorkspacePanelContributionV5,
+  FileContentResponse, MarkdownRenderingCapability, MessageDefinition, PluginActivationContextV6,
+  PluginCapability, WorkspacePanelContextV6, WorkspacePanelContributionV6,
 } from "@jmfederico/pi-web/plugin-api";
 import { relayNamePattern, relayPanelId, relayQueryKey } from "./sessionLink.js";
 import { listRelayFiles, packetNames, relaysRoot, type RelayFiles } from "./relayFiles.js";
@@ -65,12 +65,12 @@ function isMissingDirectory(error: unknown): boolean {
   return error instanceof Error && error.message === "Path does not exist";
 }
 
-export function createRelayPanel({ html, svg, localization, lifetimeSignal }: PluginActivationContextV5, markdown: () => MarkdownRenderingCapability | undefined): WorkspacePanelContributionV5 {
-  const localized = localization?.registerMessages("panel", messages);
-  const text = (key: keyof typeof messages) => localized?.t(key, {}) ?? messages[key].message;
+export function createRelayPanel({ html, svg, localization, lifetimeSignal }: PluginActivationContextV6, markdown: () => MarkdownRenderingCapability | undefined): WorkspacePanelContributionV6 {
+  const localized = localization.registerMessages("panel", messages);
+  const text = (key: keyof typeof messages) => localized.t(key, {});
   let view: PanelState | undefined;
 
-  function matches(state: PanelState, context: WorkspacePanelContextV5): boolean {
+  function matches(state: PanelState, context: WorkspacePanelContextV6): boolean {
     return state.machineId === context.machine.id && state.workspaceId === context.workspace.id;
   }
 
@@ -78,28 +78,28 @@ export function createRelayPanel({ html, svg, localization, lifetimeSignal }: Pl
     return !lifetimeSignal.aborted && view === state;
   }
 
-  async function read(state: PanelState, context: WorkspacePanelContextV5): Promise<void> {
+  async function read(state: PanelState, context: WorkspacePanelContextV6): Promise<void> {
     const { selected, document } = state;
     if (selected === undefined || document === undefined) return;
     const request = ++state.readRequest;
     let contents: PanelState["contents"];
     try {
-      contents = await context.files.readFile(`${relaysRoot}/${selected}/${document}`);
+      contents = await context.helpers.files.readFile(`${relaysRoot}/${selected}/${document}`);
     } catch {
       contents = "error";
     }
     if (!isCurrent(state) || state.readRequest !== request) return;
     state.contents = contents;
-    context.host.requestRender();
+    context.helpers.requestRender();
   }
 
-  async function loadFiles(state: PanelState, context: WorkspacePanelContextV5): Promise<void> {
+  async function loadFiles(state: PanelState, context: WorkspacePanelContextV6): Promise<void> {
     const packet = state.selected;
     if (packet === undefined) return;
     const request = ++state.filesRequest;
     let files: PanelState["files"];
     try {
-      files = await listRelayFiles((path) => context.files.listFiles(path, { metadata: "none" }), packet);
+      files = await listRelayFiles((path) => context.helpers.files.listFiles(path, { metadata: "none" }), packet);
     } catch (error) {
       files = isMissingDirectory(error) ? "missing" : "error";
     }
@@ -110,7 +110,7 @@ export function createRelayPanel({ html, svg, localization, lifetimeSignal }: Pl
       state.contents = undefined;
       state.readRequest++;
     }
-    context.host.requestRender();
+    context.helpers.requestRender();
     await read(state, context);
   }
 
@@ -124,12 +124,12 @@ export function createRelayPanel({ html, svg, localization, lifetimeSignal }: Pl
     state.readRequest++;
   }
 
-  async function refresh(state: PanelState, context: WorkspacePanelContextV5): Promise<void> {
+  async function refresh(state: PanelState, context: WorkspacePanelContextV6): Promise<void> {
     const request = ++state.listRequest;
     let packets: PanelState["packets"];
     let partial = false;
     try {
-      const listing = await context.files.listFiles(relaysRoot, { metadata: "full" });
+      const listing = await context.helpers.files.listFiles(relaysRoot, { metadata: "full" });
       packets = packetNames(listing);
       partial = listing.truncated;
     } catch (error) {
@@ -141,7 +141,7 @@ export function createRelayPanel({ html, svg, localization, lifetimeSignal }: Pl
     if (packets !== "error") {
       resetPacket(state, selectRequestedPacket(packets, partial, state.requested, state.selected));
     }
-    context.host.requestRender();
+    context.helpers.requestRender();
     if (packets !== "error") await loadFiles(state, context);
   }
 
@@ -164,7 +164,7 @@ export function createRelayPanel({ html, svg, localization, lifetimeSignal }: Pl
       return view !== undefined && matches(view, context) ? refresh(view, context) : undefined;
     },
     render(context) {
-      const query = context.navigation?.query[relayQueryKey];
+      const query = context.navigation.query[relayQueryKey];
       const requested = typeof query === "string" && relayNamePattern.test(query) ? query : undefined;
       if (view === undefined || !matches(view, context)) {
         view = { machineId: context.machine.id, workspaceId: context.workspace.id, packets: undefined,
@@ -200,8 +200,8 @@ export function createRelayPanel({ html, svg, localization, lifetimeSignal }: Pl
                 const packet = event.currentTarget.value;
                 if (!options.includes(packet)) return;
                 resetPacket(state, packet);
-                context.navigation?.set(relayQueryKey, packet);
-                context.host.requestRender();
+                context.navigation.set(relayQueryKey, packet);
+                context.helpers.requestRender();
                 void loadFiles(state, context);
               }}>
               ${state.selected === undefined ? html`<option value="" disabled selected>${text("relay")}</option>` : null}
@@ -215,7 +215,7 @@ export function createRelayPanel({ html, svg, localization, lifetimeSignal }: Pl
                 if (!paths.includes(path) || path === state.document) return;
                 state.document = path;
                 state.contents = undefined;
-                context.host.requestRender();
+                context.helpers.requestRender();
                 void read(state, context);
               }}>
               ${paths.length === 0 ? html`<option>${text("file")}</option>` : paths.map((path) =>

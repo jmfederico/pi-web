@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { LitElement, render, type TemplateResult } from "lit";
 import { afterEach, expect, it, vi } from "vitest";
-import type { DisplayedMessageActionContext, MessageActionContext } from "../../../plugin-api";
+import { adaptPublicPlugin } from "../plugins/publicContext";
+import type { DisplayedMessageActionContext, MessageActionContext, PiWebPluginV6, PluginActivationContextV6 } from "../../../plugin-api";
 import * as clipboard from "../clipboard";
 import { api, type SessionInfo, type SessionTranscriptSnapshot, type SessionTreeNavigateResult } from "../api";
 import { initialAppState, type AppState } from "../appState";
@@ -44,11 +45,89 @@ afterEach(async () => {
   await localization.setPreferences({ language: "en", formatLocale: "en" });
 });
 
+it("round-trips a workspace-less transcript and guards shared history before and after the fresh tree read", async () => {
+  const { app, state, registry, runCommand, navigateTree } = await setupComposerChat("draft");
+  let activation: PluginActivationContextV6 | undefined;
+  await registry.register({ id: "history", plugin: adaptPublicPlugin({ apiVersion: 6, name: "History", activate(context) {
+    activation = context;
+    return { contributions: {} };
+  } } satisfies PiWebPluginV6) });
+  if (activation === undefined) throw new Error("No activation");
+  const target = { machineId: "local", sessionId: session.id };
+  const helpers = await activation.helpersFor(target);
+  const refreshed = await helpers.for(helpers.target);
+  expect(refreshed.target).toEqual(target);
+  expect(refreshed.files).toBeUndefined();
+  await expect(refreshed.selection.fork("missing")).rejects.toMatchObject({ code: "unavailable" });
+  vi.stubGlobal("confirm", () => false);
+  expect(await refreshed.selection.goBack("entry-1")).toBe("cancelled");
+  expect(runCommand).not.toHaveBeenCalled();
+  vi.stubGlobal("confirm", () => true);
+  const operation = new AbortController();
+  const scoped = await helpers.for(target, { signal: operation.signal });
+  const pending = deferred<Awaited<ReturnType<typeof api.runCommand>>>();
+  runCommand.mockReturnValueOnce(pending.promise);
+  const goingBack = scoped.selection.goBack("entry-1");
+  await vi.waitFor(() => { expect(runCommand).toHaveBeenCalledOnce(); });
+  operation.abort();
+  pending.resolve({ type: "tree", tree: { nodes: [{ id: "entry-1", parentId: null, kind: "user", summary: "Hello" }], activeLeafId: "entry-1", activePathIds: ["entry-1"] } });
+  await expect(goingBack).rejects.toMatchObject({ name: "AbortError" });
+  expect(navigateTree).not.toHaveBeenCalled();
+  Reflect.set(app, "state", { ...state, selectedSession: { ...session, id: "other" } });
+  await expect(helpers.selection.fork("entry-1")).rejects.toMatchObject({ code: "not-selected" });
+});
+
+it("rejects v6 commands the host could not carry out, while still presenting the failure", async () => {
+  const { registry, app, state, controller } = await setupComposerChat("");
+  Reflect.set(app, "state", { ...state, selectedSession: { ...session, persisted: true } });
+  let activation: PluginActivationContextV6 | undefined;
+  await registry.register({ id: "commands", plugin: adaptPublicPlugin({ apiVersion: 6, name: "Commands", activate(context) {
+    activation = context;
+    return { contributions: {} };
+  } } satisfies PiWebPluginV6) });
+  if (activation === undefined) throw new Error("No activation");
+  const { selection } = await activation.helpersFor({ machineId: "local", sessionId: session.id });
+  const failure = new Error("Machine offline");
+  const archive = vi.fn<typeof api.archive>().mockRejectedValue(failure);
+  const failing = vi.fn(() => Promise.reject(failure));
+  Reflect.set(controller, "api", { ...api, archive, reloadSession: failing, abort: failing });
+  for (const command of [selection.archiveSession, selection.reloadSession, selection.stopActiveWork]) await expect(command()).rejects.toBe(failure);
+  expect(JSON.stringify(Reflect.get(app, "state"), (_key, value: unknown) => value instanceof Error ? value.message : value)).toContain("Machine offline");
+  const operation = new AbortController();
+  const cancelled = await activation.helpersFor({ machineId: "local", sessionId: session.id }, { signal: operation.signal });
+  Reflect.set(controller, "api", { ...api, models: () => { operation.abort(); return Promise.resolve({ models: [] }); },
+    modelCatalog: () => Promise.resolve({ models: [] }), getSessionDefaults: () => Promise.resolve({}) });
+  await expect(cancelled.selection.openModelPicker()).rejects.toMatchObject({ name: "AbortError" });
+  expect(Reflect.get(app, "state")).not.toHaveProperty("modelDialog.options");
+  // Beside a workspace panel the transcript may not be loaded yet. The picker must still appear.
+  Reflect.set(controller, "api", { ...api, models: () => Promise.resolve({ models: [] }),
+    modelCatalog: () => Promise.resolve({ models: [] }), getSessionDefaults: () => Promise.resolve({}) });
+  const deferred = vi.spyOn(controller, "isChatLoadDeferred", "get").mockReturnValue(true);
+  await selection.openModelPicker();
+  app.requestUpdate();
+  await app.updateComplete;
+  expect(app.shadowRoot?.querySelector("chat-view")).toBeNull();
+  expect(app.shadowRoot?.querySelector("model-picker")).not.toBeNull();
+  deferred.mockRestore();
+  // A picker that never opened did not succeed.
+  Reflect.set(controller, "api", { ...api, models: () => {
+    Reflect.set(app, "state", { ...state, selectedSession: { ...session, id: "other" } });
+    return Promise.resolve({ models: [] });
+  }, modelCatalog: () => Promise.resolve({ models: [] }), getSessionDefaults: () => Promise.resolve({}) });
+  await expect(selection.openModelPicker()).rejects.toMatchObject({ code: "not-selected" });
+  Reflect.set(app, "state", { ...state, selectedSession: { ...session, archived: true } });
+  archive.mockClear();
+  for (const command of [selection.archiveSession, selection.reloadSession, selection.openModelPicker]) {
+    await expect(command()).rejects.toMatchObject({ code: "unavailable" });
+  }
+  expect(archive).not.toHaveBeenCalled();
+});
+
 it("connects public plugin callbacks and core history actions to the app's scoped helpers", async () => {
   const { app, registry, controller, state, renderChat } = await setupChat([
     { role: "user", entryId: "entry-1", parts: [{ type: "text", text: "Hello" }] },
   ]);
-  const history = vi.spyOn(controller, "actOnMessage").mockResolvedValue(undefined);
+  const history = vi.spyOn(controller, "actOnMessage").mockResolvedValue(true);
   let received: MessageActionContext | undefined;
   await registry.register({ id: "notes", plugin: {
     apiVersion: 4, name: "Notes", activate: () => ({ contributions: { messageActions: [{
@@ -73,14 +152,19 @@ it("connects public plugin callbacks and core history actions to the app's scope
   expect(received?.session).not.toHaveProperty("path");
   expect(registry.promptChips.list({ machineId: "local", sessionId: session.id })).toMatchObject([{ label: "Note", text: "Hello" }]);
   click(view, "Clone session from this message");
-  await vi.waitFor(() => { expect(history).toHaveBeenLastCalledWith("entry-1", "fork"); });
+  await vi.waitFor(() => { expect(history).toHaveBeenLastCalledWith("entry-1", "fork", expect.any(Function)); });
   await vi.waitFor(() => { expect(actionButton(view, "Go back to this message").disabled).toBe(false); });
   click(view, "Go back to this message");
-  await vi.waitFor(() => { expect(history).toHaveBeenLastCalledWith("entry-1", "back"); });
+  await vi.waitFor(() => { expect(history).toHaveBeenLastCalledWith("entry-1", "back", expect.any(Function)); });
+
+  // Existing v4/v5 actions rely on fresh history alone, not on the entry still being loaded.
+  Reflect.set(app, "state", { ...state, messages: [] });
+  await received?.history.fork();
+  expect(history).toHaveBeenLastCalledWith("entry-1", "fork");
 
   Reflect.set(app, "state", { ...state, selectedSession: { ...session, id: "other" } });
   await expect(received?.history.fork()).rejects.toThrow("no longer available");
-  expect(history).toHaveBeenCalledTimes(2);
+  expect(history).toHaveBeenCalledTimes(3);
   expect(received?.prompt.getText()).toBe("");
   // Chips remain bound to the initiating conversation even after selection changes.
   received?.prompt.setChip?.({ id: "note", label: "Later", text: "Captured" });
@@ -102,7 +186,7 @@ it("dispatches exact displayed slices through plugins, including streaming messa
       run: (context) => { received = context; return { title: "Inspected" }; },
     }] } }),
   } });
-  const history = vi.spyOn(controller, "actOnMessage").mockResolvedValue(undefined);
+  const history = vi.spyOn(controller, "actOnMessage").mockResolvedValue(true);
   const paginated = { ...state, messagePageStart: 40, messagePageEnd: 43, messagePageTotal: 43 };
   Reflect.set(app, "state", paginated);
   const container = document.createElement("div");

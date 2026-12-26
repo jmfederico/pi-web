@@ -1,4 +1,4 @@
-import type { StylesheetIntegrationCapabilityV1, PiWebPlugin, PluginCapability } from "@jmfederico/pi-web/plugin-api";
+import type { StylesheetIntegrationCapabilityV1, PiWebPluginV6, PluginCapability } from "@jmfederico/pi-web/plugin-api";
 import { createRelaysContent, relayText, relayValue } from "./relaysLocalization.js";
 import { RELAYS_ROOT } from "./relayDiscovery.js";
 import { relayIdentityFromMetadata } from "./relayIdentity.js";
@@ -22,12 +22,12 @@ function isStylesheetIntegration(value: unknown): value is StylesheetIntegration
 }
 
 const plugin = {
-  apiVersion: 4,
+  apiVersion: 6,
   name: "Relays",
   requires: [stylesheetIntegrationCapability],
   activate: ({ runtimePluginId, html, svg, localization }) => {
     defineRelaysPanelElement();
-    const content = localization === undefined ? undefined : createRelaysContent(localization);
+    const content = createRelaysContent(localization);
     let stylesheetIntegration: StylesheetIntegrationCapabilityV1 | undefined;
 
     return {
@@ -43,8 +43,8 @@ const plugin = {
             get group() { return relayText(content, "workspace"); },
             enabled: (context) => context.state.selectedWorkspace !== undefined,
             run: (context) => {
-              if (context.state.selectedWorkspace === undefined) return;
-              context.selectWorkspaceTool(`${runtimePluginId}:workspace.relays`);
+              if (context.state.selectedWorkspace === undefined) return undefined;
+              return context.helpers.selection.selectWorkspaceTool(`${runtimePluginId}:workspace.relays`);
             },
           },
         ],
@@ -62,7 +62,7 @@ const plugin = {
                     style="border:0; padding:0; background:transparent; color:var(--pi-accent); font:inherit; text-align:start; overflow-wrap:anywhere; cursor:pointer"
                     title=${identity.packetPath}
                     aria-label=${relayText(content, "openRelay", { name: relayValue(content, identity.relayName), leg: relayValue(content, identity.leg) })}
-                    @click=${() => context.navigate({
+                    @click=${() => context.helpers.navigate({
                       machineId: context.machine.id,
                       projectId: context.workspace.projectId,
                       workspaceId: context.workspace.id,
@@ -94,6 +94,6 @@ const plugin = {
       },
     };
   },
-} satisfies PiWebPlugin;
+} satisfies PiWebPluginV6;
 
 export default plugin;

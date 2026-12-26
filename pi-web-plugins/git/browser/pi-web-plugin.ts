@@ -1,4 +1,4 @@
-import type { FileIconsCapability, PiWebPlugin, PluginCapability, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
+import type { FileIconsCapability, PiWebPluginV6, PluginCapability, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
 import { createGitBrowserContributions } from "./git-panel.js";
 
 const stylesheetIntegrationCapability: PluginCapability<StylesheetIntegrationCapabilityV1, 1> = {
@@ -33,11 +33,10 @@ function isFileIcons(value: unknown): value is FileIconsCapability {
 }
 
 const plugin = {
-  apiVersion: 4,
+  apiVersion: 6,
   name: "Git",
   requires: [stylesheetIntegrationCapability, fileIconsCapability],
   activate: ({ pluginId, runtimePluginId, html, svg, localization }) => {
-    if (localization === undefined) throw new Error("The Git plugin requires a localization-capable PI WEB host");
     let stylesheetIntegration: StylesheetIntegrationCapabilityV1 | undefined;
     let fileIcons: FileIconsCapability | undefined;
     return {
@@ -48,6 +47,6 @@ const plugin = {
       contributions: createGitBrowserContributions(pluginId, runtimePluginId, html, svg, () => stylesheetIntegration, localization, () => fileIcons),
     };
   },
-} satisfies PiWebPlugin;
+} satisfies PiWebPluginV6;
 
 export default plugin;

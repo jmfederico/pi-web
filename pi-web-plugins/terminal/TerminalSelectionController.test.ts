@@ -19,7 +19,7 @@ function fixture(route?: string) {
     workspace: {
       scope: "workspace", peer: { request: vi.fn() },
       workspace: { id: "w", projectId: "p", path: "/repo", label: "main", isMain: true },
-      navigation: { version: 1, contributionId: "terminal", query: route === undefined ? {} : { terminal: route }, set },
+      navigation: { contributionId: "terminal", query: route === undefined ? {} : { terminal: route }, set },
     },
   };
   return { controller: new TerminalSelectionController(memory), context, memory, remember, render, set };

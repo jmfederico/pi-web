@@ -1,4 +1,5 @@
-import type { PluginRuntimeState, PluginSelectedSession, PluginSelectionSnapshot } from "../../../plugin-api";
+import type { PiWebPluginV6, PluginRuntimeState, PluginSelectedSession, PluginSelectionSnapshot, PluginStateSnapshotV6 } from "../../../plugin-api";
+import { isSessionActive } from "../../../shared/activity";
 import type { AppState } from "../appState";
 import type { SessionInfo } from "../api";
 import type { ApplicationPanelContribution, PiWebPlugin, PluginAction, WorkspacePanelContribution } from "./types";
@@ -43,12 +44,28 @@ export function publicPluginState(state: AppState): PluginRuntimeState {
   };
 }
 
+/** Live session data belongs to the open chat, never to an arbitrary callback target. */
+export function publicPluginSnapshot(state: AppState): PluginStateSnapshotV6 {
+  const { selectedSession, ...browser } = publicPluginState(state);
+  if (selectedSession === undefined) return browser;
+  const model = state.status?.sessionId === selectedSession.id ? state.status.model : undefined;
+  return { ...browser, selectedSession: {
+    ...selectedSession,
+    busy: state.sendingPrompts[selectedSession.id] === true || isSessionActive(state.status, state.activity),
+    ...(model?.provider === undefined || model.id === undefined ? {} : { model: { provider: model.provider, id: model.id } }),
+  } };
+}
+
 /** Adapt external callbacks at the host boundary while core plugins retain internal state. */
-export function adaptPublicPlugin(plugin: PiWebPlugin): PiWebPlugin {
+export function adaptPublicPlugin(source: PiWebPlugin | PiWebPluginV6): PiWebPlugin {
+  // Internal types are v5-shaped. The registry builds v6 inputs separately, at dispatch.
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- See above; the two contracts are deliberately unrelated.
+  const plugin = source as PiWebPlugin;
+
   function publicContext<Context extends { state: AppState }>(context: Context): Context {
     // The loader represents opaque external callbacks with internal types. Keep
     // the new lifecycle capability out of the frozen v4 callback contract.
-    const projected = { ...context, state: publicPluginState(context.state) };
+    const projected = { ...context, state: plugin.apiVersion === 6 ? publicPluginSnapshot(context.state) : publicPluginState(context.state) };
     if (plugin.apiVersion === 4) Reflect.deleteProperty(projected, "lifecycle");
     return projected;
   }

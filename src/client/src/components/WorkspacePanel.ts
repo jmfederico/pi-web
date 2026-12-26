@@ -28,7 +28,8 @@ export interface WorkspaceToolPanel {
   icon?: TemplateResult;
   order?: number;
   badge?: () => WorkspacePanelBadge;
-  render: () => TemplateResult;
+  render: (mountSignal: AbortSignal) => TemplateResult;
+  mountKey?: string;
 }
 
 @customElement("workspace-panel")
@@ -75,7 +76,25 @@ export class WorkspacePanel extends LitElement {
     this.updateWorkspaceHeaderScrollState();
   }
 
+  private mount: { key: string; controller: AbortController } | undefined;
+
+  private updateMount(panel: WorkspaceToolPanel | undefined): AbortSignal | undefined {
+    // An update already pending when the element is removed still renders. That is not a mount.
+    const key = this.isConnected ? panel?.mountKey ?? panel?.id : undefined;
+    if (key !== this.mount?.key) {
+      this.mount?.controller.abort();
+      this.mount = key === undefined ? undefined : { key, controller: new AbortController() };
+    }
+    return this.mount?.controller.signal;
+  }
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.requestUpdate();
+  }
+
   override disconnectedCallback(): void {
+    this.updateMount(undefined);
     this.workspaceHeaderResizeObserver?.disconnect();
     this.workspaceHeaderResizeObserver = undefined;
     this.observedWorkspaceHeaderStrip = undefined;
@@ -84,14 +103,14 @@ export class WorkspacePanel extends LitElement {
 
   override render() {
     const workspace = this.workspace;
+    const visiblePanels = this.panels;
+    const selectedPanel = this.error !== "" ? undefined
+      : this.tool === undefined ? visiblePanels[0] : visiblePanels.find((panel) => panel.id === this.tool);
+    const mount = this.updateMount(selectedPanel);
     if (workspace === undefined && this.panels.length === 0) return this.renderEmptyState(this.error !== "" ? { title: this.error } : this.emptyState ?? {
       title: m.t("selectWorkspace"),
       body: m.t("chooseWorkspace"),
     }, true);
-    const visiblePanels = this.panels;
-    // An unresolved route may leave a valid remembered tool, but its content is not displayed.
-    const selectedPanel = this.error !== "" ? undefined
-      : this.tool === undefined ? visiblePanels[0] : visiblePanels.find((panel) => panel.id === this.tool);
     const pinnedPanels = pinnedNavigationTabs(orderedNavigationTabs(visiblePanels, this.orderedIds), this.pinnedIds);
     return html`
       ${this.hideToolTabs ? null : html`
@@ -117,11 +136,11 @@ export class WorkspacePanel extends LitElement {
           ${renderPanelToggleButton("workspace", false, this.onTogglePanel)}
         </header>
       `}
-      ${this.error !== "" ? this.renderEmptyState({ title: this.error }) : selectedPanel === undefined ? this.renderEmptyState({
+      ${this.error !== "" ? this.renderEmptyState({ title: this.error }) : selectedPanel === undefined || mount === undefined ? this.renderEmptyState({
         title: this.tool === undefined ? m.t("noTools") : m.t("unavailablePanel", { id: this.tool }),
       }) : html`
         <div class="panel-content">
-          ${selectedPanel.render()}
+          ${selectedPanel.render(mount)}
         </div>
       `}
     `;

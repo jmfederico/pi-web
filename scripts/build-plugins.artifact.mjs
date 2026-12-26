@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PiWebPluginCatalog, PI_WEB_PLUGIN_ARTIFACT_MAX_BYTES, PI_WEB_PLUGIN_ARTIFACT_MAX_ENTRIES } from "../src/server/piWebPluginCatalog.js";
 import { PiWebPluginService } from "../src/server/piWebPluginService.js";
 import { createWorkspaceProviderRuntimeSnapshot } from "../src/server/workspaces/workspaceCatalog.js";
+import { testCallbackHost } from "../src/client/src/plugins/callbackHost.testSupport.js";
 import { PluginRegistry } from "../src/client/src/plugins/registry.js";
 import { FileIconService, fileIconsCapabilityToken } from "../src/client/src/fileIconService.js";
 import { LocalizationService } from "../src/client/src/localization/service.js";
@@ -93,7 +94,7 @@ describe("plugin delivery artifacts", () => {
       "docs/private-input.md", "docs/scheduled-tasks.md",
       "dist/cli.js", "dist/server/app.js", "dist/server/index.js", "dist/server/sessiond.js",
       "dist/bin/pi-web.sh", "dist/bin/pi-web-server.sh", "dist/bin/pi-web-sessiond.sh", "dist/runtimePreflight.js",
-      "dist/plugin-api.d.ts", "dist/server-plugin-api.d.ts", "dist/server-plugin-api.js",
+      "dist/plugin-api.d.ts", "dist/browser-plugin-v6.d.ts", "dist/server-plugin-api.d.ts", "dist/server-plugin-api.js",
       "dist/shared/pluginApiTypes.d.ts", "dist/shared/pluginCatalogTypes.d.ts", "dist/shared/pluginCatalogTypes.js",
       "dist/shared/pluginSessionLifecycleTypes.d.ts", "dist/shared/pluginSessionLifecycleTypes.js",
       "plugin-api.d.ts", "server-plugin-api.d.ts", "dist/client/index.html",
@@ -412,7 +413,7 @@ describe("plugin delivery artifacts", () => {
     })]);
     const browserModule = snapshot.plugins[0].browserModule.filePath;
     expect(moduleSpecifiers(await readFile(browserModule, "utf8"))).toEqual(["./worktreeDialog.js", "./workflows.messages.js"]);
-    expect((await import(pathToFileURL(browserModule).href)).default).toMatchObject({ name: "Workflows", apiVersion: 5 });
+    expect((await import(pathToFileURL(browserModule).href)).default).toMatchObject({ name: "Workflows", apiVersion: 6 });
     const serverModule = join(source, metadata.piWeb.plugins[0].serverModule);
     // Importing succeeds even if Vite has stubbed Node built-ins; exercise prepare.
     await cp(serverModule, join(tempDir, "workflows.mjs"));
@@ -572,7 +573,7 @@ describe("plugin delivery artifacts", () => {
         const secondImported = await import(secondModuleUrl.href);
         const template = (strings, ...values) => ({ strings, values });
         await imported.default.activate({
-          apiVersion: 5,
+          apiVersion: 6,
           pluginId: "files",
           runtimePluginId: "files",
           localization: createPluginLocalization(new LocalizationService(), "files", "files", new AbortController().signal),
@@ -583,12 +584,16 @@ describe("plugin delivery artifacts", () => {
         });
         const firstElementConstructor = customElements.get("pi-web-files-panel");
         const firstCodeViewerConstructor = customElements.get("pi-web-files-code-viewer");
-        const registry = new PluginRegistry({ hostCapabilities: [{ capability: fileIconsCapabilityToken, value: new FileIconService().capability }] });
+        const firstContext = builtWorkspacePanelContext("remote-1");
+        const secondContext = builtWorkspacePanelContext("remote-2");
+        const contexts = new Map([firstContext, secondContext].map((context) => [context.machine.id, context]));
+        const registry = new PluginRegistry({
+          callbackHost: { ...testCallbackHost(), workspaceFiles: ({ machineId }) => contexts.get(machineId)?.files },
+          hostCapabilities: [{ capability: fileIconsCapabilityToken, value: new FileIconService().capability }],
+        });
         await registry.register({ id: "remote-1.files", sourcePluginId: "files", machineId: "remote-1", plugin: imported.default });
         await registry.register({ id: "remote-2.files", sourcePluginId: "files", machineId: "remote-2", plugin: secondImported.default });
         const panels = registry.getWorkspacePanels();
-        const firstContext = builtWorkspacePanelContext("remote-1");
-        const secondContext = builtWorkspacePanelContext("remote-2");
         const firstRendered = panels.find((panel) => panel.machineId === "remote-1")?.render(firstContext);
         const secondRendered = panels.find((panel) => panel.machineId === "remote-2")?.render(secondContext);
 
@@ -612,8 +617,8 @@ describe("plugin delivery artifacts", () => {
             secondElementConstructor: customElements.get("pi-web-files-panel"),
             firstCodeViewerConstructor,
             secondCodeViewerConstructor: customElements.get("pi-web-files-code-viewer"),
-            firstContextBound: firstRendered?.values.some((value) => value?.workspace === firstContext.workspace && value?.catalog?.machineId === firstContext.machine.id) === true,
-            secondContextBound: secondRendered?.values.some((value) => value?.workspace === secondContext.workspace && value?.catalog?.machineId === secondContext.machine.id) === true,
+            firstContextBound: firstRendered?.values.some((value) => value?.workspace === firstContext.workspace && value.machine.id === firstContext.machine.id && value.files === firstContext.files) === true,
+            secondContextBound: secondRendered?.values.some((value) => value?.workspace === secondContext.workspace && value.machine.id === secondContext.machine.id && value.files === secondContext.files) === true,
             firstRuntime: firstRendered?.values.find((value) => value instanceof imported.FilesRuntime),
             secondRuntime: secondRendered?.values.find((value) => value instanceof secondImported.FilesRuntime),
           },
@@ -625,8 +630,8 @@ describe("plugin delivery artifacts", () => {
           },
         };
       });
-      expect(builtModule.default).toMatchObject({ apiVersion: 5, name: "Files" });
-      expect(secondBuiltModule.default).toMatchObject({ apiVersion: 5, name: "Files" });
+      expect(builtModule.default).toMatchObject({ apiVersion: 6, name: "Files" });
+      expect(secondBuiltModule.default).toMatchObject({ apiVersion: 6, name: "Files" });
       expect(secondBuiltModule.FilesRuntime).not.toBe(builtModule.FilesRuntime);
       expect(registrations.panelMachineIds).toEqual(["remote-1", "remote-2"]);
       expect(registrations.firstElementConstructor).toBeDefined();
@@ -771,6 +776,7 @@ async function recursiveEntryCount(root) {
 
 function builtWorkspacePanelContext(machineId) {
   return {
+    state: {},
     machine: { id: machineId, name: machineId, kind: "remote" },
     workspace: { id: "workspace-1", projectId: "project-1", path: "/repo", label: "repo", isMain: true },
     files: {

@@ -13,12 +13,10 @@ describe("machine-bound plugin session lifecycle", () => {
     const requester = vi.fn<PluginSessionLifecycleRequester>(() => Promise.resolve({ ...state, privatePath: "/secret" }));
     const sessions = createPluginSessionLifecycle("remote/a%", undefined, requester);
     expect(await sessions.get(selection)).toEqual(state);
-    if (sessions.abort === undefined) throw new Error("Expected browser abort support");
     for (const operation of ["pin", "unpin", "archive", "restore", "delete"] as const) {
       await expect(sessions[operation](selection)).resolves.toBeUndefined();
     }
     await expect(sessions.abort(selection)).resolves.toBeUndefined();
-    if (sessions.close === undefined) throw new Error("Expected browser close support");
     await expect(sessions.close(selection)).resolves.toBeUndefined();
     expect(requester.mock.calls).toEqual([
       [base, { method: "GET", cache: "no-store" }],
@@ -42,7 +40,6 @@ describe("machine-bound plugin session lifecycle", () => {
     const pathAuthority = { ...selection, cwd: "/outside" };
     for (const operation of ["abort", "close"] as const) {
       const command = sessions[operation];
-      if (command === undefined) throw new Error(`Expected browser ${operation} support`);
       await expect(command(pathAuthority)).rejects.toThrow();
     }
     expect(requester).not.toHaveBeenCalled();
@@ -57,7 +54,6 @@ describe("machine-bound plugin session lifecycle", () => {
     const requester = vi.fn<PluginSessionLifecycleRequester>(() => Promise.resolve(state));
     const sessions = createPluginSessionLifecycle("remote", lifetime.signal, requester);
     const retained = sessions[operation];
-    if (retained === undefined) throw new Error(`Expected browser ${operation} support`);
     await retained(selection, { signal: caller.signal });
     const signal = requester.mock.calls[0]?.[1]?.signal;
     expect(signal?.aborted).toBe(false);
@@ -78,7 +74,6 @@ describe("machine-bound plugin session lifecycle", () => {
     const requester = vi.fn<PluginSessionLifecycleRequester>(() => new Promise((done) => { resolve = done; }));
     const sessions = createPluginSessionLifecycle("remote", lifetime.signal, requester);
     const command = sessions[operation];
-    if (command === undefined) throw new Error(`Expected browser ${operation} support`);
     const pending = command(selection);
     lifetime.abort();
     resolve({ ok: true });
@@ -90,7 +85,6 @@ describe("machine-bound plugin session lifecycle", () => {
     const requester = vi.fn<PluginSessionLifecycleRequester>(() => Promise.reject(error));
     const sessions = createPluginSessionLifecycle("remote/a%", undefined, requester);
     const command = sessions[operation];
-    if (command === undefined) throw new Error(`Expected browser ${operation} support`);
     await expect(command(selection)).rejects.toBe(error);
     expect(requester).toHaveBeenCalledExactlyOnceWith(`${base}/${operation}`, { method: "POST", cache: "no-store" });
   });

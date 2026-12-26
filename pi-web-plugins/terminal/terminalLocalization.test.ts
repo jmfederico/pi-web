@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { activationServices } from "../../test-fixtures/pluginHelpers";
 import { html, svg } from "lit";
 import { afterEach, expect, it, vi } from "vitest";
 import { LocalizationService } from "../../src/client/src/localization/service";
@@ -173,7 +174,7 @@ it("keeps contribution metadata live across language changes", async () => {
   const lifetime = new AbortController();
   lifetimes.push(lifetime);
   const localization = createPluginLocalization(service, "pi-web.terminal", "pi-web.terminal", lifetime.signal);
-  const result = activateTerminalPlugin({ apiVersion: 5, pluginId: "pi-web.terminal", runtimePluginId: "pi-web.terminal", html, svg, localization, signal: lifetime.signal, lifetimeSignal: lifetime.signal });
+  const result = activateTerminalPlugin({ apiVersion: 6, ...activationServices, pluginId: "pi-web.terminal", runtimePluginId: "pi-web.terminal", html, svg, localization, signal: lifetime.signal, lifetimeSignal: lifetime.signal });
   expect(result.contributions.applicationPanels?.[0]?.title).toBe("Terminal");
   await service.setPreferences({ ...service.preferences, language: "en-XA" });
   expect(result.contributions.applicationPanels?.[0]?.title).not.toBe("Terminal");

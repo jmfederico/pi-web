@@ -40,7 +40,7 @@ export function localizeBuiltInThemeMetadata<T extends { id: string; name: strin
 // Palettes and pairs are discovered statically from pi-web-plugins/themes.
 // Keep the browser plugin for file icons and the existing localization namespace.
 export const themePackPlugin: PiWebPlugin = {
-  apiVersion: 5,
+  apiVersion: 6,
   name: "PI WEB Themes",
   activate: ({ localization }) => {
     if (localization === undefined) throw new Error("The built-in theme pack requires host localization");

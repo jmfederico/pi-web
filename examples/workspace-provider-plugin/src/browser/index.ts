@@ -1,9 +1,9 @@
-import type { JsonObject, PiWebPlugin, WorkspacePanelContext } from "@jmfederico/pi-web/plugin-api";
+import type { JsonObject, PiWebPluginV6, WorkspacePanelContextV6 as WorkspacePanelContext } from "@jmfederico/pi-web/plugin-api";
 
 const summaries = new Map<string, string>();
 
 const plugin = {
-  apiVersion: 4,
+  apiVersion: 6,
   name: "Example Workspace Provider",
   activate: ({ pluginId, runtimePluginId, html }) => ({
     contributions: {
@@ -12,9 +12,7 @@ const plugin = {
           id: "workspace.open",
           title: "Open Example Workspace Provider",
           enabled: ({ state }) => state.selectedWorkspace?.provider?.pluginId === pluginId,
-          run: ({ selectWorkspaceTool }) => {
-            selectWorkspaceTool(`${runtimePluginId}:workspace.example-provider`);
-          },
+          run: ({ helpers }) => helpers.selection.selectWorkspaceTool(`${runtimePluginId}:workspace.example-provider`),
         },
       ],
       workspacePanels: [
@@ -31,7 +29,7 @@ const plugin = {
                 <p>This workspace is owned by <code>${pluginId}</code>.</p>
                 <p class="muted">Claim marker: <code>${marker}</code></p>
                 <button
-                  ?disabled=${context.peer?.request === undefined}
+                  ?disabled=${workspacePeer(context)?.request === undefined}
                   @click=${() => { void refreshSummary(context); }}
                 >Request package summary</button>
                 <p aria-live="polite">${summary}</p>
@@ -42,21 +40,26 @@ const plugin = {
       ],
     },
   }),
-} satisfies PiWebPlugin;
+} satisfies PiWebPluginV6;
 
 export default plugin;
 
 async function refreshSummary(context: WorkspacePanelContext): Promise<void> {
   const key = workspaceKey(context);
   try {
-    if (context.peer?.request === undefined) throw new Error("The package peer is unavailable");
-    const result = await context.peer.request("summary", null);
+    const peer = workspacePeer(context);
+    if (peer?.request === undefined) throw new Error("The package peer is unavailable");
+    const result = await peer.request("summary", null);
     if (typeof result !== "string") throw new Error("The package peer returned an invalid summary");
     summaries.set(key, result);
   } catch (error) {
     summaries.set(key, error instanceof Error ? error.message : String(error));
   }
-  context.host.requestRender();
+  if (!context.helpers.signal.aborted) context.helpers.requestRender();
+}
+
+function workspacePeer({ workspace, helpers }: WorkspacePanelContext) {
+  return helpers.machine.backend?.forScope({ kind: "workspace", projectId: workspace.projectId, workspaceId: workspace.id });
 }
 
 function workspaceKey(context: WorkspacePanelContext): string {

@@ -6,6 +6,7 @@ import { html, LitElement } from "lit";
 import type { FileContentResponse, FilePreviewerContribution, WorkspaceFilesCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
 import { ContentRendererHost } from "../../src/client/src/components/ContentRendererHost";
 import { settleDeferredContent, useDeferredContent } from "../../src/client/src/formatting/deferredContent.testSupport";
+import { parsePluginModule } from "../../src/client/src/plugins/external";
 import { adaptPublicPlugin } from "../../src/client/src/plugins/publicContext";
 import { PluginRegistry } from "../../src/client/src/plugins/registry";
 import { FilesDocumentPreview } from "./FilesDocumentPreview";
@@ -89,9 +90,9 @@ async function mount(initial: FileContentResponse | undefined, preference: Works
     downloadUrl: (path) => viewer.previewUrlBuilder(viewer.projectId, viewer.workspaceId, path, { download: true }),
   };
   viewer.files = files;
-  await registry.register({ id: "documents", plugin: adaptPublicPlugin({ apiVersion: 5, name: "Document previews", activate: () => ({ contributions: {
+  await registry.register({ id: "documents", plugin: parsePluginModule({ default: { apiVersion: 6, name: "Document previews", activate: () => ({ contributions: {
     filePreviewers: createDocumentPreviewers({ html, content: localization.content, getMarkdownRendering: () => registry.markdownRendering, getStylesheetIntegration: () => undefined }),
-  } }) }) });
+  } }) } }, "documents") });
   viewer.file = initial; viewer.selectedPath = initial?.path;
   document.body.append(viewer); await settle(viewer);
   return { viewer, registry, localization, modeStore };

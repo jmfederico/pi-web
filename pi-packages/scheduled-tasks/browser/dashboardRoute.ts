@@ -1,4 +1,4 @@
-import type { WorkspacePanelNavigationV1 } from "@jmfederico/pi-web/plugin-api";
+import type { PluginPanelNavigationV6 } from "@jmfederico/pi-web/plugin-api";
 import { EXECUTION_STATUSES, type ExecutionStatus } from "../executionStatus.js";
 
 export const taskScopes = ["all", "project", "workspace"] as const;
@@ -23,7 +23,7 @@ function readDate(value: string | readonly string[] | undefined): string {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : "";
 }
 
-export function readDashboardPosition(query: WorkspacePanelNavigationV1["query"]): DashboardPosition {
+export function readDashboardPosition(query: PluginPanelNavigationV6["query"]): DashboardPosition {
   const task = query["task"];
   const taskId = query["page"] === "task" && typeof task === "string" && task.trim() !== "" ? task : undefined;
   const readHistory = (prefix: string): HistoryPosition => {

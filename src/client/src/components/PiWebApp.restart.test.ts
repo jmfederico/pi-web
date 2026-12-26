@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
+import type { MachineLifecycle, PiWebPluginV6, PluginCallbackHelpers } from "../../../plugin-api";
+import { adaptPublicPlugin } from "../plugins/publicContext";
 import { initialAppState } from "../appState";
 import { piWebApi, type Machine, type PiWebStatusResponse } from "../api";
-import { createCoreActions } from "../plugins/core/actions";
 import type { ApplicationPanelContext, MaintenanceTerminal, PluginRuntimeContext } from "../plugins/types";
 import type { RequiredTerminalBrowserComposition } from "../plugins/requiredTerminalFacade";
 import { PluginRegistry } from "../plugins/registry";
@@ -22,6 +23,10 @@ const status: PiWebStatusResponse = {
 
 function isRuntimeContext(value: unknown): value is PluginRuntimeContext {
   return typeof value === "object" && value !== null && "state" in value && "piWebUnstable" in value;
+}
+
+function isLifecycle(value: unknown): value is MachineLifecycle {
+  return typeof value === "object" && value !== null && "requestRestart" in value;
 }
 
 function isPanelContext(value: unknown): value is ApplicationPanelContext {
@@ -83,9 +88,12 @@ it("opens the core action on the selected remote and launches its confirmed comm
     await request.run("web", await request.loadCommands());
     return "launched";
   });
-  const action = createCoreActions().find((item) => item.id === "app.restart");
+  await Reflect.get(app, "builtInPluginsReady");
+  const registry: unknown = Reflect.get(app, "plugins");
+  if (!(registry instanceof PluginRegistry)) throw new Error("Missing registry");
+  const action = registry.getActions(runtimeContext(app)).find((item) => item.id === "core:app.restart");
   if (action === undefined) throw new Error("Missing restart action");
-  await action.run(runtimeContext(app));
+  await action.run();
   expect(show).toHaveBeenCalledOnce();
   expect(load).toHaveBeenCalledExactlyOnceWith("remote");
   expect(createMaintenanceTerminal).toHaveBeenCalledWith(expect.objectContaining({ origin: "core", machineId: "remote" }));
@@ -114,6 +122,50 @@ it("rejects retained machine capabilities after selection changes rather than ta
   await expect(lifecycle?.requestRestart({ services: "web", confirm: false })).rejects.toThrow();
   expect(load).not.toHaveBeenCalled();
   expect(runCommand).not.toHaveBeenCalled();
+});
+
+it.each([
+  { confirm: true, during: "status" }, { confirm: false, during: "status" },
+  { confirm: true, during: "plugin load" }, { confirm: false, during: "plugin load" },
+])("lets a retired callback cancel only an unconfirmed restart ($during, confirm: $confirm)", async ({ confirm, during }) => {
+  const { app, root, load, runCommand } = setup();
+  const dialog = new RestartDialog();
+  root.append(dialog);
+  vi.spyOn(dialog, "show").mockImplementation(async (request) => { await request.run("web", await request.loadCommands()); return "launched"; });
+  const mount = new AbortController();
+  if (during === "status") load.mockImplementation(() => { mount.abort(); return Promise.resolve(status); });
+  else Reflect.set(app, "loadPluginsForMachine", () => { mount.abort(); return Promise.resolve(); });
+  const factory: unknown = Reflect.get(app, "machineLifecycle");
+  if (typeof factory !== "function") throw new Error("Missing lifecycle factory");
+  const lifecycle: unknown = Reflect.apply(factory, app, [remote.id, mount.signal]);
+  if (!isLifecycle(lifecycle)) throw new Error("Invalid lifecycle");
+  if (confirm) {
+    await expect(lifecycle.requestRestart({ services: "web" })).resolves.toBe("launched");
+    expect(runCommand).toHaveBeenCalledOnce();
+  } else {
+    await expect(lifecycle.requestRestart({ services: "web", confirm: false })).rejects.toMatchObject({ name: "AbortError" });
+    expect(runCommand).not.toHaveBeenCalled();
+  }
+});
+
+it("revokes a retained maintenance terminal with the helpers that issued it", async () => {
+  const { app, runCommand } = setup();
+  const registry: unknown = Reflect.get(app, "plugins");
+  if (!(registry instanceof PluginRegistry)) throw new Error("Missing registry");
+  let capture: PluginCallbackHelpers | undefined;
+  Reflect.set(app, "pluginContributionAvailable", () => true);
+  await registry.register({ id: "probe", plugin: adaptPublicPlugin({ apiVersion: 6, name: "Probe", activate: () => ({ contributions: {
+    syntaxHighlighters: [{ id: "grammar", languages: ["demo"], highlight({ helpers }) { capture = helpers; return []; } }],
+  } }) } satisfies PiWebPluginV6) });
+  const mount = new AbortController();
+  await registry.syntaxHighlighting.highlight({ machineId: remote.id, language: "demo", text: "x", signal: mount.signal });
+  const terminal = capture?.machine?.maintenanceTerminal;
+  if (terminal === undefined) throw new Error("Missing maintenance terminal");
+  await terminal.runCommand({ title: "Probe", command: "first" });
+  expect(runCommand).toHaveBeenCalledOnce();
+  mount.abort();
+  await expect(terminal.runCommand({ title: "Probe", command: "late" })).rejects.toMatchObject({ name: "AbortError" });
+  expect(runCommand).toHaveBeenCalledOnce();
 });
 
 it.each([true, false])("Settings targets its explicit machine and respects cancelled navigation (selected: %s)", async (selected) => {

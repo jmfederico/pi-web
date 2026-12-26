@@ -5,6 +5,7 @@ import type { DeleteWorkspaceDirectoryOptions, MoveWorkspaceDirectoryResponse } 
 import type { DeleteWorkspaceFileResponse, FileContentResponse, FileTreeResponse, JsonValue, Machine, MoveWorkspaceFileOptions, MoveWorkspaceFileResponse, MaintenanceTerminalCommandRun, TerminalCommandRunHandle, WriteWorkspaceFileOptions, WriteWorkspaceFileResponse, Workspace } from "../api";
 import type { PluginCapability, PluginCapabilityProvision, WorkspaceTerminalCommandRunHandle } from "../../../shared/pluginApiTypes";
 import type { AppState } from "../appState";
+import type { BrowserPluginApiVersion } from "./browserPluginVersion";
 import type { SettingsSection } from "../settingsRoute";
 import type { LocalContributionId, PluginId, QualifiedContributionId } from "./ids";
 
@@ -43,7 +44,9 @@ export interface WorkspacePluginBinding {
 type MaybePromise<T> = T | Promise<T>;
 
 export interface PiWebPlugin {
-  apiVersion: 4 | 5;
+  apiVersion: BrowserPluginApiVersion;
+  /** v6 only; checked before activation. */
+  minApiMinor?: number;
   name: string;
   requires?: readonly PluginCapability[];
   activate(context: PluginActivationContext): MaybePromise<PluginActivationResult>;
@@ -51,7 +54,7 @@ export interface PiWebPlugin {
 
 export interface PluginActivationContext {
   readonly localization?: import("../../../plugin-api").PluginLocalization;
-  readonly apiVersion: 4 | 5;
+  readonly apiVersion: BrowserPluginApiVersion;
   /** Stable package/source identity, including on federated machines. */
   readonly pluginId: PluginId;
   /** Host-unique identity for qualified contribution references in this runtime. */
@@ -63,6 +66,10 @@ export interface PluginActivationContext {
   /** Aborted before failed-start rollback or browser-host shutdown disposal. */
   readonly lifetimeSignal: AbortSignal;
   readonly selection?: PluginSelectionService;
+  /** Added for v6 entries only. */
+  readonly state?: import("../../../plugin-api").PluginStateV6;
+  readonly apiMinor?: number;
+  readonly helpersFor?: import("../../../plugin-api").PluginHelpersFor;
 }
 
 export interface PluginCapabilityResolver {
@@ -251,6 +258,8 @@ export type { PluginPromptEditor } from "../../../plugin-api";
 export type { PluginNavigate, PluginNavigationPatchDestination, PluginNavigationOptions } from "../../../plugin-api";
 
 export interface PluginRuntimeContext {
+  /** Added by the v6 dispatcher only; never supplied to legacy callbacks. */
+  helpers?: import("../../../plugin-api").PluginCallbackHelpers;
   lifecycle?: MachineLifecycle;
   catalog?: PluginCatalog;
   backend?: PluginBackend;
@@ -357,7 +366,7 @@ export interface ApplicationPanelContribution {
   visible?: (context: ApplicationPanelContext) => boolean;
   badge?: (context: ApplicationPanelContext) => string | number | TemplateResult | undefined;
   onInvalidate?: (context: ApplicationPanelContext) => void | Promise<void>;
-  render: (context: ApplicationPanelContext) => TemplateResult;
+  render: (context: ApplicationPanelContext, mountSignal?: AbortSignal) => TemplateResult;
 }
 
 export interface QualifiedApplicationPanelContribution extends ApplicationPanelContribution {
@@ -390,7 +399,7 @@ export interface WorkspacePanelContribution {
   badge?: (context: WorkspacePanelContext) => string | number | TemplateResult | undefined;
   invalidationResources?: readonly WorkspaceResource[];
   onInvalidate?: (context: WorkspacePanelContext, invalidation?: WorkspaceInvalidation) => void | Promise<void>;
-  render: (context: WorkspacePanelContext) => TemplateResult;
+  render: (context: WorkspacePanelContext, mountSignal?: AbortSignal) => TemplateResult;
 }
 
 export interface QualifiedWorkspacePanelContribution extends WorkspacePanelContribution {

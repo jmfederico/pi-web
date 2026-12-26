@@ -2,7 +2,8 @@
 
 import { html, render, svg } from "lit";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { PluginActivationContext, PluginCapability, SessionLabelContext, SessionUiMetadata, WorkspacePanelContext } from "@jmfederico/pi-web/plugin-api";
+import { activationServices, workspaceHelpers } from "../../test-fixtures/pluginHelpers";
+import type { PluginActivationContextV6, PluginCapability, SessionLabelContextV6, SessionUiMetadata, WorkspacePanelContextV6 } from "@jmfederico/pi-web/plugin-api";
 import plugin from "./pi-web-plugin";
 import { LocalizationService } from "../../src/client/src/localization/service";
 import { createPluginLocalization } from "../../src/client/src/plugins/localization";
@@ -21,7 +22,7 @@ afterEach(() => {
 
 describe("host stylesheet integration capability", () => {
   it("requires host v1 and registers the panel shadow root for shared UI", () => {
-    expect(plugin.apiVersion).toBe(4);
+    expect(plugin.apiVersion).toBe(6);
     expect(plugin.requires).toHaveLength(1);
     const capability = plugin.requires[0];
     expect(capability).toMatchObject({ pluginId: "pi-web", id: "stylesheet-integration", version: 1 });
@@ -36,11 +37,7 @@ describe("host stylesheet integration capability", () => {
     result.start({ capabilities: { resolve }, signal: new AbortController().signal });
     expect(requests.map(({ id }) => id)).toEqual(["stylesheet-integration"]);
 
-    const context: WorkspacePanelContext = {
-      ...rowContext(undefined),
-      prompt: { insertText: () => undefined, getText: () => "", getSelection: () => null },
-      terminal: { open: () => undefined, runCommand: () => Promise.reject(new Error("not used")) },
-    };
+    const context: WorkspacePanelContextV6 = { ...rowContext(undefined), navigation: { contributionId: "relay:workspace.relays", query: {}, set: vi.fn(), patch: vi.fn() } };
     const host = document.createElement("div");
     document.body.append(host);
     const contribution = result.contributions.workspacePanels[0];
@@ -103,12 +100,12 @@ describe("Relay session-row contribution", () => {
     expect(indicator?.getAttribute("aria-label")).toBe("Open Relay workflow & notes, leg R1-a");
     indicator?.click();
 
-    expect(context.navigate).toHaveBeenCalledExactlyOnceWith({
+    expect(context.helpers.navigate).toHaveBeenCalledExactlyOnceWith({
       machineId: "remote-1", projectId: "project & 1", workspaceId: "worktree/1", view: "workspace",
       tool: `${runtimePluginId}:workspace.relays`, query: { relay: "custom packets/workflow & notes" },
     }, { mode: "patch" });
-    expect(context.files.listFiles).not.toHaveBeenCalled();
-    expect(context.files.readFile).not.toHaveBeenCalled();
+    expect(context.helpers.files.listFiles).not.toHaveBeenCalled();
+    expect(context.helpers.files.readFile).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -120,13 +117,14 @@ describe("Relay session-row contribution", () => {
     const contribution = sessionContribution();
     const context = rowContext(value);
     expect(contribution.items(context)).toEqual([]);
-    expect(context.files.listFiles).not.toHaveBeenCalled();
+    expect(context.helpers.files.listFiles).not.toHaveBeenCalled();
   });
 });
 
-function activationContext(): PluginActivationContext {
+function activationContext(): PluginActivationContextV6 {
   return {
-    apiVersion: 4, pluginId: "@jmfederico/pi-relay", runtimePluginId, html, svg,
+    apiVersion: 6, ...activationServices, pluginId: "@jmfederico/pi-relay", runtimePluginId, html, svg,
+    localization: createPluginLocalization(new LocalizationService(), "@jmfederico/pi-relay", runtimePluginId, new AbortController().signal),
     signal: new AbortController().signal, lifetimeSignal: new AbortController().signal,
   };
 }
@@ -145,14 +143,11 @@ function rowContext(value: SessionUiMetadata | undefined, archived = false) {
     session: { id: "relay-row", name: "Leg 1 – Relay workflow", cwd: "/repo/tree", ...(value === undefined ? {} : { metadata: value }), archived, pending: false },
     // Deliberately different selection: membership/navigation belongs to this row.
     state: { selectedMachine: { id: "local", name: "Local", kind: "local" } },
-    navigate: vi.fn(() => Promise.resolve()),
-    files: {
-      listFiles: vi.fn(() => Promise.reject(new Error("not used"))),
-      readFile: vi.fn(() => Promise.reject(new Error("not used"))),
-      writeFile: () => Promise.reject(new Error("not used")),
-      deleteFile: () => Promise.reject(new Error("not used")),
-      moveFile: () => Promise.reject(new Error("not used")),
+    helpers: {
+      ...workspaceHelpers(runtimePluginId, {
+        machineId: "remote-1", projectId: "project & 1", workspaceId: "worktree/1", sessionId: "relay-row",
+      }, new AbortController().signal, { listFiles: vi.fn().mockResolvedValue({ entries: [] }), readFile: vi.fn() }),
+      navigate: vi.fn(() => Promise.resolve()),
     },
-    host: { requestRender: vi.fn() },
-  } satisfies SessionLabelContext;
+  } satisfies SessionLabelContextV6;
 }

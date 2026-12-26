@@ -72,10 +72,13 @@ import type { PluginCatalogV1 } from "./shared/pluginCatalogTypes.js";
 export type { PluginSessionLifecycleV1, PluginSessionLifecycleV2, PluginSessionLifecycleState, PluginSessionLifecycleOptions } from "./shared/pluginSessionLifecycleTypes.js";
 import type { PluginSessionLifecycleV1, PluginSessionLifecycleV2 } from "./shared/pluginSessionLifecycleTypes.js";
 
-// oxlint-disable-next-line typescript/no-deprecated -- The host intentionally accepts supported legacy entries.
-export type PiWebPlugin = LegacyPiWebPlugin | PiWebPluginV5;
+export type * from "./browser-plugin-v6.js";
+import type { PiWebPluginV6 } from "./browser-plugin-v6.js";
 
-/** Current browser entrypoint. Existing contribution kinds and lifecycle behavior are unchanged. */
+// oxlint-disable-next-line typescript/no-deprecated -- The host intentionally accepts supported legacy entries.
+export type PiWebPlugin = LegacyPiWebPlugin | PiWebPluginV5 | PiWebPluginV6;
+
+/** Browser v5 compatibility contract. */
 export interface PiWebPluginV5 {
   apiVersion: 5;
   name: string;
@@ -380,6 +383,8 @@ export type TranscriptRendererContribution = {
 };
 
 export interface FilePreviewRequest {
+  /** Optional conversation origin. All workspace IDs must match the request. */
+  readonly target?: import("./browser-plugin-v6.js").PluginWorkspaceTarget;
   readonly machineId: string;
   readonly projectId: string;
   readonly workspaceId: string;
@@ -440,6 +445,8 @@ export interface SyntaxHighlighterContribution {
 
 export interface SyntaxHighlightRequest {
   machineId: string;
+  /** Origin IDs for nested callbacks; must match machineId. Never forwards handles. */
+  target?: import("./browser-plugin-v6.js").PluginMachineTarget;
   text: string;
   language?: string;
   filePath?: string;
@@ -456,6 +463,8 @@ export interface SyntaxHighlightingCapability {
 
 export interface ContentRenderRequest {
   machineId: string;
+  /** Origin IDs for nested callbacks; must match machineId. Never forwards handles. */
+  target?: import("./browser-plugin-v6.js").PluginMachineTarget;
   text: string;
   language?: string;
   filePath?: string;
@@ -477,6 +486,8 @@ export type ContentTextRenderRequest = ContentRenderRequest & {
 
 export interface ContentMarkdownRenderRequest {
   machineId: string;
+  /** Origin IDs for nested callbacks; must match machineId. Never forwards handles. */
+  target?: import("./browser-plugin-v6.js").PluginMachineTarget;
   text: string;
   truncated?: boolean;
   toSafeHtml: (text: string) => string;
@@ -667,7 +678,8 @@ export interface PluginNavigationDestination {
   view?: "navigation" | "chat" | "workspace";
   tool?: QualifiedContributionId;
   /** Local query keys for tool. Requires a tool/project/workspace
-   *  (explicit in replace mode, optionally inherited in patch mode).
+   *  (explicit in replace mode, optionally inherited in patch mode). V6 helpers also accept
+   *  a known application tool without a workspace.
    *  Replace mode replaces all contribution query state; patch mode merges only these keys. */
   query?: Readonly<Record<string, ContributionQueryValue>>;
 }

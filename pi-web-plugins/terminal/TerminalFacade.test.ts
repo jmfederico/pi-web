@@ -54,7 +54,7 @@ describe("Terminal facade", () => {
     await expect(handle.completed).resolves.toEqual(maintenanceRun);
     expect(runtime.selectedTerminalId({
       machine: { id: "remote", name: "Remote", kind: "remote" },
-      workspace: { scope: "workspace", workspace, peer: peer(request), navigation: { version: 1, contributionId: "machine.remote.pi-web.terminal:workspace.terminal", query: { terminal: "workspace-terminal" }, set: vi.fn() } },
+      workspace: { scope: "workspace", workspace, peer: peer(request), navigation: { contributionId: "machine.remote.pi-web.terminal:workspace.terminal", query: { terminal: "workspace-terminal" }, set: vi.fn() } },
       maintenance: { scope: "maintenance", peer: peer(request) }, host: { requestRender: vi.fn() },
     })).toBe("maintenance-terminal");
     runtime.dispose();

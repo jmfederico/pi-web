@@ -78,7 +78,7 @@ const workflowLocalization = createPluginLocalization(localization, "workflows",
 const workflowMessages = workflowLocalization.registerMessages("worktree", worktreeMessages);
 workspaces.createAction = { title: workflowMessages.t("title"), run: () => {
   openWorktreeDialog({
-    state: { selectedProject }, refreshAppData: () => undefined,
+    state: { selectedProject }, refreshProjectWorkspaces: () => Promise.resolve(),
     catalog: createPluginCatalog("local", undefined, () => Promise.resolve(workspaces.workspaces)),
     navigate: ({ machineId, projectId, workspaceId, sessionId, view }) => {
       const workspace = workspaces.workspaces.find((entry) => entry.projectId === projectId && entry.id === workspaceId);
@@ -90,7 +90,7 @@ workspaces.createAction = { title: workflowMessages.t("title"), run: () => {
       return Promise.resolve();
     },
     projects: {
-      machineId: "remote", listProjects: () => Promise.resolve([selectedProject]),
+      machineId: "remote",
       suggestDirectories: (query) => Promise.resolve(query === "/mnt/" ? [{ path: "/mnt/team/" }] : []),
       getWorktreeFolder: () => Promise.resolve({ path: "/mnt/worktrees", configured: true }),
     },

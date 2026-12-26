@@ -103,7 +103,7 @@ export class TerminalSelectionController {
     const state = this.state(context);
     const request = query(context, "start");
     if (request === undefined || state.terminals === undefined || state.consumedStart === request) return false;
-    const accepted: unknown = context.workspace?.navigation?.set("start", undefined, { replace: true });
+    const accepted = context.workspace?.navigation?.set("start", undefined, { replace: true });
     if (accepted === false) return false;
     state.consumedStart = request;
     return context.workspace !== undefined && state.terminals.length === 0 && !state.starting;
@@ -197,8 +197,7 @@ export class TerminalSelectionController {
     const selectionChanged = state.selected !== id;
     const routeChanged = navigation !== undefined && (state.publishedRoute !== id || selectionChanged);
     if (routeChanged) {
-      // Portable navigation is typed void; PI WEB returns false for stale contexts.
-      const result: unknown = context.workspace?.navigation?.set("terminal", id, replace === undefined ? undefined : { replace });
+      const result = context.workspace?.navigation?.set("terminal", id, replace === undefined ? undefined : { replace });
       if (result === false) return false;
       state.publishedRoute = id;
     }

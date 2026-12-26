@@ -1,7 +1,7 @@
 import { css, html, LitElement, nothing } from "lit";
 import { keyed } from "lit/directives/keyed.js";
 import { repeat } from "lit/directives/repeat.js";
-import type { ApplicationPanelContextV5, LocalizedMessages, PluginLocalization, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
+import type { ApplicationPanelContextV6, LocalizedMessages, PluginLocalization, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
 import definitions from "./messages.js";
 import type { AttentionBadge } from "./attentionBadge.js";
 import { needsAttention, overviewGroups, reportPreview } from "./overview.js";
@@ -38,7 +38,7 @@ export interface PanelContent {
 
 export class ScheduledTasksPanel extends LitElement {
   private contentValue: PanelContent | undefined;
-  private contextValue: ApplicationPanelContextV5 | undefined;
+  private contextValue: ApplicationPanelContextV6 | undefined;
   private releaseStyles: (() => void) | undefined;
   private releaseLocalization: (() => void) | undefined;
   private pending: AbortController | undefined;
@@ -75,10 +75,10 @@ export class ScheduledTasksPanel extends LitElement {
     if (this.isConnected) this.attach();
     this.requestUpdate();
   }
-  set context(value: ApplicationPanelContextV5) {
+  set context(value: ApplicationPanelContextV6) {
     const previous = this.contextValue;
     this.contextValue = value;
-    if (previous?.machine.id === value.machine.id && !!previous.backend === !!value.backend) {
+    if (previous?.machine.id === value.machine.id && !!previous.helpers.machine.backend === !!value.helpers.machine.backend) {
       const before = previous.state;
       const after = value.state;
       const scopeChanged = this.scope === "project" ? before.selectedProject?.id !== after.selectedProject?.id
@@ -109,7 +109,7 @@ export class ScheduledTasksPanel extends LitElement {
   }
   private restorePosition(): boolean {
     const navigation = this.contextValue?.navigation;
-    if (navigation?.patch === undefined) return false;
+    if (navigation === undefined) return false;
     const position = readDashboardPosition(navigation.query);
     const scope = this.canUseScope(position.scope) ? position.scope : "all";
     const viewChanged = this.view !== position.view || this.taskId !== position.taskId;
@@ -134,7 +134,7 @@ export class ScheduledTasksPanel extends LitElement {
   }
   private persistPosition(): void {
     try {
-      this.contextValue?.navigation?.patch?.(dashboardQuery({
+      this.contextValue?.navigation?.patch(dashboardQuery({
         view: this.view, scope: this.scope, taskId: this.taskId, taskOrigin: this.taskOrigin,
         allRuns: this.allRuns, taskRuns: this.taskRuns,
       }));
@@ -172,10 +172,10 @@ export class ScheduledTasksPanel extends LitElement {
     const context = this.contextValue;
     if (!context || !this.contentValue || this.contentValue.lifetimeSignal.aborted) return;
     this.issue = undefined; this.diagnostic = undefined;
-    if (!context.backend) { this.issue = "unavailable"; this.busy = false; this.requestUpdate(); return; }
+    if (!context.helpers.machine.backend) { this.issue = "unavailable"; this.busy = false; this.requestUpdate(); return; }
     this.busy = true; this.requestUpdate();
     try {
-      const peer = context.backend.forScope({ kind: "machine" });
+      const peer = context.helpers.machine.backend.forScope({ kind: "machine" });
       if (!peer.request) throw new Error("Scheduled tasks backend does not support requests");
       const options = { signal: controller.signal };
       const updateBadge = this.contentValue.badge.beginOverview(context);
@@ -201,8 +201,8 @@ export class ScheduledTasksPanel extends LitElement {
       if (!controller.signal.aborted) { this.busy = false; this.requestUpdate(); }
     }
   }
-  private async refreshTargetNames(context: ApplicationPanelContextV5, tasks: TaskView[], signal: AbortSignal): Promise<void> {
-    const names = await loadTargetNames(context.catalog, tasks, signal);
+  private async refreshTargetNames(context: ApplicationPanelContextV6, tasks: TaskView[], signal: AbortSignal): Promise<void> {
+    const names = await loadTargetNames(context.helpers.machine.catalog, tasks, signal);
     if (signal.aborted) return;
     this.targetNames = names;
     this.requestUpdate();
@@ -327,7 +327,7 @@ export class ScheduledTasksPanel extends LitElement {
     const context = this.contextValue;
     if (!context || execution.sessionId === null) return;
     try {
-      await context.navigate({ machineId: context.machine.id, projectId: execution.task.projectId, workspaceId: execution.task.workspaceId, sessionId: execution.sessionId, view: "chat" });
+      await context.helpers.navigate({ machineId: context.machine.id, projectId: execution.task.projectId, workspaceId: execution.task.workspaceId, sessionId: execution.sessionId, view: "chat" });
     } catch {
       if (this.contextValue?.machine.id !== context.machine.id || !this.isConnected) return;
       this.issue = "navigationFailed"; this.requestUpdate();
@@ -367,12 +367,12 @@ export class ScheduledTasksPanel extends LitElement {
   private async loadPrompt(key: string, execution: boolean, id: string): Promise<void> {
     if (this.prompts.has(key)) return;
     const context = this.contextValue;
-    if (!context?.backend) return;
+    if (!context?.helpers.machine.backend) return;
     const state: { controller: AbortController; text?: string; error?: "loadFailed" | "invalidResponse" } = { controller: new AbortController() };
     this.prompts.set(key, state);
     this.requestUpdate();
     try {
-      const peer = context.backend.forScope({ kind: "machine" });
+      const peer = context.helpers.machine.backend.forScope({ kind: "machine" });
       if (!peer.request) throw new Error("Scheduled tasks backend does not support requests");
       const response = await peer.request(
         execution ? "execution" : "inspect", execution ? { executionId: id } : { taskId: id }, { signal: state.controller.signal },

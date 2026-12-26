@@ -4,6 +4,7 @@ import { stylesheetIntegrationCapability } from "../plugins/styles";
 import { LitElement, css, html, type PropertyValues, type TemplateResult } from "lit";
 import { VisibleContentController } from "../formatting/deferredContent";
 import type { ChatContentRendering } from "../formatting/contentRendering";
+import type { PluginCallbackTarget } from "../../../plugin-api";
 import { customElement, property } from "lit/decorators.js";
 import { unsafeHTML } from "lit/directives/unsafe-html.js";
 import { writeClipboardText } from "../clipboard";
@@ -29,6 +30,7 @@ export class FormattedText extends LitElement {
   @property({ attribute: false }) codeBlocks: CodeBlockPolicy = DEFAULT_CODE_BLOCK_POLICY;
   @property({ attribute: false }) contentRendering: ChatContentRendering | undefined;
   @property() machineId = "local";
+  @property({ attribute: false }) callbackTarget: PluginCallbackTarget | undefined;
   @property({ attribute: false }) workspaceContext: MarkdownWorkspaceContext | undefined;
 
   private readonly enhancement = new VisibleContentController(this);
@@ -44,7 +46,7 @@ export class FormattedText extends LitElement {
   private readonly copyStates = new WeakMap<HTMLButtonElement, "idle" | "copied" | "failed">();
 
   protected override willUpdate(changes: PropertyValues<this>): void {
-    const inputs = ["text", "intentKey", "imagesEnabled", "codeBlocks", "contentRendering", "machineId", "workspaceContext"] as const;
+    const inputs = ["text", "intentKey", "imagesEnabled", "codeBlocks", "contentRendering", "machineId", "workspaceContext", "callbackTarget"] as const;
     if (!inputs.some((key) => changes.has(key))) return;
     this.enhancement.cancel();
     this.scheduled = false;
@@ -52,7 +54,7 @@ export class FormattedText extends LitElement {
     this.parsed = undefined;
     // Retain stable source controls and completed previews while prose streams.
     // New identities/replacements must never show the previous content.
-    this.replacing = !this.text.startsWith(this.displayedText) || changes.has("intentKey") || changes.has("machineId") || changes.has("workspaceContext");
+    this.replacing = !this.text.startsWith(this.displayedText) || changes.has("intentKey") || changes.has("machineId") || changes.has("workspaceContext") || changes.has("callbackTarget");
     // Initial source conversion can change wrapping dramatically. Ordinary
     // streaming appends must not drag a reader toward the growing message tail.
     this.preserveDeferredLayout = this.content === undefined || this.replacing || !changes.has("text");
@@ -163,7 +165,7 @@ export class FormattedText extends LitElement {
         machineId: this.workspaceContext?.machineId ?? this.machineId,
         ...(this.parsed === undefined ? {} : { parsed: this.parsed }),
         toSafeHtml: (text) => parseChatMarkdown(text, this.workspaceContext, this.intentKey, this.imagesEnabled, this.codeBlocks, this.markdownEngine).html,
-      }, this.intentKey, this.codeBlocks);
+      }, this.intentKey, this.codeBlocks, this.callbackTarget === undefined ? undefined : { target: this.callbackTarget });
       this.displayedText = this.text;
       this.replacing = false;
     } catch (error) {

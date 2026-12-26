@@ -4,8 +4,8 @@ import definitions from "./contentRenderer.messages";
 import { LitElement, css, html, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { repeat } from "lit/directives/repeat.js";
-import type { ContentRendererContribution } from "../../../plugin-api";
-import { defaultContentRendererChoice, type ContentRendererChoice } from "../plugins/contentRenderers";
+import { targetDepths } from "../plugins/callbackTarget";
+import { defaultContentRendererChoice, type ContentRendererChoice, type ContentRenderScope, type HostContentRenderer } from "../plugins/contentRenderers";
 import { renderIntentMemory } from "../formatting/renderIntentMemory";
 import { writeClipboardText } from "../clipboard";
 import type { CodeBlockSourcePolicy } from "../formatting/codeBlockPolicy";
@@ -50,7 +50,8 @@ export class ContentRendererHost extends LitElement {
   @property({ type: Boolean }) allowManualPreview = false;
   @state() private manuallyActivated = false;
   @state() private selectedId: string | undefined;
-  private renderer: ContentRendererContribution | undefined;
+  @property({ attribute: false }) callbackScope: ContentRenderScope | undefined;
+  private renderer: HostContentRenderer | undefined;
   @state() private raw = false;
   @state() private failure: "previewFailed" | undefined;
   @state() private copyStatus: keyof typeof copyMessage = "idle";
@@ -92,7 +93,11 @@ export class ContentRendererHost extends LitElement {
       this.failure = undefined;
       this.copyStatus = "idle";
     }
-    if (changes.has("renderingRevision")) {
+    const previousScope = changes.get("callbackScope");
+    if (changes.has("renderingRevision") || (changes.has("callbackScope")
+      && (targetDepths.some((id) => previousScope?.target[id] !== this.callbackScope?.target[id])
+        || previousScope?.workspace !== this.callbackScope?.workspace || previousScope?.signal !== this.callbackScope?.signal
+        || previousScope?.metadataOnly !== this.callbackScope?.metadataOnly))) {
       // Refresh output/failures without discarding explicit activation or Raw intent.
       this.cancelPreview();
       this.failure = undefined;
@@ -239,7 +244,7 @@ export class ContentRendererHost extends LitElement {
         ...(this.machineId === undefined ? {} : { machineId: this.machineId }),
         ...(this.language === undefined ? {} : { language: this.language }),
         ...(this.filePath === undefined ? {} : { filePath: this.filePath }),
-      });
+      }, this.callbackScope);
       // Plugin JS may violate the synchronous public contract. Consume a
       // rejected promise as well, so fallback never leaves an unhandled error.
       if (isPromiseLike(preview)) void Promise.resolve(preview).catch(fail);

@@ -1,4 +1,4 @@
-import type { PiWebPlugin } from "@jmfederico/pi-web/plugin-api";
+import type { PiWebPluginV6 } from "@jmfederico/pi-web/plugin-api";
 
 // Register metadata eagerly; translation text loads only when Swedish is requested.
 const namespaces = [
@@ -70,10 +70,9 @@ const namespaces = [
 ];
 
 const plugin = {
-  apiVersion: 5,
+  apiVersion: 6,
   name: "Swedish / Svenska",
   activate: ({ localization }) => {
-    if (localization === undefined) throw new Error("Swedish requires a localization-capable PI WEB host");
     for (const namespace of namespaces) {
       localization.registerCatalog({
         id: namespace,
@@ -89,6 +88,6 @@ const plugin = {
     }
     return { contributions: {} };
   },
-} satisfies PiWebPlugin;
+} satisfies PiWebPluginV6;
 
 export default plugin;
