@@ -24,7 +24,7 @@ It only merges a PR when:
 
 - Its author is `jmfederico` or the personal `federico-agent[bot]` App (verified GitHub account ID `356431845`), its branch belongs to this repository, its target is `main`, and it is open and not a draft. The agent's own reviews cannot substitute for CodeRabbit approval.
 - It has no `do-not-merge` label.
-- It does not change review or automation policy: `.github/**`, `.agents/**`, `AGENTS.md`, or `.coderabbit.yaml`. Renaming those files also requires a manual merge.
+- It does not change review or automation policy: `.github/**`, `.agents/**`, `AGENTS.md`, `.coderabbit.yaml`, `docs/testing.md`, or `docs/config-architecture.md`. Renaming those files also requires a manual merge.
 - CodeRabbit's latest effective approval is for the current head commit. Comments, stale approvals, dismissed approvals, and approvals from other reviewers do not qualify.
 - GitHub reports the PR ready to merge under the repository's rules.
 
