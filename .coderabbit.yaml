@@ -1,19 +1,15 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 reviews:
-  profile: chill
+  # Keep PR descriptions as their authors wrote them.
+  high_level_summary: false
   auto_review:
-    enabled: true
-    auto_incremental_review: true
     auto_pause_after_reviewed_commits: 0
-    drafts: false
-    ignore_usernames: []
   auto_approvals:
     enabled: true
     # Approval should follow review, not an author's blanket approve/resolve command.
     allow_author_approval: false
 knowledge_base:
   code_guidelines:
-    enabled: true
     # Guides outside the source tree need explicit application scopes.
     filePatterns:
       - files: .agents/skills/code-quality-architecture/SKILL.md

@@ -134,7 +134,8 @@ describe("CodeRabbit merge controller", () => {
     expect(h.pulls.merge).toHaveBeenCalledOnce();
   });
 
-  it.each([".github/workflows/ci.yml", ".coderabbit.yaml", "AGENTS.md", ".agents/skills/policy.md"])(
+  it.each([".github/workflows/ci.yml", ".coderabbit.yaml", "AGENTS.md", ".agents/skills/policy.md",
+    "docs/testing.md", "docs/config-architecture.md"])(
     "requires manual merging for %s, including renames away from it", async (path) => {
       await expectSkipped({ files: [{ filename: path }] });
       await expectSkipped({ files: [{ filename: "ordinary-file.md", previous_filename: path }] });

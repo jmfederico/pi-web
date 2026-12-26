@@ -67,6 +67,15 @@ describe("NotificationArea", () => {
     expect(view.renderRoot.querySelector(".notification-count.warning")).toBeNull();
   });
 
+  it("marks the header with the most severe retained notification", async () => {
+    const view = await mount([group([{ ...notification, severity: "info" }])]);
+    const header = required(view, ".notification-header");
+    for (const [severities, expected] of [[["info"], "info"], [["info", "warning"], "warning"], [["warning", "error"], "error"]] as const) {
+      view.groups = [group(severities.map((severity) => ({ ...notification, id: severity, severity })))]; await settle(view);
+      expect(header.classList.contains(expected)).toBe(true);
+    }
+  });
+
   it.each(["browser", "server", "session"] as const)("a new %s error reopens without moving focus, but other severities do not", async (source) => {
     const view = await mount();
     required(view, ".notification-toggle").click(); await settle(view);

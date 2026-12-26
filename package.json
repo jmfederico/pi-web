@@ -103,13 +103,13 @@
     "fastify": "^5.12.10",
     "image-size": "^2.4.0",
     "import-meta-resolve": "^4.2.0",
-    "intl-messageformat": "12.2.1",
+    "intl-messageformat": "12.2.2",
     "lit": "^3.3.3",
     "marked": "^18.4.2",
     "material-icon-theme": "5.41.0",
     "pi-web-typebox": "npm:typebox@1.4.10",
     "undici": "^8.14.1",
-    "ws": "8.23.3"
+    "ws": "8.23.4"
   },
   "optionalDependencies": {
     "node-pty": "^1.1.0"
