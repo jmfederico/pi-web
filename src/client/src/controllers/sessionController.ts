@@ -76,7 +76,8 @@ export interface SessionControllerDependencies {
   automaticSessionCandidates?: (sessions: SessionInfo[]) => SessionInfo[];
   replacePromptEditorText?: (replacement: PromptEditorTextReplacement) => void | Promise<void>;
   onSelectedSessionReady?: (selection: SelectedSessionReady) => void;
-  onSessionCatalogChanged?: (machineId: string, sessionId: string) => void;
+  /** Saved rows changed through this controller. The ID is omitted when several did. */
+  onSessionCatalogChanged?: (machineId: string, sessionId?: string) => void;
   /** Capture before reading; publish only an accepted authoritative runtime snapshot. */
   observeSessionSnapshot?: (machineId: string, sessionId: string) => (status: SessionStatus) => void;
   /** Selection can be restored without joining a transcript hidden by the shell. */
@@ -969,6 +970,7 @@ export class SessionController {
     const errorOwner = this.captureSessionErrorOwner(session);
     try {
       await this.api.archive(session, machineId);
+      this.onSessionCatalogChanged?.(machineId, session.id);
       const state = this.getState();
       const sessions = markSessionArchived(state.sessions, session.id, new Date().toISOString());
       const selectionChange = selectionAfterArchivingSession(this.automaticSessionCandidates(sessions), state.selectedSession?.id, session.id);
@@ -989,6 +991,7 @@ export class SessionController {
     const errorOwner = this.captureSessionErrorOwner(session);
     try {
       const response = await this.api.archiveWithDescendants(session, machineId);
+      this.onSessionCatalogChanged?.(machineId);
       const archivedIds = response.sessionIds !== undefined && response.sessionIds.length > 0 ? response.sessionIds : [session.id];
       const state = this.getState();
       const sessions = markSessionsArchived(state.sessions, archivedIds, new Date().toISOString());
@@ -1015,6 +1018,7 @@ export class SessionController {
     try {
       const { succeededIds: archivedIds, failures, generatedAt } = await this.archiveSessionBatch(candidates, machineId);
       if (archivedIds.length > 0) {
+        this.onSessionCatalogChanged?.(machineId);
         const state = this.getState();
         const nextSessions = markSessionsArchived(state.sessions, archivedIds, generatedAt ?? new Date().toISOString());
         const selectionChange = selectionAfterArchivingSessions(this.automaticSessionCandidates(nextSessions), state.selectedSession?.id, archivedIds);
@@ -1042,6 +1046,7 @@ export class SessionController {
     try {
       const { succeededIds: deletedIds, failures } = await this.deleteArchivedSessionBatch(candidates, machineId);
       if (deletedIds.length > 0) {
+        this.onSessionCatalogChanged?.(machineId);
         const deletedIdSet = new Set(deletedIds);
         const state = this.getState();
         const nextSessions = state.sessions.filter((session) => !deletedIdSet.has(session.id));
@@ -1074,6 +1079,7 @@ export class SessionController {
     const archivedIds = result.archivedSessionIds;
     const deletedIds = result.deletedSessionIds;
     if (archivedIds.length > 0 || deletedIds.length > 0) {
+      this.onSessionCatalogChanged?.(machineId);
       const state = this.getState();
       const deletedIdSet = new Set(deletedIds);
       const affectedIds = [...archivedIds, ...deletedIds];
@@ -1205,6 +1211,7 @@ export class SessionController {
       this.reportSessionError(session, machineId, error, errorOwner);
       return;
     }
+    this.onSessionCatalogChanged?.(machineId, session.id);
 
     // Restore changes session metadata, not the route surface. A view/tool
     // change must therefore not strand the selected session merely because a
@@ -1259,6 +1266,7 @@ export class SessionController {
     const errorOwner = this.captureSessionErrorOwner(session);
     try {
       await this.api.detachParent(session, machineId);
+      this.onSessionCatalogChanged?.(machineId, session.id);
       const detached = { ...session };
       delete detached.parentSessionPath;
       delete detached.agentSubsession;

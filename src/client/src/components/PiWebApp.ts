@@ -2991,10 +2991,6 @@ export class PiWebApp extends LitElement {
       const session = sessions.find(({ id }) => id === target.sessionId);
       name = session === undefined ? undefined : sessionLabel(session);
       const unread = new Set(sessions.filter((row) => this.sessionUnread.isUnread(machineId, row)).map(({ id }) => id));
-      const change = (run: (row: SessionInfo) => unknown) => act(async (row: SessionInfo) => {
-        await run(row);
-        this.notifySessionCatalogChange(machineId, row.id);
-      });
       body = html`<session-list .actionsFor=${target.sessionId} .machineId=${machineId}
         .projectId=${target.projectId} .workspaceId=${target.workspaceId} .sessions=${sessions}
         .pinnedRootIds=${[...(order ?? [])]} .statuses=${this.state.sessionStatuses}
@@ -3003,11 +2999,11 @@ export class PiWebApp extends LitElement {
         .onPin=${(row: SessionInfo) => { this.changeSessionPinInScope(scope, sessions, row, "pin"); }}
         .onUnpin=${(row: SessionInfo) => { this.changeSessionPinInScope(scope, sessions, row, "unpin"); }}
         .onMovePin=${canMove ? (row: SessionInfo, direction: -1 | 1) => { this.changeSessionPinInScope(scope, sessions, row, direction); } : undefined}
-        .onRename=${act(this.navigationActions.renameSession)} .onArchive=${change(this.navigationActions.archiveSession)}
-        .onArchiveWithDescendants=${change((row) => this.archiveNavigationSessionTree(row, sessions))}
-        .onRestore=${change((row) => this.sessions.restoreSession(row))}
-        .onDelete=${act(this.navigationActions.deleteCachedNewSession)} .onDeleteArchived=${change(this.navigationActions.deleteArchivedSession)}
-        .onDetachParent=${change(this.navigationActions.detachParentSession)} .onReload=${change(this.navigationActions.reloadSession)}
+        .onRename=${act(this.navigationActions.renameSession)} .onArchive=${act(this.navigationActions.archiveSession)}
+        .onArchiveWithDescendants=${act((row: SessionInfo) => this.archiveNavigationSessionTree(row, sessions))}
+        .onRestore=${act((row: SessionInfo) => this.sessions.restoreSession(row))}
+        .onDelete=${act(this.navigationActions.deleteCachedNewSession)} .onDeleteArchived=${act(this.navigationActions.deleteArchivedSession)}
+        .onDetachParent=${act(this.navigationActions.detachParentSession)} .onReload=${act(this.navigationActions.reloadSession)}
         .onMarkRead=${act(this.navigationActions.markSessionRead)} .onMarkUnread=${act(this.navigationActions.markSessionUnread)}></session-list>`;
     }
     const missing = request.failed === true || (data !== undefined && name === undefined);

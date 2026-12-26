@@ -6,6 +6,48 @@ import { InMemorySessionSelectionMemory } from "./sessionSelection";
 import { emptyTranscriptApi as defaultApi, deferred, emptyPage, FakeSocket, oldSession, sessionLookupId, status, workspace, type AppState } from "./sessionController.testSupport";
 
 describe("SessionController archive and cleanup", () => {
+  it.each([
+    { action: "archive", sessionId: oldSession.id },
+    { action: "archive-tree", sessionId: undefined },
+    { action: "archive-many", sessionId: undefined },
+    { action: "delete", sessionId: undefined },
+    { action: "cleanup", sessionId: undefined },
+    { action: "restore", sessionId: oldSession.id },
+    { action: "detach", sessionId: oldSession.id },
+  ] as const)("announces a catalog change after $action, including outside the selected workspace", async ({ action, sessionId }) => {
+    const target: SessionInfo = {
+      ...oldSession, persisted: true, parentSessionPath: "/tmp/parent.jsonl", ...(action === "delete" || action === "restore" ? { archived: true } : {}),
+    };
+    let state: AppState = initialAppState();
+    const onSessionCatalogChanged = vi.fn();
+    const controller = new SessionController(() => state, (patch) => { state = { ...state, ...patch }; }, () => undefined, undefined, {
+      socket: new FakeSocket(), onSessionCatalogChanged,
+      api: {
+        ...defaultApi,
+        archive: () => Promise.resolve({ archived: true }),
+        archiveWithDescendants: () => Promise.resolve({ archived: true, sessionIds: [target.id], archivedCount: 1, skippedAlreadyArchivedCount: 0 }),
+        archiveMany: () => Promise.resolve({ archived: true, archivedSessionIds: [target.id], failures: [], generatedAt: "now" }),
+        deleteArchivedMany: () => Promise.resolve({ deleted: true, deletedSessionIds: [target.id], failures: [], generatedAt: "now" }),
+        restore: () => Promise.resolve({ restored: true }),
+        detachParent: () => Promise.resolve({ detached: true }),
+      },
+    });
+    switch (action) {
+      case "archive": await controller.archiveSession(target); break;
+      case "archive-tree": await controller.archiveSessionWithDescendants(target); break;
+      case "archive-many": await controller.archiveSessions([target]); break;
+      case "delete": await controller.deleteArchivedSessions([target]); break;
+      case "cleanup": await controller.applySessionCleanupResult({
+        generatedAt: "now", thresholds: { archiveIdleDays: 30, deleteArchivedDays: 60 }, projects: [], totals: { archiveCount: 0, deleteCount: 1 },
+        archivedSessionIds: [], deletedSessionIds: [target.id],
+      }); break;
+      case "restore": await controller.restoreSession(target); break;
+      case "detach": await controller.detachParent(target); break;
+    }
+    expect(onSessionCatalogChanged.mock.calls).toEqual([["local", ...(sessionId === undefined ? [] : [sessionId])]]);
+    controller.dispose();
+  });
+
   it.each([false, true])("uses only visible workspace fallbacks when a remembered session is missing (visible: %s)", (hasVisible) => {
     const hidden = { ...oldSession, id: "hidden", path: "/tmp/hidden.jsonl" };
     const visible = { ...oldSession, id: "visible", path: "/tmp/visible.jsonl" };
