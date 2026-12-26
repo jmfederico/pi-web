@@ -479,7 +479,9 @@ export class PiWebApp extends LitElement {
         openThemePicker: () => { this.openThemeDialog(); },
         addMachine: () => { this.openMachineDialog(); },
         configureAuth: () => this.auth.openLogin(),
-        logoutAuth: () => this.auth.openLogout(undefined, { rethrow: true }),
+        logoutAuth: async () => {
+          if (!await this.auth.openLogout(undefined, { rethrow: true })) throw helperError("unavailable", "Another sign-in or sign-out replaced this one");
+        },
         addProject: () => { this.setState({ projectDialogOpen: true }); },
         selectMainView: (view) => {
           if (view !== this.effectiveMainView()) this.selectMainView(view);
@@ -505,8 +507,8 @@ export class PiWebApp extends LitElement {
         },
         checkForPiWebUpdates: () => this.piWebStatusController.checkForUpdates().finally(() => { this.schedulePiWebStatusRetry(); }),
         startSession: () => this.withChatScrollTransition(() => { this.startSessionAndOpenChat(); }),
-        openModelPicker: () => { this.requireSessionFor(isEditableSession); return this.openModelDialog(); },
-        openThinkingLevelPicker: () => { this.requireSessionFor(isEditableSession); return this.openThinkingDialog(); },
+        openModelPicker: () => this.openPickerFor(() => this.openModelDialog()),
+        openThinkingLevelPicker: () => this.openPickerFor(() => this.openThinkingDialog()),
         reloadSession: () => this.sessions.reloadSession(this.requireSessionFor(isArchivableSessionInfo), { rethrow: true }),
         archiveSession: () => this.sessions.archiveSession(this.requireSessionFor((session, status) =>
           isArchivableSessionInfo(session, status) || isTransientNewSessionInfo(session, status)), { rethrow: true }),
@@ -3909,10 +3911,10 @@ export class PiWebApp extends LitElement {
       removeSelectedMachine: () => this.removeMachine(),
       openSelectedMachine: () => { this.openSelectedMachine(); },
       configureAuth: () => this.auth.openLogin(),
-      logoutAuth: () => this.auth.openLogout(),
+      logoutAuth: async () => { await this.auth.openLogout(); },
       openThemePicker: () => { this.openThemeDialog(); },
-      openModelPicker: () => this.openModelDialog(),
-      openThinkingLevelPicker: () => this.openThinkingDialog(),
+      openModelPicker: async () => { await this.openModelDialog(); },
+      openThinkingLevelPicker: async () => { await this.openThinkingDialog(); },
       selectMainView: (view) => { this.selectMainView(view); },
       navigate: (destination, options) => this.navigate(destination, options),
       selectWorkspaceTool: (tool) => { this.openWorkspaceTool(tool); },
@@ -4305,12 +4307,13 @@ export class PiWebApp extends LitElement {
       });
   }
 
-  private async openModelDialog() {
+  /** Resolves false when the conversation changed before the picker could open. */
+  private async openModelDialog(): Promise<boolean> {
     const session = this.state.selectedSession;
-    if (session === undefined) return;
+    if (session === undefined) return false;
     const origin: ModelDialogOrigin = { machineId: selectedMachineId(this.state), sessionId: session.id, cwd: session.cwd };
     const [{ models, catalog }, defaults] = await Promise.all([this.loadModelDialogData(), this.sessions.getSessionDefaults()]);
-    if (!this.modelDialogOriginIsCurrent(origin)) return;
+    if (!this.modelDialogOriginIsCurrent(origin)) return false;
     const selectedValue = this.currentModelValue();
     this.setState({
       modelDialog: {
@@ -4325,6 +4328,7 @@ export class PiWebApp extends LitElement {
         scope: catalog.scope,
       },
     });
+    return true;
   }
 
   private async loadModelDialogData(): Promise<{ models: SessionModel[]; catalog: SessionModelCatalogResponse }> {
@@ -4506,12 +4510,13 @@ export class PiWebApp extends LitElement {
     return this.systemLightThemeMedia?.matches ?? false;
   }
 
-  private async openThinkingDialog() {
+  /** Resolves false when the conversation changed before the picker could open. */
+  private async openThinkingDialog(): Promise<boolean> {
     const session = this.state.selectedSession;
-    if (session === undefined) return;
+    if (session === undefined) return false;
     const origin: ModelDialogOrigin = { machineId: selectedMachineId(this.state), sessionId: session.id, cwd: session.cwd };
     const [levels, defaults] = await Promise.all([this.sessions.listThinkingLevels(), this.sessions.getSessionDefaults()]);
-    if (!this.modelDialogOriginIsCurrent(origin)) return;
+    if (!this.modelDialogOriginIsCurrent(origin)) return false;
     const current = this.state.status?.thinkingLevel ?? "off";
     this.setState({
       thinkingDialog: {
@@ -4527,6 +4532,7 @@ export class PiWebApp extends LitElement {
         })),
       },
     });
+    return true;
   }
 
   private readonly handleSetDefaultModel = async (value: string): Promise<void> => {
@@ -4732,6 +4738,11 @@ export class PiWebApp extends LitElement {
     const session = this.state.selectedSession;
     if (session === undefined || !eligible(session, this.state.status)) throw helperError("unavailable", "The selected conversation does not support this action now");
     return session;
+  }
+
+  private async openPickerFor(open: () => Promise<boolean>): Promise<void> {
+    this.requireSessionFor(isEditableSession);
+    if (!await open()) throw helperError("not-selected", "The conversation is no longer selected");
   }
 
   /** Shared fork/back workflow. Resolves false when nothing changed. */

@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { html, render } from "lit";
+import { workspacesApi } from "../api/clients";
+import { testCallbackHost } from "../plugins/callbackHost.testSupport";
+import { createWorkspaceFiles } from "../plugins/workspaceFiles";
 import { adaptPublicPlugin } from "../plugins/publicContext";
-import type { MarkdownExtensionContribution, MarkdownRenderRequest, PiWebPluginV6, PluginCallbackTarget } from "../../../plugin-api";
+import type { MarkdownExtensionContribution, MarkdownRenderRequest, PiWebPluginV6, PluginCallbackHelpers, PluginCallbackTarget } from "../../../plugin-api";
 import { PluginRegistry } from "../plugins/registry";
 import { FormattedText } from "../components/FormattedText";
 import { ContentRenderingBoundary } from "../components/ContentRenderingBoundary";
@@ -54,13 +57,15 @@ async function documentView(host: PluginRegistry, request: MarkdownRenderRequest
 
 describe("shared plugin Markdown rendering", () => {
   it("captures only origin IDs through deferred fences, eligibility and a nested grammar", async () => {
-    const host = registry();
+    // This host would hand out files for any workspace that a callback was bound to.
+    const workspaceFiles = vi.fn(() => createWorkspaceFiles(workspacesApi, { id: "w", projectId: "p" }, "local", { defaultUploadFolder: "" }));
+    const host = registry({ callbackHost: { ...testCallbackHost(), workspaceFiles } });
     const seen = vi.fn<(target: PluginCallbackTarget) => void>();
+    let rendered: PluginCallbackHelpers | undefined;
     await host.register({ id: "nested", plugin: adaptPublicPlugin({ apiVersion: 6, name: "Nested", activate: () => ({ contributions: {
       contentRenderers: [{ id: "code", languages: ["demo"], renderMode: "automatic",
         supports({ helpers }) { seen(helpers.target); return true; },
-        // The caller only named this origin, so it carries no workspace handles.
-        render({ helpers }) { seen(helpers.target); expect(helpers).not.toHaveProperty("files"); return html`Code`; } }],
+        render({ helpers }) { seen(helpers.target); rendered = helpers; return html`Code`; } }],
       syntaxHighlighters: [{ id: "grammar", languages: ["demo"], highlight({ helpers }) { seen(helpers.target); return []; } }],
     } }) } satisfies PiWebPluginV6) });
     const target = { machineId: "local", projectId: "p", workspaceId: "w", sessionId: "s" };
@@ -73,6 +78,10 @@ describe("shared plugin Markdown rendering", () => {
     if (!(fence instanceof ContentRendererHost)) throw new Error("No nested code renderer");
     await settleDeferredContent(fence);
     expect(seen.mock.calls.map(([ids]) => ids)).toEqual([expected, expected]);
+    // The caller only named this origin, so it carries no workspace handles.
+    expect(rendered?.target).toEqual(expected);
+    expect(rendered).not.toHaveProperty("files");
+    expect(workspaceFiles).not.toHaveBeenCalled();
     await host.syntaxHighlighting.highlight({ machineId: "local", target: expected, language: "demo", text: "x", signal: new AbortController().signal });
     expect(seen).toHaveBeenNthCalledWith(3, expected);
     expect(() => host.contentRendering.renderText({ ...request, machineId: "other" })).toThrow(TypeError);

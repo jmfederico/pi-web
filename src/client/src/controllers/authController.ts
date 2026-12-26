@@ -110,22 +110,25 @@ export class AuthController {
     }
   }
 
-  async openLogout(providerId?: string, options?: { rethrow?: boolean }): Promise<void> {
+  /** Resolves false when nothing opened: another auth operation took over, or the failure was reported. */
+  async openLogout(providerId?: string, options?: { rethrow?: boolean }): Promise<boolean> {
     const operationGeneration = this.advanceAuthOperation();
     const machineId = selectedMachineId(this.getState());
     try {
       const { providers } = await this.api.authProviders({ mode: "logout", machineId });
-      if (!this.isCurrentAuthOperation(operationGeneration)) return;
+      if (!this.isCurrentAuthOperation(operationGeneration)) return false;
       if (providerId !== undefined && providerId !== "") {
         const provider = providers.find((candidate) => candidate.id === providerId);
         if (provider !== undefined) await this.logoutProviderOnMachine(provider.id, machineId, operationGeneration);
         else this.browserErrors.reportLocalized(machineBrowserErrorScope(machineId), () => messages.t("noStoredProvider", { provider: providerId }));
-        return;
+        return true;
       }
       this.setState({ authDialog: { step: "logout", machineId, providers } });
+      return true;
     } catch (error) {
       if (this.isCurrentAuthOperation(operationGeneration)) this.browserErrors.report(machineBrowserErrorScope(machineId), String(error));
       if (options?.rethrow === true) throw error;
+      return false;
     }
   }
 

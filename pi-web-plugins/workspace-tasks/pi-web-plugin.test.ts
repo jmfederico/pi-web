@@ -103,6 +103,22 @@ it("reloads an edited task list once per mount, leaving the panel alone for unre
   expect(watch).toHaveBeenCalledTimes(2);
 });
 
+it("does not cache a task list that changed while it was being read", async () => {
+  const panel = createPanel();
+  const base = workspaceContext();
+  const watch = vi.fn<(typeof base)["helpers"]["onWorkspaceInvalidation"]>(() => () => undefined);
+  const file = (id: string) => ({ content: JSON.stringify({ version: 1, tasks: [{ id, title: id, command: id }] }), truncated: false, binary: false });
+  let finishOld: (value: ReturnType<typeof file>) => void = () => undefined;
+  base.helpers.files.readFile.mockReturnValueOnce(new Promise((resolve) => { finishOld = resolve; })).mockResolvedValue(file("new"));
+  panel.context = { ...base, helpers: { ...base.helpers, mountSignal: new AbortController().signal, onWorkspaceInvalidation: watch } };
+  document.body.append(panel);
+  await watch.mock.calls[0]?.[0]({ reason: "mutation", resources: ["workspace.files"] });
+  finishOld(file("old"));
+  await vi.waitFor(() => { expect(button(panel, "[data-task-id]").dataset["taskId"]).toBe("new"); });
+  await Promise.resolve();
+  expect(button(panel, "[data-task-id]").dataset["taskId"]).toBe("new");
+});
+
 it("disables terminal commands until a provider is available for this workspace", async () => {
   const panel = createPanel();
   const context = workspaceContext();

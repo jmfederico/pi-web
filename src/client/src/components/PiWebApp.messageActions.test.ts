@@ -93,6 +93,12 @@ it("rejects v6 commands the host could not carry out, while still presenting the
   Reflect.set(controller, "api", { ...api, archive, reloadSession: failing, abort: failing });
   for (const command of [selection.archiveSession, selection.reloadSession, selection.stopActiveWork]) await expect(command()).rejects.toBe(failure);
   expect(JSON.stringify(Reflect.get(app, "state"), (_key, value: unknown) => value instanceof Error ? value.message : value)).toContain("Machine offline");
+  // A picker that never opened did not succeed.
+  Reflect.set(controller, "api", { ...api, models: () => {
+    Reflect.set(app, "state", { ...state, selectedSession: { ...session, id: "other" } });
+    return Promise.resolve({ models: [] });
+  }, modelCatalog: () => Promise.resolve({ models: [] }), getSessionDefaults: () => Promise.resolve({}) });
+  await expect(selection.openModelPicker()).rejects.toMatchObject({ code: "not-selected" });
   Reflect.set(app, "state", { ...state, selectedSession: { ...session, archived: true } });
   archive.mockClear();
   for (const command of [selection.archiveSession, selection.reloadSession, selection.openModelPicker]) {

@@ -169,7 +169,13 @@ export class PiWebTasksPanel extends HTMLElement {
     const context = this.contextValue;
     if (context === undefined) return;
     const cached = getCachedWorkspaceConfig(context);
-    if (cached === undefined || cached.kind === "loading") return;
+    if (cached === undefined) return;
+    if (cached.kind === "loading") {
+      // The read in progress may predate this change. Supersede it rather than cache what it finds.
+      configCache.set(cacheKeyForContext(context), { kind: "loading" });
+      await refreshWorkspaceConfig(context);
+      return;
+    }
     const generation = ++this.reloadGeneration;
     const state = await readWorkspaceConfig(context);
     if (generation !== this.reloadGeneration || !this.isCurrentContext(context) || getCachedWorkspaceConfig(context) !== cached
@@ -302,7 +308,7 @@ async function refreshWorkspaceConfig(context: WorkspacePanelContextV6): Promise
   const key = cacheKeyForContext(context);
   const loading = configCache.get(key);
   const state = await readWorkspaceConfig(context);
-  if (configCache.get(key) !== loading) return state;
+  if (configCache.get(key) !== loading) return configCache.get(key) ?? state;
   if (context.helpers.signal.aborted) {
     configCache.delete(key);
     return state;
