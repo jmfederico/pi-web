@@ -4,7 +4,10 @@ import { appShellMessages as m } from "../../appShellMessages";
 import { stylesheetIntegrationCapability } from "../../plugins/styles";
 import { LitElement, css, html } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
-import type { Machine, Project, SessionInfo, Workspace } from "../../api";
+import type { Machine, MachineHealth, Project, SessionInfo, Workspace } from "../../api";
+import type { MachineStatusSnapshot } from "../../../../shared/machineStatus";
+import { renderMachineActivity, renderOtherMachinesActivity } from "../machineActivity";
+import { activityIndicatorStyles } from "../../theme/base/activityIndicatorStyles";
 import { machineIconUrl } from "../../instanceIdentity";
 import { machineMessages } from "../../machineMessages";
 import { shortSessionId } from "../../sessionLabels";
@@ -20,6 +23,8 @@ export class AppContextBar extends LitElement {
   }
 
   @property({ attribute: false }) machines: Machine[] = [];
+  @property({ attribute: false }) statuses: Record<string, MachineHealth> = {};
+  @property({ attribute: false }) statusSnapshots: Record<string, MachineStatusSnapshot> = {};
   @property({ attribute: false }) machine?: Machine;
   @property({ attribute: false }) project?: Project;
   @property({ type: Boolean }) workspaceSelectionVisible = true;
@@ -116,7 +121,9 @@ export class AppContextBar extends LitElement {
     const label = this.machines.length > 1 ? machineSelectionLabel(identity) : machineContextLabel(identity);
     return html`
       <img class="context-chip-icon" src=${machineIconUrl(identity)} alt="" @error=${this.hideBrokenIcon} />
+      ${renderMachineActivity(identity, this)}
       <span class="context-value">${label}</span>
+      ${renderOtherMachinesActivity(identity, this)}
     `;
   }
 
@@ -179,7 +186,8 @@ export class AppContextBar extends LitElement {
     this.updateScrollState();
   };
 
-  static override styles = css`
+  static override styles = [activityIndicatorStyles, css`
+    .other-machines-activity { display: inline-flex; align-items: center; }
     /* Keep the refresh menu in this shadow tree above the following mobile tab strip. */
     :host { position: relative; z-index: 20; flex: 0 0 auto; min-width: 0; }
     .context-bar { position: relative; flex: 0 0 auto; min-width: 0; min-height: 44px; display: flex; align-items: stretch; border-bottom: 1px solid var(--pi-border-muted); background: var(--pi-bg); }
@@ -206,7 +214,7 @@ export class AppContextBar extends LitElement {
     .context-kind { display: none; }
     .context-value { min-width: 0; overflow: visible; text-overflow: clip; white-space: nowrap; }
     button { cursor: pointer; }
-  `;
+  `];
 }
 
 /**

@@ -79,8 +79,13 @@ test("mobile navigation has one Actions button and opens machines from the conte
   const remote = page.locator('[data-machine-id="remote"]');
   await expect(page.getByRole("button", { name: "Show Actions", exact: true })).toBeVisible();
   await expect(remote).toHaveCount(0);
-  await page.getByRole("button", { name: /^Machine: Local/ }).click();
+  const machine = page.getByRole("button", { name: /^Machine: Local/ });
+  await machine.click();
   await expect(remote).toBeInViewport({ ratio: 1 });
+  await page.getByRole("button", { name: /Machines 2/ }).press("Enter");
+  await expect(remote).toHaveCount(0);
+  await expect(machine).toBeFocused();
+  await machine.press("Enter");
   const projectsToggle = page.getByRole("button", { name: /Projects Alpha/ });
   await expect(projectsToggle).toBeInViewport({ ratio: 1 });
   await projectsToggle.click();

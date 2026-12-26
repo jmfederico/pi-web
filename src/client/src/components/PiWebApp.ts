@@ -2858,12 +2858,20 @@ export class PiWebApp extends LitElement {
     })(target);
   }
 
+  private readonly collapseMobileMachines = async () => {
+    const restoreFocus = this.shadowRoot?.activeElement instanceof MachineList;
+    this.navigationSections.toggle("machines");
+    if (!restoreFocus) return;
+    await this.updateComplete;
+    this.renderRoot.querySelector("app-context-bar")?.shadowRoot?.querySelector<HTMLButtonElement>("button.machine-chip")?.focus();
+  };
+
   private renderMobileMachineList() {
     if (this.state.machines.length <= 1 || this.navigationSections.isCollapsed("machines")) return null;
     return html`<machine-list
       .machines=${this.state.machines} .selected=${this.state.selectedMachine}
       .statuses=${this.state.machineStatuses} .statusSnapshots=${this.state.machineStatusSnapshots}
-      .collapsible=${true} .onToggleCollapsed=${() => { this.navigationSections.toggle("machines"); }}
+      .collapsible=${true} .onToggleCollapsed=${this.collapseMobileMachines}
       .onSelect=${this.navigationActions.selectMachine} .onDetails=${this.openMachineDetails}
       .onEdit=${this.navigationActions.editMachine} .onRemove=${this.navigationActions.removeMachine}
       .onFocusNextSection=${() => this.focusNavigationSection("projects")}
@@ -5342,6 +5350,8 @@ export class PiWebApp extends LitElement {
     return html`
       <app-context-bar
         .machines=${this.state.machines}
+        .statuses=${this.state.machineStatuses}
+        .statusSnapshots=${this.state.machineStatusSnapshots}
         .machine=${this.state.selectedMachine}
         .project=${this.state.selectedProject}
         .workspaceSelectionVisible=${shouldShowWorkspaceSelection(this.state.workspaceResolution)}
