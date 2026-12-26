@@ -19,6 +19,8 @@ import type { WorkspacePluginBinding } from "./types";
 type HostCommands<Commands> = {
   [Name in keyof Commands]: Commands[Name] extends (...args: infer Args) => Promise<void> ? (...args: Args) => void | Promise<void> : never;
 };
+/** Loads before opening, so the caller can be gone by then. */
+type OpenAfterLoading = (signal: AbortSignal) => void | Promise<void>;
 type TargetDepth = keyof PluginCallbackTarget;
 
 /** App-owned facilities supplied without giving the registry access to shell state. */
@@ -33,8 +35,9 @@ export interface BrowserCallbackHost {
   maintenanceTerminal(machineId: string, pluginId: string, signal: AbortSignal): MaintenanceTerminal | undefined;
   navigate(target: PluginCallbackTarget, destination: PluginNavigationPatchDestination, options?: PluginNavigationOptions): Promise<void>;
   requestRender(): void;
-  browser: HostCommands<PluginBrowserControls>;
-  selection: HostCommands<Omit<PluginSelectionControls, "fork" | "goBack">>;
+  browser: HostCommands<Omit<PluginBrowserControls, "logoutAuth">> & { logoutAuth: OpenAfterLoading };
+  selection: HostCommands<Omit<PluginSelectionControls, "fork" | "goBack" | "openModelPicker" | "openThinkingLevelPicker">>
+    & { openModelPicker: OpenAfterLoading; openThinkingLevelPicker: OpenAfterLoading };
   history(pluginId: string, entryId: string, action: "fork" | "back", signal: AbortSignal): Promise<PluginHistoryResultV6>;
   /** What the browser shows now, for comparison with a captured target. */
   currentTarget(): PluginCallbackTarget;
@@ -65,7 +68,7 @@ function createBrowserControls(host: BrowserCallbackHost | undefined, signal: Ab
     openSettings: async () => { await controls().openSettings(); },
     openThemePicker: async () => { await controls().openThemePicker(); },
     configureAuth: async () => { await controls().configureAuth(); },
-    logoutAuth: async () => { await controls().logoutAuth(); },
+    logoutAuth: async () => { await controls().logoutAuth(signal); },
     addMachine: async () => { await controls().addMachine(); },
     addProject: async () => { await controls().addProject(); },
     selectMainView: async (view) => { await controls().selectMainView(view); },
@@ -93,8 +96,8 @@ function createSelectionControls(host: BrowserCallbackHost | undefined, target: 
     refreshWorkspacePanels: async (panelId) => { await controls("workspaceId").refreshWorkspacePanels(panelId); },
     startSession: async () => { await controls("workspaceId").startSession(); },
     focusPrompt: async () => { await controls("sessionId").focusPrompt(); },
-    openModelPicker: async () => { await controls("sessionId").openModelPicker(); },
-    openThinkingLevelPicker: async () => { await controls("sessionId").openThinkingLevelPicker(); },
+    openModelPicker: async () => { await controls("sessionId").openModelPicker(signal); },
+    openThinkingLevelPicker: async () => { await controls("sessionId").openThinkingLevelPicker(signal); },
     reloadSession: async () => { await controls("sessionId").reloadSession(); },
     archiveSession: async () => { await controls("sessionId").archiveSession(); },
     stopActiveWork: async () => { await controls("sessionId").stopActiveWork(); },

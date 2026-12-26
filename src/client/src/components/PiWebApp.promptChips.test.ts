@@ -419,6 +419,11 @@ describe("plugin context → composer → server submission", () => {
     expect(direct?.signal.aborted).toBe(true);
     expect(nested?.signal.aborted).toBe(true);
     await expect(nested?.files?.listFiles("")).rejects.toMatchObject({ name: "AbortError" });
+    // A preview mounted after its source ended is over too, not a preview of a custom source.
+    for (const kind of ["file", "text"]) {
+      await mount(kind, files);
+      expect(seen.mock.calls.filter(([name]) => name === kind).at(-1)?.[1].signal.aborted).toBe(true);
+    }
     expect(seen.mock.calls.filter(([kind]) => kind === "supports").every(([, helpers]) => helpers.files === undefined)).toBe(true);
   });
 

@@ -111,11 +111,12 @@ export class AuthController {
   }
 
   /** Resolves false when nothing opened: another auth operation took over, or the failure was reported. */
-  async openLogout(providerId?: string, options?: { rethrow?: boolean }): Promise<boolean> {
+  async openLogout(providerId?: string, options?: { rethrow?: boolean; signal?: AbortSignal }): Promise<boolean> {
     const operationGeneration = this.advanceAuthOperation();
     const machineId = selectedMachineId(this.getState());
     try {
       const { providers } = await this.api.authProviders({ mode: "logout", machineId });
+      options?.signal?.throwIfAborted();
       if (!this.isCurrentAuthOperation(operationGeneration)) return false;
       if (providerId !== undefined && providerId !== "") {
         const provider = providers.find((candidate) => candidate.id === providerId);
@@ -126,7 +127,7 @@ export class AuthController {
       this.setState({ authDialog: { step: "logout", machineId, providers } });
       return true;
     } catch (error) {
-      if (this.isCurrentAuthOperation(operationGeneration)) this.browserErrors.report(machineBrowserErrorScope(machineId), String(error));
+      if (options?.signal?.aborted !== true && this.isCurrentAuthOperation(operationGeneration)) this.browserErrors.report(machineBrowserErrorScope(machineId), String(error));
       if (options?.rethrow === true) throw error;
       return false;
     }

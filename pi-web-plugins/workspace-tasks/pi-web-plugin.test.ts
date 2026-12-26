@@ -119,6 +119,31 @@ it("does not cache a task list that changed while it was being read", async () =
   expect(button(panel, "[data-task-id]").dataset["taskId"]).toBe("new");
 });
 
+it("ignores a closed panel's late read once its successor has read the list again", async () => {
+  const base = workspaceContext();
+  const watch = vi.fn<(typeof base)["helpers"]["onWorkspaceInvalidation"]>(() => () => undefined);
+  const file = (id: string) => ({ content: JSON.stringify({ version: 1, tasks: [{ id, title: id, command: id }] }), truncated: false, binary: false });
+  base.helpers.files.readFile.mockResolvedValue(file("current"));
+  const mount = () => {
+    const panel = createPanel();
+    panel.context = { ...base, helpers: { ...base.helpers, mountSignal: new AbortController().signal, onWorkspaceInvalidation: watch } };
+    document.body.append(panel);
+    return panel;
+  };
+  const event = { reason: "mutation" as const, resources: ["workspace.files" as const] };
+  const closed = mount();
+  await vi.waitFor(() => { expect(button(closed, "[data-task-id]").dataset["taskId"]).toBe("current"); });
+  let finishLate: (value: ReturnType<typeof file>) => void = () => undefined;
+  base.helpers.files.readFile.mockReturnValueOnce(new Promise((resolve) => { finishLate = resolve; }));
+  const late = watch.mock.calls[0]?.[0](event);
+  closed.remove();
+  const open = mount();
+  await watch.mock.calls[1]?.[0](event);
+  finishLate(file("intermediate"));
+  await late;
+  expect(button(open, "[data-task-id]").dataset["taskId"]).toBe("current");
+});
+
 it("disables terminal commands until a provider is available for this workspace", async () => {
   const panel = createPanel();
   const context = workspaceContext();

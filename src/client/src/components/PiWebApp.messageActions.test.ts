@@ -93,6 +93,22 @@ it("rejects v6 commands the host could not carry out, while still presenting the
   Reflect.set(controller, "api", { ...api, archive, reloadSession: failing, abort: failing });
   for (const command of [selection.archiveSession, selection.reloadSession, selection.stopActiveWork]) await expect(command()).rejects.toBe(failure);
   expect(JSON.stringify(Reflect.get(app, "state"), (_key, value: unknown) => value instanceof Error ? value.message : value)).toContain("Machine offline");
+  const operation = new AbortController();
+  const cancelled = await activation.helpersFor({ machineId: "local", sessionId: session.id }, { signal: operation.signal });
+  Reflect.set(controller, "api", { ...api, models: () => { operation.abort(); return Promise.resolve({ models: [] }); },
+    modelCatalog: () => Promise.resolve({ models: [] }), getSessionDefaults: () => Promise.resolve({}) });
+  await expect(cancelled.selection.openModelPicker()).rejects.toMatchObject({ name: "AbortError" });
+  expect(Reflect.get(app, "state")).not.toHaveProperty("modelDialog.options");
+  // Beside a workspace panel the transcript may not be loaded yet. The picker must still appear.
+  Reflect.set(controller, "api", { ...api, models: () => Promise.resolve({ models: [] }),
+    modelCatalog: () => Promise.resolve({ models: [] }), getSessionDefaults: () => Promise.resolve({}) });
+  const deferred = vi.spyOn(controller, "isChatLoadDeferred", "get").mockReturnValue(true);
+  await selection.openModelPicker();
+  app.requestUpdate();
+  await app.updateComplete;
+  expect(app.shadowRoot?.querySelector("chat-view")).toBeNull();
+  expect(app.shadowRoot?.querySelector("model-picker")).not.toBeNull();
+  deferred.mockRestore();
   // A picker that never opened did not succeed.
   Reflect.set(controller, "api", { ...api, models: () => {
     Reflect.set(app, "state", { ...state, selectedSession: { ...session, id: "other" } });

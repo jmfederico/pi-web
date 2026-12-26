@@ -479,8 +479,8 @@ export class PiWebApp extends LitElement {
         openThemePicker: () => { this.openThemeDialog(); },
         addMachine: () => { this.openMachineDialog(); },
         configureAuth: () => this.auth.openLogin(),
-        logoutAuth: async () => {
-          if (!await this.auth.openLogout(undefined, { rethrow: true })) throw helperError("unavailable", "Another sign-in or sign-out replaced this one");
+        logoutAuth: async (signal) => {
+          if (!await this.auth.openLogout(undefined, { rethrow: true, signal })) throw helperError("unavailable", "Another sign-in or sign-out replaced this one");
         },
         addProject: () => { this.setState({ projectDialogOpen: true }); },
         selectMainView: (view) => {
@@ -507,8 +507,8 @@ export class PiWebApp extends LitElement {
         },
         checkForPiWebUpdates: () => this.piWebStatusController.checkForUpdates().finally(() => { this.schedulePiWebStatusRetry(); }),
         startSession: () => this.withChatScrollTransition(() => { this.startSessionAndOpenChat(); }),
-        openModelPicker: () => this.openPickerFor(() => this.openModelDialog()),
-        openThinkingLevelPicker: () => this.openPickerFor(() => this.openThinkingDialog()),
+        openModelPicker: (signal) => this.openPickerFor(() => this.openModelDialog(signal)),
+        openThinkingLevelPicker: (signal) => this.openPickerFor(() => this.openThinkingDialog(signal)),
         reloadSession: () => this.sessions.reloadSession(this.requireSessionFor(isArchivableSessionInfo), { rethrow: true }),
         archiveSession: () => this.sessions.archiveSession(this.requireSessionFor((session, status) =>
           isArchivableSessionInfo(session, status) || isTransientNewSessionInfo(session, status)), { rethrow: true }),
@@ -4308,11 +4308,12 @@ export class PiWebApp extends LitElement {
   }
 
   /** Resolves false when the conversation changed before the picker could open. */
-  private async openModelDialog(): Promise<boolean> {
+  private async openModelDialog(signal?: AbortSignal): Promise<boolean> {
     const session = this.state.selectedSession;
     if (session === undefined) return false;
     const origin: ModelDialogOrigin = { machineId: selectedMachineId(this.state), sessionId: session.id, cwd: session.cwd };
     const [{ models, catalog }, defaults] = await Promise.all([this.loadModelDialogData(), this.sessions.getSessionDefaults()]);
+    signal?.throwIfAborted();
     if (!this.modelDialogOriginIsCurrent(origin)) return false;
     const selectedValue = this.currentModelValue();
     this.setState({
@@ -4511,11 +4512,12 @@ export class PiWebApp extends LitElement {
   }
 
   /** Resolves false when the conversation changed before the picker could open. */
-  private async openThinkingDialog(): Promise<boolean> {
+  private async openThinkingDialog(signal?: AbortSignal): Promise<boolean> {
     const session = this.state.selectedSession;
     if (session === undefined) return false;
     const origin: ModelDialogOrigin = { machineId: selectedMachineId(this.state), sessionId: session.id, cwd: session.cwd };
     const [levels, defaults] = await Promise.all([this.sessions.listThinkingLevels(), this.sessions.getSessionDefaults()]);
+    signal?.throwIfAborted();
     if (!this.modelDialogOriginIsCurrent(origin)) return false;
     const current = this.state.status?.thinkingLevel ?? "off";
     this.setState({
@@ -5176,8 +5178,6 @@ export class PiWebApp extends LitElement {
             ${this.renderStatusBar(state)}
             </conversation-layout>
             ${state.commandDialog !== undefined ? html`<command-picker .title=${state.commandDialog.title} .options=${state.commandDialog.options} .onPick=${(value: string) => this.sessions.respondToCommand(state.commandDialog?.requestId ?? "", value)} .onCancel=${() => { this.sessions.cancelCommand(); }}></command-picker>` : null}
-            ${state.modelDialog !== undefined ? html`<model-picker title=${pickerMessages.t("selectModel")} .options=${state.modelDialog.options} .catalog=${state.modelDialog.catalog} .scope=${state.modelDialog.scope} .defaultValue=${state.modelDialog.defaultValue} .defaultsLoading=${state.modelDialog.defaultsLoading === true} .onSetDefault=${this.handleSetDefaultModel} .selectedValue=${state.modelDialog.selectedValue} .onPick=${(value: string) => { void this.pickModel(value); }} .onToggleEnabled=${this.handleToggleModelEnabled} .onSetScope=${this.handleSetModelScope} .onCancel=${() => { this.setState({ modelDialog: undefined }); }}></model-picker>` : null}
-            ${state.thinkingDialog !== undefined ? html`<command-picker title=${pickerMessages.t("selectThinking")} .options=${state.thinkingDialog.options} .defaultValue=${state.thinkingDialog.defaultValue} .defaultsLoading=${state.thinkingDialog.defaultsLoading === true} .onSetDefault=${this.handleSetDefaultThinking} .selectedValue=${state.thinkingDialog.selectedValue} .onPick=${(value: string) => { void this.pickThinking(value); }} .onCancel=${() => { this.setState({ thinkingDialog: undefined }); }}></command-picker>` : null}
           ` : state.selectedSession !== undefined && this.isChatVisible() && this.sessions.isChatLoadDeferred
             ? html`<div class="empty" role="status">${appFeedback.t("loadingConversation")}</div>`
             : html`<div class="empty">${this.sessionEmptyMessage()}</div>`}
@@ -5195,6 +5195,8 @@ export class PiWebApp extends LitElement {
           .onSelect=${this.selectNavigationTab}
           .onClose=${this.closeNavigation}
         ></navigation-dialog>` : null}
+        ${state.modelDialog !== undefined && this.modelDialogOriginIsCurrent(state.modelDialog.origin) ? html`<model-picker title=${pickerMessages.t("selectModel")} .options=${state.modelDialog.options} .catalog=${state.modelDialog.catalog} .scope=${state.modelDialog.scope} .defaultValue=${state.modelDialog.defaultValue} .defaultsLoading=${state.modelDialog.defaultsLoading === true} .onSetDefault=${this.handleSetDefaultModel} .selectedValue=${state.modelDialog.selectedValue} .onPick=${(value: string) => { void this.pickModel(value); }} .onToggleEnabled=${this.handleToggleModelEnabled} .onSetScope=${this.handleSetModelScope} .onCancel=${() => { this.setState({ modelDialog: undefined }); }}></model-picker>` : null}
+        ${state.thinkingDialog !== undefined && (state.thinkingDialog.origin === undefined || this.modelDialogOriginIsCurrent(state.thinkingDialog.origin)) ? html`<command-picker title=${pickerMessages.t("selectThinking")} .options=${state.thinkingDialog.options} .defaultValue=${state.thinkingDialog.defaultValue} .defaultsLoading=${state.thinkingDialog.defaultsLoading === true} .onSetDefault=${this.handleSetDefaultThinking} .selectedValue=${state.thinkingDialog.selectedValue} .onPick=${(value: string) => { void this.pickThinking(value); }} .onCancel=${() => { this.setState({ thinkingDialog: undefined }); }}></command-picker>` : null}
         ${state.actionPaletteOpen ? html`<action-palette .actions=${this.getActions()} .onRun=${(action: AppAction) => { this.setState({ actionPaletteOpen: false }); this.runAction(action); }} .onCancel=${() => { this.setState({ actionPaletteOpen: false }); }}></action-palette>` : null}
         ${this.renderSessionTreeNavigator(state)}
         ${state.projectDialogOpen ? html`<project-dialog .machineId=${selectedMachineId(state)} .onSubmit=${(path: string, create: boolean, trust: ProjectTrustChoice | undefined) => this.projects.addProject(path, create, trust)} .onCancel=${() => { this.setState({ projectDialogOpen: false }); }}></project-dialog>` : null}

@@ -19,6 +19,7 @@ interface TaskStatus {
 }
 
 const configCache = new Map<string, ConfigState>();
+const latestReads = new Map<string, symbol>();
 
 export function defineTasksPanelElement(): void {
   if (!customElements.get(tasksPanelTagName)) customElements.define(tasksPanelTagName, PiWebTasksPanel);
@@ -64,7 +65,6 @@ export class PiWebTasksPanel extends HTMLElement {
 
   private contextValue: WorkspacePanelContextV6 | undefined;
   private watchedMount: AbortSignal | undefined;
-  private reloadGeneration = 0;
   private runningTaskId: string | undefined;
   private status: TaskStatus | undefined;
   private readonly root: ShadowRoot;
@@ -176,9 +176,11 @@ export class PiWebTasksPanel extends HTMLElement {
       await refreshWorkspaceConfig(context);
       return;
     }
-    const generation = ++this.reloadGeneration;
+    // Panels of one workspace share the cache, so the newest read wins even over a retired panel's.
+    const read = Symbol("read");
+    latestReads.set(cacheKeyForContext(context), read);
     const state = await readWorkspaceConfig(context);
-    if (generation !== this.reloadGeneration || !this.isCurrentContext(context) || getCachedWorkspaceConfig(context) !== cached
+    if (latestReads.get(cacheKeyForContext(context)) !== read || !this.isCurrentContext(context) || getCachedWorkspaceConfig(context) !== cached
       || JSON.stringify(state) === JSON.stringify(cached)) return;
     publishWorkspaceConfig(context, state);
   }

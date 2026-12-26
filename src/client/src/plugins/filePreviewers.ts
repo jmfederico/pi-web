@@ -20,10 +20,13 @@ export function recordFilePreviewScope(files: WorkspaceFilesContextValue, machin
   fileScopes.set(files, { machineId, workspace, ...(signal === undefined ? {} : { signal }) });
 }
 
-/** A capability caller may supply its own facade. Only an exact host-issued scope is provenance. */
+/**
+ * A capability caller may supply its own facade. Only an exact host-issued scope is provenance. A revoked scope still
+ * is one: its aborted signal ends the preview, instead of passing for a custom source.
+ */
 export function filePreviewScope(request: FilePreviewRequest, files: WorkspaceFilesContextValue): FilePreviewScope | undefined {
   const scope = fileScopes.get(files);
-  return scope !== undefined && scope.signal?.aborted !== true && scope.machineId === request.machineId
+  return scope !== undefined && scope.machineId === request.machineId
     && scope.workspace.projectId === request.projectId && scope.workspace.id === request.workspaceId ? scope : undefined;
 }
 
