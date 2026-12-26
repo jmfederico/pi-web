@@ -23,7 +23,8 @@ export function restartCommand(commands: RestartCommands, services: RestartServi
 interface RestartDependencies {
   loadCommands: (machineId: string) => Promise<RestartCommands>;
   confirm: (request: RestartConfirmation) => Promise<RestartResult>;
-  launch: (machineId: string, command: string, title: string) => Promise<void>;
+  /** The signal is present for direct requests only; honor it until the command is dispatched. */
+  launch: (machineId: string, command: string, title: string, signal?: AbortSignal) => Promise<void>;
 }
 
 /** Shared policy; status, presentation and terminal side effects stay at injected boundaries. */
@@ -32,18 +33,22 @@ export class RestartController {
 
   constructor(private readonly dependencies: RestartDependencies) {}
 
-  async request(machine: RestartMachine, options: RestartRequest = {}, isCurrent: () => boolean = () => true): Promise<RestartResult> {
+  async request(machine: RestartMachine, options: RestartRequest = {}, isCurrent: () => boolean = () => true, signal?: AbortSignal): Promise<RestartResult> {
     if (this.pending.has(machine.id)) throw new Error(m.t("pending"));
     // Freeze identity before any asynchronous status/confirmation work.
     const target = { ...machine };
+    // The host dialog owns a confirmed restart: the operator, not the caller, authorizes it.
+    const cancelled = options.confirm === false ? signal : undefined;
     this.pending.add(target.id);
     try {
       const loadCommands = () => this.dependencies.loadCommands(target.id);
       const run = async (services: RestartServices, commands: RestartCommands) => {
+        cancelled?.throwIfAborted();
         if (!isCurrent()) throw new Error(m.t("machineUnavailable"));
         const command = restartCommand(commands, services);
         if (command === undefined) throw new Error(m.t("unavailable"));
-        await this.dependencies.launch(target.id, command, m.t(services));
+        await (cancelled === undefined ? this.dependencies.launch(target.id, command, m.t(services))
+          : this.dependencies.launch(target.id, command, m.t(services), cancelled));
       };
       if (options.confirm === false) {
         await run(options.services, await loadCommands());

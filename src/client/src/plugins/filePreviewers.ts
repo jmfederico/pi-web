@@ -2,6 +2,7 @@ import type { FilePreviewerContribution, FilePreviewRequest, WorkspaceFilesConte
 import type { Workspace } from "../api";
 import type { WorkspacePluginBinding } from "./types";
 import { snapshotDisplayMetadata } from "./displayMetadata";
+import { renderingTarget } from "./callbackTarget";
 import { snapshotContentSelectors } from "./contentRenderers";
 
 export interface RegisteredFilePreviewer extends FilePreviewerContribution {
@@ -19,17 +20,25 @@ export function recordFilePreviewScope(files: WorkspaceFilesContextValue, machin
   fileScopes.set(files, { machineId, workspace, ...(signal === undefined ? {} : { signal }) });
 }
 
-/** A capability caller may supply its own facade. Only an exact host-issued scope is provenance. */
+/**
+ * A capability caller may supply its own facade. Only an exact host-issued scope is provenance. A revoked scope still
+ * is one: its aborted signal ends the preview, instead of passing for a custom source.
+ */
 export function filePreviewScope(request: FilePreviewRequest, files: WorkspaceFilesContextValue): FilePreviewScope | undefined {
   const scope = fileScopes.get(files);
-  return scope !== undefined && scope.signal?.aborted !== true && scope.machineId === request.machineId
+  return scope !== undefined && scope.machineId === request.machineId
     && scope.workspace.projectId === request.projectId && scope.workspace.id === request.workspaceId ? scope : undefined;
 }
 
 /** Copy only public request metadata, never consumer-owned backend or callbacks. */
 export function snapshotFilePreviewRequest(request: FilePreviewRequest): Readonly<FilePreviewRequest> {
-  return Object.freeze({ machineId: request.machineId, projectId: request.projectId, workspaceId: request.workspaceId,
-    file: Object.freeze({ ...request.file }) });
+  const { machineId, projectId, workspaceId, file, target } = request;
+  const origin = target === undefined ? undefined : renderingTarget({ machineId, target });
+  if (origin !== undefined && (origin.projectId !== projectId || origin.workspaceId !== workspaceId)) {
+    throw new TypeError("Preview target must match the requested workspace");
+  }
+  return Object.freeze({ machineId, projectId, workspaceId, file: Object.freeze({ ...file }),
+    ...(origin === undefined ? {} : { target: Object.freeze({ ...origin, projectId, workspaceId }) }) });
 }
 
 export function snapshotFilePreviewer(value: FilePreviewerContribution): FilePreviewerContribution {

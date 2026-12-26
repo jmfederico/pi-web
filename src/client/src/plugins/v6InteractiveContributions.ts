@@ -79,14 +79,18 @@ export function withV6InteractiveHelpers(
       deleteCachedNewSession: guard("sessionId", context.deleteCachedNewSession),
     };
   };
-  const panelInput = (context: ApplicationPanelContext | WorkspacePanelContext) => {
+  const panelInput = (context: ApplicationPanelContext | WorkspacePanelContext, mountSignal?: AbortSignal) => {
     const { machine, workspace, state, navigation } = context;
-    const helpers = factory(targetFor(machine.id, workspace, selectedSessionIn(state, machine.id, workspace), state.selectedProject?.id), undefined, workspace);
+    const helpers = factory(targetFor(machine.id, workspace, selectedSessionIn(state, machine.id, workspace), state.selectedProject?.id), undefined, workspace, false, mountSignal);
     return {
       machine, state, helpers,
       ...(workspace === undefined ? {} : { workspace }),
       ...(navigation === undefined ? {} : { navigation: panelNavigation(navigation, helpers.signal) }),
     };
+  };
+  const panelRender = (render: ApplicationPanelContribution["render"] | WorkspacePanelContribution["render"]) => {
+    const invoke = v6Callback<(input: object) => ReturnType<typeof render>>(render);
+    return (context: ApplicationPanelContext | WorkspacePanelContext, mountSignal?: AbortSignal) => invoke(panelInput(context, mountSignal));
   };
   const workspaceLabelInput = ({ machine, workspace, state }: WorkspaceLabelContext) =>
     ({ machine, workspace, state, helpers: factory(targetFor(machine.id, workspace), undefined, workspace) });
@@ -100,12 +104,9 @@ export function withV6InteractiveHelpers(
     ({ ...messageInput(context), ...(context.workspace === undefined ? {} : { workspace: context.workspace }) });
   const entryRunInput = (context: MessageActionContext) => {
     const input = messageRunInput(context);
-    const guard = (act: () => Promise<void>) => async () => {
-      input.helpers.signal.throwIfAborted();
-      requireSelected(host, input.helpers.target, "sessionId");
-      return act();
-    };
-    return { ...input, history: Object.freeze({ fork: guard(context.history.fork), goBack: guard(context.history.goBack) }) };
+    const { fork, goBack } = input.helpers.selection;
+    const { entryId } = context.message;
+    return { ...input, history: Object.freeze({ fork: () => fork(entryId), goBack: () => goBack(entryId) }) };
   };
   const wrap = <Context, Args extends unknown[], Result>(input: (context: Context) => object, callback: (context: Context, ...args: Args) => Result) => {
     const invoke = v6Callback<(context: object, ...args: Args) => Result>(callback);
@@ -148,7 +149,7 @@ export function withV6InteractiveHelpers(
         ...(visible === undefined ? {} : { visible: wrap(panelInput, visible) }),
         ...(badge === undefined ? {} : { badge: wrap(panelInput, badge) }),
         ...(onInvalidate === undefined ? {} : { onInvalidate: wrap(panelInput, onInvalidate) }),
-        render: wrap(panelInput, render),
+        render: panelRender(render),
       });
     }) }),
     ...(contributions.workspacePanels === undefined ? {} : { workspacePanels: contributions.workspacePanels.map((panel) => {
@@ -159,7 +160,7 @@ export function withV6InteractiveHelpers(
         ...(fileOpenQuery === undefined ? {} : { fileOpenQuery: wrap(panelInput, fileOpenQuery) }),
         ...(badge === undefined ? {} : { badge: wrap(panelInput, badge) }),
         ...(onInvalidate === undefined ? {} : { onInvalidate: wrap(panelInput, onInvalidate) }),
-        render: wrap(panelInput, render),
+        render: panelRender(render),
       });
     }) }),
     ...(contributions.workspaceLabels === undefined ? {} : { workspaceLabels: contributions.workspaceLabels.map(({ visible, items, ...label }) => ({

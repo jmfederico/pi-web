@@ -168,7 +168,7 @@ async function mount() {
   const contribution = required(registry.getSidebarPanels("local")[0]);
   const renderPanel = (hasSession: boolean) => required(contribution.render({
     machine: { id: "local", name: "Local", kind: "local" },
-    state: hasSession ? { selectedSession: { id: "session", cwd: "/repo", archived: false, pending: false } } : {},
+    state: hasSession ? { selectedSession: { id: "session", cwd: "/repo", archived: false, pending: false, busy: false } } : {},
     startSession: unexpected,
     openRowActions: () => { throw new Error("Unexpected row actions"); },
   }, signal));

@@ -59,8 +59,12 @@ it("binds activity, order and change notifications to the panel's machine and en
   await registry.register({ id: "alternate", plugin: sidebarPlugin({ id: "browse", title: "Browse", render }) });
   const mount = new AbortController();
   registry.getSidebarPanels("remote")[0]?.render(context, mount.signal);
-  const machine = render.mock.calls[0]?.[0].helpers.machine;
-  if (machine === undefined) throw new Error("Expected sidebar helpers");
+  const helpers = render.mock.calls[0]?.[0].helpers;
+  if (helpers === undefined) throw new Error("Expected sidebar helpers");
+  const { machine, mountSignal } = helpers;
+  expect(mountSignal?.aborted).toBe(false);
+  registry.getSidebarPanels("remote")[0]?.render(context, mount.signal);
+  expect(render.mock.calls[1]?.[0].helpers.mountSignal).toBe(mountSignal);
 
   expect(machine.sessions.attention(session)).toEqual({ unread: true, activity: "working" });
   expect(sessionAttention).toHaveBeenCalledExactlyOnceWith("remote", session);
@@ -79,6 +83,7 @@ it("binds activity, order and change notifications to the panel's machine and en
   expect(kept).toHaveBeenCalledExactlyOnceWith({ kind: "sessions", sessionId: session.id });
 
   mount.abort();
+  expect(mountSignal?.aborted).toBe(true);
   expect(listeners.size).toBe(0);
   expect(() => machine.sessions.attention(session)).toThrow(expect.objectContaining({ name: "AbortError" }));
   await expect(machine.order.load(pins)).rejects.toMatchObject({ name: "AbortError" });

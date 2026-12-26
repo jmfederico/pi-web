@@ -67,6 +67,7 @@ export interface PluginActivationContext {
   readonly lifetimeSignal: AbortSignal;
   readonly selection?: PluginSelectionService;
   /** Added for v6 entries only. */
+  readonly state?: import("../../../plugin-api").PluginStateV6;
   readonly apiMinor?: number;
   readonly helpersFor?: import("../../../plugin-api").PluginHelpersFor;
 }
@@ -367,7 +368,7 @@ export interface ApplicationPanelContribution {
   visible?: (context: ApplicationPanelContext) => boolean;
   badge?: (context: ApplicationPanelContext) => string | number | TemplateResult | undefined;
   onInvalidate?: (context: ApplicationPanelContext) => void | Promise<void>;
-  render: (context: ApplicationPanelContext) => TemplateResult;
+  render: (context: ApplicationPanelContext, mountSignal?: AbortSignal) => TemplateResult;
 }
 
 export interface QualifiedApplicationPanelContribution extends ApplicationPanelContribution {
@@ -400,7 +401,7 @@ export interface WorkspacePanelContribution {
   badge?: (context: WorkspacePanelContext) => string | number | TemplateResult | undefined;
   invalidationResources?: readonly WorkspaceResource[];
   onInvalidate?: (context: WorkspacePanelContext, invalidation?: WorkspaceInvalidation) => void | Promise<void>;
-  render: (context: WorkspacePanelContext) => TemplateResult;
+  render: (context: WorkspacePanelContext, mountSignal?: AbortSignal) => TemplateResult;
 }
 
 export interface QualifiedWorkspacePanelContribution extends WorkspacePanelContribution {

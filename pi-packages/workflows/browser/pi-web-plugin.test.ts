@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { machineHelpers } from "../../../test-fixtures/pluginHelpers";
-import type { JsonValue, PluginCatalog, PluginPeerRequestOptions, PluginRuntimeContextV6, PluginSelectionService } from "@jmfederico/pi-web/plugin-api";
+import type { JsonValue, PluginCatalog, PluginPeerRequestOptions, PluginRuntimeContextV6, PluginStateV6 } from "@jmfederico/pi-web/plugin-api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import plugin from "./pi-web-plugin.js";
 import { LocalizationService } from "../../../src/client/src/localization/service.js";
@@ -11,11 +11,11 @@ const prepared = { workspaceId: "main-tree", workspacePath: "/repo", branches: [
 const disposals: (() => void)[] = [];
 afterEach(() => { for (const dispose of disposals.splice(0)) dispose(); document.body.replaceChildren(); vi.restoreAllMocks(); });
 
-function setup(request = vi.fn<(operation: string, input: JsonValue, options?: PluginPeerRequestOptions) => Promise<JsonValue>>((operation) => Promise.resolve(operation === "prepare" ? prepared : { workspaceId: "main-tree", sessionId: "fresh-session" })), selection?: PluginSelectionService) {
+function setup(request = vi.fn<(operation: string, input: JsonValue, options?: PluginPeerRequestOptions) => Promise<JsonValue>>((operation) => Promise.resolve(operation === "prepare" ? prepared : { workspaceId: "main-tree", sessionId: "fresh-session" })), state?: PluginStateV6) {
   const lifetime = new AbortController();
   const service = new LocalizationService({ development: true, preferences: { language: "en", formatLocale: "en-US" } });
   const localization = createPluginLocalization(service, "workflows", "@jmfederico/pi-web-workflows", lifetime.signal);
-  const activation = plugin.activate({ lifetimeSignal: lifetime.signal, localization, selection: selection ?? { getSnapshot: () => ({}), subscribe: () => () => undefined } });
+  const activation = plugin.activate({ lifetimeSignal: lifetime.signal, localization });
   const releaseStyles = vi.fn();
   const registerRoot = vi.fn(() => releaseStyles);
   activation.start({
@@ -42,6 +42,7 @@ function setup(request = vi.fn<(operation: string, input: JsonValue, options?: P
     helpers: {
       ...helpers,
       navigate: vi.fn(() => Promise.resolve()),
+      ...(state === undefined ? {} : { state }),
       prompt: { insertText: vi.fn(), getText: () => "existing draft", getSelection: () => null, setChip: vi.fn(), removeChip: vi.fn() },
       machine: {
         ...helpers.machine, catalog, backend: { machineId: "remote", forScope },
@@ -359,10 +360,10 @@ describe("Workflows worktree dialog", () => {
   });
 
   it("closes on project/machine changes and unsubscribes on plugin shutdown", async () => {
-    let changed: Parameters<PluginSelectionService["subscribe"]>[0] = () => undefined;
+    let changed: Parameters<PluginStateV6["subscribe"]>[0] = () => undefined;
     const unsubscribe = vi.fn();
-    const selection: PluginSelectionService = { getSnapshot: () => ({}), subscribe: (listener) => { changed = listener; return unsubscribe; } };
-    const target = setup(undefined, selection);
+    const state: PluginStateV6 = { getSnapshot: () => ({}), subscribe: (listener) => { changed = listener; return unsubscribe; } };
+    const target = setup(undefined, state);
     await open(target);
     await changed({ selectedMachine: { id: "other-machine", name: "Other", kind: "remote" } });
     expect(document.body.children).toHaveLength(0);

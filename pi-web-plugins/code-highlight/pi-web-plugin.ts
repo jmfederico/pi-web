@@ -77,7 +77,7 @@ const plugin = {
             const highlighting = syntaxHighlighting;
             if (highlighting?.supports(request) === true) {
               return html`<pi-web-token-highlighted-code .stylesheetIntegration=${stylesheetIntegration} .input=${{ text: input.text, signal: input.helpers.signal, fail: input.fail }}
-                .highlight=${(text: string, signal: AbortSignal) => highlighting.highlight({ ...request, text, signal })}
+                .highlight=${(text: string, signal: AbortSignal) => highlighting.highlight({ ...request, target: input.helpers.target, text, signal })}
               ></pi-web-token-highlighted-code>`;
             }
             const language = builtInLanguage(request);

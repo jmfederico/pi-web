@@ -25,7 +25,7 @@ const plugin = {
   apiVersion: 6,
   name: "Workflows",
   requires: [stylesCapability],
-  activate: ({ lifetimeSignal, selection, localization }: Pick<PluginActivationContextV6, "lifetimeSignal" | "selection" | "localization">) => {
+  activate: ({ lifetimeSignal, localization }: Pick<PluginActivationContextV6, "lifetimeSignal" | "localization">) => {
     const messages = localization.registerMessages("worktree", definitions);
     let styles: StylesheetIntegrationCapabilityV1 | undefined;
     let closeDialog: (() => void) | undefined;
@@ -43,7 +43,7 @@ const plugin = {
         state: context.state, catalog: machine.catalog, projects: machine.projects, navigate,
         refreshProjectWorkspaces: controls.refreshProjectWorkspaces,
       }, peer, mode, localization, messages, styles, () => { closeDialog = undefined; unsubscribe?.(); unsubscribe = undefined; });
-      unsubscribe = selection.subscribe((snapshot) => {
+      unsubscribe = context.helpers.state.subscribe((snapshot) => {
         if (snapshot.selectedProject?.id !== project.id || snapshot.selectedMachine?.id !== machine.catalog.machineId) close();
       });
     };

@@ -12,6 +12,7 @@ import type {
   PluginRuntimeContext,
   PluginRuntimeContextV5,
   PluginSessionSnapshot,
+  PluginStateSnapshotV6,
   QualifiedContributionId,
   SessionLabelContext,
   ContentRenderingCapability,
@@ -49,11 +50,23 @@ export const sharedHelpersPlugin: PiWebPluginV6 = {
   apiVersion: 6,
   name: "Shared helpers",
   minApiMinor: 0,
-  activate: ({ apiMinor, helpersFor }) => ({ contributions: {
+  activate: ({ apiMinor, helpersFor, state }) => ({ contributions: {
     actions: [{
       id: "targets", title: "Targets",
       async run({ helpers }) {
         const minor: number = apiMinor;
+        const outcome: "done" | "cancelled" = await helpers.selection.goBack("entry");
+        const snapshot: PluginStateSnapshotV6 = outcome === "done" ? state.getSnapshot() : helpers.state.getSnapshot();
+        void snapshot.selectedSession?.busy;
+        const target = { machineId: "local", sessionId: "s" } satisfies import("@jmfederico/pi-web/plugin-api").PluginTargetV6;
+        const transcript = await helpers.backgroundFor(target, { signal: helpers.lifetimeSignal });
+        const id: string = transcript.target.sessionId;
+        const unsubscribe = transcript.state.subscribe(({ selectedSession }) => {
+          if (selectedSession?.id === id) void selectedSession.model?.provider;
+        });
+        unsubscribe();
+        // @ts-expect-error A transcript without a workspace does not guarantee files.
+        void transcript.files.listFiles("");
         const machine = await helpersFor({ machineId: "local" });
         await machine.machine.catalog.projects.list();
         // @ts-expect-error A machine target does not guarantee workspace files.

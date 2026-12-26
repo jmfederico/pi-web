@@ -34,6 +34,8 @@ export interface MarkdownExtensionContribution {
 
 export interface MarkdownRenderRequest {
   readonly machineId: string;
+  /** Forward origin IDs to embedded previews, not the shared parser. Must match machineId. */
+  readonly target?: import("../browser-plugin-v6.js").PluginMachineTarget;
   readonly text: string;
   readonly truncated?: boolean;
   readonly allowManualPreview?: boolean;

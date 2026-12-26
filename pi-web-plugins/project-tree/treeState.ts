@@ -1,4 +1,4 @@
-import type { PluginCatalog, PluginCatalogProject, PluginCatalogWorkspace, PluginRuntimeState, PluginSessionSnapshot, PluginSessionsV6, PluginWorkspaceSelection } from "@jmfederico/pi-web/plugin-api";
+import type { PluginCatalog, PluginCatalogProject, PluginCatalogWorkspace, PluginSessionSnapshot, PluginSessionsV6, PluginStateSnapshotV6, PluginWorkspaceSelection } from "@jmfederico/pi-web/plugin-api";
 
 export class TreeList<Row> {
   rows: readonly Row[] | undefined;
@@ -57,7 +57,7 @@ export interface BatchResult {
 
 export class ProjectTreeState {
   private readonly lifetime = new AbortController();
-  private previous: PluginRuntimeState | undefined;
+  private previous: PluginStateSnapshotV6 | undefined;
   private readonly branches = new Map<string, ProjectBranch>();
   readonly projects: TreeList<PluginCatalogProject>;
   selection: Batch | undefined;
@@ -97,7 +97,7 @@ export class ProjectTreeState {
     return branch;
   }
 
-  reveal(next: PluginRuntimeState, openingWorkspace?: PluginWorkspaceSelection): void {
+  reveal(next: PluginStateSnapshotV6, openingWorkspace?: PluginWorkspaceSelection): void {
     const previous = this.previous;
     this.previous = next;
     const projectId = next.selectedProject?.id;

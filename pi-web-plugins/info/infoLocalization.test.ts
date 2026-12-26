@@ -26,18 +26,19 @@ function fixture(development = false) {
   const root = document.createElement("main");
   document.body.append(root);
   const component: PiWebComponentStatus = { component: "web", label: "Untranslated backend label", available: true, stale: false, runtimeVersion: "1.2.3", piVersion: "0.9.0", installation: { kind: "docker", path: "/srv/<img>" } };
-  const context: ApplicationPanelContextV6 = {
+  let context: ApplicationPanelContextV6 = {
     machine: { id: "local", name: "<script>user machine</script>", kind: "local" },
     state: { piWebStatus: { packageName: "@example/app", generatedAt: "2026-01-02T15:04:05Z", components: { web: component, sessiond: { ...component, component: "sessiond", available: false, error: "<img src=x>" } }, release: { packageName: "@example/app", updateAvailable: false, checkedAt: "2026-01-02T15:00:00Z" }, commands: {}, messages: [] } },
     helpers: { ...machineHelpers("info", { machineId: "local" }, lifetime.signal), requestRender: () => { render(panel.render(context), root); } },
   };
   localization.subscribe(() => { context.helpers.requestRender(); });
   context.helpers.requestRender();
-  return { service, panel, action, root, context };
+  const clearState = () => { context = { ...context, state: {} }; context.helpers.requestRender(); };
+  return { service, panel, action, root, context, clearState };
 }
 
 it("renders translated panel states and action metadata live while preserving regional formatting and user text", async () => {
-  const { service, action, root, context } = fixture();
+  const { service, action, root, clearState } = fixture();
   expect(root.textContent).toContain("Web/UI");
   expect(root.textContent).not.toContain("Untranslated backend label");
   expect(root.textContent).toContain(service.date(new Date("2026-01-02T15:04:05Z"), { dateStyle: "medium", timeStyle: "medium" }));
@@ -49,8 +50,7 @@ it("renders translated panel states and action metadata live while preserving re
   expect(root.textContent).toContain("indisponible");
   expect(root.textContent).toContain("<script>user machine</script>");
   expect(service.preferences.formatLocale).toBe("de-DE");
-  delete context.state.piWebStatus;
-  context.helpers.requestRender();
+  clearState();
   expect(root.textContent).toContain("État en cours de chargement.");
 });
 

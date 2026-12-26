@@ -40,7 +40,8 @@ afterEach(async () => {
 });
 
 async function mount(contributions?: MessageActionContribution[]) {
-  const registry = new PluginRegistry({ callbackHost: testCallbackHost(undefined, base) });
+  const history = vi.fn<ReturnType<typeof testCallbackHost>["history"]>(() => Promise.resolve("done"));
+  const registry = new PluginRegistry({ callbackHost: { ...testCallbackHost(undefined, base), history } });
   await registry.register({ id: "core", plugin: corePlugin });
   if (contributions !== undefined) await registry.register({ id: "custom", plugin: {
     apiVersion: 4, name: "Custom", activate: () => ({ contributions: { messageActions: contributions } }),
@@ -55,7 +56,7 @@ async function mount(contributions?: MessageActionContribution[]) {
   view.onDisplayedMessageAction = (input, id) => registry.runDisplayedMessageAction(id, input, () => displayedInvocation(input));
   document.body.append(view);
   await view.updateComplete;
-  return { view, registry, context };
+  return { history, view, registry, context };
 }
 
 function displayedInvocation(input: DisplayedMessageActionAvailabilityContext): DisplayedMessageActionContext {
@@ -131,7 +132,7 @@ describe("plugin-defined transcript message actions", () => {
 
   it("preserves core confirmation for cloning through the public callback", async () => {
     const label = "Clone session from this message";
-    const { view, context } = await mount();
+    const { view, history } = await mount();
     expect(buttons(view).map((button) => button.getAttribute("aria-label"))).toEqual([
       "Clone session from this message", "Go back to this message", "Copy user message",
     ]);
@@ -140,12 +141,12 @@ describe("plugin-defined transcript message actions", () => {
     button(view, label).click();
     await settle(view);
     expect(confirm).toHaveBeenCalledWith("Are you sure you want to fork this session?");
-    expect(context.history.fork).not.toHaveBeenCalled();
+    expect(history).not.toHaveBeenCalled();
     await vi.waitFor(() => { expect(button(view, label).disabled).toBe(false); });
     confirm.mockReturnValue(true);
     button(view, label).click();
     await settle(view);
-    await vi.waitFor(() => { expect(context.history.fork).toHaveBeenCalledOnce(); });
+    await vi.waitFor(() => { expect(history).toHaveBeenCalledExactlyOnceWith("core", "entry-1", "fork", expect.any(AbortSignal)); });
   });
 
   it.each([false, true])("offers existing history actions on question requests (answered: %s), targeting the tool result", async (answered) => {
@@ -192,12 +193,12 @@ describe("plugin-defined transcript message actions", () => {
   });
 
   it("delegates go-back to the browser helper without a blanket confirmation", async () => {
-    const { view, context } = await mount();
+    const { view, history } = await mount();
     const confirm = vi.fn(() => false);
     vi.stubGlobal("confirm", confirm);
     button(view, "Go back to this message").click();
     await settle(view);
-    expect(context.history.goBack).toHaveBeenCalledOnce();
+    expect(history).toHaveBeenCalledExactlyOnceWith("core", "entry-1", "back", expect.any(AbortSignal));
     expect(confirm).not.toHaveBeenCalled();
   });
 

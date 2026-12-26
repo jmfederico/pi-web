@@ -78,10 +78,11 @@ import { NO_FILE_ICONS, readStoredFileIconPreference, writeStoredFileIconPrefere
 import { pluginStyles, PluginStyleRuntime, stylesheetIntegrationCapability } from "../plugins/styles";
 import { addThemeStylesheets } from "../plugins/styleSources";
 import { loadExternalPlugins, type ExternalPluginLoadResult } from "../plugins/external";
-import { publicPluginSelection, publicPluginSession, publicPluginState } from "../plugins/publicContext";
+import { publicPluginSelection, publicPluginSession, publicPluginSnapshot } from "../plugins/publicContext";
 import type { DisplayedMessageActionAvailabilityContext, MachineLifecycle, RestartRequest, RestartResult, RestartServices, MessageActionAvailabilityContext, MessageActionContext, MessageActionResult, PluginCallbackTarget, PluginCatalogChange, PluginConversationTarget, PluginPromptEditorV6, PluginSessionAttention, PluginSessionSnapshot, PluginWorkspaceFilesV6, PluginWorkspaceSelection, PluginWorkspaceTarget, SidebarFocusTarget, SidebarPanelContextV6, SidebarRowTarget } from "../../../plugin-api";
 import { bindMessageActionWorkspace, messageActionMessage } from "../plugins/messageActions";
 import { bindPanelQueryFreshness } from "../plugins/v6InteractiveContributions";
+import { isArchivableSessionInfo, isTransientNewSessionInfo } from "../sessionPersistence";
 import { helperError } from "../plugins/helperError";
 import { createPluginProjects } from "../plugins/projects";
 import { REQUIRED_TERMINAL_PLUGIN_ID, type TerminalPluginMode } from "../../../shared/requiredTerminalPlugin";
@@ -497,6 +498,7 @@ export class PiWebApp extends LitElement {
     onPromptChipsChanged: () => { this.requestUpdate(); },
     isContributionEnabled: (pluginId, machineId) => this.pluginContributionAvailable(pluginId, machineId),
     getSelection: () => publicPluginSelection(this.state),
+    getState: () => publicPluginSnapshot(this.state),
     callbackHost: {
       machineLifecycle: (machineId, signal) => this.machineLifecycle(machineId, signal),
       workspaceFiles: (target, signal, verifiedWorkspace) => {
@@ -527,7 +529,9 @@ export class PiWebApp extends LitElement {
         openThemePicker: () => { this.openThemeDialog(); },
         addMachine: () => { this.openMachineDialog(); },
         configureAuth: () => this.auth.openLogin(),
-        logoutAuth: () => this.auth.openLogout(),
+        logoutAuth: async (signal) => {
+          if (!await this.auth.openLogout(undefined, { rethrow: true, signal })) throw helperError("unavailable", "Another sign-in or sign-out replaced this one");
+        },
         addProject: () => { this.setState({ projectDialogOpen: true }); },
         selectMainView: (view) => {
           if (view !== this.effectiveMainView()) this.selectMainView(view);
@@ -538,11 +542,12 @@ export class PiWebApp extends LitElement {
       selection: {
         focusPrompt: () => { this.openChatAndFocusComposer(); },
         selectWorkspaceTool: (tool) => {
-          if (!isQualifiedContributionId(tool)) throw new Error("Expected a qualified workspace tool ID");
+          if (!isQualifiedContributionId(tool)) throw new TypeError("Expected a qualified workspace tool ID");
+          if (this.availableWorkspacePanelId(tool) === undefined) throw helperError("unavailable", "The requested workspace tool is unavailable");
           this.openWorkspaceTool(tool);
         },
         refreshWorkspacePanels: (panelId) => {
-          if (panelId !== undefined && !isQualifiedContributionId(panelId)) throw new Error("Expected a qualified panel ID");
+          if (panelId !== undefined && !isQualifiedContributionId(panelId)) throw new TypeError("Expected a qualified panel ID");
           return this.invalidateWorkspacePanels(panelId);
         },
         refreshProjectWorkspaces: async () => {
@@ -552,13 +557,28 @@ export class PiWebApp extends LitElement {
         },
         checkForPiWebUpdates: () => this.piWebStatusController.checkForUpdates().finally(() => { this.schedulePiWebStatusRetry(); }),
         startSession: () => this.withChatScrollTransition(() => { this.startSessionAndOpenChat(); }),
-        openModelPicker: () => this.openModelDialog(),
-        openThinkingLevelPicker: () => this.openThinkingDialog(),
-        reloadSession: () => this.sessions.reloadSession(),
-        archiveSession: () => this.sessions.archiveSession(),
-        stopActiveWork: () => this.sessions.stopActiveWork(),
+        openModelPicker: (signal) => this.openPickerFor(() => this.openModelDialog(signal)),
+        openThinkingLevelPicker: (signal) => this.openPickerFor(() => this.openThinkingDialog(signal)),
+        reloadSession: () => this.sessions.reloadSession(this.requireSessionFor(isArchivableSessionInfo), { rethrow: true }),
+        archiveSession: () => this.sessions.archiveSession(this.requireSessionFor((session, status) =>
+          isArchivableSessionInfo(session, status) || isTransientNewSessionInfo(session, status)), { rethrow: true }),
+        stopActiveWork: () => this.sessions.stopActiveWork({ rethrow: true }),
       },
       currentTarget: () => this.currentCallbackTarget(),
+      history: async (pluginId, entryId, action, signal) => {
+        const session = publicPluginSelection(this.state).selectedSession;
+        if (session === undefined || session.pending || session.archived) throw helperError("unavailable", "No editable conversation");
+        const message = this.state.messages.find((item) => item.entryId === entryId);
+        if (message === undefined) throw helperError("unavailable", "The entry is not in the loaded conversation");
+        const machineId = selectedMachineId(this.state);
+        const check = () => {
+          signal.throwIfAborted();
+          if (!this.isSelectedConversation(machineId, session.id)) throw helperError("not-selected", "The conversation is no longer selected");
+          if (!this.plugins.promptChipOwnerAvailable(pluginId, machineId)) throw helperError("unavailable", "The plugin is no longer available");
+        };
+        check();
+        return await this.actOnEntry({ machineId, sessionId: session.id, entryId, role: message.role, action }, () => { check(); return true; }, check) ? "done" : "cancelled";
+      },
     },
   });
   private readonly builtInPluginsReady = this.plugins.registerBatch([
@@ -1183,7 +1203,7 @@ export class PiWebApp extends LitElement {
       if (dialog === null) throw new Error(restartMessages.t("machineUnavailable"));
       return dialog.show(request);
     },
-    launch: async (machineId, command, title) => {
+    launch: async (machineId, command, title, signal) => {
       // Settings can target a machine other than the sidebar selection. Navigate
       // to the captured target before obtaining its selection-bound terminal.
       const machine = this.state.machines.find((candidate) => candidate.id === machineId);
@@ -1195,29 +1215,25 @@ export class PiWebApp extends LitElement {
       // Route restoration can finish before plugin activation when no tool is
       // selected. Join the captured machine's load before looking up Terminal.
       await this.loadPluginsForMachine(machine);
+      signal?.throwIfAborted();
       if (selectedMachineId(this.state) !== machineId || !navigation.isCurrent()) {
         throw requiredTerminalUnavailableError(machineId);
       }
-      const terminal = this.maintenanceTerminal("core", machineId, navigation);
+      const terminal = this.maintenanceTerminal("core", machineId, navigation, signal);
       if (terminal === undefined) throw requiredTerminalUnavailableError(machineId);
       await terminal.runCommand({ title, command, open: true });
     },
   });
 
   private async requestRestart(machineId: string, options: RestartRequest = {}, signal?: AbortSignal): Promise<RestartResult> {
-    // The host dialog owns a confirmed restart: the operator, not the callback, authorizes it.
-    const cancelled = options.confirm === false ? signal : undefined;
     try {
       const machine = this.state.machines.find((candidate) => candidate.id === machineId);
       if (machine === undefined) throw new Error(restartMessages.t("machineUnavailable"));
       const selection = selectedMachineId(this.state);
       const navigation = this.beginNavigationOperation(WORKSPACE_SURFACE_SCOPE);
-      return await this.restarts.request(machine, options, () => {
-        cancelled?.throwIfAborted();
-        return selectedMachineId(this.state) === selection && navigation.isCurrent();
-      });
+      return await this.restarts.request(machine, options, () => selectedMachineId(this.state) === selection && navigation.isCurrent(), signal);
     } catch (error) {
-      if (cancelled?.aborted !== true) this.setState({ error: error instanceof Error ? error.message : String(error) });
+      if (options.confirm !== false || signal?.aborted !== true) this.setState({ error: error instanceof Error ? error.message : String(error) });
       throw error;
     }
   }
@@ -1347,22 +1363,23 @@ export class PiWebApp extends LitElement {
         throw helperError("not-selected", "Cannot patch a route that no longer represents this plugin callback's target");
       }
       if (implicitWorkspace && route.sessionId !== undefined) {
-        return this.navigate({ ...destination, sessionId: route.sessionId }, options, target.machineId);
+        return this.navigate({ ...destination, sessionId: route.sessionId }, options, target.machineId, true);
       }
     } else if (target.machineId === undefined && destination.machineId === undefined) {
       throw helperError("unavailable", "Navigation requires an explicit machine for this plugin callback");
     }
-    return this.navigate(destination, options, target.machineId);
+    return this.navigate(destination, options, target.machineId, true);
   }
 
-  private async navigate(destination: PluginNavigationPatchDestination | null, options?: PluginNavigationOptions, capturedMachineId?: string): Promise<void> {
+  private async navigate(destination: PluginNavigationPatchDestination | null, options?: PluginNavigationOptions, capturedMachineId?: string, allowStandaloneQuery = false): Promise<void> {
     const { route, contributionQuery } = resolvePluginNavigation(
       destination, options, readRoute(), readContributionQueryRecord(), selectedMachineId(this.state),
       (tool, machineId) => {
         const contributionId = this.plugins.resolveWorkspacePanelRouteId(tool, machineId);
         if (contributionId === undefined) return undefined;
-        const sourceContributionId = this.plugins.getWorkspacePanels().find((panel) => panel.id === contributionId)?.sourceContributionId;
-        return { contributionId, sourceContributionId };
+        const application = this.plugins.getApplicationPanels().find((panel) => panel.id === contributionId);
+        const sourceContributionId = application?.sourceContributionId ?? this.plugins.getWorkspacePanels().find((panel) => panel.id === contributionId)?.sourceContributionId;
+        return { contributionId, sourceContributionId, standalone: allowStandaloneQuery && application !== undefined };
       },
       capturedMachineId,
     );
@@ -2817,7 +2834,7 @@ export class PiWebApp extends LitElement {
     const machineId = machine.id;
     return {
       machine,
-      state: publicPluginState(this.state),
+      state: publicPluginSnapshot(this.state),
       startSession: (target) => this.startSessionFromSidebar(machineId, target, mount),
       openRowActions: (target, anchor, options) => {
         mount.throwIfAborted();
@@ -3360,12 +3377,16 @@ export class PiWebApp extends LitElement {
   };
 
   private visibleWorkspacePanels(): WorkspaceToolPanel[] {
+    // The open chat is incidental to a panel: switching it does not remount anything.
+    const { machineId, projectId, workspaceId } = this.currentCallbackTarget();
+    const mountKey = (panelId: string) => JSON.stringify([panelId, machineId, projectId, workspaceId]);
     const panels: WorkspaceToolPanel[] = this.plugins.getApplicationPanels().flatMap((panel) => {
       const applicationContext = this.createApplicationPanelContext(panel.id, panel.sourceContributionId);
       return (panel.visible?.(applicationContext) ?? true) ? [{
         ...panel,
         badge: () => panel.badge?.(applicationContext),
-        render: () => panel.render(applicationContext),
+        mountKey: mountKey(panel.id),
+        render: (signal) => panel.render(applicationContext, signal),
       }] : [];
     });
     const workspace = this.state.selectedWorkspace;
@@ -3374,7 +3395,8 @@ export class PiWebApp extends LitElement {
       panels.push(...this.plugins.getWorkspacePanels().filter((panel) => panel.visible?.(context) ?? true).map((panel) => ({
         ...panel,
         badge: () => panel.badge?.(context),
-        render: () => panel.render(context),
+        mountKey: mountKey(panel.id),
+        render: (signal: AbortSignal) => panel.render(context, signal),
       })));
     }
     return panels.sort((left, right) => (left.order ?? 1000) - (right.order ?? 1000) || left.title.localeCompare(right.title));
@@ -4292,10 +4314,10 @@ export class PiWebApp extends LitElement {
       removeSelectedMachine: () => this.removeMachine(),
       openSelectedMachine: () => { this.openSelectedMachine(); },
       configureAuth: () => this.auth.openLogin(),
-      logoutAuth: () => this.auth.openLogout(),
+      logoutAuth: async () => { await this.auth.openLogout(); },
       openThemePicker: () => { this.openThemeDialog(); },
-      openModelPicker: () => this.openModelDialog(),
-      openThinkingLevelPicker: () => this.openThinkingDialog(),
+      openModelPicker: async () => { await this.openModelDialog(); },
+      openThinkingLevelPicker: async () => { await this.openThinkingDialog(); },
       selectMainView: (view) => { this.selectMainView(view); },
       navigate: (destination, options) => this.navigate(destination, options),
       selectWorkspaceTool: (tool) => { this.openWorkspaceTool(tool); },
@@ -4688,12 +4710,14 @@ export class PiWebApp extends LitElement {
       });
   }
 
-  private async openModelDialog() {
+  /** Resolves false when the conversation changed before the picker could open. */
+  private async openModelDialog(signal?: AbortSignal): Promise<boolean> {
     const session = this.state.selectedSession;
-    if (session === undefined) return;
+    if (session === undefined) return false;
     const origin: ModelDialogOrigin = { machineId: selectedMachineId(this.state), sessionId: session.id, cwd: session.cwd };
     const [{ models, catalog }, defaults] = await Promise.all([this.loadModelDialogData(), this.sessions.getSessionDefaults()]);
-    if (!this.modelDialogOriginIsCurrent(origin)) return;
+    signal?.throwIfAborted();
+    if (!this.modelDialogOriginIsCurrent(origin)) return false;
     const selectedValue = this.currentModelValue();
     this.setState({
       modelDialog: {
@@ -4708,6 +4732,7 @@ export class PiWebApp extends LitElement {
         scope: catalog.scope,
       },
     });
+    return true;
   }
 
   private async loadModelDialogData(): Promise<{ models: SessionModel[]; catalog: SessionModelCatalogResponse }> {
@@ -4889,12 +4914,14 @@ export class PiWebApp extends LitElement {
     return this.systemLightThemeMedia?.matches ?? false;
   }
 
-  private async openThinkingDialog() {
+  /** Resolves false when the conversation changed before the picker could open. */
+  private async openThinkingDialog(signal?: AbortSignal): Promise<boolean> {
     const session = this.state.selectedSession;
-    if (session === undefined) return;
+    if (session === undefined) return false;
     const origin: ModelDialogOrigin = { machineId: selectedMachineId(this.state), sessionId: session.id, cwd: session.cwd };
     const [levels, defaults] = await Promise.all([this.sessions.listThinkingLevels(), this.sessions.getSessionDefaults()]);
-    if (!this.modelDialogOriginIsCurrent(origin)) return;
+    signal?.throwIfAborted();
+    if (!this.modelDialogOriginIsCurrent(origin)) return false;
     const current = this.state.status?.thinkingLevel ?? "off";
     this.setState({
       thinkingDialog: {
@@ -4910,6 +4937,7 @@ export class PiWebApp extends LitElement {
         })),
       },
     });
+    return true;
   }
 
   private readonly handleSetDefaultModel = async (value: string): Promise<void> => {
@@ -5106,6 +5134,50 @@ export class PiWebApp extends LitElement {
     return this.messageActionSnapshot;
   }
 
+  private isSelectedConversation(machineId: string, sessionId: string): boolean {
+    return selectedMachineId(this.state) === machineId && this.state.selectedSession?.id === sessionId;
+  }
+
+  /** v6 commands refuse what the equivalent button would not offer, instead of doing nothing. */
+  private requireSessionFor(eligible: (session: SessionInfo, status: AppState["status"]) => boolean): SessionInfo {
+    const session = this.state.selectedSession;
+    if (session === undefined || !eligible(session, this.state.status)) throw helperError("unavailable", "The selected conversation does not support this action now");
+    return session;
+  }
+
+  private async openPickerFor(open: () => Promise<boolean>): Promise<void> {
+    this.requireSessionFor(isEditableSession);
+    if (!await open()) throw helperError("not-selected", "The conversation is no longer selected");
+  }
+
+  /** Shared fork/back workflow. Resolves false when nothing changed. */
+  private async actOnEntry(
+    { machineId, sessionId, entryId, role, action }: { machineId: string; sessionId: string; entryId: string; role: string; action: "fork" | "back" },
+    stillCurrent: () => boolean,
+    beforeDispatch?: () => void,
+  ): Promise<boolean> {
+    const dispatch = () => beforeDispatch === undefined ? this.sessions.actOnMessage(entryId, action) : this.sessions.actOnMessage(entryId, action, beforeDispatch);
+    if (action === "fork") return dispatch();
+    if (this.messageRevertTarget !== undefined || this.queuedMessageActionTarget !== undefined) throw new HistoryActionError("draftActionPending");
+    const editor = this.promptEditor;
+    const draft = editor?.view?.state.doc.toString() ?? "";
+    if (role === "user" && draft !== "" && !window.confirm(chatActionMessages.t("backDraft"))) return false;
+
+    const target = { machineId, sessionId };
+    this.messageRevertTarget = target;
+    try {
+      // Lock only until the response restores the text, not while history
+      // refreshes. This prevents typing during the request from being lost.
+      if (editor) {
+        editor.disabled = true;
+        await editor.updateComplete;
+      }
+      return stillCurrent() && await dispatch();
+    } finally {
+      if (this.messageRevertTarget === target) this.messageRevertTarget = undefined;
+    }
+  }
+
   private readonly handleMessageAction = async (target: MessageActionAvailabilityContext, actionId: string): Promise<MessageActionResult> => {
     const state = this.state;
     const context = this.messageActionContext(state);
@@ -5115,31 +5187,12 @@ export class PiWebApp extends LitElement {
     if (snapshot === undefined) return;
     const input = { ...context, message: snapshot };
     return this.plugins.runMessageAction(actionId, input, (binding): MessageActionContext => {
-      const isCurrent = () => selectedMachineId(this.state) === input.machine.id && this.state.selectedSession?.id === input.session.id;
+      const isCurrent = () => this.isSelectedConversation(input.machine.id, input.session.id);
       const actOnHistory = async (action: "fork" | "back"): Promise<void> => {
         if (!isCurrent() || !this.plugins.promptChipOwnerAvailable(binding.registrationPluginId, input.machine.id)) {
           throw new HistoryActionError("conversationUnavailable");
         }
-        if (action === "fork") return this.sessions.actOnMessage(input.message.entryId, action);
-        if (this.messageRevertTarget !== undefined || this.queuedMessageActionTarget !== undefined) throw new HistoryActionError("draftActionPending");
-        const editor = this.promptEditor;
-        const draft = editor?.view?.state.doc.toString() ?? "";
-        if (input.message.role === "user" && draft !== "" && !window.confirm(chatActionMessages.t("backDraft"))) return;
-
-        const target = { machineId: input.machine.id, sessionId: input.session.id };
-        this.messageRevertTarget = target;
-        try {
-          // Lock only until the response restores the text, not while history
-          // refreshes. This prevents typing during the request from being lost.
-          if (editor) {
-            editor.disabled = true;
-            await editor.updateComplete;
-          }
-          if (!isCurrent()) return;
-          await this.sessions.actOnMessage(input.message.entryId, action);
-        } finally {
-          if (this.messageRevertTarget === target) this.messageRevertTarget = undefined;
-        }
+        await this.actOnEntry({ machineId: input.machine.id, sessionId: input.session.id, entryId: input.message.entryId, role: input.message.role, action }, isCurrent);
       };
       return {
         ...input,
@@ -5528,8 +5581,6 @@ export class PiWebApp extends LitElement {
             ${this.renderStatusBar(state)}
             </conversation-layout>
             ${state.commandDialog !== undefined ? html`<command-picker .title=${state.commandDialog.title} .options=${state.commandDialog.options} .onPick=${(value: string) => this.sessions.respondToCommand(state.commandDialog?.requestId ?? "", value)} .onCancel=${() => { this.sessions.cancelCommand(); }}></command-picker>` : null}
-            ${state.modelDialog !== undefined ? html`<model-picker title=${pickerMessages.t("selectModel")} .options=${state.modelDialog.options} .catalog=${state.modelDialog.catalog} .scope=${state.modelDialog.scope} .defaultValue=${state.modelDialog.defaultValue} .defaultsLoading=${state.modelDialog.defaultsLoading === true} .onSetDefault=${this.handleSetDefaultModel} .selectedValue=${state.modelDialog.selectedValue} .onPick=${(value: string) => { void this.pickModel(value); }} .onToggleEnabled=${this.handleToggleModelEnabled} .onSetScope=${this.handleSetModelScope} .onCancel=${() => { this.setState({ modelDialog: undefined }); }}></model-picker>` : null}
-            ${state.thinkingDialog !== undefined ? html`<command-picker title=${pickerMessages.t("selectThinking")} .options=${state.thinkingDialog.options} .defaultValue=${state.thinkingDialog.defaultValue} .defaultsLoading=${state.thinkingDialog.defaultsLoading === true} .onSetDefault=${this.handleSetDefaultThinking} .selectedValue=${state.thinkingDialog.selectedValue} .onPick=${(value: string) => { void this.pickThinking(value); }} .onCancel=${() => { this.setState({ thinkingDialog: undefined }); }}></command-picker>` : null}
           ` : state.selectedSession !== undefined && this.isChatVisible() && this.sessions.isChatLoadDeferred
             ? html`<div class="empty" role="status">${appFeedback.t("loadingConversation")}</div>`
             : html`<div class="empty">${this.sessionEmptyMessage()}</div>`}
@@ -5548,6 +5599,8 @@ export class PiWebApp extends LitElement {
           .onClose=${this.closeNavigation}
         ></navigation-dialog>` : null}
         ${this.renderSidebarRowActions()}
+        ${state.modelDialog !== undefined && this.modelDialogOriginIsCurrent(state.modelDialog.origin) ? html`<model-picker title=${pickerMessages.t("selectModel")} .options=${state.modelDialog.options} .catalog=${state.modelDialog.catalog} .scope=${state.modelDialog.scope} .defaultValue=${state.modelDialog.defaultValue} .defaultsLoading=${state.modelDialog.defaultsLoading === true} .onSetDefault=${this.handleSetDefaultModel} .selectedValue=${state.modelDialog.selectedValue} .onPick=${(value: string) => { void this.pickModel(value); }} .onToggleEnabled=${this.handleToggleModelEnabled} .onSetScope=${this.handleSetModelScope} .onCancel=${() => { this.setState({ modelDialog: undefined }); }}></model-picker>` : null}
+        ${state.thinkingDialog !== undefined && (state.thinkingDialog.origin === undefined || this.modelDialogOriginIsCurrent(state.thinkingDialog.origin)) ? html`<command-picker title=${pickerMessages.t("selectThinking")} .options=${state.thinkingDialog.options} .defaultValue=${state.thinkingDialog.defaultValue} .defaultsLoading=${state.thinkingDialog.defaultsLoading === true} .onSetDefault=${this.handleSetDefaultThinking} .selectedValue=${state.thinkingDialog.selectedValue} .onPick=${(value: string) => { void this.pickThinking(value); }} .onCancel=${() => { this.setState({ thinkingDialog: undefined }); }}></command-picker>` : null}
         ${state.actionPaletteOpen ? html`<action-palette .actions=${this.getActions()} .onRun=${(action: AppAction) => { this.setState({ actionPaletteOpen: false }); this.runAction(action); }} .onCancel=${() => { this.setState({ actionPaletteOpen: false }); }}></action-palette>` : null}
         ${this.renderSessionTreeNavigator(state)}
         ${state.projectDialogOpen ? html`<project-dialog .machineId=${selectedMachineId(state)} .onSubmit=${(path: string, create: boolean, trust: ProjectTrustChoice | undefined) => this.projects.addProject(path, create, trust)} .onCancel=${() => { this.setState({ projectDialogOpen: false }); }}></project-dialog>` : null}
@@ -5588,6 +5641,10 @@ function modelValueFromStatus(status: AppState["status"]): string | undefined {
 
 function coreWorkspacePluginBinding(): WorkspacePluginBinding {
   return { registrationPluginId: "core", sourcePluginId: "core" };
+}
+
+function isEditableSession(session: SessionInfo): boolean {
+  return session.archived !== true;
 }
 
 function pluginMachineFromState(state: Pick<AppState, "selectedMachine">): PluginMachine {

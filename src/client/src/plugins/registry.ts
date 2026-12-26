@@ -14,13 +14,13 @@ import { createPluginSessionLifecycle } from "./sessionLifecycle";
 import { stylesheetIntegrationCapability, stylesheetIntegrationCapabilityToken } from "./styles";
 import type { QualifiedStylesheetContribution, StylesheetContribution } from "./types";
 import { createPluginBackend } from "./pluginPeer";
-import type { ContentRenderRequest, DisplayedMessageActionAvailabilityContext, DisplayedMessageActionContext, MessageActionAvailabilityContext, MessageActionContext, MessageActionContribution, MessageActionResult, PluginSelectionSnapshot, SidebarPanelContextV6, SidebarPanelContributionV6 } from "../../../plugin-api";
+import type { ContentRenderRequest, DisplayedMessageActionAvailabilityContext, DisplayedMessageActionContext, MessageActionAvailabilityContext, MessageActionContext, MessageActionContribution, MessageActionResult, PluginSelectionSnapshot, PluginStateSnapshotV6, SidebarPanelContextV6, SidebarPanelContributionV6 } from "../../../plugin-api";
 import { availableDisplayedMessageActions, availableMessageActions, type RegisteredMessageAction } from "./messageActions";
-import { PluginSelectionHost } from "./selection";
+import { PluginObservations, PluginSelectionHost } from "./selection";
 import { PromptChipStore, type PromptChipTarget } from "../promptChips";
 import type { ComposerModelControlContextV6, ComposerModelControlContributionV6, ComposerModelControlContribution, PluginPromptEditor } from "../../../plugin-api";
 import { BROWSER_PLUGIN_API_V6_MINOR, browserPluginApiProblem, supportsBrowserPluginApi, type BrowserPluginApiVersion } from "./browserPluginVersion";
-import { createCallbackHelpers, createHelpersFor, type BrowserCallbackHost, type CallbackHelpersFactory } from "./callbackHelpers";
+import { createCallbackHelpers, createHelpersFor, createPluginState, type BrowserCallbackHost, type CallbackHelpersFactory } from "./callbackHelpers";
 import { v6Callback } from "./v6Callback";
 import { v6ContentRenderer, v6FilePreviewer, v6MarkdownExtension, v6SyntaxHighlighter } from "./v6RenderingHelpers";
 import { withV6InteractiveHelpers } from "./v6InteractiveContributions";
@@ -54,6 +54,7 @@ export interface PluginRegistryOptions {
   onPromptChipsChanged?: () => void;
   /** Live public selection projection; standalone registries default to no selection. */
   getSelection?: () => PluginSelectionSnapshot;
+  getState?: () => PluginStateSnapshotV6;
   /** Host lifecycle gate for the machine a contribution will act against. */
   isContributionEnabled?: (pluginId: string, effectiveMachineId: string | undefined) => boolean;
   /** Cooperative deadline applied independently to activate, start, and dispose. */
@@ -345,12 +346,14 @@ export class PluginRegistry {
   private registrationTail: Promise<void> = Promise.resolve();
   private readonly lifecycleTimeoutMs: number;
   private readonly selection: PluginSelectionHost;
+  private readonly observations: PluginObservations;
   private shuttingDown = false;
   private disposePromise: Promise<void> | undefined;
 
   constructor(private readonly options: PluginRegistryOptions = {}) {
     this.promptChips = new PromptChipStore(options.onPromptChipsChanged);
     this.selection = new PluginSelectionHost(options.getSelection ?? (() => ({})));
+    this.observations = new PluginObservations(options.getState ?? (() => ({})));
     this.lifecycleTimeoutMs = positiveInteger(options.lifecycleTimeoutMs, DEFAULT_LIFECYCLE_TIMEOUT_MS, "lifecycleTimeoutMs");
     for (const provision of snapshotCapabilityProvisions([
       { capability: filePreviewingCapabilityToken, value: this.filePreviewing },
@@ -372,6 +375,7 @@ export class PluginRegistry {
   /** Publish host selection changes independently of contribution rendering. */
   notifySelectionChanged(): void {
     this.selection.notifyChanged();
+    this.observations.state.notifyChanged();
     this.markdownService.notifyChanged();
   }
 
@@ -584,9 +588,23 @@ export class PluginRegistry {
     const binding = workspacePluginBinding(registration.id, declaration.sourcePluginId, backendRevision, pairedRequestVersion, pairedChannelVersion, pairedResourceVersion);
     const ownerMachineId = registration.machineId ?? (registration.machineSpecific === true ? "local" : undefined);
     const canContribute = (machineId: string) => this.isContributionActive(registration.id, registration.machineId, machineId, declaration.sourcePluginId);
-    const helpers: CallbackHelpersFactory = (target, signal, workspace, metadataOnly) =>
-      createCallbackHelpers(this.options.callbackHost, binding, ownerMachineId, target,
-        signal === undefined ? lifetimeController.signal : AbortSignal.any([signal, lifetimeController.signal]), canContribute, workspace, metadataOnly);
+    const lifetimeSignal = lifetimeController.signal;
+    const environment = { host: this.options.callbackHost, binding, ownerMachineId, lifetimeSignal, canContribute, observations: this.observations };
+    const backgroundFor = createHelpersFor(environment.host,
+      (machineId) => this.hasPlugin(registration.id) && (machineId === undefined || canContribute(machineId)), lifetimeSignal,
+      (target, signal, workspace) => createCallbackHelpers({ ...environment, backgroundFor }, target, signal ?? lifetimeSignal, workspace));
+    // Panels render repeatedly. One signal object per mount lets them tell a rerender from a new mount.
+    const panelMounts = new WeakMap<AbortSignal, AbortSignal>();
+    const panelSignal = (panelMount: AbortSignal) => {
+      const signal = panelMounts.get(panelMount) ?? AbortSignal.any([panelMount, lifetimeSignal]);
+      panelMounts.set(panelMount, signal);
+      return signal;
+    };
+    const helpers: CallbackHelpersFactory = (target, signal, workspace, metadataOnly, panelMount) => {
+      const scope = signal === undefined ? lifetimeSignal : AbortSignal.any([signal, lifetimeSignal]);
+      const mount = panelMount === undefined ? (signal === undefined ? undefined : scope) : panelSignal(panelMount);
+      return createCallbackHelpers({ ...environment, backgroundFor }, target, scope, workspace, metadataOnly, mount);
+    };
     let phase: BrowserPluginLifecyclePhase = "activate";
     let rollbackDispose: ((signal: AbortSignal) => Promise<void>) | undefined;
     try {
@@ -609,11 +627,10 @@ export class PluginRegistry {
             // changes, so they follow machine ownership only.
             (selectedMachineId) => this.belongsToMachine(registration.id, registration.machineId, selectedMachineId, registration.sourcePluginId),
           ),
-          selection: this.selection.forPlugin(registration.id, lifetimeController.signal),
-          ...(plugin.apiVersion !== 6 ? {} : {
+          ...(plugin.apiVersion !== 6 ? { selection: this.selection.forPlugin(registration.id, lifetimeController.signal) } : {
+            state: createPluginState(this.observations, registration.id, lifetimeSignal),
             apiMinor: BROWSER_PLUGIN_API_V6_MINOR,
-            helpersFor: createHelpersFor(this.options.callbackHost, (machineId) => this.hasPlugin(registration.id) && (machineId === undefined || canContribute(machineId)),
-              lifetimeController.signal, helpers),
+            helpersFor: backgroundFor,
           }),
         })),
       );
@@ -728,10 +745,10 @@ export class PluginRegistry {
         label: `${registration.sourcePluginId ?? runtimePluginId} / ${snapshot.id}`,
         ...(registration.machineId === undefined ? {} : { machineId: registration.machineId }),
         ...(registration.sourcePluginId === undefined ? {} : { sourcePluginId: registration.sourcePluginId }),
-        highlight: (input, machineId) => {
+        highlight: (input, machineId, target) => {
           if (apiVersion === 6 && machineId === undefined) throw new Error("Syntax highlighting has no machine context");
           return runSyntaxHighlighter(
-            { ...(machineId !== undefined && apiVersion === 6 ? v6SyntaxHighlighter(snapshot, callbackHelpers, machineId) : snapshot), id },
+            { ...(machineId !== undefined && apiVersion === 6 ? v6SyntaxHighlighter(snapshot, callbackHelpers, target ?? { machineId }) : snapshot), id },
             input.text, AbortSignal.any([input.signal, lifetimeSignal]),
           );
         },
@@ -745,7 +762,7 @@ export class PluginRegistry {
       ...(registration.machineId === undefined ? {} : { machineId: registration.machineId }),
     })));
     const actions = (contributions.actions ?? []).map((action) => this.qualifyAction(runtimePluginId, action, registration.machineId, registration.sourcePluginId, contributionIds));
-    const applicationPanels = (contributions.applicationPanels ?? []).map((panel) => this.qualifyApplicationPanel(runtimePluginId, panel, registration.machineId, registration.sourcePluginId, contributionIds));
+    const applicationPanels = (contributions.applicationPanels ?? []).map((panel) => this.qualifyApplicationPanel(runtimePluginId, panel, apiVersion, registration.machineId, registration.sourcePluginId, contributionIds));
     const sidebarPanels = (contributions.sidebarPanels ?? []).map((panel): RegisteredSidebarPanel => {
       const { id: localId, title, render, focus } = panel;
       if (typeof localId !== "string" || typeof title !== "string" || title.trim() === "" || typeof render !== "function") {
@@ -763,15 +780,15 @@ export class PluginRegistry {
         ...(machineId === undefined ? {} : { machineId }),
         ...(sourcePluginId === undefined ? {} : { sourcePluginId }),
         render: (context, mount) => {
-          const target = { machineId: context.machine.id };
-          if (lifetimeSignal.aborted || !this.isContributionActive(runtimePluginId, machineId, target.machineId, sourcePluginId)) return undefined;
-          const helpers = callbackHelpers(target, mount);
+          const target = Object.freeze({ machineId: context.machine.id });
+          if (mount.aborted || lifetimeSignal.aborted || !this.isContributionActive(runtimePluginId, machineId, target.machineId, sourcePluginId)) return undefined;
+          const helpers = callbackHelpers(target, mount, undefined, false, mount);
           if (helpers.machine === undefined) throw new Error("Sidebar panels require machine helpers");
-          return render.call(panel, { ...context, helpers: { ...helpers, target, machine: helpers.machine } });
+          return render.call(panel, { ...context, helpers: Object.freeze({ ...helpers, target, machine: helpers.machine }) });
         },
       }));
     });
-    const workspacePanels = (contributions.workspacePanels ?? []).map((panel) => this.qualifyWorkspacePanel(runtimePluginId, panel, registration.machineId, registration.sourcePluginId, backendRevision, pairedRequestVersion, pairedChannelVersion, pairedResourceVersion, contributionIds));
+    const workspacePanels = (contributions.workspacePanels ?? []).map((panel) => this.qualifyWorkspacePanel(runtimePluginId, panel, apiVersion, registration.machineId, registration.sourcePluginId, backendRevision, pairedRequestVersion, pairedChannelVersion, pairedResourceVersion, contributionIds));
     const workspaceLabels = (contributions.workspaceLabels ?? []).map((contribution) => this.qualifyWorkspaceLabelContribution(runtimePluginId, contribution, registration.machineId, registration.sourcePluginId, backendRevision, pairedRequestVersion, pairedChannelVersion, pairedResourceVersion, contributionIds));
     const sessionLabels = (contributions.sessionLabels ?? []).map((contribution) => this.qualifySessionLabelContribution(runtimePluginId, contribution, registration.machineId, registration.sourcePluginId, backendRevision, pairedRequestVersion, pairedChannelVersion, pairedResourceVersion, contributionIds));
     const composerModelControls = (contributions.composerModelControls ?? []).map((control): RegisteredComposerModelControl => {
@@ -1147,6 +1164,9 @@ export class PluginRegistry {
   }
 
   async invalidateWorkspaceResources(context: WorkspacePanelContext, invalidation: WorkspaceInvalidation): Promise<void> {
+    this.observations.invalidations.publish({ target: {
+      machineId: context.machine.id, projectId: context.workspace.projectId, workspaceId: context.workspace.id,
+    }, invalidation });
     const resources = new Set(invalidation.resources);
     await this.invalidateMatchingWorkspacePanels(
       context,
@@ -1277,6 +1297,7 @@ export class PluginRegistry {
   private qualifyApplicationPanel(
     pluginId: string,
     panel: ApplicationPanelContribution,
+    apiVersion: BrowserPluginApiVersion,
     machineId: string | undefined,
     sourcePluginId: string | undefined,
     contributionIds: Set<QualifiedContributionId>,
@@ -1295,14 +1316,15 @@ export class PluginRegistry {
         ? panel.badge?.(scopedContext(context)) : undefined }),
       ...(panel.onInvalidate === undefined ? {} : { onInvalidate: (context: ApplicationPanelContext) => this.isContributionActive(pluginId, machineId, context.machine.id, sourcePluginId)
         ? panel.onInvalidate?.(scopedContext(context)) : undefined }),
-      render: (context) => this.isContributionActive(pluginId, machineId, context.machine.id, sourcePluginId)
-        ? panel.render(scopedContext(context)) : html``,
+      render: (context, mountSignal) => this.isContributionActive(pluginId, machineId, context.machine.id, sourcePluginId)
+        ? (apiVersion === 6 ? panel.render(scopedContext(context), mountSignal) : panel.render(scopedContext(context))) : html``,
     });
   }
 
   private qualifyWorkspacePanel(
     pluginId: string,
     panel: WorkspacePanelContribution,
+    apiVersion: BrowserPluginApiVersion,
     machineId: string | undefined,
     sourcePluginId: string | undefined,
     backendRevision: string | undefined,
@@ -1338,8 +1360,8 @@ export class PluginRegistry {
         const contextForPanel = scopedContext(context);
         return invalidation === undefined ? onInvalidate(contextForPanel) : onInvalidate(contextForPanel, invalidation);
       } }),
-      render: (context: WorkspacePanelContext) => this.isContributionActive(pluginId, machineId, context.machine.id, sourcePluginId)
-        ? panel.render(scopedContext(context))
+      render: (context: WorkspacePanelContext, mountSignal?: AbortSignal) => this.isContributionActive(pluginId, machineId, context.machine.id, sourcePluginId)
+        ? (apiVersion === 6 ? panel.render(scopedContext(context), mountSignal) : panel.render(scopedContext(context)))
         : html``,
     });
   }

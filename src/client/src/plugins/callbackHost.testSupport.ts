@@ -5,7 +5,7 @@ import type { PluginRuntimeContext } from "./types";
 export function testCallbackHost(context?: PluginRuntimeContext, message?: { machine: { id: string }; session: { id: string } }): BrowserCallbackHost {
   const unused = (): never => { throw new Error("Unexpected callback host operation"); };
   return {
-    machineLifecycle: unused, workspaceFiles: () => undefined, resolveWorkspace: unused, prompt: () => undefined,
+    history: unused, machineLifecycle: unused, workspaceFiles: () => undefined, resolveWorkspace: unused, prompt: () => undefined,
     terminal: () => undefined, maintenanceTerminal: () => undefined, navigate: unused, requestRender: unused,
     sessionAttention: unused, navigationOrder: { load: unused, loadedIds: unused }, onCatalogChange: unused,
     browser: context !== undefined ? { ...context, openSettings: () => { context.piWebUnstable?.openSettings?.(); } } : {

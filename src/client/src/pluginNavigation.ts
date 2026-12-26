@@ -17,6 +17,7 @@ export function resolvePluginNavigation(
   defaultMachineId: string,
   resolveQueryScope?: (tool: string, machineId: string) => {
     contributionId: QualifiedContributionId;
+    standalone?: boolean;
     sourceContributionId?: QualifiedContributionId | undefined;
   } | undefined,
   capturedMachineId?: string,
@@ -44,13 +45,14 @@ export function resolvePluginNavigation(
   let contributionQuery = normalizeContributionQueryRecord(workspaceChanged ? {} : currentQuery);
   if (destination.query !== undefined) {
     if (!isRecord(destination.query)) throw new TypeError("Navigation query must be an object");
-    if (route.tool === undefined || route.projectId === undefined || route.workspaceId === undefined) {
+    const resolved = route.tool === undefined ? undefined : resolveQueryScope?.(route.tool, machineId);
+    if (route.tool === undefined || (resolved?.standalone !== true && (route.projectId === undefined || route.workspaceId === undefined))) {
       throw new TypeError("Navigation query requires tool, projectId, and workspaceId");
     }
     try {
       // Only host-owned source/runtime identities share query state. Unavailable
       // qualified IDs remain valid namespaces while their plugin loads.
-      const scope = patch ? resolveQueryScope?.(route.tool, machineId) : undefined;
+      const scope = patch || resolved?.standalone === true ? resolved : undefined;
       const sourceQueryIds = scope?.sourceContributionId === undefined || scope.sourceContributionId === scope.contributionId
         ? [] : [scope.sourceContributionId];
       contributionQuery = patchContributionQueryRecord(contributionQuery,

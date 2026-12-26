@@ -1,12 +1,16 @@
 import type {
   MachineLifecycle, MaintenanceTerminal, PluginBrowserControls, PluginCallbackHelpers, PluginCallbackTarget, PluginCatalogChange, PluginConversationCallbackHelpers,
-  PluginConversationTarget, PluginHelpersFor, PluginMachineCallbackHelpers, PluginMachineHelpers, PluginMachineTarget, PluginNavigationOptions,
-  PluginNavigationOrder, PluginNavigationOrderScope, PluginNavigationPatchDestination, PluginProjectsV6, PluginPromptEditorV6, PluginSelectionControls, PluginSessionAttention, PluginSessionSnapshot, PluginSessionsV6, PluginWorkspaceCallbackHelpers,
+  PluginConversationTarget, PluginHelpersFor, PluginHistoryResultV6, PluginMachineCallbackHelpers, PluginMachineHelpers, PluginMachineTarget,
+  PluginNavigationOptions, PluginNavigationOrder, PluginNavigationOrderScope, PluginNavigationPatchDestination, PluginOperationOptionsV6,
+  PluginProjectsV6, PluginPromptEditorV6, PluginSelectionControls, PluginSessionAttention, PluginSessionsV6, PluginSessionSnapshot,
+  PluginStateV6, PluginTranscriptCallbackHelpers, PluginTranscriptTarget, PluginWorkspaceCallbackHelpers,
   PluginWorkspaceFilesV6, PluginWorkspaceTarget, WorkspacePanelTerminal,
 } from "../../../plugin-api";
 import type { Workspace } from "../api";
 import type { NavigationOrderScope } from "../controllers/navigationOrderController";
 import { projectsApi } from "../api/clients";
+import { snapshotTarget, targetDepths } from "./callbackTarget";
+import type { PluginObservations } from "./selection";
 import { createPluginCatalog } from "./catalog";
 import { helperError } from "./helperError";
 import { createPluginBackend } from "./pluginPeer";
@@ -18,8 +22,9 @@ import type { WorkspacePluginBinding } from "./types";
 type HostCommands<Commands> = {
   [Name in keyof Commands]: Commands[Name] extends (...args: infer Args) => Promise<void> ? (...args: Args) => void | Promise<void> : never;
 };
+/** Loads before opening, so the caller can be gone by then. */
+type OpenAfterLoading = (signal: AbortSignal) => void | Promise<void>;
 type TargetDepth = keyof PluginCallbackTarget;
-const targetDepths = ["machineId", "projectId", "workspaceId", "sessionId"] as const satisfies readonly TargetDepth[];
 
 /** App-owned facilities supplied without giving the registry access to shell state. */
 export interface BrowserCallbackHost {
@@ -40,13 +45,15 @@ export interface BrowserCallbackHost {
   };
   /** Returns an idempotent unsubscribe function. */
   onCatalogChange(machineId: string, listener: (change: PluginCatalogChange) => void): () => void;
-  browser: HostCommands<PluginBrowserControls>;
-  selection: HostCommands<PluginSelectionControls>;
+  browser: HostCommands<Omit<PluginBrowserControls, "logoutAuth">> & { logoutAuth: OpenAfterLoading };
+  selection: HostCommands<Omit<PluginSelectionControls, "fork" | "goBack" | "openModelPicker" | "openThinkingLevelPicker">>
+    & { openModelPicker: OpenAfterLoading; openThinkingLevelPicker: OpenAfterLoading };
+  history(pluginId: string, entryId: string, action: "fork" | "back", signal: AbortSignal): Promise<PluginHistoryResultV6>;
   /** What the browser shows now, for comparison with a captured target. */
   currentTarget(): PluginCallbackTarget;
 }
 
-export type CallbackHelpersFactory = (target: PluginCallbackTarget, signal?: AbortSignal, workspace?: Workspace, metadataOnly?: boolean) => PluginCallbackHelpers;
+export type CallbackHelpersFactory = (target: PluginCallbackTarget, signal?: AbortSignal, workspace?: Workspace, metadataOnly?: boolean, panelMount?: AbortSignal) => PluginCallbackHelpers;
 
 function requireHost(host: BrowserCallbackHost | undefined): BrowserCallbackHost {
   if (host === undefined) throw helperError("unavailable", "Browser callback operations are not available in this host");
@@ -58,7 +65,7 @@ export function requireSelected(host: BrowserCallbackHost | undefined, target: P
   if (target[depth] === undefined) throw helperError("unavailable", `This callback's target has no ${depth}`);
   const available = requireHost(host);
   const current = available.currentTarget();
-  if (targetDepths.slice(0, targetDepths.indexOf(depth) + 1).some((id) => target[id] !== current[id])) {
+  if (targetDepths.slice(0, targetDepths.indexOf(depth) + 1).some((id) => target[id] !== undefined && target[id] !== current[id])) {
     throw helperError("not-selected", "This plugin callback's target is no longer selected");
   }
   return available;
@@ -71,7 +78,7 @@ function createBrowserControls(host: BrowserCallbackHost | undefined, signal: Ab
     openSettings: async () => { await controls().openSettings(); },
     openThemePicker: async () => { await controls().openThemePicker(); },
     configureAuth: async () => { await controls().configureAuth(); },
-    logoutAuth: async () => { await controls().logoutAuth(); },
+    logoutAuth: async () => { await controls().logoutAuth(signal); },
     addMachine: async () => { await controls().addMachine(); },
     addProject: async () => { await controls().addProject(); },
     selectMainView: async (view) => { await controls().selectMainView(view); },
@@ -80,38 +87,31 @@ function createBrowserControls(host: BrowserCallbackHost | undefined, signal: Ab
   });
 }
 
-function createSelectionControls(host: BrowserCallbackHost | undefined, target: PluginCallbackTarget, signal: AbortSignal): PluginSelectionControls {
+function createSelectionControls(host: BrowserCallbackHost | undefined, target: PluginCallbackTarget, signal: AbortSignal, pluginId: string): PluginSelectionControls {
   const controls = (depth: TargetDepth) => {
     signal.throwIfAborted();
     return requireSelected(host, target, depth).selection;
   };
+  const history = async (entryId: string, action: "fork" | "back") => {
+    signal.throwIfAborted();
+    if (typeof entryId !== "string" || entryId === "") throw new TypeError("Expected an entry ID");
+    return requireSelected(host, target, "sessionId").history(pluginId, entryId, action, signal);
+  };
   return Object.freeze<PluginSelectionControls>({
+    fork: (entryId) => history(entryId, "fork"),
+    goBack: (entryId) => history(entryId, "back"),
     checkForPiWebUpdates: async () => { await controls("machineId").checkForPiWebUpdates(); },
     refreshProjectWorkspaces: async () => { await controls("projectId").refreshProjectWorkspaces(); },
     selectWorkspaceTool: async (tool) => { await controls("workspaceId").selectWorkspaceTool(tool); },
     refreshWorkspacePanels: async (panelId) => { await controls("workspaceId").refreshWorkspacePanels(panelId); },
     startSession: async () => { await controls("workspaceId").startSession(); },
     focusPrompt: async () => { await controls("sessionId").focusPrompt(); },
-    openModelPicker: async () => { await controls("sessionId").openModelPicker(); },
-    openThinkingLevelPicker: async () => { await controls("sessionId").openThinkingLevelPicker(); },
+    openModelPicker: async () => { await controls("sessionId").openModelPicker(signal); },
+    openThinkingLevelPicker: async () => { await controls("sessionId").openThinkingLevelPicker(signal); },
     reloadSession: async () => { await controls("sessionId").reloadSession(); },
     archiveSession: async () => { await controls("sessionId").archiveSession(); },
     stopActiveWork: async () => { await controls("sessionId").stopActiveWork(); },
   });
-}
-
-/** Copy untyped plugin input once, rejecting partial identities before any lookup. */
-function snapshotTarget(value: PluginCallbackTarget): PluginCallbackTarget {
-  const target: Partial<Record<TargetDepth, string>> = {};
-  let missing: TargetDepth | undefined;
-  for (const id of targetDepths) {
-    const part: unknown = value[id];
-    if (part === undefined) { missing ??= id; continue; }
-    if (typeof part !== "string" || part === "") throw new TypeError(`Helper target ${id} must be a non-empty string`);
-    if (missing !== undefined) throw new TypeError(`Helper target ${id} requires ${missing}`);
-    target[id] = part;
-  }
-  return Object.freeze(target);
 }
 
 function navigationOrderScope(machineId: string, scope: PluginNavigationOrderScope): NavigationOrderScope {
@@ -134,24 +134,26 @@ export function createHelpersFor(
   signal: AbortSignal,
   factory: CallbackHelpersFactory,
 ): PluginHelpersFor {
-  const requireDestination = (machineId: string | undefined) => {
-    signal.throwIfAborted();
-    if (!canContribute(machineId)) throw helperError("unavailable", machineId === undefined ? "This plugin has not started" : "This plugin is unavailable on the requested machine");
-  };
-  function helpersFor(target: PluginConversationTarget): Promise<PluginConversationCallbackHelpers>;
-  function helpersFor(target: PluginWorkspaceTarget): Promise<PluginWorkspaceCallbackHelpers>;
-  function helpersFor(target: PluginMachineTarget): Promise<PluginMachineCallbackHelpers>;
-  function helpersFor(target: PluginCallbackTarget): Promise<PluginCallbackHelpers>;
-  async function helpersFor(value: PluginCallbackTarget): Promise<PluginCallbackHelpers> {
-    signal.throwIfAborted();
+  function helpersFor(target: PluginConversationTarget, options?: PluginOperationOptionsV6): Promise<PluginConversationCallbackHelpers>;
+  function helpersFor(target: PluginWorkspaceTarget, options?: PluginOperationOptionsV6): Promise<PluginWorkspaceCallbackHelpers>;
+  function helpersFor(target: PluginTranscriptTarget, options?: PluginOperationOptionsV6): Promise<PluginTranscriptCallbackHelpers>;
+  function helpersFor(target: PluginMachineTarget, options?: PluginOperationOptionsV6): Promise<PluginMachineCallbackHelpers>;
+  function helpersFor(target: PluginCallbackTarget, options?: PluginOperationOptionsV6): Promise<PluginCallbackHelpers>;
+  async function helpersFor(value: PluginCallbackTarget, options?: PluginOperationOptionsV6): Promise<PluginCallbackHelpers> {
+    const operation = options?.signal === undefined ? signal : AbortSignal.any([signal, options.signal]);
+    const requireDestination = (machineId: string | undefined) => {
+      operation.throwIfAborted();
+      if (!canContribute(machineId)) throw helperError("unavailable", machineId === undefined ? "This plugin has not started" : "This plugin is unavailable on the requested machine");
+    };
+    operation.throwIfAborted();
     const target = snapshotTarget(value);
     const { machineId, projectId, workspaceId } = target;
     requireDestination(machineId);
-    if (machineId === undefined || projectId === undefined || workspaceId === undefined) return factory(target, signal);
-    const workspace = await requireHost(host).resolveWorkspace({ machineId, projectId, workspaceId }, signal);
+    if (machineId === undefined || projectId === undefined || workspaceId === undefined) return factory(target, operation);
+    const workspace = await requireHost(host).resolveWorkspace({ machineId, projectId, workspaceId }, operation);
     // Machine eligibility can change while the lookup is in flight.
     requireDestination(machineId);
-    const helpers = factory(target, signal, workspace);
+    const helpers = factory(target, operation, workspace);
     if (helpers.files === undefined) throw helperError("unavailable", "The requested workspace is unavailable");
     return helpers;
   }
@@ -197,16 +199,29 @@ function createMachineHelpers(
   });
 }
 
+export function createPluginState(observations: PluginObservations, pluginId: string, signal: AbortSignal): PluginStateV6 {
+  const state = observations.state.forPlugin(pluginId, signal);
+  return Object.freeze<PluginStateV6>({
+    getSnapshot() { signal.throwIfAborted(); return state.getSnapshot(); },
+    subscribe(listener, options) { signal.throwIfAborted(); return state.subscribe(listener, options); },
+  });
+}
+
+interface CallbackEnvironment {
+  host: BrowserCallbackHost | undefined;
+  binding: WorkspacePluginBinding;
+  ownerMachineId: string | undefined;
+  lifetimeSignal: AbortSignal;
+  canContribute: (machineId: string) => boolean;
+  observations: PluginObservations;
+  backgroundFor: PluginHelpersFor;
+}
+
 export function createCallbackHelpers(
-  host: BrowserCallbackHost | undefined,
-  binding: WorkspacePluginBinding,
-  ownerMachineId: string | undefined,
-  target: PluginCallbackTarget,
-  signal: AbortSignal,
-  canContribute: (machineId: string) => boolean,
-  verifiedWorkspace?: Workspace,
-  metadataOnly = false,
+  environment: CallbackEnvironment, target: PluginCallbackTarget, signal: AbortSignal,
+  verifiedWorkspace?: Workspace, metadataOnly = false, mountSignal?: AbortSignal,
 ): PluginCallbackHelpers {
+  const { host, binding, ownerMachineId, lifetimeSignal, canContribute, observations, backgroundFor } = environment;
   const { machineId, projectId, workspaceId, sessionId } = target;
   const workspace = metadataOnly || machineId === undefined || projectId === undefined || workspaceId === undefined
     ? undefined : { machineId, projectId, workspaceId };
@@ -217,9 +232,21 @@ export function createCallbackHelpers(
   const capturedTarget = Object.freeze({ ...target });
   return Object.freeze<PluginCallbackHelpers>({
     target: capturedTarget,
-    signal,
+    signal, lifetimeSignal, backgroundFor,
+    ...(mountSignal === undefined ? {} : { mountSignal }),
+    state: createPluginState(observations, pluginId, signal),
+    onWorkspaceInvalidation(listener, options) {
+      signal.throwIfAborted();
+      if (machineId === undefined || projectId === undefined || workspaceId === undefined) throw helperError("unavailable", "A workspace is required");
+      return observations.invalidations.subscribe(pluginId, signal, (event) => {
+        const ids = event.target;
+        if (ids.machineId === machineId && ids.projectId === projectId && ids.workspaceId === workspaceId && canContribute(machineId)) {
+          return listener(event.invalidation);
+        }
+      }, options);
+    },
     browser: createBrowserControls(host, signal),
-    selection: createSelectionControls(host, capturedTarget, signal),
+    selection: createSelectionControls(host, capturedTarget, signal, pluginId),
     async navigate(destination: PluginNavigationPatchDestination, options?: PluginNavigationOptions) {
       signal.throwIfAborted();
       return requireHost(host).navigate(capturedTarget, destination, options);
@@ -228,8 +255,8 @@ export function createCallbackHelpers(
       signal.throwIfAborted();
       requireHost(host).requestRender();
     },
-    for: createHelpersFor(host, (id) => id === undefined || canContribute(id), signal, (nextTarget, _signal, nextWorkspace) =>
-      createCallbackHelpers(host, binding, ownerMachineId, nextTarget, signal, canContribute, nextWorkspace)),
+    for: createHelpersFor(host, (id) => id === undefined || canContribute(id), signal, (nextTarget, operation, nextWorkspace) =>
+      createCallbackHelpers(environment, nextTarget, operation ?? signal, nextWorkspace, false, mountSignal)),
     ...(machineId === undefined ? {} : { machine: createMachineHelpers(host, binding, ownerMachineId, machineId, signal, canContribute) }),
     ...(files === undefined ? {} : { files }),
     ...(terminal === undefined ? {} : { terminal }),

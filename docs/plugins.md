@@ -87,7 +87,7 @@ if (!prompt) throw new Error("Open this conversation's composer first");
 prompt.insertText(context.message.text);
 ```
 
-Every callback gets the same helpers. Which conditional ones are present depends on the target and installed providers, not on the kind of contribution, so check them before offering a command. `helpers.target` holds the captured IDs and `helpers.signal` the callback's lifetime. Both describe the callback, not whatever is selected when you use it.
+Every contribution gets the same host capabilities for the same target. Availability depends on the resource, provider, ownership, execution phase and lifetime, not the kind of contribution. Check conditional handles before offering a command. `helpers.target` holds the captured IDs and `helpers.signal` the callback's lifetime. Both describe the callback, not whatever is selected when you use it.
 
 | Contribution | Target IDs | Always present, besides `browser`, `selection`, `navigate`, `requestRender` and `for` |
 | --- | --- | --- |
@@ -102,10 +102,11 @@ Every callback gets the same helpers. Which conditional ones are present depends
 | Transcript tool resolution, tool and custom-message rendering | Session; workspace when known | `machine` |
 | Content renderer eligibility and rendering | Machine; conversation in chat fences, workspace in Files | `machine` |
 | File preview eligibility and rendering | Workspace named by the caller | `machine`. `files` only while rendering a host-issued source. |
-| Syntax highlighting and Markdown extensions | Machine only | `machine`. The Markdown engine is shared across documents. |
+| Syntax highlighting | Machine; forwarded origin when supplied | `machine` |
+| Markdown syntax extensions | Machine only | `machine`. The engine is shared across documents. |
 
-- **Another target:** `await helpers.for({ machineId, projectId, workspaceId, sessionId })` returns the same helpers for any target, without changing the selection. Later IDs are optional, but each needs the ones before it. The host looks up the workspace; an unknown one rejects. The plugin must be active on that machine, which currently means the selected machine.
-- **Outside a callback:** activation provides `helpersFor(target)`, which works the same way for background work such as a selection listener. It lasts as long as the plugin and rejects until the plugin has started.
+- **Another target:** `await helpers.for({ machineId, projectId, workspaceId, sessionId })` returns the same helpers for any target, without changing the selection. Use `{}` for browser-only work. All other targets require a machine, and a workspace requires its project. A session can be identified even without a known workspace. Every host-issued target, including a transcript, can be passed to `helpers.for(helpers.target)`. Use `satisfies PluginTargetV6` when constructing IDs. The host looks up the workspace; an unknown one rejects. The plugin must be active on that machine, which currently means the selected machine.
+- **Outside a callback:** activation provides `helpersFor(target)`, which works the same way for background work. It lasts as long as the plugin and rejects until the plugin has started. Activation also has `state`, the same service as `helpers.state`, so a plugin without any visible contribution can start from a state change.
 - **Machine:** `helpers.machine` includes `catalog`, `projects`, `sessions`, `order` and `lifecycle`. Only a paired plugin on its own machine gets `machine.backend`; `maintenanceTerminal` needs a Terminal provider.
 - **Live navigation state:** `machine.sessions.attention(session)` gives a catalog row's activity and unread state. `machine.order` gives the saved project order, workspace order and workspace pins: `load(scope)` reads one, then `ids(scope)` returns it during render, or `undefined` before the first load. Panels and labels rerender when either changes. A catalog row's `pinned` flag covers every pin scope, so use `ids({ kind: "session-pins", projectId, workspaceId })` to choose between Pin and Unpin.
 - **Catalog changes:** `machine.onCatalogChange(listener)` says when earlier catalog reads can be out of date, on the selected machine. `projects` covers projects and their workspaces. `sessions` includes `sessionId` when one session is known to be affected. It is a prompt to read again, not the new data. Ignore unknown kinds. Subscribe from a component's lifecycle and call the returned function on teardown.
@@ -114,6 +115,15 @@ Every callback gets the same helpers. Which conditional ones are present depends
 - **Selection:** each `helpers.selection` command needs only its own level to still be selected. A workspace label can call `startSession()` whichever chat is open, while `focusPrompt()` needs a conversation. `selection.archiveSession()` acts like the Archive button and moves to another chat; `machine.sessions.archive(target)` archives any saved session and leaves navigation alone.
 - **Navigation:** a complete destination defaults to the captured machine. Use one to go to a different row. A patch requires the target's IDs to still match the URL; IDs the target lacks are not checked. To open a workspace tool from another session's row without changing the chat, patch with `view: "workspace"`, `tool` and the row's machine, project and workspace IDs, omitting `sessionId`.
 
+#### Shared state and composition
+
+These helpers are also available to background work.
+
+- **Observe the browser.** `context.state` is the snapshot from when the callback was called; a panel can keep showing it after the browser has moved on. `helpers.state.getSnapshot()` returns a current one, in the same shape: detached selection data, `mainView`, `workspaceTool` and `piWebStatus` when known. The selected session includes `busy` and its active `model` (provider and ID) when known. This is the open chat, not necessarily your target. Use the machine catalog for other saved sessions. `helpers.state.subscribe(listener)` delivers changed snapshots after UI commits, not an initial value.
+- **Observe a workspace.** `helpers.onWorkspaceInvalidation(listener)` reports resource invalidations for the captured workspace. File changes made through this browser are reported for any workspace. Agent activity is reported only while that workspace is selected, so reload when it is selected again. This is not a filesystem watcher. Refreshing a panel alone does not notify subscribers. Both subscriptions return an unsubscribe function, end with `helpers.signal` and accept `{ signal }` for earlier cleanup. In a panel, pass `mountSignal` and subscribe again only when it is a different object. The bundled [Workspace Tasks](https://github.com/jmfederico/pi-web/tree/main/pi-web-plugins/workspace-tasks) panel does this.
+- **Act on history.** From a user gesture, call `helpers.selection.fork(entryId)` or `goBack(entryId)` for a loaded, durable entry in the selected conversation. The host checks fresh history and protects an existing draft. Supply any other confirmation yourself. Both resolve with `"done"`, or `"cancelled"` when the user or a session hook declined and nothing changed. An optimistic message without an entry ID cannot be used.
+- **Forward origin IDs.** Pass `target: helpers.target` alongside `machineId` in content, Markdown, syntax highlighting and file-preview requests. The machine must match; a file preview also requires a matching project and workspace. Eligibility and rendering receive the same IDs. IDs alone grant no `files`, `terminal` or `prompt` handles. If the host can independently verify the workspace, as it can for a [file preview with a matching host-issued source](#contribute-file-previewers), the renderer gets its own handles. Otherwise, use `await helpers.for(helpers.target)` to look up the workspace. The shared Markdown parser stays machine-only; embedded code previews receive the origin. Omitting the target retains the original capability behavior.
+
 #### Errors and cancellation
 
 Anything that returns a promise reports every failure by rejecting. Anything else throws.
@@ -121,13 +131,13 @@ Anything that returns a promise reports every failure by rejecting. Anything els
 | Failure | How to recognize it |
 | --- | --- |
 | The browser no longer shows the target | `error.code === "not-selected"` |
-| The target has no such scope, or the plugin, provider, workspace or editor isn't available | `error.code === "unavailable"` |
+| The target has no such scope, the conversation doesn't support the action now, or the plugin, provider, workspace, tool or editor isn't available | `error.code === "unavailable"` |
 | The callback, mount or plugin ended, or you cancelled the request | `error.name === "AbortError"` |
 | Malformed target | `TypeError` |
 
-Host refusals with a `code` have the name `PluginHelperError`. Match the code, not the message, and treat an unknown code as `unavailable`. Failed requests keep their own error.
+Host refusals with a `code` have the name `PluginHelperError`. Match the code, not the message, and treat an unknown code as `unavailable`. Failed requests keep their own error; for selection commands, the host also shows it. Commands that open something, such as `startSession()` or a picker, resolve once it is open. Anything that fails there later is shown there.
 
-Stop work when `helpers.signal` aborts. It follows the plugin and, for mounted contributions, the mount; it does not report selection changes. Cancellation does not roll back work the host already accepted. Keep synchronous checks and resolvers free of I/O and side effects. Use event handlers for mutations.
+Stop work when `helpers.signal` aborts. For renderers, file previewers, syntax highlighting and composer controls, that is when the render, run or mount ends. For everything else, including panels, labels and actions, it is when the plugin ends: closing a panel does not abort it, so an upload can finish. `helpers.mountSignal` is present while rendering and ends on unmount. A panel gets the same object on every render of one mount, and a new one after it is closed or its workspace changes; switching chats is not a remount. Use it for work that must stop on unmount. Eligibility checks run before any mount, so don't keep their helpers. `helpers.lifetimeSignal` lasts until plugin disposal. Use `helpers.backgroundFor(target)` for a save that should survive unmount. All three lookups (`for`, `backgroundFor` and activation's `helpersFor`) accept an optional second argument `{ signal }` to cancel the lookup and revoke the resulting handles earlier. The signal never reports selection changes. Cancellation does not roll back work the host already accepted. Keep synchronous checks and resolvers free of I/O and side effects. Use event handlers for mutations.
 
 #### Versions within v6
 
@@ -143,8 +153,9 @@ v6 is stable: minor versions only add. Each addition is marked `@since 6.x` in t
 - Move shared fields such as `context.files` under `context.helpers`, and machine services such as `context.catalog` under `context.helpers.machine`.
 - Read IDs from `helpers.target` and the signal from `helpers.signal`. Renderer inputs no longer repeat `machineId`, `scope` or `signal`.
 - Replace `context.peer` with `helpers.machine.backend?.forScope({ kind: "workspace", projectId, workspaceId })`, and `projects.listProjects()` with `catalog.projects.list()`.
-- Return or await `browser` and `selection` commands; they are all asynchronous now.
-- Panel queries and entry history stay on their own contexts.
+- Return or await `browser` and `selection` commands; they are all asynchronous now, and reject on failure.
+- Replace activation's `selection` with `state`. Its snapshots also have the view, tool and status, and the selected session's `busy` and `model`. `context.state` has the same shape.
+- Panel-local queries and entry history shortcuts stay on their own contexts. See [shared state and composition](#shared-state-and-composition) for the general equivalents.
 
 Declarations without callbacks, such as stylesheets and icon themes, receive no helpers. Hosts supporting only v4/v5 reject v6 before activation. To support them, keep a v5 entry and its feature checks; declaring v5 does not opt into helpers.
 
@@ -192,7 +203,7 @@ Switching panels is a browser preference. It does not change the selection, URL 
 | Show the host's menu for a row | `openRowActions(target, button)` |
 | Show contributed workspace and session labels | `resolveRowLabels({ projectId, workspaceId })` |
 
-- **Lifetime:** `helpers.signal` aborts when the panel is replaced, the machine changes, or the plugin ends. Rebuild cached state when a render supplies a new context after that. The helpers' target is the machine alone; use `helpers.for(target)` for workspace files or a terminal.
+- **State and lifetime:** `state` is the same v6 browser snapshot other panels receive. `helpers.mountSignal` is stable across renders and aborts when the panel is replaced, the machine changes, or the plugin ends. Sidebar callback helpers also expire at that point. Their target is the machine alone; use `helpers.for(target)` for workspace files or a terminal.
 - **`startSession`** resolves once the start is dispatched, not once the session exists. If the user navigates elsewhere first, nothing is started.
 - **`openRowActions`** toggles a menu beside the button without selecting the row. Start the button at `aria-expanded="false"`; the host keeps it current. Pass `{ order: "host" }` if you show the host's order, to include Move actions. Removing a workspace is only offered in the selected project.
 - **`resolveRowLabels`** looks up the workspace and returns `workspace()` and `session(row)` renderers. Call it from an event handler or component lifecycle, again whenever you re-read the workspace, and render the labels outside the row's own button, since a label can be a link or button. It is absent while no plugin contributes labels on the machine.
@@ -221,7 +232,7 @@ The host resolves commands from that machine's status API and launches its maint
 
 ### Follow selection while a tab is closed
 
-Plugins can follow the selected machine, project, workspace, and session even while their tab is closed. This provides basic selection information, not the transcript or private session-file path. Older hosts may lack selection observation; update PI WEB when a plugin needs it.
+Plugins can follow the selected machine, project, workspace, and session even while their tab is closed. On v6, use the [`state` service](#shared-state-and-composition); on v5, activation's `selection`. This provides basic selection information, not the transcript or private session-file path. Older hosts may lack selection observation; update PI WEB when a plugin needs it.
 
 ### Read public session metadata
 
@@ -311,7 +322,7 @@ Plugin navigation can open a complete destination or patch the current URL, sele
 
 **Session IDs.** Browser URLs, plugin navigation, and PI WEB session APIs use exact, case-sensitive IDs. Pass the full `session.id` returned by the session catalog or creation response. Abbreviated IDs produce a missing-session destination instead of matching or expanding a prefix; update old shortened links and integrations to use full IDs. Short IDs shown in labels are display-only.
 
-For navigation within a panel, read `context.navigation.query` and use `context.navigation.patch({ page: "details", item: id })` to update several keys in one history entry. A `null` value removes a key. An application panel has `navigation` only while it is the selected or default panel, or a workspace is selected. Changing query state in a default standalone panel puts its ID in the URL in the same history entry. When a workspace is selected, the URL must match that workspace to read or write its panel state. Unlike this panel-local API, the `query` field of `context.helpers.navigate()` still requires a project and workspace.
+For navigation within a panel, read `context.navigation.query` and use `context.navigation.patch({ page: "details", item: id })` to update several keys in one history entry. A `null` value removes a key. An application panel has `navigation` only while it is the selected or default panel, or a workspace is selected. Changing query state in a default standalone panel puts its ID in the URL in the same history entry. When a workspace is selected, the URL must match that workspace to read or write its panel state. `helpers.navigate()` also accepts a `query` for a known application panel without a workspace. Other destinations with queries still need a project, workspace and tool.
 
 Older hosts ignore the options argument and still treat the destination as a complete replacement; upgrade PI WEB before relying on patch behavior or history replacement. Hosts without destination-query support also ignore `query`; upgrade before relying on exact item selection.
 
@@ -529,7 +540,12 @@ This uses the same authenticated file-serving path as downloads, including remot
 
 Files shows all eligible previewers as named view buttons and keeps **Download** available. Images, SVG, PDF, HTML, and Markdown are contributions from the bundled Files plugin, using the same discovery, selection, and lifecycle API as Audio and third-party previews. Existing text `contentRenderers` are adapted into this file-preview pipeline; their chat behavior and public contribution API remain unchanged. Files itself owns only selection, Raw source, and download fallback. `renderMode: "automatic"` opts into automatic rendering; otherwise selection is explicit. Later matching automatic previewers take precedence over earlier defaults, but an explicit view choice takes priority. Raster images and PDF opt into automatic rendering. SVG, HTML, and Markdown keep Raw as their fresh-browser default; a saved or linked Preview preference activates their registered previewer. Built-in document previewers retain the core size limits, safe file URLs, HTML sandboxing, and native PDF policy. Previewers can handle large files without inheriting the core inline-preview size cap; they must enforce their own limits.
 
-`render` receives a frozen `file` snapshot, the caller’s `previewFiles`, `fail`, and `helpers`, whose `target` names the workspace. Read the previewed bytes through `previewFiles`: the caller can supply its own source, and `helpers.files` is present only when that source came from the host. To work with the workspace itself, use `await helpers.for(helpers.target)`. The host aborts `helpers.signal` when the file, selected view, mounting, or plugin lifetime changes. Stop requests and release media, object URLs, observers, and workers when aborted or disconnected. Report asynchronous failures through `fail(error)`; synchronous failures are caught by the host. Files displays the failure and retains a source/download fallback; failures from obsolete previews cannot replace a newer selection.
+`render` receives a frozen `file` snapshot, the caller’s `previewFiles`, `fail`, and `helpers`, whose `target` names the workspace. Read the previewed bytes through `previewFiles`, which can be a custom source. File previewers and text renderers used as file previews follow the same rule:
+
+- If the caller passes the original, still-active `helpers.files` for the requested machine, project and workspace, the renderer gets its own `helpers.files`, plus `helpers.terminal` and `helpers.prompt` when available. Forwarding `target` preserves these capabilities.
+- If the caller passes a custom source or a copy such as `{ ...helpers.files }`, the renderer gets the same target IDs but none of those three handles. Use `await helpers.for(helpers.target)` to access the workspace independently of the preview source.
+
+The host aborts `helpers.signal` when the file, selected view, mounting, or plugin lifetime changes. A preview of a host-issued source also ends with that source: one opened from a composer control's `helpers.files`, for example, is aborted when the user switches chats, along with anything nested in it. Pass `files` from helpers that live as long as the preview should. Stop requests and release media, object URLs, observers, and workers when aborted or disconnected. Report asynchronous failures through `fail(error)`; synchronous failures are caught by the host. Files displays the failure and retains a source/download fallback; failures from obsolete previews cannot replace a newer selection.
 
 For another file-view consumer, require the host capability `{ pluginId: "pi-web", id: "file-previewing", version: 1 }`. Its `listPreviewers(request)` discovers matching views and `renderPreview({ ...request, previewerId, files, fail })` mounts one selected view with the same lifecycle handling. Supply the actual machine and authoritative project/workspace IDs. Require this capability when your plugin must fail explicitly on older hosts rather than run without file-preview support.
 

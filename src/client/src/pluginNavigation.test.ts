@@ -59,6 +59,16 @@ describe("resolvePluginNavigation", () => {
     });
   });
 
+  it("addresses standalone application panels without accepting an unverified workspace destination", () => {
+    const destination = { tool: "dashboard:home", query: { section: "updates" } };
+    const plan = resolvePluginNavigation(destination, undefined, current, currentQuery, defaultMachineId,
+      () => ({ contributionId: "dashboard:home", standalone: true }));
+    expect(plan.contributionQuery).toEqual({ "dashboard.home--section": "updates" });
+    expect(plan.route.workspaceId).toBeUndefined();
+    expect(() => resolvePluginNavigation(destination, undefined, current, currentQuery, defaultMachineId,
+      () => ({ contributionId: "dashboard:home" }))).toThrow(TypeError);
+  });
+
   it("starts replacement query state empty even when the explicit scope matches the URL", () => {
     const destination: PluginNavigationDestination = {
       machineId: "url-machine", projectId: "project-1", workspaceId: "workspace-1",
