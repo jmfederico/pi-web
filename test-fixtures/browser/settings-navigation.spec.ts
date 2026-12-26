@@ -445,13 +445,13 @@ test("renames the remote installation from its machine menu without changing the
   await page.goto("/settings-navigation.html?machineDetails=remote");
   await expect(page.locator("body")).toHaveAttribute("data-ready", "true");
   const switcher = page.getByRole("button", { name: /Machine: Fixture Gateway.*Switch machine/ });
-  const menu = page.locator("app-sidebar-header machine-switcher");
+  const mobileOpener = page.getByRole("button", { name: /Machine: Fixture Gateway.*Open machine selection/ });
+  await expect(switcher.or(mobileOpener)).toBeVisible();
+  const mobile = await mobileOpener.isVisible();
+  const menu = page.locator(mobile ? "machine-list" : "app-sidebar-header machine-switcher");
   const actions = menu.getByRole("button", { name: "Actions for Fixture Remote", exact: true });
   const openDetails = async () => {
-    if (!await switcher.isVisible()) {
-      await page.getByRole("button", { name: /Machine: Fixture Gateway.*Open machine selection/ }).click();
-    }
-    if (!await actions.isVisible()) await switcher.click();
+    if (!await actions.isVisible()) await (mobile ? mobileOpener : switcher).click();
     await actions.click();
     await expect(menu.getByRole("button", { name: "Edit display name", exact: true })).toBeVisible();
     await menu.getByRole("button", { name: "Details", exact: true }).click();
@@ -466,7 +466,7 @@ test("renames the remote installation from its machine menu without changing the
   await name.fill(" Build lab ");
   await details.getByRole("button", { name: "Save name", exact: true }).click();
   await expect(details).toHaveCount(0);
-  await expect(switcher).toBeFocused();
+  await expect(mobile ? actions : switcher).toBeFocused();
   expect(await page.evaluate(() => window.settingsNavigationFixture.configUpdates())).toEqual([{ set: { installationName: "Build lab" } }]);
   expect(await page.evaluate(() => window.settingsNavigationFixture.machineIdentityReads())).toEqual(["remote"]);
   await openDetails();
