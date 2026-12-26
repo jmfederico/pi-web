@@ -6,6 +6,8 @@ export interface ContentRenderScope {
   readonly target: PluginCallbackTarget;
   readonly workspace?: Workspace;
   readonly signal?: AbortSignal;
+  /** The caller named this target, but the host has not verified it: no workspace handles. */
+  readonly metadataOnly?: boolean;
 }
 
 export interface HostContentRenderer extends ContentRendererContribution {

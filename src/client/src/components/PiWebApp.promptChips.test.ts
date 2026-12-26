@@ -297,6 +297,7 @@ describe("plugin context → composer → server submission", () => {
         }],
         contentRenderers: [{
           id: "text", fileExtensions: ["diagram"], renderMode: "automatic",
+          supports({ helpers }) { seen("text supports", helpers); return helpers.target.workspaceId === workspace.id; },
           render({ helpers }) { seen("text", helpers); return html`Text`; },
         }],
       } }),
@@ -323,10 +324,14 @@ describe("plugin context → composer → server submission", () => {
     };
     await mount("file", { ...files });
     await mount("file", files);
+    await mount("text", { ...files });
     await mount("text", files);
     const fileRenders = seen.mock.calls.filter(([kind]) => kind === "file");
     expect(fileRenders.map(([, helpers]) => helpers.files !== undefined)).toEqual([false, true]);
-    const nested = seen.mock.calls.find(([kind]) => kind === "text")?.[1];
+    // Caller-named IDs decide eligibility and rendering alike; only the host's own source adds handles.
+    const [unverified, nested] = seen.mock.calls.filter(([kind]) => kind === "text").map(([, helpers]) => helpers);
+    expect(unverified?.target).toEqual(nested?.target);
+    expect(unverified?.files).toBeUndefined();
     expect(nested?.target).toEqual({ machineId: local.id, projectId: workspace.projectId, workspaceId: workspace.id });
     expect(nested?.files).toBeDefined();
     expect(nested?.prompt).toBeUndefined();

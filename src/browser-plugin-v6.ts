@@ -238,7 +238,12 @@ export interface PluginSelectionControls {
  */
 export interface PluginCallbackHelpers {
   readonly target: PluginCallbackTarget;
-  /** Aborted with the plugin and, for mounted contributions, with the mount. Not a selection-change notification. */
+  /**
+   * Renderers, file previewers, highlighting and composer controls: aborted when that render, run or mount ends.
+   * Everything else, including panels, labels, actions and eligibility checks: aborted with the plugin, so work can
+   * outlive a closed panel. Use the panel component's own disconnect to stop work tied to being visible.
+   * Never reports selection changes.
+   */
   readonly signal: AbortSignal;
   /** Present when the target has a machine. */
   readonly machine?: PluginMachineHelpers;

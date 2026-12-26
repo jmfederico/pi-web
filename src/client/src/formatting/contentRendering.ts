@@ -121,6 +121,7 @@ export function createContentRenderingService(select: SelectRenderer, revision?:
     return selected.length === 0 ? undefined : host(request, selected, external, external ? request.rendererId : undefined,
       request.allowManualPreview, undefined, undefined, scope);
   };
+  const supportsRenderer = (id: string, request: ContentRenderRequest, scope: ContentRenderScope) => selection(request, scope).some((choice) => choice.id === id);
   const capability: ContentRenderingCapability = Object.freeze({
     listRenderers(request: ContentRenderRequest) {
       return selection(request).map((choice) => snapshotDisplayMetadata<ContentRendererOption>(choice.renderer, { id: choice.id,
@@ -136,7 +137,7 @@ export function createContentRenderingService(select: SelectRenderer, revision?:
       style="display: contents" .source=${request.text} .renderContent=${() => renderMarkdown(request)}
     ></pi-web-content-rendering-boundary>`,
   });
-  return { capability, renderMarkdown, renderText, markdown };
+  return { capability, renderMarkdown, renderText, supportsRenderer, markdown };
 }
 
 /** Compatibility for content-rendering@1 callers that still own their parser. */

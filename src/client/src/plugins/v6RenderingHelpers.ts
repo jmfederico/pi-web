@@ -20,7 +20,7 @@ export function v6ContentRenderer(snapshot: HostContentRenderer, factory: Callba
   const render = v6Callback<ContentRendererContributionV6["render"]>(snapshot.render.bind(snapshot));
   const helpersFor = (machineId: string, scope: ContentRenderScope | undefined, signal: AbortSignal | undefined) => {
     const target = { ...scope?.target, machineId };
-    return machineHelpers(target, factory(target, signal, scope?.workspace));
+    return machineHelpers(target, factory(target, signal, scope?.workspace, scope?.metadataOnly));
   };
   return snapshotDisplayMetadata(snapshot, {
     ...snapshot,

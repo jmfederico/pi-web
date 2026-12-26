@@ -122,7 +122,7 @@ Anything that returns a promise reports every failure by rejecting. Anything els
 
 Host refusals with a `code` have the name `PluginHelperError`. Match the code, not the message, and treat an unknown code as `unavailable`. Failed requests keep their own error.
 
-Stop work when `helpers.signal` aborts. It follows the plugin and, for mounted contributions, the mount; it does not report selection changes. Cancellation does not roll back work the host already accepted. Keep synchronous checks and resolvers free of I/O and side effects. Use event handlers for mutations.
+Stop work when `helpers.signal` aborts. For renderers, file previewers, syntax highlighting and composer controls, that is when the render, run or mount ends. For everything else, including panels, labels, actions and eligibility checks, it is when the plugin ends: closing a panel does not abort it, so an upload can finish. Use your panel component's own disconnect to stop polling or subscriptions tied to being visible. The signal never reports selection changes. Cancellation does not roll back work the host already accepted. Keep synchronous checks and resolvers free of I/O and side effects. Use event handlers for mutations.
 
 #### Versions within v6
 
