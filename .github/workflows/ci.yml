@@ -86,9 +86,14 @@ jobs:
 
       - name: Check native platform contracts (Windows)
         if: runner.os == 'Windows'
+        run: npm run test:windows
+
+      # Do not create a service account while other filesystem tests are running.
+      - name: Check Windows service lifecycle
+        if: runner.os == 'Windows'
         env:
           PI_WEB_TEST_WINDOWS_SCM: '1'
-        run: npm run test:windows
+        run: npm run test:windows -- src/nativeServices/windowsServices.integration.test.ts
 
   delivery:
     name: Package and runtime contracts (Linux)
