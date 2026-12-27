@@ -115,6 +115,26 @@ it("publishes keyed text changes and clears only to the conversation, independen
   }
 });
 
+it("rejects an invalid widget placement without corrupting snapshots or subsequent display events", async () => {
+  const { service, events, fake } = dialogService({ extensionDisplayEnabled: true });
+  try {
+    const ui = await boundUiContext(service, fake);
+    ui.setWidget("checks", ["valid"]);
+    const widget = { key: "checks", placement: "aboveEditor", text: "valid" };
+    expect(() => {
+      // @ts-expect-error JavaScript extensions can bypass the SDK's placement union.
+      ui.setWidget("checks", ["invalid"], { placement: "below" });
+    }).toThrow(TypeError);
+    expect((await service.transcriptSnapshot(sessionRef(ACTIVE_SESSION_ID))).extensionDisplay).toEqual([widget]);
+    ui.setStatus("task", "running");
+    expect(events.sessionEvents.at(-1)?.event).toEqual({
+      type: "extension.display", entries: [widget, { key: "task", placement: "status", text: "running" }],
+    });
+  } finally {
+    await service.dispose();
+  }
+});
+
 it.each(["reload", "failed reload", "runtime replacement"])("clears the old display and ignores captured callbacks on %s", async (operation) => {
   const { service, events, fake } = dialogService({ extensionDisplayEnabled: true });
   try {

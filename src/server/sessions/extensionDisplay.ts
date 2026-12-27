@@ -30,8 +30,13 @@ export function createExtensionDisplay(isCurrent: () => boolean, changed: (entri
 
   const setStatus: ExtensionUIContext["setStatus"] = (key, text) => { update(key, "status", text); };
   const setWidget: ExtensionUIContext["setWidget"] = (key, content, options) => {
+    // Validate JavaScript callers before replacing a widget in the shared snapshot.
+    const { placement = "aboveEditor" } = options ?? {};
+    if (!["aboveEditor", "belowEditor"].includes(placement)) {
+      throw new TypeError("setWidget placement must be aboveEditor or belowEditor");
+    }
     // Component factories require a TUI. Never invoke them in the daemon.
-    update(key, options?.placement ?? "aboveEditor", Array.isArray(content) ? content.join("\n") : undefined);
+    update(key, placement, Array.isArray(content) ? content.join("\n") : undefined);
   };
   return { setStatus, setWidget, clear, snapshot: () => entries.size > 0 ? { extensionDisplay: [...entries.values()] } : {} };
 }
