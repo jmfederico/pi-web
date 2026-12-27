@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it, onTestFinished } from "vitest";
 import type { WindowsServicePlan } from "./windowsPlan.js";
-import { compileWindowsServiceHost } from "./windowsServices.js";
+import { compileWindowsServiceHost, readWindowsServices } from "./windowsServices.js";
 
 // The descendant deliberately outlives its parent unless the service job closes.
 const fixture = String.raw`
@@ -70,27 +70,18 @@ try {
   if ($failed -or $processErrors) { throw "Could not clean up fixture: $failed $processErrors" }
 } finally {
   Remove-LocalUser -SID $user.SID
-  # The profile service can retain the hive after SCM has stopped both jobs.
-  # Never try to delete a loaded profile. Retry only a transient sharing violation.
-  $deadline = [DateTime]::UtcNow.AddSeconds(75)
-  while ($true) {
-    $userProfile = Get-CimInstance Win32_UserProfile -Filter "SID='$sid'"
-    if (!$userProfile) { break }
-    if (!$userProfile.Loaded) {
-      try { $userProfile | Remove-CimInstance; break }
-      catch {
-        if ($_.FullyQualifiedErrorId -notlike 'HRESULT 0x80070020,*' -or [DateTime]::UtcNow -ge $deadline) { throw }
-      }
-    }
-    if ([DateTime]::UtcNow -ge $deadline) { throw "Windows did not release fixture profile $sid" }
-    Start-Sleep -Milliseconds 500
-  }
+  if (Get-LocalUser | Where-Object { $_.SID.Value -eq $sid }) { throw "Fixture account still exists: $sid" }
 }
 `;
 
 it.runIf(process.platform === "win32" && process.env["PI_WEB_TEST_WINDOWS_SCM"] === "1")(
   "runs isolated SCM services, recovers crashes, and tears down their independent process trees",
   async () => {
+    // SCM can keep a deleted user's profile hive loaded until reboot. Only the
+    // disposable runner VM owns that profile; never force-unload it on a host.
+    if (process.env["GITHUB_ACTIONS"] !== "true" || process.env["RUNNER_ENVIRONMENT"] !== "github-hosted") {
+      throw new Error("Run the Windows SCM integration test on a disposable GitHub-hosted Windows runner.");
+    }
     const name = `pwt${randomBytes(6).toString("hex")}`;
     // Node resolves each ancestor of its entrypoint. A different account cannot
     // inspect the runner's private AppData, even with access to a temp subfolder.
@@ -102,7 +93,7 @@ it.runIf(process.platform === "win32" && process.env["PI_WEB_TEST_WINDOWS_SCM"] 
     const state = join(root, "state");
     const script = join(root, "service fixture.mjs");
     const owner = randomBytes(16).toString("hex");
-    const powershell = (command: string, timeout = 45_000) => execFileSync("powershell.exe", [
+    const powershell = (command: string) => execFileSync("powershell.exe", [
       "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-Command", String.raw`
         $ErrorActionPreference = 'Stop'
         $env:PSModulePath = "$PSHOME\Modules"
@@ -118,16 +109,16 @@ it.runIf(process.platform === "win32" && process.env["PI_WEB_TEST_WINDOWS_SCM"] 
         ...process.env, TEST_ROOT: root, TEST_USER: name, TEST_OWNER: owner,
         TEST_REGISTER: fileURLToPath(new URL("./windows/register.ps1", import.meta.url)),
       },
-      encoding: "utf8", timeout,
+      encoding: "utf8", timeout: 45_000,
     }).trim();
     // Report cleanup separately so it cannot hide a service lifecycle failure.
     onTestFinished(() => {
       try {
-        powershell(cleanup, 100_000);
+        powershell(cleanup);
       } finally {
         rmSync(root, { force: true, recursive: true, maxRetries: 10, retryDelay: 100 });
       }
-    }, 110_000);
+    }, 60_000);
     const service = (command: string) => powershell(`
       $user = Get-LocalUser -Name $name
       if ($user.Description -ne $env:TEST_OWNER) { throw 'Fixture account changed' }
@@ -172,6 +163,8 @@ it.runIf(process.platform === "win32" && process.env["PI_WEB_TEST_WINDOWS_SCM"] 
       };
       writeFileSync(join(root, "plan.json"), JSON.stringify(plan));
       powershell(install);
+      // A regular CLI inspection by the runner must not pick up another user's services.
+      expect(readWindowsServices()).toEqual([]);
       expect(JSON.parse(manage("inspect"))).toEqual(expect.arrayContaining([
         { id: "sessiond", state: "Stopped", automatic: true },
         { id: "web", state: "Stopped", automatic: true },
