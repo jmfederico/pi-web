@@ -437,23 +437,24 @@ export class SessionController {
         if (options?.updateUrl !== false) this.updateUrl();
         return;
       }
+      const onSocketOpen = () => {
+        if (!this.isCurrentSessionSelection(session.id, machineId, seq)) return;
+        // Even the first socket can reach a different daemon than the HTTP
+        // snapshot. Retire its display sequence before catch-up can fail.
+        this.displayStream = {};
+        const buffer = this.refreshEventBuffer;
+        if (buffer) buffer.events = buffer.events.filter((event) => event.type !== "extension.display");
+        if (this.getState().extensionDisplay.length > 0) this.setState({ extensionDisplay: [] });
+        void this.refreshSelectedSession(session.id, { recoverNetwork: true });
+      };
       this.socket.connect(
         session,
         (event) => {
           if (this.isCurrentSessionSelection(session.id, machineId, seq)) this.applyEvent(event);
         },
-        () => {
-          if (!this.isCurrentSessionSelection(session.id, machineId, seq)) return;
-          // A replacement daemon starts its sequence over. Don't rely on a
-          // successful catch-up to retire the previous socket's display.
-          this.displayStream = {};
-          const buffer = this.refreshEventBuffer;
-          if (buffer) buffer.events = buffer.events.filter((event) => event.type !== "extension.display");
-          if (this.getState().extensionDisplay.length > 0) this.setState({ extensionDisplay: [] });
-          void this.refreshSelectedSession(session.id, { recoverNetwork: true });
-        },
+        onSocketOpen,
         machineId,
-        () => { void this.refreshSelectedSession(session.id, { recoverNetwork: true }); },
+        onSocketOpen,
         (state) => {
           if (this.isCurrentSessionSelection(session.id, machineId, seq)) this.updateSubscriptionState(state);
         },

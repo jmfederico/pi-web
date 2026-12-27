@@ -301,7 +301,7 @@ describe("SessionController snapshot reconciliation", () => {
     }
   });
 
-  it("accepts restarted display sequences when reconnect catch-up fails during a refresh", async () => {
+  it.each(["open", "reconnect"] as const)("accepts restarted display sequences when socket %s catch-up fails during a refresh", async (open) => {
     const h = harness();
     try {
       h.nextSnapshot(Promise.resolve(snapshot({ extensionDisplay: [task] })));
@@ -315,8 +315,8 @@ describe("SessionController snapshot reconciliation", () => {
       });
       const refresh = h.controller.refreshSelectedSession();
       await Promise.resolve();
-      h.socket.emit({ type: "extension.display", entries: [task], seq: 12 });
-      h.socket.reconnect();
+      if (open === "reconnect") h.socket.emit({ type: "extension.display", entries: [task], seq: 12 });
+      h.socket[open]();
       previous.resolve(snapshot({ seq: 11, extensionDisplay: [task] }));
       await started.promise;
       expect(h.state().extensionDisplay).toEqual([]);
