@@ -1,8 +1,20 @@
+import { createHash } from "node:crypto";
+import { userInfo } from "node:os";
 import { join } from "node:path";
 import { piWebDataDir } from "../config.js";
 
 export function sessiondSocketPath(env: NodeJS.ProcessEnv = process.env): string {
-  return env["PI_WEB_SESSIOND_SOCKET"] ?? join(piWebDataDir(env), "sessiond.sock");
+  const override = env["PI_WEB_SESSIOND_SOCKET"];
+  if (override !== undefined) return override;
+  const dataDir = piWebDataDir(env);
+  return process.platform === "win32" ? windowsSessiondPipePath(dataDir, userInfo()) : join(dataDir, "sessiond.sock");
+}
+
+/** Windows pipes share a machine-wide namespace and cannot contain directory separators. */
+export function windowsSessiondPipePath(dataDir: string, user: { username: string; homedir: string }): string {
+  const identity = `${user.username}\0${user.homedir}\0${dataDir}`.toLowerCase();
+  const digest = createHash("sha256").update(identity).digest("hex");
+  return `\\\\.\\pipe\\pi-web-sessiond-${digest}`;
 }
 
 /**

@@ -27,7 +27,9 @@ Built for [Pi Coding Agent](https://github.com/earendil-works/pi/tree/main/packa
 
 ## Quick start
 
-The recommended [locked install](https://pi-web.dev/install#user-services) uses the dependency versions tested for the release and keeps your existing Pi. You need Node.js 22.19.0+, npm, a [supported Pi Coding Agent](https://pi-web.dev/install#requirements) configured for your user, and git.
+You need Node.js 22.19.0+, npm, a [supported Pi Coding Agent](https://pi-web.dev/install#requirements) configured for your user, and git.
+
+**Windows:** follow the [native Windows service setup](https://pi-web.dev/install#windows) with npm and Git for Windows. **Linux and macOS:** the [locked install](https://pi-web.dev/install#user-services) uses the dependency versions tested for the release:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/jmfederico/pi-web/main/install.sh | sh

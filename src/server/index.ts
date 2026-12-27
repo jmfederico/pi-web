@@ -15,5 +15,8 @@ const shutdown = (): void => {
 };
 process.once("SIGTERM", shutdown);
 process.once("SIGINT", shutdown);
+if (process.platform === "win32" && process.env["PI_WEB_WINDOWS_SERVICE"] === "1") {
+  process.stdin.once("data", () => { process.stdin.pause(); shutdown(); });
+}
 await app.listen({ port: config.port ?? 8504, host: config.host ?? "127.0.0.1" });
 reportStartupReadiness(app, process.stdout.isTTY);

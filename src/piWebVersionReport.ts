@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { effectivePiWebConfig } from "./config.js";
-import { SessionDaemonClient } from "./sessiond/sessionDaemonClient.js";
+import { SessionDaemonClient, type SessionDaemonRequestClient } from "./sessiond/sessionDaemonClient.js";
 import type { PiWebComponentStatus, PiWebInstallationInfo, PiWebVersionResponse } from "./shared/apiTypes.js";
 import { parsePiWebComponentStatus, parsePiWebVersionResponse } from "./shared/piWebStatusParsing.js";
 import { comparePackageVersions } from "./shared/packageVersions.js";
@@ -46,6 +46,8 @@ export interface PiWebVersionReportOptions {
   env?: NodeJS.ProcessEnv;
   /** Environment used only to select and resolve the web/API config. */
   configEnv?: NodeJS.ProcessEnv;
+  /** Use the installed daemon endpoint when it differs from the caller's environment. */
+  sessiondClient?: SessionDaemonRequestClient;
   /** A prior config-selection failure that makes a web/API probe untrustworthy. */
   webEndpointError?: string;
   /** Injectable HTTP boundary for local probes and explicit npm release checks. */
@@ -76,10 +78,10 @@ export function runningComponentsReady(info: RunningVersionInfo, expected: reado
  */
 export async function probeRunningComponentReady(
   component: RunningComponentId,
-  options: Pick<PiWebVersionReportOptions, "configEnv" | "fetch"> = {},
+  options: Pick<PiWebVersionReportOptions, "configEnv" | "fetch" | "sessiondClient"> = {},
 ): Promise<boolean> {
   if (component === "sessiond") {
-    const sessiond = await collectRunningSessiondInfo();
+    const sessiond = await collectRunningSessiondInfo(options.sessiondClient);
     return sessiond.component !== undefined;
   }
   const endpoint = webVersionEndpoint(options.configEnv);
@@ -272,15 +274,15 @@ async function collectRunningVersionInfo(options: PiWebVersionReportOptions): Pr
           webError = `${webError}; ${statusEndpoint}: ${errorMessage(statusError)}`;
         }
       }
-      return runningVersionInfoWithSessiondFallback({ webError });
+      return runningVersionInfoWithSessiondFallback({ webError }, options.sessiondClient);
     }
   }
 
-  return runningVersionInfoWithSessiondFallback({ webError: endpoint.error ?? "web/API status endpoint unavailable" });
+  return runningVersionInfoWithSessiondFallback({ webError: endpoint.error ?? "web/API status endpoint unavailable" }, options.sessiondClient);
 }
 
-async function runningVersionInfoWithSessiondFallback(base: { webError: string }): Promise<RunningVersionInfo> {
-  const sessiond = await collectRunningSessiondInfo();
+async function runningVersionInfoWithSessiondFallback(base: { webError: string }, client?: SessionDaemonRequestClient): Promise<RunningVersionInfo> {
+  const sessiond = await collectRunningSessiondInfo(client);
   return {
     webError: base.webError,
     ...(sessiond.component === undefined ? {} : { sessiond: sessiond.component }),
@@ -288,10 +290,10 @@ async function runningVersionInfoWithSessiondFallback(base: { webError: string }
   };
 }
 
-async function collectRunningSessiondInfo(): Promise<{ component?: PiWebComponentStatus; error?: string }> {
+async function collectRunningSessiondInfo(client: SessionDaemonRequestClient = new SessionDaemonClient()): Promise<{ component?: PiWebComponentStatus; error?: string }> {
   try {
     const response = await withTimeout(
-      new SessionDaemonClient().request("GET", "/health"),
+      client.request("GET", "/health"),
       PI_WEB_VERSION_TIMEOUT_MS,
       "session daemon health check timed out",
     );

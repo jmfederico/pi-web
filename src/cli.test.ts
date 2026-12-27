@@ -79,7 +79,7 @@ describe("version arguments", () => {
 });
 
 describe("CLI dispatch", () => {
-  function fakeCli() {
+  function fakeCli(windows = false) {
     const help = vi.fn();
     const action = vi.fn<(...args: unknown[]) => Promise<void>>().mockResolvedValue(undefined);
     const actions = {
@@ -93,6 +93,7 @@ describe("CLI dispatch", () => {
       plugins: action,
       workspaces: action,
       packageVersion: action,
+      ...(windows ? { targetedAction: action } : {}),
     };
     return { help, action, run: (argv: readonly string[]) => runCli(argv, actions) };
   }
@@ -123,6 +124,14 @@ describe("CLI dispatch", () => {
     await expect(run(argv)).rejects.toThrow(error);
     expect(help).not.toHaveBeenCalled();
     expect(action).not.toHaveBeenCalled();
+  });
+
+  it("only accepts component names when the service manager supports them", async () => {
+    const { run, action } = fakeCli(true);
+    await run(["restart", "web"]);
+    expect(action).toHaveBeenCalledExactlyOnceWith("restart", "web");
+    await expect(run(["stop", "unknown"])).rejects.toThrow("Unexpected argument");
+    await expect(fakeCli().run(["restart", "web"])).rejects.toThrow("Unexpected argument");
   });
 
   it("dispatches a bare restart", async () => {
@@ -198,7 +207,8 @@ describe("native-service doctor CLI contracts", () => {
   it("uses native services only on supported platforms", () => {
     expect(serviceBackendForPlatform("linux")).toEqual({ kind: "systemd", label: "systemd user services" });
     expect(serviceBackendForPlatform("darwin")).toEqual({ kind: "launchd", label: "LaunchAgents" });
-    expect(serviceBackendForPlatform("win32")).toBeUndefined();
+    expect(serviceBackendForPlatform("win32")?.kind).toBe("windows");
+    expect(serviceBackendForPlatform("freebsd")).toBeUndefined();
   });
 
   it("fails doctor for general, native-plan, node-pty, or running-component failures", () => {

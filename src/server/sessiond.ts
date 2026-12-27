@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-import { mkdir, rm } from "node:fs/promises";
-import { dirname } from "node:path";
 import { MAINTENANCE_TERMINAL_CAPABILITY } from "./terminals/maintenanceTerminalCapability.js";
 import { resolveMaintenanceExecutionContext } from "./terminals/maintenanceExecutionContext.js";
 import { createHttpServer } from "./httpServer.js";
@@ -46,6 +44,7 @@ import {
   WorkspaceProviderRegistry,
 } from "./workspaces/workspaceProviderRegistry.js";
 import { sessiondSocketPath } from "../sessiond/config.js";
+import { listenSessiondSocket } from "./sessiond/listenSessiondSocket.js";
 import {
   PI_WEB_HOST_PI_SESSIONS_CAPABILITY,
   PI_WEB_HOST_PI_SESSION_EVENTS_CAPABILITY,
@@ -174,6 +173,10 @@ function handleShutdownSignal(signal: "SIGINT" | "SIGTERM"): void {
 }
 process.on("SIGINT", handleShutdownSignal);
 process.on("SIGTERM", handleShutdownSignal);
+if (process.platform === "win32" && daemonEnvironment["PI_WEB_WINDOWS_SERVICE"] === "1") {
+  // The SCM host owns stdin; Windows has no POSIX SIGTERM delivery.
+  process.stdin.once("data", () => { process.stdin.pause(); handleShutdownSignal("SIGTERM"); });
+}
 
 // Agent-executed processes (bash tool, terminals, subsessions) are spawned from
 // this process and inherit its environment. The scrub removes only the keys
@@ -584,11 +587,7 @@ async function listenSessionDaemon({ shutdown, projects, workspaceProviders }: S
   if (port !== undefined) {
     await app.listen({ port, host });
   } else {
-    const path = sessiondSocketPath(daemonEnvironment);
-    await mkdir(dirname(path), { recursive: true });
-    await rm(path, { force: true });
-    await app.listen({ path });
-    process.on("exit", () => void rm(path, { force: true }));
+    await listenSessiondSocket(app, sessiondSocketPath(daemonEnvironment));
   }
   // Maintain integrations only once the notification ingress is usable, including
   // the actual bound address of an ephemeral TCP listener. Authority reads stay

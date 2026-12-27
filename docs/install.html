@@ -6,7 +6,7 @@
     <title>Install PI WEB — web UI for Pi Coding Agent</title>
     <meta
       name="description"
-      content="Install PI WEB, the web UI for Pi Coding Agent, on Linux, macOS, or Windows WSL with persistent user services."
+      content="Install PI WEB, the web UI for Pi Coding Agent, on Linux, macOS, or Windows with persistent services."
     />
     <link rel="canonical" href="https://pi-web.dev/install" />
     <meta property="og:type" content="website" />
@@ -94,11 +94,12 @@
           <aside class="toc" aria-label="Install page contents">
             <strong>On this page</strong>
             <a href="#requirements">Requirements</a>
-            <a href="#user-services">Recommended install</a>
+            <a href="#user-services">Linux and macOS</a>
+            <a href="#windows">Windows services</a>
             <a href="#npm-global">Global npm alternative</a>
             <a href="#bun">Best-effort Bun support</a>
             <a href="#pi-package">Install through Pi</a>
-            <a href="#manual-run">WSL / manual run</a>
+            <a href="#manual-run">Manual run</a>
             <a href="#remote-access">Remote access</a>
             <a href="#reverse-proxy-prefix">Reverse proxy</a>
             <a href="#federated-machines">Connect machines</a>
@@ -109,7 +110,7 @@
           </aside>
 
           <div class="doc-content">
-            <p><strong>Choose your setup:</strong> use the <a href="#user-services">recommended locked install</a> for persistent services,
+            <p><strong>Choose your setup:</strong> use the <a href="#user-services">locked install on Linux or macOS</a>, set up <a href="#windows">native Windows services</a>,
               <a href="#pi-package">install through Pi</a> to manage PI WEB inside Pi, or
               <a href="#manual-run">run manually</a> without a user service manager.</p>
             <section id="requirements">
@@ -118,7 +119,7 @@
                 <li><strong>Node.js 22.19.0 or newer</strong> and npm (recommended), or <a href="#bun">Bun on a best-effort basis</a>.</li>
                 <li><strong>Pi Coding Agent</strong> from the <a href="https://pi.dev/">official installer</a> or installed globally with npm or Bun. Configure Pi so the <code>pi</code> command works for your user. Binary-only installations without the SDK are not supported.</li>
                 <li>A shell login environment that exposes your runtime, Pi, git, and any tools your agents need. The package launchers use POSIX <code>sh</code>. Pi's Bash tool and some service scripts still require Bash.</li>
-                <li>For persistent user services: systemd user services on Linux or LaunchAgents on macOS.</li>
+                <li>For persistent services: systemd user services on Linux, LaunchAgents on macOS, or the Windows Service Control Manager.</li>
               </ul>
               <p>PI WEB reuses your existing Pi SDK. Installing or updating PI WEB does not install, pin, or update Pi. Each PI WEB release supports the latest Pi minor version it was tested with. An older Pi still runs, but the Updates panel and <code>pi-web doctor</code> recommend updating it. New Pi major versions are evaluated before PI WEB adopts them.</p>
               <details class="config-details">
@@ -127,7 +128,7 @@
               </details>
               <div class="callout warning">
                 <strong>Important PATH detail:</strong>
-                PI WEB services run through a non-interactive login shell with <code>-lc</code>. Setup that only lives in
+                Linux and macOS services run through a non-interactive login shell with <code>-lc</code>. Setup that only lives in
                 interactive shell files or prompt hooks may not be visible to services. The <code>pi-web install</code> command checks the service
                 environment before changing config or replacing services. Run <code>pi-web doctor</code> to diagnose
                 missing tools; custom command overrides still need to be verified by you.
@@ -135,7 +136,7 @@
             </section>
 
             <section id="user-services">
-              <h2>Recommended: locked install</h2>
+              <h2>Linux and macOS: locked install</h2>
               <p>Use the exact PI WEB runtime dependency versions tested for the release. Run the installer on your agent host as your normal user, without <code>sudo</code> or changes to your npm configuration.</p>
               <div class="code-card" id="one-line">
                 <div class="copy-row">
@@ -163,6 +164,29 @@
                 <p>The shell installer only places the release on disk. <code>pi-web install</code> creates the two per-user services: a long-lived session daemon and a web/API service. It chooses the native user-service backend automatically.</p>
                 <p>If preflight fails, no config or existing services are changed. Follow the detected shell guidance: zsh services read <code>~/.zprofile</code>, not interactive-only <code>~/.zshrc</code>; bash uses <code>~/.bash_profile</code> or <code>~/.profile</code>.</p>
                 <p>On Linux servers, also consider <code>sudo loginctl enable-linger "$USER"</code> so user services survive logout/reboot.</p>
+              </details>
+            </section>
+
+            <section id="windows">
+              <h2>Windows: native services</h2>
+              <p>Install from a <strong>standard Windows account</strong> with a password, not a member of Administrators. Configure Pi under that account and give it access to your workspaces. Windows asks for administrator approval to register services, but PI WEB and its tools run as the standard user.</p>
+              <p>Use Node.js, npm and <a href="https://gitforwindows.org/">Git for Windows</a>. Add Git’s <code>bin</code> folder (usually <code>C:\Program Files\Git\bin</code>) to your user PATH so the npm commands can find <code>sh.exe</code> and terminals can use Bash. Open a new PowerShell window. Stop any previous startup scripts, scheduled tasks or manual PI WEB processes first.</p>
+              <div class="code-card">
+                <div class="copy-row">
+                  <strong>Install from PowerShell</strong>
+                  <button class="copy-button" data-copy="#windows-install">Copy</button>
+                </div>
+                <pre id="windows-install"><code>npm.cmd install -g @jmfederico/pi-web --allow-scripts=node-pty
+pi-web.cmd install
+pi-web.cmd doctor</code></pre>
+              </div>
+              <p>Approve the Windows elevation prompt, then enter the <strong>standard user’s password</strong> (not a PIN) in the separate service logon prompt. Windows stores the service credentials. Open <a href="http://127.0.0.1:8504">http://127.0.0.1:8504</a>. If you cannot register services, use the <a href="#manual-run">manual commands</a> instead.</p>
+              <details class="config-details">
+                <summary>Startup, permissions and maintenance</summary>
+                <p>Windows starts the web server and session daemon at boot, even before sign-in. Production services restart independently after a crash. A clean exit or explicit stop leaves the service stopped until you start it or reboot. Services cannot interact with your desktop. Use paths available at boot rather than mapped drives.</p>
+                <p>Use <code>pi-web.cmd status</code> and <code>pi-web.cmd logs</code>. Run <code>pi-web.cmd restart web</code> without interrupting sessions. Restarting <code>sessiond</code> or both services interrupts sessions and terminals. The <code>start</code> and <code>stop</code> commands accept the same component names. Run updates, stops, reinstalls and development daemon restarts outside PI WEB.</p>
+                <p>Setup uses Windows PowerShell 5.1 and the .NET Framework compiler included with Windows. It grants the account “Log on as a service” and installs the host and launch settings in <code>%LOCALAPPDATA%\PI WEB\Services</code>. Services use the selected Node executable, Pi installation, config and data paths, and PATH. The daemon uses a local named pipe by default.</p>
+                <p>If you move the installation, change Node or tool paths, change the account password, or switch between production and development, run <code>pi-web.cmd uninstall</code> and install again with your original options, including <code>--config</code> if used. Removal needs administrator approval. It preserves config, logs, data and the account’s service logon right, which other services may use.</p>
               </details>
             </section>
 
@@ -233,8 +257,7 @@
 
             <section id="manual-run">
               <h2>Run without user services</h2>
-              <p>On WSL without systemd, containers without a user service manager, or other unsupported environments,
-                run the daemon and web server yourself. On modern WSL with systemd enabled, the recommended installer can work.</p>
+              <p>If you cannot install services, run the daemon and web server in separate terminals. On Windows, use <code>pi-web-sessiond.cmd</code> and <code>pi-web-server.cmd</code> without the shell variable prefix for the default port.</p>
               <details class="config-details">
                 <summary>Start the daemon and web server manually</summary>
               <div class="code-card">
@@ -430,6 +453,7 @@ server {
               <h2>Update PI WEB</h2>
               <p>Use the <strong>Updates</strong> panel or run <code>pi-web update</code> for a supported installation.
                 The command explains the update and asks for confirmation.</p>
+              <p><strong>Windows:</strong> run <code>pi-web.cmd update</code> from PowerShell outside PI WEB. If Windows reports locked files, stop the services before retrying.</p>
               <p><strong>Locked installs:</strong> the update activates the new files without restarting services. A failed update leaves the current release usable. When ready, run <code>pi-web restart</code> from a host terminal to load the new release, and check with <code>pi-web version</code>.</p>
               <p><strong>Restart warning:</strong> restarting the session daemon interrupts active sessions and terminals. On install methods that restart during an update, use <code>--yes</code> only when you accept that interruption.</p>
               <details class="config-details" id="rollback">

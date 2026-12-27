@@ -5,7 +5,7 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { homedir, userInfo } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defaultPiWebConfigPath, defaultPiWebDataDir, examplePiWebConfig } from "./config.js";
+import { defaultPiWebConfigPath, defaultPiWebDataDir, examplePiWebConfig, piWebConfigPath } from "./config.js";
 import { piWebDockerCommand, type PiWebDockerMode } from "./docker/piWebDockerCommandPlan.js";
 import { ownEnvironmentValue } from "./environment.js";
 import { lockedInstallationRoot } from "./lockedInstallation.js";
@@ -82,6 +82,8 @@ import {
   nativeServicePrerequisiteShellCheck,
 } from "./nativeServices/serviceProbe.js";
 import { renderLaunchdPlist, renderSystemdUnit } from "./nativeServices/serviceRendering.js";
+import { installWindows, windowsLogs, windowsReadiness, windowsStatusOrStop } from "./nativeServices/windowsCli.js";
+import { readWindowsServices, uninstallWindowsServices, windowsBackend, windowsServiceAction } from "./nativeServices/windowsServices.js";
 
 const PI_WEB_PACKAGE_NAME = "@jmfederico/pi-web";
 
@@ -131,20 +133,24 @@ function platformLabel(): string {
   return process.platform;
 }
 
-export function serviceBackendForPlatform(platform: NodeJS.Platform): ServiceBackend | undefined {
+export function serviceBackendForPlatform(platform: NodeJS.Platform): ServiceBackend | typeof windowsBackend | undefined {
+  if (platform === "win32") return windowsBackend;
   if (platform === "linux") return { kind: "systemd", label: "systemd user services" };
   if (platform === "darwin") return { kind: "launchd", label: "LaunchAgents" };
   return undefined;
 }
 
+// The POSIX service planner expects a login shell and unit/plist files. SCM
+// uses a direct Node invocation and binds separate actions at the CLI boundary.
 function currentServiceBackend(): ServiceBackend | undefined {
-  return serviceBackendForPlatform(process.platform);
+  const backend = serviceBackendForPlatform(process.platform);
+  return backend?.kind === "windows" ? undefined : backend;
 }
 
 function requireServiceBackend(command: string): ServiceBackend {
   const backend = currentServiceBackend();
   if (backend !== undefined) return backend;
-  throw new Error(`\`${command}\` requires a supported per-user service manager (systemd user services or LaunchAgents) and is not supported on ${platformLabel()}.\n\n${manualRunAdvice()}`);
+  throw new Error(`\`${command}\` requires systemd user services, LaunchAgents or Windows services and is not supported on ${platformLabel()}.\n\n${manualRunAdvice()}`);
 }
 
 function manualRunAdvice(): string {
@@ -716,9 +722,16 @@ async function describeServicePiSelection(environment: Readonly<Record<string, s
 }
 
 async function install(options: InstallOptions): Promise<void> {
-  const backend = requireServiceBackend("pi-web install");
   const devRoot = options.mode === "dev" ? devRootPath() : undefined;
   if (devRoot !== undefined) validateDevCheckout(devRoot);
+  if (windowsServices) {
+    const configPath = options.config === undefined ? piWebConfigPath() : resolve(options.config);
+    return installWindows({
+      packageRoot: devRoot ?? packageRootPath(), development: devRoot !== undefined, configPath, host: options.host, port: options.port,
+      writeConfig: () => writeInitialConfig(options, configPath),
+    });
+  }
+  const backend = requireServiceBackend("pi-web install");
   const configPath = installConfigPath(options);
   const candidate = nativeServiceInstallCandidate(options, backend, configPath, devRoot);
 
@@ -769,6 +782,11 @@ async function install(options: InstallOptions): Promise<void> {
 }
 
 async function uninstall(): Promise<void> {
+  if (windowsServices) {
+    uninstallWindowsServices();
+    console.log("Windows services removed. Config, logs and data were left in place.");
+    return;
+  }
   const backend = requireServiceBackend("pi-web uninstall");
   await uninstallNativeServices(backend);
   console.log(`PI WEB ${backend.label} removed. Production and development service files were removed; config and data were left in place.`);
@@ -836,6 +854,16 @@ export function sessionDaemonRestartPlan(options: SessionDaemonRestartPlanOption
 
   const backend = serviceBackendForPlatform(options.platform ?? process.platform);
   const fileExists = options.serviceFileExists ?? existsSync;
+  if (backend?.kind === "windows") {
+    const service = readWindowsServices().find(({ id }) => id === "sessiond");
+    if (service && service.plan.environment["PI_WEB_CONFIG"] === options.configPath) {
+      return {
+        kind: "automatic", command: "pi-web restart sessiond", guidance: "Run:",
+        perform: () => { runCommand(process.execPath, [fileURLToPath(import.meta.url), "restart", "sessiond"]); },
+      };
+    }
+    return { kind: "manual", guidance: "Restart the session daemon that uses this configuration." };
+  }
   if (backend?.kind === "systemd" && fileExists(systemdServicePath(serviceRefs.sessiond))) {
     const args = ["--user", "restart", serviceRefs.sessiond.systemdName];
     return {
@@ -1385,7 +1413,8 @@ function help(): void {
 Usage:
   pi-web install [--dev] [--host 127.0.0.1] [--port 8504] [--config ~/.config/pi-web/config.json]
   pi-web uninstall
-  pi-web start|stop|restart|status|logs
+  pi-web start|stop|restart${windowsServices ? " [web|sessiond]" : ""}
+  pi-web status|logs
   pi-web plugins disable <plugin-id> [--config <path>] [--restart]
   pi-web plugins safe-start show|clear|set <bundled-only|none> [--config <path>] [--restart]
   pi-web workspaces notify --project <projectId> --plugin <pluginId>
@@ -1393,7 +1422,7 @@ Usage:
   pi-web update [--yes] [--force]
   pi-web version [--check]
 
-Recommended locked install and global npm alternative:
+Installation options for Linux, macOS and Windows:
   https://pi-web.dev/install
 
 Locked updates do not restart services. Run pi-web restart from a host terminal
@@ -1412,15 +1441,17 @@ function isHelpFlag(arg: string | undefined): boolean {
   return arg === "--help" || arg === "-h";
 }
 
+const windowsServices = serviceBackendForPlatform(process.platform)?.kind === "windows";
 const cliActions = {
   help,
   install,
   uninstall,
   update: runPiWebUpdate,
-  readiness: (command: ReadinessCliCommand, options: PiWebVersionReportOptions) =>
+  readiness: windowsServices ? windowsReadiness : (command: ReadinessCliCommand, options: PiWebVersionReportOptions) =>
     runReadinessCliCommand(command, readinessCliCommandDependencies(options)),
-  serviceAction,
-  logs,
+  serviceAction: windowsServices ? windowsStatusOrStop : serviceAction,
+  logs: windowsServices ? windowsLogs : logs,
+  ...(windowsServices ? { targetedAction: windowsServiceAction } : {}),
   plugins: (args: readonly string[]) => { runPluginRecoveryCli(args, { restartPlan: sessionDaemonRestartPlan }); },
   workspaces: runWorkspaceNotificationCli,
   packageVersion: () => { console.log(packageVersion()); },
@@ -1432,6 +1463,10 @@ export async function runCli(argv: readonly string[], actions: typeof cliActions
   if (args.length === 1 && isHelpFlag(args[0]) && (noArguments || command === "install" || command === "version")) {
     actions.help();
     return;
+  }
+  if (actions.targetedAction && (command === "start" || command === "stop" || command === "restart")
+    && args.length === 1 && (args[0] === "web" || args[0] === "sessiond")) {
+    return actions.targetedAction(command, args[0]);
   }
   if (noArguments && args.length > 0) {
     const unexpected = args.find((arg) => !isHelpFlag(arg)) ?? args[0];

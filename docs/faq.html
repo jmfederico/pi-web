@@ -123,13 +123,12 @@
             <article id="is-this-linux-only" class="faq-item">
               <h2>What platforms are supported?</h2>
               <p>
-                PI WEB can run anywhere its runtime dependencies work. The automatic <code>pi-web install</code> command uses
-                a supported per-user service manager when one is available.
+                <code>pi-web install</code> registers the web server and session daemon with your operating system.
               </p>
               <ul>
-                <li><strong>User-service install:</strong> follow the <a href="install#user-services">locked install and service setup</a>.</li>
-                <li><strong>WSL:</strong> if your distro has systemd enabled, the installer may work; otherwise use the manual run path.</li>
-                <li><strong>Native Windows:</strong> outside WSL is not the recommended path today.</li>
+                <li><strong>Linux and macOS:</strong> follow the <a href="install#user-services">locked install and service setup</a>.</li>
+                <li><strong>Windows:</strong> use <a href="install#windows">native Windows services</a> with a standard account and administrator approval.</li>
+                <li><strong>Without a service manager:</strong> <a href="install#manual-run">run the two processes manually</a>.</li>
               </ul>
             </article>
 
@@ -144,7 +143,10 @@
             <article id="tools-are-not-found" class="faq-item">
               <h2>Tools are failing, node is not found, or Pi cannot find commands</h2>
               <p>
-                The shell environment needs to be set up so login shells have the required PATH entries for PI WEB, Pi,
+                On Windows, add Git for Windows’ <code>bin</code> directory to PATH if <code>sh</code> is missing. Use <code>pi-web.cmd</code> if PowerShell blocks the npm script. If the installed paths changed, <a href="install#windows">reinstall the Windows services</a>.
+              </p>
+              <p>
+                On Linux and macOS, login shells need the required PATH entries for PI WEB, Pi,
                 and any tools your agents need. PI WEB services run commands through a non-interactive login shell owned
                 by systemd or launchd, so an interactive terminal—or even a caller-invoked login shell—can work while the
                 native service fails.
@@ -171,7 +173,7 @@
             <article id="doctor-fails" class="faq-item">
               <h2>What does <code>pi-web doctor</code> check?</h2>
               <p>
-                Doctor checks whether your login shell can find Node 22.19.0 or newer, npm, Pi, and optional ripgrep.
+                On Windows, doctor checks the registered services, saved launch paths, running versions and terminal support. On Linux and macOS, it checks whether your login shell can find Node 22.19.0 or newer, npm, Pi, and optional ripgrep.
                 It also checks the tools needed by your services in their service-manager environment, which can differ
                 from your terminal. Follow its login-file guidance when tools are missing.
               </p>
@@ -223,8 +225,7 @@
             <article id="systemd-not-found" class="faq-item">
               <h2>User service manager is unavailable</h2>
               <p>
-                The <code>pi-web install</code> command needs a supported per-user service manager. On WSL without systemd, containers
-                without a user service manager, or minimal environments, run the two processes manually:
+                In containers or minimal environments without a service manager, run the two processes manually:
               </p>
               <div class="code-card">
                 <div class="copy-row">

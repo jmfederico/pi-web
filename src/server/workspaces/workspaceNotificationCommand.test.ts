@@ -2,10 +2,11 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
+import { sessiondSocketPath } from "../../sessiond/config.js";
 import { createWorkspaceNotificationCommandFactory } from "./workspaceNotificationCommand.js";
 
 const distributionRoot = join(tmpdir(), "pi web", "dist");
@@ -51,7 +52,7 @@ describe("attributed workspace notification commands", () => {
     expect(argv).toEqual([
       process.execPath, "--import", loader,
       fileURLToPath(new URL("../../workspaceNotificationCli.ts", moduleUrl)),
-      "notify", `--daemon-socket=${join(homedir(), ".pi-web", "sessiond.sock")}`,
+      "notify", `--daemon-socket=${sessiondSocketPath({})}`,
       "--project=p", "--plugin=provider",
     ]);
     expect(argv).not.toContain("tsx"); // A bare import would be resolved in the hook's cwd.
@@ -66,9 +67,10 @@ describe("attributed workspace notification commands", () => {
     env["PI_WEB_SESSIOND_PORT"] = "9999";
     env["PI_WEB_SESSIOND_URL"] = "http://another.invalid";
 
-    expect(forPlugin("provider").command("p")).toContain(`--daemon-socket=${join(cwd, "state", "sessiond.sock")}`);
+    const socket = sessiondSocketPath({ PI_WEB_DATA_DIR: join(cwd, "state") });
+    expect(forPlugin("provider").command("p")).toContain(`--daemon-socket=${socket}`);
     const defaults = createWorkspaceNotificationCommandFactory({ moduleUrl: productionModule, env: {} })("provider");
-    expect(defaults.command("p")).toContain(`--daemon-socket=${join(homedir(), ".pi-web", "sessiond.sock")}`);
+    expect(defaults.command("p")).toContain(`--daemon-socket=${sessiondSocketPath({})}`);
   });
 
   it.each([
@@ -124,9 +126,9 @@ describe("attributed workspace notification commands", () => {
 // that explicit transport overrides beat inherited addresses, and that the
 // lightweight CLI turns a daemon rejection into an observable nonzero exit.
 describe.each(["socket", "http"])("notification source CLI %s transport", (transport) => {
-  it.skipIf(transport === "socket" && process.platform === "win32").each([202, 503])("routes with HTTP %i", async (statusCode) => {
+  it.each([202, 503])("routes with HTTP %i", async (statusCode) => {
     const dir = await mkdtemp(join(tmpdir(), "pi notify "));
-    const socket = join(dir, "daemon socket.sock");
+    const socket = process.platform === "win32" ? sessiondSocketPath({ PI_WEB_DATA_DIR: dir }) : join(dir, "daemon socket.sock");
     const received: { method: string | undefined; url: string | undefined; body: string }[] = [];
     const server = createServer((request, reply) => {
       let body = "";
@@ -152,7 +154,7 @@ describe.each(["socket", "http"])("notification source CLI %s transport", (trans
         PI_WEB_SESSIOND_URL: "http://gateway.invalid:8999",
         ...(typeof address === "object" && address !== null
           ? { PI_WEB_SESSIOND_HOST: "127.0.0.1", PI_WEB_SESSIOND_PORT: String(address.port) }
-          : { PI_WEB_SESSIOND_SOCKET: "daemon socket.sock" }),
+          : process.platform === "win32" ? {} : { PI_WEB_SESSIOND_SOCKET: "daemon socket.sock" }),
       };
       const projectId = "--opaque / café?#%";
       const argv = createWorkspaceNotificationCommandFactory({ env, cwd: dir })("provider.example").command(projectId);

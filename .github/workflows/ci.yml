@@ -86,6 +86,8 @@ jobs:
 
       - name: Check native platform contracts (Windows)
         if: runner.os == 'Windows'
+        env:
+          PI_WEB_TEST_WINDOWS_SCM: '1'
         run: npm run test:windows
 
   delivery:

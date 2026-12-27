@@ -14,6 +14,7 @@ function fixture(installation: PiWebInstallationInfo = { kind: "docker", dockerM
     cwd: "/project with spaces",
     uniqueId: vi.fn(() => "unique-id"),
     exists: vi.fn((path: string) => !path.includes("ui-dev")),
+    readWindowsServices: vi.fn<PiWebUpdateDependencies["readWindowsServices"]>(() => []),
     mkdir: vi.fn<PiWebUpdateDependencies["mkdir"]>(() => Promise.resolve()),
     writeFile: vi.fn<PiWebUpdateDependencies["writeFile"]>(() => Promise.resolve()),
     removeFile: vi.fn<PiWebUpdateDependencies["removeFile"]>(() => Promise.resolve()),
@@ -200,6 +201,82 @@ describe("runPiWebUpdate", () => {
     await expect(runPiWebUpdate(["--yes"], deps)).rejects.toThrow("Could not fast-forward the local checkout");
     expect(deps.run).toHaveBeenCalledOnce();
     expect(deps.run.mock.calls[0]?.[0].args).toEqual(["-C", "/workspace/pi-web", "pull", "--ff-only"]);
+  });
+
+  it.each(["PI_WEB_SESSION", "PI_WEB_WINDOWS_SERVICE"])("refuses nested Windows updates marked by %s even with --yes", async (marker) => {
+    const deps = fixture(globalInstall, false, "win32");
+    deps.env[marker] = "1";
+    await expect(runPiWebUpdate(["--yes"], deps)).rejects.toThrow("host terminal outside PI WEB");
+    expect(deps.capture).not.toHaveBeenCalled();
+    expect(deps.readWindowsServices).not.toHaveBeenCalled();
+    expect(deps.run).not.toHaveBeenCalled();
+  });
+
+  it("pins Windows global npm to the managed installation and invokes npm-cli.js without a shell", async () => {
+    const prefix = resolve("user & tools", "lib");
+    const npmRoot = join(prefix, "node_modules");
+    const packageRoot = join(npmRoot, "@jmfederico", "pi-web");
+    const deps = fixture({ kind: "npm-global", path: packageRoot, npmRoot }, true, "win32");
+    deps.nodeExecutable = String.raw`C:\Program Files\nodejs\node.exe`;
+    const npmCli = String.raw`C:\Program Files\nodejs\node_modules\npm\bin\npm-cli.js`;
+    deps.exists.mockImplementation((path) => path === npmCli);
+    deps.capture.mockResolvedValueOnce(npmRoot).mockResolvedValueOnce('"1.202610.3"');
+    deps.readWindowsServices.mockReturnValue([{ id: "sessiond", plan: { packageRoot } }, { id: "web", plan: { packageRoot } }]);
+
+    await runPiWebUpdate([], deps);
+
+    expect(deps.capture.mock.calls.map(([command]) => [command.executable, ...command.args])).toEqual([
+      [deps.nodeExecutable, npmCli, "root", "--global", "--prefix", prefix],
+      [deps.nodeExecutable, npmCli, "view", "--global", "--prefix", prefix, "@jmfederico/pi-web@latest", "version", "--json"],
+    ]);
+    expect(deps.readWindowsServices.mock.invocationCallOrder[0]).toBeLessThan(deps.confirm.mock.invocationCallOrder[0] ?? 0);
+    expect(deps.run.mock.calls.map(([command]) => [command.executable, ...command.args])).toEqual([
+      [deps.nodeExecutable, npmCli, "install", "--global", "--prefix", prefix, "@jmfederico/pi-web@1.202610.3", "--allow-scripts=node-pty"],
+      [deps.nodeExecutable, join(packageRoot, "dist", "cli.js"), "restart"],
+    ]);
+  });
+
+  it("locates npm beside a Windows PATH shim for a development checkout", async () => {
+    const deps = fixture(localInstall, true, "win32");
+    configureLocalCheckout(deps);
+    deps.nodeExecutable = String.raw`C:\tools\node.exe`;
+    deps.env = { Path: String.raw`.;C:\my npm` };
+    const npmCli = String.raw`C:\my npm\node_modules\npm\bin\npm-cli.js`;
+    deps.exists.mockImplementation((path) => path === String.raw`C:\my npm\npm.cmd` || path === npmCli);
+    const plan = { packageRoot: "/workspace/pi-web" };
+    deps.readWindowsServices.mockReturnValue([{ id: "sessiond", plan }, { id: "uiDev", plan }]);
+
+    await runPiWebUpdate(["--yes"], deps);
+
+    expect(deps.run.mock.calls.slice(1, 3).map(([command]) => [command.executable, ...command.args])).toEqual([
+      [deps.nodeExecutable, npmCli, "--prefix", plan.packageRoot, "install"],
+      [deps.nodeExecutable, npmCli, "--prefix", plan.packageRoot, "run", "build"],
+    ]);
+  });
+
+  it("does not run a Windows batch shim or pull when npm-cli.js cannot be located", async () => {
+    const deps = fixture(localInstall, true, "win32");
+    configureLocalCheckout(deps);
+    deps.env = { PATH: String.raw`.;C:\tools` };
+    deps.exists.mockImplementation((path) => path.endsWith("npm.cmd"));
+    await expect(runPiWebUpdate(["--yes"], deps)).rejects.toThrow("npm-cli.js");
+    expect(deps.run).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["partial", "missing or incomplete"],
+    ["mismatched", "do not match"],
+    ["unmanaged", "not managed"],
+  ])("refuses %s Windows service registrations before mutation", async (state, reason) => {
+    const deps = fixture(piInstall, true, "win32");
+    const plan = { packageRoot: piInstall.path ?? "" };
+    if (state === "unmanaged") deps.readWindowsServices.mockImplementation(() => { throw new Error("not managed by PI WEB"); });
+    else if (state === "partial") deps.readWindowsServices.mockReturnValue([{ id: "sessiond", plan }]);
+    else deps.readWindowsServices.mockReturnValue([{ id: "sessiond", plan }, { id: "web", plan: { packageRoot: "/another/pi-web" } }]);
+
+    await expect(runPiWebUpdate([], deps)).rejects.toThrow(reason);
+    expect(deps.confirm).not.toHaveBeenCalled();
+    expect(deps.run).not.toHaveBeenCalled();
   });
 
   it.each([globalInstall, piInstall])("hands off nested macOS update to a one-shot launchd agent ($kind)", async (installation) => {
