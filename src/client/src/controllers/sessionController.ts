@@ -183,7 +183,7 @@ export class SessionController {
   private streamWatermark: { sessionId: string; seq: number } | undefined;
   // Every accepted snapshot supersedes older display frames, even when the
   // unchanged transcript fast path deliberately leaves streamWatermark alone.
-  private displayWatermark: number | undefined;
+  private displayStream: { watermark?: number } = {};
   // Fingerprint of the last applied selected-session refresh, bound to that
   // selection: a poll whose page, status, and partial all match what is already
   // held skips the redundant merge, sessionStorage rewrite, and render. The
@@ -442,7 +442,16 @@ export class SessionController {
         (event) => {
           if (this.isCurrentSessionSelection(session.id, machineId, seq)) this.applyEvent(event);
         },
-        () => { void this.refreshSelectedSession(session.id, { recoverNetwork: true }); },
+        () => {
+          if (!this.isCurrentSessionSelection(session.id, machineId, seq)) return;
+          // A replacement daemon starts its sequence over. Don't rely on a
+          // successful catch-up to retire the previous socket's display.
+          this.displayStream = {};
+          const buffer = this.refreshEventBuffer;
+          if (buffer) buffer.events = buffer.events.filter((event) => event.type !== "extension.display");
+          if (this.getState().extensionDisplay.length > 0) this.setState({ extensionDisplay: [] });
+          void this.refreshSelectedSession(session.id, { recoverNetwork: true });
+        },
         machineId,
         () => { void this.refreshSelectedSession(session.id, { recoverNetwork: true }); },
         (state) => {
@@ -1597,7 +1606,7 @@ export class SessionController {
 
   private closeSessionSubscription(): void {
     this.selectedSessionSubscriptionSeq = undefined;
-    this.displayWatermark = undefined;
+    this.displayStream = {};
     this.sessionConnectionOpen = false;
     this.socket.close();
   }
@@ -1728,6 +1737,7 @@ export class SessionController {
 
   private async readSelectedSessionSnapshot(target: SelectedSessionRefreshTarget, key: string): Promise<void> {
     const buffer = this.bufferRefreshEvents(target);
+    const displayStream = this.displayStream;
     const historyRevision = this.transcripts.historyRevision(key);
     const observeRuntime = this.observeSessionSnapshot?.(target.machineId, target.session.id);
     const signal = this.selectedSessionReadAbort.signal;
@@ -1744,7 +1754,9 @@ export class SessionController {
       }, target.machineId);
       if (!this.isCurrentRefreshTarget(target) || this.transcripts.historyRevision(key) !== historyRevision) return;
       this.browserErrors.clearRecovered(recoveryError);
-      const { page, status, extensionDisplay = [] } = snapshot;
+      const { page, status } = snapshot;
+      // A read started before reconnect cannot seed the replacement stream.
+      const extensionDisplay = displayStream === this.displayStream ? snapshot.extensionDisplay ?? [] : this.getState().extensionDisplay;
       this.preserveBufferedDialogOutcomes(buffer, snapshot.seq);
       if (!this.isUnchangedSelectedRefresh(target, key, page, status, snapshot)) {
         // History, partial, and watermark describe the same daemon boundary.
@@ -1759,7 +1771,7 @@ export class SessionController {
       } else if (JSON.stringify(extensionDisplay) !== JSON.stringify(this.getState().extensionDisplay)) {
         this.setState({ extensionDisplay });
       }
-      this.displayWatermark = snapshot.seq;
+      displayStream.watermark = snapshot.seq;
       appliedHistoryRevision = this.transcripts.historyRevision(key);
       appliedStatus = status;
     } catch (error) {
@@ -2430,8 +2442,8 @@ export class SessionController {
     }
     if (event.type === "extension.display") {
       if (event.seq !== undefined) {
-        if (this.displayWatermark !== undefined && event.seq <= this.displayWatermark) return;
-        this.displayWatermark = event.seq;
+        if (this.displayStream.watermark !== undefined && event.seq <= this.displayStream.watermark) return;
+        this.displayStream.watermark = event.seq;
       }
       this.setState({ extensionDisplay: event.entries });
       return;

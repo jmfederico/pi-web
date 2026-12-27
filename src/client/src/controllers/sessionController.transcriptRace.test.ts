@@ -301,6 +301,37 @@ describe("SessionController snapshot reconciliation", () => {
     }
   });
 
+  it("accepts restarted display sequences when reconnect catch-up fails during a refresh", async () => {
+    const h = harness();
+    try {
+      h.nextSnapshot(Promise.resolve(snapshot({ extensionDisplay: [task] })));
+      await h.controller.selectSession(oldSession, { updateUrl: false });
+      const previous = deferred<SessionTranscriptSnapshot>();
+      const catchUp = deferred<SessionTranscriptSnapshot>();
+      const started = deferred<undefined>();
+      h.transcriptSnapshot.mockImplementationOnce(() => previous.promise).mockImplementationOnce(() => {
+        started.resolve(undefined);
+        return catchUp.promise;
+      });
+      const refresh = h.controller.refreshSelectedSession();
+      await Promise.resolve();
+      h.socket.emit({ type: "extension.display", entries: [task], seq: 12 });
+      h.socket.reconnect();
+      previous.resolve(snapshot({ seq: 11, extensionDisplay: [task] }));
+      await started.promise;
+      expect(h.state().extensionDisplay).toEqual([]);
+      const current = { ...task, text: "restarted" };
+      h.socket.emit({ type: "extension.display", entries: [current], seq: 1 });
+      catchUp.reject(new Error("catch-up failed"));
+      await refresh;
+      expect(h.state().extensionDisplay).toEqual([current]);
+      h.socket.emit({ type: "extension.display", entries: [], seq: 2 });
+      expect(h.state().extensionDisplay).toEqual([]);
+    } finally {
+      h.controller.dispose();
+    }
+  });
+
   it("replays buffered events after a failed refresh and keeps the socket live", async () => {
     const h = harness();
     try {
