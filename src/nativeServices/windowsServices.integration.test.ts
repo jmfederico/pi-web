@@ -46,7 +46,7 @@ if ($LASTEXITCODE) { throw 'Cannot grant fixture state access' }
 
 const cleanup = String.raw`
 $user = Get-LocalUser -Name $name -ErrorAction SilentlyContinue
-if (!$user -or $user.Description -ne $env:TEST_OWNER) { return }
+if (!$user -or $user.Description -ne $env:TEST_OWNER) { exit 0 }
 $sid = $user.SID.Value
 try {
   # Also handle partial registration, test failures and uninstall failures.
@@ -94,6 +94,7 @@ it.runIf(process.platform === "win32" && process.env["PI_WEB_TEST_WINDOWS_SCM"] 
     const powershell = (command: string) => execFileSync("powershell.exe", [
       "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-Command", String.raw`
         $ErrorActionPreference = 'Stop'
+        $env:PSModulePath = "$PSHOME\Modules"
         $root = $env:TEST_ROOT
         $name = $env:TEST_USER
         $account = "$env:COMPUTERNAME\$name"

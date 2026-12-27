@@ -35,7 +35,11 @@ it.skipIf(!process.env.npm_execpath)("runs each npm bin through the installed co
   ], { cwd: root });
 
   const env = { ...process.env, PI_WEB_RUNTIME: "node" };
-  if (process.platform === "win32") env.PATH = `${join(process.env.ProgramFiles, "Git", "bin")};${process.env.PATH}`;
+  if (process.platform === "win32") {
+    env.PATH = `${join(process.env.ProgramFiles, "Git", "bin")};${process.env.PATH}`;
+    // Run the stock npm shim with Windows PowerShell's own modules, not pwsh's.
+    for (const key of Object.keys(env)) if (key.toLowerCase() === "psmodulepath") delete env[key];
+  }
   const cwd = join(root, "node_modules", ".bin");
   for (const [command, entry] of [["pi-web", "cli.js"], ["pi-web-server", "index.js"], ["pi-web-sessiond", "sessiond.js"]]) {
     const invocations = process.platform === "win32" ? [
@@ -43,7 +47,11 @@ it.skipIf(!process.env.npm_execpath)("runs each npm bin through the installed co
       ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", `.\\${command}.ps1`],
     ] : [[`./${command}`]];
     for (const [file, ...args] of invocations) {
-      const { stdout } = await exec(file, [...args, "one & two"], { cwd, env });
+      // npm's PowerShell shim forwards pipeline input. Do not leave an open pipe
+      // when this fixture has nothing to send.
+      const run = exec(file, [...args, "one & two"], { cwd, env, timeout: 10_000 });
+      run.child.stdin.end();
+      const { stdout } = await run;
       expect(JSON.parse(stdout)).toEqual([entry, "one & two"]);
     }
   }

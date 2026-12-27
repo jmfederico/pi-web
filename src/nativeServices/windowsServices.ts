@@ -60,7 +60,11 @@ function manager(action: ManagerAction, target?: NativeServiceId, webId: "web" |
   const registration = readFileSync(new URL("./windows/register.ps1", import.meta.url), "utf8");
   // Only service metadata crosses UAC, never the plan, credentials, or shell expressions from paths.
   const parameters = Buffer.from(JSON.stringify({ sid, host: paths.host, plan: paths.plan, target, webId, action })).toString("base64");
-  const command = `$ErrorActionPreference = 'Stop'
+  // A caller running PowerShell 7 can export incompatible modules to 5.1.
+  // Use only inbox cmdlets, including in the elevated registration process.
+  const prelude = `$ErrorActionPreference = 'Stop'
+$env:PSModulePath = "$PSHOME\\Modules"`;
+  const command = `${prelude}
 $p = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${parameters}')) | ConvertFrom-Json
 & {
 ${registration}
@@ -71,8 +75,7 @@ ${registration}
   // Pass the helper by value, not as a temporary script that could change
   // during the UAC prompt. Compilation and all file writes stay unelevated.
   const elevated = Buffer.from(`try {\n${command}\n} catch { Write-Host $_; Read-Host 'Press Enter to close'; exit 1 }`, "utf16le").toString("base64");
-  return checked(shell, ["-NoProfile", "-NonInteractive", "-Command", `
-$ErrorActionPreference = 'Stop'
+  return checked(shell, ["-NoProfile", "-NonInteractive", "-Command", `${prelude}
 $command = [Console]::In.ReadToEnd()
 $process = Start-Process -FilePath "$PSHOME\\powershell.exe" -ArgumentList "-NoProfile -EncodedCommand $command" -WorkingDirectory $PSHOME -Verb RunAs -Wait -PassThru
 if ($process.ExitCode -ne 0) { throw 'Windows service registration failed. Check the message in the elevated window.' }`], elevated);
