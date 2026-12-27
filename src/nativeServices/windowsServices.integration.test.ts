@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it, onTestFinished } from "vitest";
@@ -93,7 +92,11 @@ it.runIf(process.platform === "win32" && process.env["PI_WEB_TEST_WINDOWS_SCM"] 
   "runs isolated SCM services, recovers crashes, and tears down their independent process trees",
   async () => {
     const name = `pwt${randomBytes(6).toString("hex")}`;
-    const root = mkdtempSync(join(tmpdir(), "PI WEB SCM "));
+    // Node resolves each ancestor of its entrypoint. A different account cannot
+    // inspect the runner's private AppData, even with access to a temp subfolder.
+    const shared = process.env["ProgramData"];
+    if (shared === undefined || shared === "") throw new Error("Missing Windows ProgramData directory");
+    const root = mkdtempSync(join(shared, "PI WEB SCM "));
     const exe = join(root, `${name}-host.exe`);
     const node = join(root, `${name}.exe`);
     const state = join(root, "state");
