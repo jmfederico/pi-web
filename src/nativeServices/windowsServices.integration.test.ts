@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished } from "vitest";
 import type { WindowsServicePlan } from "./windowsPlan.js";
 import { compileWindowsServiceHost } from "./windowsServices.js";
 
@@ -71,13 +71,21 @@ try {
   if ($failed -or $processErrors) { throw "Could not clean up fixture: $failed $processErrors" }
 } finally {
   Remove-LocalUser -SID $user.SID
-  $deadline = [DateTime]::UtcNow.AddSeconds(10)
-  do {
+  # The profile service can retain the hive after SCM has stopped both jobs.
+  # Never try to delete a loaded profile. Retry only a transient sharing violation.
+  $deadline = [DateTime]::UtcNow.AddSeconds(75)
+  while ($true) {
     $userProfile = Get-CimInstance Win32_UserProfile -Filter "SID='$sid'"
-    if (!$userProfile.Loaded) { break }
-    Start-Sleep -Milliseconds 250
-  } while ([DateTime]::UtcNow -lt $deadline)
-  if ($userProfile) { $userProfile | Remove-CimInstance }
+    if (!$userProfile) { break }
+    if (!$userProfile.Loaded) {
+      try { $userProfile | Remove-CimInstance; break }
+      catch {
+        if ($_.FullyQualifiedErrorId -notlike 'HRESULT 0x80070020,*' -or [DateTime]::UtcNow -ge $deadline) { throw }
+      }
+    }
+    if ([DateTime]::UtcNow -ge $deadline) { throw "Windows did not release fixture profile $sid" }
+    Start-Sleep -Milliseconds 500
+  }
 }
 `;
 
@@ -91,7 +99,7 @@ it.runIf(process.platform === "win32" && process.env["PI_WEB_TEST_WINDOWS_SCM"] 
     const state = join(root, "state");
     const script = join(root, "service fixture.mjs");
     const owner = randomBytes(16).toString("hex");
-    const powershell = (command: string) => execFileSync("powershell.exe", [
+    const powershell = (command: string, timeout = 45_000) => execFileSync("powershell.exe", [
       "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-Command", String.raw`
         $ErrorActionPreference = 'Stop'
         $env:PSModulePath = "$PSHOME\Modules"
@@ -107,8 +115,16 @@ it.runIf(process.platform === "win32" && process.env["PI_WEB_TEST_WINDOWS_SCM"] 
         ...process.env, TEST_ROOT: root, TEST_USER: name, TEST_OWNER: owner,
         TEST_REGISTER: fileURLToPath(new URL("./windows/register.ps1", import.meta.url)),
       },
-      encoding: "utf8", timeout: 45_000,
+      encoding: "utf8", timeout,
     }).trim();
+    // Report cleanup separately so it cannot hide a service lifecycle failure.
+    onTestFinished(() => {
+      try {
+        powershell(cleanup, 100_000);
+      } finally {
+        rmSync(root, { force: true, recursive: true, maxRetries: 10, retryDelay: 100 });
+      }
+    }, 110_000);
     const service = (command: string) => powershell(`
       $user = Get-LocalUser -Name $name
       if ($user.Description -ne $env:TEST_OWNER) { throw 'Fixture account changed' }
@@ -203,12 +219,9 @@ it.runIf(process.platform === "win32" && process.env["PI_WEB_TEST_WINDOWS_SCM"] 
       const statuses = () => service("foreach ($s in $web,$daemon) { sc.exe query $s | Out-Null; $LASTEXITCODE }");
       await expect.poll(() => statuses().split(/\s+/), { timeout: 10_000 }).toEqual(["1060", "1060"]); // ERROR_SERVICE_DOES_NOT_EXIST
       await expectTrees();
-    } finally {
-      try {
-        powershell(cleanup);
-      } finally {
-        rmSync(root, { force: true, recursive: true, maxRetries: 10, retryDelay: 100 });
-      }
+    } catch (error) {
+      console.error("SCM fixture logs:", { sessiond: starts("sessiond"), web: starts("web") });
+      throw error;
     }
   }, 180_000,
 );
