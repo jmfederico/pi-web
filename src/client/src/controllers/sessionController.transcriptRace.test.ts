@@ -366,6 +366,55 @@ describe("SessionController snapshot reconciliation", () => {
     }
   });
 
+  it("uses the replacement subscription's retry watermark before a trailing refresh", async () => {
+    const h = harness();
+    const trailing = deferred<SessionTranscriptSnapshot>();
+    const replacement = snapshot({ seq: 2, streamSource: "new" });
+    try {
+      const old = snapshot({ seq: 90, streamSource: "old" });
+      h.nextSnapshot(Promise.resolve(old));
+      await h.controller.selectSession(oldSession, { updateUrl: false });
+      const previous = deferred<SessionTranscriptSnapshot>();
+      const started = deferred<undefined>();
+      h.transcriptSnapshot.mockImplementationOnce(() => previous.promise).mockResolvedValueOnce(replacement)
+        .mockImplementationOnce(() => { started.resolve(undefined); return trailing.promise; });
+      const refresh = h.controller.refreshSelectedSession();
+      await Promise.resolve();
+      h.socket.reconnect();
+      h.socket.emit({ type: "session.join", streamSource: "new", seq: 0 });
+      h.socket.emit({ type: "extension.display", entries: [task], seq: 1 });
+      previous.resolve(old);
+      await started.promise;
+      expect(h.state().extensionDisplay).toEqual([]);
+      trailing.resolve(replacement);
+      await refresh;
+    } finally {
+      trailing.resolve(replacement);
+      h.controller.dispose();
+    }
+  });
+
+  it("discards the previous socket's buffered output before the first snapshot", async () => {
+    const h = harness();
+    try {
+      const read = deferred<SessionTranscriptSnapshot>();
+      h.nextSnapshot(read.promise);
+      const selecting = h.controller.selectSession(oldSession, { updateUrl: false });
+      h.socket.emit({ type: "session.join", streamSource: "old", seq: 0 });
+      h.socket.emit({ type: "message.append", message: { role: "user", content: "retired" }, seq: 50 });
+      h.socket.reconnect();
+      h.socket.emit({ type: "session.join", streamSource: "new", seq: 0 });
+      h.socket.emit(secondUserEvent(11));
+      h.socket.emit({ type: "assistant.delta", text: "new answer", seq: 12 });
+      read.resolve(snapshot({ streamSource: "new", seq: 10 }));
+      await selecting;
+      runPendingAnimationFrames();
+      expect(h.state().messages).toEqual(twoTurns);
+    } finally {
+      h.controller.dispose();
+    }
+  });
+
   it("orders display frames only against snapshots from the subscribed daemon", async () => {
     const h = harness();
     try {

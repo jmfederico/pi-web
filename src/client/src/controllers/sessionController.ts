@@ -129,6 +129,7 @@ interface SuppressedCreatedSession {
 interface SelectedSessionRefreshBuffer {
   target: SelectedSessionRefreshTarget;
   historyRevision: number;
+  source: string | undefined;
   events: SessionUiEvent[];
   pendingDialogs: PendingExtensionDialog[];
 }
@@ -1674,7 +1675,7 @@ export class SessionController {
     if (this.refreshEventBuffer !== undefined && this.isCurrentRefreshTarget(this.refreshEventBuffer.target)) return this.refreshEventBuffer;
     this.flushPendingUpdates();
     const buffer: SelectedSessionRefreshBuffer = {
-      target, events: [], pendingDialogs: this.getState().pendingDialogs,
+      target, source: this.subscription.source, events: [], pendingDialogs: this.getState().pendingDialogs,
       historyRevision: this.transcripts.historyRevision(machineSessionKey(target.machineId, target.session.id)),
     };
     this.refreshEventBuffer = buffer;
@@ -1753,7 +1754,7 @@ export class SessionController {
 
   private async readSelectedSessionSnapshot(target: SelectedSessionRefreshTarget, key: string): Promise<void> {
     const buffer = this.bufferRefreshEvents(target);
-    const subscription = this.subscription;
+    let subscription = this.subscription;
     const observeRuntime = this.observeSessionSnapshot?.(target.machineId, target.session.id);
     const signal = this.selectedSessionReadAbort.signal;
     let appliedHistoryRevision: number;
@@ -1774,10 +1775,12 @@ export class SessionController {
       // HTTP and WebSocket proxy targets can diverge during a handoff. Keep
       // buffering across one fresh lookup; never certify a foreign snapshot.
       if (!compatible(snapshot.streamSource)) {
+        subscription = this.subscription;
         snapshot = await read();
         if (!current()) return;
         if (!compatible(snapshot.streamSource)) throw new Error("Session snapshot and subscription reached different daemons");
       }
+      if (buffer.source !== undefined && buffer.source !== snapshot.streamSource) buffer.events = [];
       this.browserErrors.clearRecovered(recoveryError);
       const { page, status } = snapshot;
       const sameStream = subscription === this.subscription;
@@ -2455,6 +2458,13 @@ export class SessionController {
 
   private joinSessionStream(event: Extract<SessionUiEvent, { type: "session.join" }>): void {
     this.subscription.source = event.streamSource;
+    const buffer = this.refreshEventBuffer;
+    if (buffer) {
+      // A previous socket may already have queued frames before the first
+      // snapshot established a watermark. Never replay them on another daemon.
+      if (buffer.source !== event.streamSource) buffer.events = [];
+      buffer.source = event.streamSource;
+    }
     const previous = this.streamWatermark;
     if (previous && previous.source !== event.streamSource) {
       // Retire the projection and any pagination reads, not just its sequence.
@@ -2468,12 +2478,8 @@ export class SessionController {
         messages: [], messagePageStart: 0, messagePageEnd: 0, messagePageTotal: 0,
         conversationRefreshedAt: undefined, pendingDialogs: [], extensionDisplay: [],
       });
-      const buffer = this.refreshEventBuffer;
       if (buffer) {
-        // The in-flight refresh now requires a matching producer. Only frames
-        // following this join can be replayed against its response.
         buffer.historyRevision = this.transcripts.historyRevision(key);
-        buffer.events = [];
         buffer.pendingDialogs = [];
       } else {
         void this.refreshSelectedSession(previous.sessionId, { recoverNetwork: true });
