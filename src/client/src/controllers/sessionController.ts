@@ -170,6 +170,7 @@ export class SessionController {
   private readonly beginNavigationOperation: SessionControllerDependencies["beginNavigationOperation"];
   private readonly browserErrors: BrowserErrorReporter;
   private selectionSeq = 0;
+  private thinkingLevelsRequest = 0;
   // A pending join still owns its URL-derived token. Once it settles while
   // current, its loaded state/socket can outlive changes to the URL spelling.
   private selectedSessionJoinNavigation: NavigationFreshness | undefined;
@@ -185,7 +186,10 @@ export class SessionController {
   private streamWatermark: { sessionId: string; seq: number; source: string | undefined } | undefined;
   // Every accepted snapshot supersedes older display frames, even when the
   // unchanged transcript fast path deliberately leaves streamWatermark alone.
-  private subscription: { source?: string; displayWatermark?: number; countWatermark?: number } = {};
+  private subscription: { source?: string; displayWatermark?: number } = {};
+  // A session row outlives its socket. Keep its count correction with the
+  // applied status, without retaining sessions removed from the catalog.
+  private readonly countWatermarks = new WeakMap<SessionStatus, number>();
   // Fingerprint of the last applied selected-session refresh, bound to that
   // selection: a poll whose page, status, and partial all match what is already
   // held skips the redundant merge, sessionStorage rewrite, and render. The
@@ -1390,7 +1394,7 @@ export class SessionController {
     }
   }
 
-  async listThinkingLevels() {
+  async listThinkingLevels(isCurrent = () => true) {
     const session = this.getState().selectedSession;
     if (!session || session.archived === true) return [];
     const machineId = selectedMachineId(this.getState());
@@ -1398,21 +1402,24 @@ export class SessionController {
     try {
       return (await this.api.thinkingLevels(session, machineId)).levels;
     } catch (error) {
-      this.reportSessionError(session, machineId, error, errorOwner);
+      if (isCurrent()) this.reportSessionError(session, machineId, error, errorOwner);
       return [];
     }
   }
 
   /** Refresh the available thinking levels for the selected session's model. */
   async refreshAvailableThinkingLevels() {
+    const request = ++this.thinkingLevelsRequest;
     const session = this.getState().selectedSession;
     if (!session || session.archived === true) {
       if (this.getState().availableThinkingLevels.length > 0) this.setState({ availableThinkingLevels: [] });
       return;
     }
-    const levels = await this.listThinkingLevels();
-    if (this.getState().selectedSession?.id !== session.id) return;
-    this.setState({ availableThinkingLevels: levels });
+    const selection = this.selectionSeq;
+    const machineId = selectedMachineId(this.getState());
+    const current = () => request === this.thinkingLevelsRequest && this.isCurrentSessionSelection(session.id, machineId, selection);
+    const levels = await this.listThinkingLevels(current);
+    if (current()) this.setState({ availableThinkingLevels: levels });
   }
 
   async setThinkingLevel(level: string) {
@@ -1788,7 +1795,6 @@ export class SessionController {
       const { page } = snapshot;
       const applied = this.getState().sessionStatuses[target.session.id];
       const status = reconcileTranscriptStatus(snapshot.status, snapshot.seq, applied, buffer.events);
-      if (subscription === this.subscription) subscription.countWatermark = snapshot.seq;
       const acceptDisplay = subscription === this.subscription
         && (subscription.displayWatermark === undefined || snapshot.seq >= subscription.displayWatermark);
       const extensionDisplay = acceptDisplay ? snapshot.extensionDisplay ?? [] : this.getState().extensionDisplay;
@@ -1807,6 +1813,8 @@ export class SessionController {
       } else if (JSON.stringify(extensionDisplay) !== JSON.stringify(this.getState().extensionDisplay)) {
         this.setState({ extensionDisplay });
       }
+      const accepted = this.getState().sessionStatuses[target.session.id];
+      if (accepted?.statusRevision) this.countWatermarks.set(accepted, snapshot.seq);
       if (acceptDisplay) subscription.displayWatermark = snapshot.seq;
       appliedHistoryRevision = this.transcripts.historyRevision(key);
       appliedStatus = status;
@@ -2393,9 +2401,13 @@ export class SessionController {
     // A duplicate publication must not undo an external disk append, but a
     // live message beyond that snapshot releases its count independently.
     const revision = status.statusRevision;
-    if (isSelected && origin === "runtime" && this.subscription.countWatermark !== undefined
-      && revision && previous?.statusRevision?.source === revision.source && previous.statusRevision.seq === revision.seq) {
-      status = withMessageCount(status, previous.messageCount);
+    if (origin === "runtime" && revision && previous?.statusRevision?.source === revision.source
+      && previous.statusRevision.seq === revision.seq) {
+      const watermark = this.countWatermarks.get(previous);
+      if (watermark !== undefined) {
+        status = withMessageCount(status, previous.messageCount);
+        this.countWatermarks.set(status, watermark);
+      }
     }
     const clearsStaleActivity = state.sessionActivities[status.sessionId]?.phase === "active" && !isSessionActive(status);
     this.setState({
@@ -2489,7 +2501,6 @@ export class SessionController {
       this.streamWatermark = undefined;
       this.lastAppliedSelectedRefresh = undefined;
       delete this.subscription.displayWatermark;
-      delete this.subscription.countWatermark;
       this.pendingTranscriptEvents = [];
       this.setState({
         messages: [], messagePageStart: 0, messagePageEnd: 0, messagePageTotal: 0,
@@ -2540,8 +2551,11 @@ export class SessionController {
     // so live content streams directly on top of the seeded partial.
     if (this.isStreamEventBelowWatermark(event)) return;
 
-    if ((event.type === "message.append" || event.type === "message.end") && this.subscription.countWatermark !== undefined
-      && (event.seq === undefined || event.seq > this.subscription.countWatermark)) delete this.subscription.countWatermark;
+    if (changesMessageCount(event)) {
+      const status = this.getState().status;
+      const watermark = status && this.countWatermarks.get(status);
+      if (status && watermark !== undefined && (event.seq === undefined || event.seq > watermark)) this.countWatermarks.delete(status);
+    }
     if (event.type === "session.tree.changed") {
       this.invalidateSessionTree();
       return;
@@ -2776,6 +2790,15 @@ export class SessionController {
   }
 }
 
+function changesMessageCount(event: SessionUiEvent): boolean {
+  if (event.type !== "message.append" && event.type !== "message.end") return false;
+  // Hidden custom completions have no payload. Visible extension cards and
+  // generated summaries are also not persisted message entries.
+  const message = event.message;
+  if (message === null || typeof message !== "object" || !("role" in message) || message.role === "custom") return false;
+  return !("source" in message && (message.source === "compaction" || message.source === "branch_summary"));
+}
+
 function reconcileTranscriptStatus(snapshot: SessionStatus, seq: number, applied: SessionStatus | undefined, buffered: SessionUiEvent[]): SessionStatus {
   if (!applied?.statusRevision || !olderStatus(snapshot, applied)) return snapshot;
   // A newer settings or warning revision can still carry the idle runtime's
@@ -2783,7 +2806,7 @@ function reconcileTranscriptStatus(snapshot: SessionStatus, seq: number, applied
   // and the status was published after that change on the same stream.
   const published = applied.statusRevision.seq;
   const includesNewMessage = buffered.some((event) => event.seq !== undefined && event.seq > seq && event.seq <= published
-    && (event.type === "message.append" || event.type === "message.end"));
+    && changesMessageCount(event));
   return includesNewMessage ? applied : withMessageCount(applied, snapshot.messageCount);
 }
 

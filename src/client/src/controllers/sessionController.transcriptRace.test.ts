@@ -256,6 +256,21 @@ describe("SessionController snapshot reconciliation", () => {
     }
   });
 
+  it("keeps thinking levels from the latest model read when two reads finish out of order", async () => {
+    const first = deferred<{ levels: string[] }>();
+    const levels = vi.fn<typeof defaultApi.thinkingLevels>().mockResolvedValue({ levels: [] });
+    const h = harness({ thinkingLevels: levels });
+    try {
+      await h.controller.selectSession(oldSession, { updateUrl: false });
+      levels.mockImplementationOnce(() => first.promise).mockResolvedValueOnce({ levels: ["off", "high"] });
+      const stale = h.controller.refreshAvailableThinkingLevels();
+      await h.controller.refreshAvailableThinkingLevels();
+      first.resolve({ levels: ["off"] });
+      await stale;
+      expect(h.state().availableThinkingLevels).toEqual(["off", "high"]);
+    } finally { h.controller.dispose(); }
+  });
+
   it("does not let an older queued status undo a model or thinking-level response", async () => {
     const model = { provider: "provider", id: "new" };
     const selected = { ...status(oldSession.id), model, thinkingLevel: "low" };
@@ -372,9 +387,11 @@ describe("SessionController snapshot reconciliation", () => {
       const refresh = h.controller.refreshSelectedSession();
       const runtime = { ...status(oldSession.id), thinkingLevel: "high", messageCount: 0, statusRevision: { source: "daemon", seq: 12 } };
       h.controller.applySessionStatus(runtime);
+      // A hidden custom completion has no transcript entry or count change.
+      h.socket.emit({ type: "message.end", seq: 11 });
       h.socket.emit({ type: "status.update", status: runtime, seq: 12 });
       delayed.resolve(snapshot({
-        streamSource: "daemon", seq: 11, page: secondQuestionPage,
+        streamSource: "daemon", seq: 10, page: secondQuestionPage,
         status: { ...status(oldSession.id), thinkingLevel: "low", messageCount: 3, statusRevision: { source: "daemon", seq: 10 } },
       }));
       await refresh;
@@ -382,6 +399,20 @@ describe("SessionController snapshot reconciliation", () => {
       expect(h.state().status).toMatchObject({ thinkingLevel: "high", messageCount: 3 });
       expect(h.state().selectedSession?.messageCount).toBe(3);
       expect(h.state().sessions.find((session) => session.id === oldSession.id)?.messageCount).toBe(3);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("keeps a snapshot count when a duplicate global status arrives after deselection", async () => {
+    const h = harness();
+    try {
+      const runtime = { ...status(oldSession.id), messageCount: 0, statusRevision: { source: "daemon", seq: 10 } };
+      h.nextSnapshot(Promise.resolve(snapshot({ streamSource: "daemon", status: { ...runtime, messageCount: 2 } })));
+      await h.controller.selectSession(oldSession, { updateUrl: false });
+      h.controller.deselectSession({ updateUrl: false });
+      h.controller.applyGlobalEvent({ type: "status.update", status: runtime });
+      runPendingAnimationFrames();
+      expect(h.state().sessionStatuses[oldSession.id]?.messageCount).toBe(2);
+      expect(h.state().sessions.find((row) => row.id === oldSession.id)?.messageCount).toBe(2);
     } finally { h.controller.dispose(); }
   });
 
