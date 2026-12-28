@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { initialAppState } from "../appState";
 import { NetworkRequestError } from "../api/http";
-import type { PendingExtensionDialog, SessionTranscriptSnapshot } from "../api";
+import type { PendingExtensionDialog, SessionStatus, SessionTranscriptSnapshot } from "../api";
 import type { SessionUiEvent } from "../sessionSocket";
 import { SessionController } from "./sessionController";
 import { defaultApi, deferred, EmitSocket, oldSession, replacementSession, runPendingAnimationFrames, status, workspace, type AppState } from "./sessionController.testSupport";
@@ -274,6 +274,25 @@ describe("SessionController snapshot reconciliation", () => {
       runPendingAnimationFrames();
       expect(h.state().status?.thinkingLevel).toBe("high");
       expect(h.state().sessionStatuses[oldSession.id]?.thinkingLevel).toBe("high");
+    } finally {
+      h.controller.dispose();
+    }
+  });
+
+  it("preserves a replacement status queued while a model change is in flight", async () => {
+    const response = deferred<SessionStatus>();
+    const h = harness({ setModel: () => response.promise });
+    try {
+      await h.controller.selectSession(oldSession, { updateUrl: false });
+      h.socket.emit({ type: "status.update", status: status(oldSession.id) });
+      const changing = h.controller.setModel("provider", "first");
+      const latest = { ...status(oldSession.id), model: { provider: "provider", id: "second" } };
+      h.socket.emit({ type: "status.update", status: latest });
+      response.resolve({ ...status(oldSession.id), model: { provider: "provider", id: "first" } });
+      await changing;
+      runPendingAnimationFrames();
+      expect(h.state().status?.model).toEqual(latest.model);
+      expect(h.state().sessionStatuses[oldSession.id]?.model).toEqual(latest.model);
     } finally {
       h.controller.dispose();
     }
