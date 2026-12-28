@@ -14,7 +14,7 @@ export interface RealtimeSocket {
 export class SessionEventHub {
   private readonly socketsBySession = new Map<string, { inline: Set<RealtimeSocket>; reference: Set<RealtimeSocket> }>();
   private readonly globalSockets = new Set<RealtimeSocket>();
-  private readonly seqBySession = new Map<string, number>();
+  private readonly sequences = new Map<string, { seq: number; transcriptRevision: number }>();
   private globalJoinFrame: (() => RealtimeEvent) | undefined;
   private sessionJoinFrame: ((sessionId: string) => SessionUiEvent) | undefined;
 
@@ -73,8 +73,15 @@ export class SessionEventHub {
   }
 
   publish(sessionId: string, event: SessionUiEvent, mediaScope?: SessionMediaScope): void {
-    const seq = (this.seqBySession.get(sessionId) ?? 0) + 1;
-    this.seqBySession.set(sessionId, seq);
+    let sequence = this.sequences.get(sessionId);
+    if (!sequence) {
+      sequence = { seq: 0, transcriptRevision: 0 };
+      this.sequences.set(sessionId, sequence);
+    }
+    const seq = ++sequence.seq;
+    // Display-only frames advance replay ordering but cannot invalidate a
+    // concurrent idle transcript read. Keep the conservative guard otherwise.
+    if (event.type !== "extension.display") sequence.transcriptRevision = seq;
     // Index even without subscribers: live tool output may not be persisted yet
     // when the browser joins or requests a previously published media id.
     const referenceEvent = projectBrowserSessionEvent(event, (image) => this.mediaIndex.reference(mediaScope, image));
@@ -90,7 +97,11 @@ export class SessionEventHub {
    * reflected in the snapshot's partial and must be dropped by the client.
    */
   currentSeq(sessionId: string): number {
-    return this.seqBySession.get(sessionId) ?? 0;
+    return this.sequences.get(sessionId)?.seq ?? 0;
+  }
+
+  transcriptRevision(sessionId: string): number {
+    return this.sequences.get(sessionId)?.transcriptRevision ?? 0;
   }
 
   publishGlobal(event: GlobalSessionEvent): void {

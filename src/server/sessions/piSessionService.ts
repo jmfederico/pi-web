@@ -1253,6 +1253,7 @@ export class PiSessionService implements SessionRouteService {
   private readonly active = new Map<string, ActiveSession<PiSessionRuntime>>();
   private readonly sessionEvents: PiSessionEventConnections;
   private readonly pendingSessionOpens = new Map<string, PendingSessionOpen>();
+  private readonly sessionReloads = new Map<string, Promise<void>>();
   /**
    * Sessions whose extension binding is still in flight. A `session_start`
    * dialog parks that window before the session ever becomes active, so this
@@ -3038,13 +3039,16 @@ export class PiSessionService implements SessionRouteService {
 
   async transcriptSnapshot(ref: PiSessionRef, page?: { limit?: number }): Promise<SessionTranscriptSnapshot> {
     const initial = await this.getOrOpen(ref, { passiveRead: true });
-    const seqBeforeRead = this.events.currentSeq(initial.sessionId);
+    const revision = this.events.transcriptRevision(initial.sessionId);
     const diskBranch = this.hasActiveWork(initial) ? undefined : await this.readableSessionBranch(ref, initial);
-    // A stop and reopen can replace the runtime during the idle disk read.
+    // A public reload can be between close and open, even before a pending
+    // open exists. An intentional stop must not cause us to reopen the session.
+    const reload = this.sessionReloads.get(initial.sessionId);
+    if (reload) await reload;
     // Capture all fields from the current runtime without yielding again.
     const session = this.activeForRef(ref)?.runtime.session;
     if (!session) throw new Error("Session stopped during transcript refresh");
-    const branch = session !== initial || diskBranch === undefined || this.hasActiveWork(session) || this.events.currentSeq(session.sessionId) !== seqBeforeRead
+    const branch = session !== initial || diskBranch === undefined || this.hasActiveWork(session) || this.events.transcriptRevision(session.sessionId) !== revision
       ? session.sessionManager.getBranch()
       : diskBranch;
     const messages = historyMessagesFromEntries(branch);
@@ -4239,6 +4243,8 @@ export class PiSessionService implements SessionRouteService {
         const priorGeneration = this.notificationGenerationBySession.get(session);
         const { sessionId, cwd } = notificationIdentityForSession(session);
         let candidateGeneration: SessionNotificationGeneration | undefined;
+        let finishReload!: () => void;
+        this.sessionReloads.set(sessionId, new Promise<void>((resolve) => { finishReload = resolve; }));
         try {
           await this.closeActive(
             sessionId,
@@ -4257,6 +4263,9 @@ export class PiSessionService implements SessionRouteService {
             this.publishNotificationMutations(this.notificationStore.abortReplacement(candidateGeneration));
           }
           throw error;
+        } finally {
+          this.sessionReloads.delete(sessionId);
+          finishReload();
         }
       },
     );
@@ -4774,6 +4783,8 @@ export class PiSessionService implements SessionRouteService {
   }
 
   private async getActive(ref: PiSessionRef, options: SessionOpenOptions = {}): Promise<ActiveSession<PiSessionRuntime>> {
+    const reload = options.passiveRead === true ? this.sessionReloads.get(ref.id) : undefined;
+    if (reload) await reload;
     const eviction = this.idleEvictions.get(ref.id);
     if (eviction !== undefined) await eviction;
     this.assertSessionArchiveInactive(ref.id);

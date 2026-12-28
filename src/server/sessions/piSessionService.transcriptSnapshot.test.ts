@@ -9,7 +9,7 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function fixture(readBranch?: () => Promise<unknown[]>) {
+function fixture(readBranch?: () => Promise<unknown[]>, extensionDisplayEnabled = false) {
   const branch: unknown[] = [];
   const state: { streamingMessage?: unknown } = {};
   const fake = fakeRuntime("session-1", { state, sessionManager: fakeSessionManager("/workspace", { getBranch: () => branch }) });
@@ -18,6 +18,7 @@ function fixture(readBranch?: () => Promise<unknown[]>) {
     agentDir: "/tmp/pi-web-test-agent",
     modelRuntime: testModelRuntime,
     createAgentRuntime: runtimeCreator(fake.runtime),
+    extensionDisplayEnabled,
     sessionManager: { ...sessionGateway([sessionRecord("session-1")]), ...(readBranch === undefined ? {} : { readBranch }) },
     heartbeatIntervalMs: 60_000,
   });
@@ -83,7 +84,23 @@ describe("PiSessionService.transcriptSnapshot", () => {
     } finally { await service.dispose(); }
   });
 
-  it("captures the reopened runtime when a stop overlaps an idle transcript read", async () => {
+  it("preserves external transcript appends across a display-only update", async () => {
+    const disk = deferred<unknown[]>();
+    const reading = deferred<undefined>();
+    const { service, fake, events } = fixture(() => { reading.resolve(undefined); return disk.promise; }, true);
+    try {
+      const result = service.transcriptSnapshot(ref);
+      await reading.promise;
+      fake.session.extensionRunner.getUIContext().setStatus("task", "checking");
+      disk.resolve([{ type: "message", message: user }]);
+      expect(await result).toMatchObject({
+        page: { messages: [user] }, status: { messageCount: 1 }, seq: events.currentSeq(ref.id),
+        extensionDisplay: [{ key: "task", text: "checking" }],
+      });
+    } finally { await service.dispose(); }
+  });
+
+  it.each(["stop and reopen", "reload", "stop"])("respects runtime ownership when %s overlaps an idle transcript read", async (operation) => {
     const reading = deferred<undefined>();
     const disk = deferred<unknown[]>();
     const old = fakeRuntime(ref.id);
@@ -97,7 +114,23 @@ describe("PiSessionService.transcriptSnapshot", () => {
     try {
       const pending = service.transcriptSnapshot(ref);
       await reading.promise;
+      if (operation === "reload") {
+        old.runtime.dispose = async () => {
+          // Finish the read with the old runtime removed and no pending open yet.
+          disk.resolve([]);
+          await new Promise<void>((resolve) => { setImmediate(resolve); });
+        };
+        replacement.session.thinkingLevel = "high";
+        const [result] = await Promise.all([pending, service.reload(ref)]);
+        expect(result.status.thinkingLevel).toBe("high");
+        return;
+      }
       await service.stop(ref);
+      if (operation === "stop") {
+        disk.resolve([]);
+        await expect(pending).rejects.toThrow("Session stopped");
+        return;
+      }
       await service.streamSnapshot(ref);
       replacement.session.extensionRunner.getUIContext().setStatus("task", "reopened");
       disk.resolve([]);
