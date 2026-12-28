@@ -1795,7 +1795,11 @@ export class SessionController {
       const { page } = snapshot;
       const applied = this.getState().sessionStatuses[target.session.id];
       const status = reconcileTranscriptStatus(snapshot.status, snapshot.seq, applied, buffer.events);
-      const acceptDisplay = subscription === this.subscription
+      // History can load before the proxy subscribes (or from a legacy peer).
+      // Never expose HTTP extension text to plugins until the socket confirms
+      // the same producer. Its join frame supplies the current display too.
+      const acceptDisplay = subscription === this.subscription && subscription.source !== undefined
+        && subscription.source === snapshot.streamSource
         && (subscription.displayWatermark === undefined || snapshot.seq >= subscription.displayWatermark);
       const extensionDisplay = acceptDisplay ? snapshot.extensionDisplay ?? [] : this.getState().extensionDisplay;
       this.preserveBufferedDialogOutcomes(buffer, snapshot.seq);

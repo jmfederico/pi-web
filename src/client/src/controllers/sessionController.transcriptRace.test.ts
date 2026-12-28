@@ -353,20 +353,41 @@ describe("SessionController snapshot reconciliation", () => {
     }
   });
 
+  it("loads history without exposing HTTP display text before a matching socket join", async () => {
+    const h = harness();
+    try {
+      h.nextSnapshot(Promise.resolve(snapshot({ streamSource: "enabled", extensionDisplay: [task] })));
+      await h.controller.selectSession(oldSession, { updateUrl: false });
+      expect(h.state().messages).toEqual(twoTurns.slice(0, 2));
+      expect(h.state().extensionDisplay).toEqual([]);
+      h.socket.emit({ type: "session.join", streamSource: "enabled", seq: 10, extensionDisplay: [task] });
+      expect(h.state().extensionDisplay).toEqual([task]);
+      h.socket.reconnect();
+      await h.controller.refreshSelectedSession();
+      expect(h.state().extensionDisplay).toEqual([]);
+      h.nextSnapshot(Promise.resolve(snapshot({ streamSource: "disabled", seq: 1 })));
+      h.socket.emit({ type: "session.join", streamSource: "disabled", seq: 1 });
+      await h.controller.refreshSelectedSession();
+      expect(h.state().extensionDisplay).toEqual([]);
+    } finally { h.controller.dispose(); }
+  });
+
   it("reconciles display frames against each snapshot even when the transcript is unchanged", async () => {
     const h = harness();
     try {
-      h.nextSnapshot(Promise.resolve(snapshot({ extensionDisplay: [task] })));
-      await h.controller.selectSession(oldSession, { updateUrl: false });
+      h.nextSnapshot(Promise.resolve(snapshot({ streamSource: "daemon", extensionDisplay: [task] })));
+      const selecting = h.controller.selectSession(oldSession, { updateUrl: false });
+      h.socket.emit({ type: "session.join", streamSource: "daemon", seq: 9 });
+      await selecting;
       expect(h.state().extensionDisplay).toEqual([task]);
 
-      h.nextSnapshot(Promise.resolve(snapshot({ seq: 12 })));
+      h.nextSnapshot(Promise.resolve(snapshot({ streamSource: "daemon", seq: 12 })));
       const clearing = h.controller.refreshSelectedSession();
       h.socket.emit({ type: "extension.display", entries: [task], seq: 11 });
       await clearing;
       expect(h.state().extensionDisplay).toEqual([]);
 
-      h.nextSnapshot(Promise.resolve(snapshot({ seq: 13, extensionDisplay: [task] })));
+      h.nextSnapshot(Promise.resolve(snapshot({ streamSource: "daemon", seq: 13, extensionDisplay: [task] })));
       const refreshing = h.controller.refreshSelectedSession();
       const latest = { ...task, text: "checking" };
       h.socket.emit({ type: "extension.display", entries: [latest], seq: 14 });
