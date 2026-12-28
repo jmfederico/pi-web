@@ -1787,7 +1787,11 @@ export class SessionController {
       this.browserErrors.clearRecovered(recoveryError);
       const { page } = snapshot;
       const applied = this.getState().sessionStatuses[target.session.id];
-      const status = applied && olderStatus(snapshot.status, applied) ? applied : snapshot.status;
+      // Runtime revisions order settings and warnings, not external appends.
+      // Only the accepted transcript read knows the count on its disk branch.
+      const status = applied && olderStatus(snapshot.status, applied)
+        ? withMessageCount(applied, snapshot.status.messageCount)
+        : snapshot.status;
       const acceptDisplay = subscription === this.subscription
         && (subscription.displayWatermark === undefined || snapshot.seq >= subscription.displayWatermark);
       const extensionDisplay = acceptDisplay ? snapshot.extensionDisplay ?? [] : this.getState().extensionDisplay;
@@ -1801,7 +1805,7 @@ export class SessionController {
         const messages = this.transcripts.seedStreamingPartial(history.messages, snapshot.partial);
         this.streamWatermark = { sessionId: target.session.id, seq: snapshot.seq, source: snapshot.streamSource };
         this.setState({ ...history, messages, extensionDisplay, status, activity: this.getState().sessionActivities[target.session.id] });
-        this.applyStatus(status);
+        this.applyStatus(status, "snapshot");
         this.lastAppliedSelectedRefresh = { selectionSeq: target.selectionSeq, partialJson: selectedRefreshPartialJson(snapshot) };
       } else if (JSON.stringify(extensionDisplay) !== JSON.stringify(this.getState().extensionDisplay)) {
         this.setState({ extensionDisplay });
@@ -2384,9 +2388,15 @@ export class SessionController {
     });
   }
 
-  private applyStatus(status: SessionStatus) {
+  private applyStatus(status: SessionStatus, origin: "runtime" | "snapshot" = "runtime") {
     const state = this.getState();
-    if (olderStatus(status, state.sessionStatuses[status.sessionId])) return;
+    const previous = state.sessionStatuses[status.sessionId];
+    if (olderStatus(status, previous)) return;
+    // The same publication can arrive through HTTP and both sockets. A
+    // duplicate must not revert the count reconciled by a transcript read.
+    const revision = status.statusRevision;
+    if (origin === "runtime" && revision && previous?.statusRevision?.source === revision.source
+      && previous.statusRevision.seq === revision.seq) status = withMessageCount(status, previous.messageCount);
     const isSelected = state.selectedSession?.id === status.sessionId;
     const clearsStaleActivity = state.sessionActivities[status.sessionId]?.phase === "active" && !isSessionActive(status);
     this.setState({
@@ -2762,6 +2772,10 @@ export class SessionController {
     if (watermark === undefined || watermark.sessionId !== this.getState().selectedSession?.id) return false;
     return event.seq !== undefined && event.seq <= watermark.seq;
   }
+}
+
+function withMessageCount(status: SessionStatus, messageCount: number | undefined): SessionStatus {
+  return messageCount === undefined || messageCount === status.messageCount ? status : { ...status, messageCount };
 }
 
 function olderStatus(candidate: SessionStatus, current: SessionStatus | undefined): boolean {

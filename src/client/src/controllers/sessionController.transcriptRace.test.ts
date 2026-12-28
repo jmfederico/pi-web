@@ -363,6 +363,28 @@ describe("SessionController snapshot reconciliation", () => {
     }
   });
 
+  it("keeps the accepted disk count alongside a newer runtime status", async () => {
+    const h = harness();
+    try {
+      await h.controller.selectSession(oldSession, { updateUrl: false });
+      const delayed = deferred<SessionTranscriptSnapshot>();
+      h.nextSnapshot(delayed.promise);
+      const refresh = h.controller.refreshSelectedSession();
+      const runtime = { ...status(oldSession.id), thinkingLevel: "high", messageCount: 0, statusRevision: { source: "daemon", seq: 12 } };
+      h.controller.applySessionStatus(runtime);
+      h.socket.emit({ type: "status.update", status: runtime, seq: 12 });
+      delayed.resolve(snapshot({
+        streamSource: "daemon", seq: 11, page: secondQuestionPage,
+        status: { ...status(oldSession.id), thinkingLevel: "low", messageCount: 3, statusRevision: { source: "daemon", seq: 10 } },
+      }));
+      await refresh;
+      runPendingAnimationFrames();
+      expect(h.state().status).toMatchObject({ thinkingLevel: "high", messageCount: 3 });
+      expect(h.state().selectedSession?.messageCount).toBe(3);
+      expect(h.state().sessions.find((session) => session.id === oldSession.id)?.messageCount).toBe(3);
+    } finally { h.controller.dispose(); }
+  });
+
   it.each([true, false])("keeps a newer join display when delayed HTTP history arrives (clear: %s)", async (clear) => {
     const h = harness();
     try {
