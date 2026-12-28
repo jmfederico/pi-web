@@ -83,6 +83,30 @@ describe("PiSessionService.transcriptSnapshot", () => {
     } finally { await service.dispose(); }
   });
 
+  it("captures the reopened runtime when a stop overlaps an idle transcript read", async () => {
+    const reading = deferred<undefined>();
+    const disk = deferred<unknown[]>();
+    const old = fakeRuntime(ref.id);
+    const replacement = fakeRuntime(ref.id);
+    const events = new SessionEventHub();
+    const service = new PiSessionService(events, {
+      agentDir: "/tmp/pi-web-test-agent", modelRuntime: testModelRuntime, extensionDisplayEnabled: true,
+      createAgentRuntime: vi.fn(runtimeCreator(replacement.runtime)).mockResolvedValueOnce(old.runtime),
+      sessionManager: { ...sessionGateway([sessionRecord(ref.id)]), readBranch: () => { reading.resolve(undefined); return disk.promise; } },
+    });
+    try {
+      const pending = service.transcriptSnapshot(ref);
+      await reading.promise;
+      await service.stop(ref);
+      await service.streamSnapshot(ref);
+      replacement.session.extensionRunner.getUIContext().setStatus("task", "reopened");
+      disk.resolve([]);
+      expect(await pending).toMatchObject({
+        seq: events.currentSeq(ref.id), extensionDisplay: [{ key: "task", placement: "status", text: "reopened" }],
+      });
+    } finally { disk.resolve([]); await service.dispose(); }
+  });
+
   it("uses the active runtime branch and projects the current partial with a paged shape", async () => {
     const { service, fake, branch, events, state } = fixture(() => { throw new Error("must not read active disk"); });
     fake.session.isStreaming = true;

@@ -1360,7 +1360,7 @@ export class PiSessionService implements SessionRouteService {
   private readonly now: () => Date;
   private readonly notificationStore: SessionNotificationStore;
   private readonly extensionDisplays?: WeakMap<PiAgentSession, ReturnType<typeof createExtensionDisplay>>;
-  private readonly displaySource?: string;
+  private readonly streamSource = randomUUID();
   private readonly notificationGenerationBySession = new WeakMap<PiAgentSession, SessionNotificationGeneration>();
   /** Last idle-poll transcript file resolution per runtime, throttled; entries die with their runtime. */
   private readonly idleSessionFileResolutions = new WeakMap<PiAgentSession, { at: number; path: string | undefined }>();
@@ -1399,16 +1399,12 @@ export class PiSessionService implements SessionRouteService {
       now: () => this.now().getTime(),
       onError: (error) => { this.logger.info({ err: error }, "Could not update advisory session activity marker"); },
     });
-    if (deps.extensionDisplayEnabled === true) {
-      const displaySource = randomUUID();
-      this.displaySource = displaySource;
-      this.extensionDisplays = new WeakMap();
-      this.events.setSessionJoinFrame((sessionId) => {
-        const session = this.active.get(sessionId)?.runtime.session;
-        const display = session && this.extensionDisplays?.get(session);
-        return { type: "extension.display", displaySource, entries: display?.snapshot().extensionDisplay ?? [] };
-      });
-    }
+    if (deps.extensionDisplayEnabled === true) this.extensionDisplays = new WeakMap();
+    this.events.setSessionJoinFrame((sessionId) => {
+      const session = this.active.get(sessionId)?.runtime.session;
+      const display = session && this.extensionDisplays?.get(session);
+      return { type: "session.join", streamSource: this.streamSource, ...display?.snapshot() };
+    });
     this.notificationStore = deps.notificationStore ?? new SessionNotificationStore();
     this.unreadStore = deps.unreadStore ?? new SessionUnreadStore();
     this.onUnreadChanged = deps.onUnreadChanged;
@@ -1612,7 +1608,7 @@ export class PiSessionService implements SessionRouteService {
   }
 
   async dispose(): Promise<void> {
-    if (this.extensionDisplays) this.events.setSessionJoinFrame(undefined);
+    this.events.setSessionJoinFrame(undefined);
     this.idleEvictionStopped = true;
     clearInterval(this.idleEvictionTimer);
     if (this.idleEvictions.size > 0) await Promise.all(this.idleEvictions.values());
@@ -3041,13 +3037,14 @@ export class PiSessionService implements SessionRouteService {
   }
 
   async transcriptSnapshot(ref: PiSessionRef, page?: { limit?: number }): Promise<SessionTranscriptSnapshot> {
-    const session = await this.getOrOpen(ref, { passiveRead: true });
-    const seqBeforeRead = this.events.currentSeq(session.sessionId);
-    const activeAtCapture = this.hasActiveWork(session);
-    const diskBranch = activeAtCapture ? undefined : await this.readableSessionBranch(ref, session);
-    // Disk reads yield, even if a whole turn starts AND ends while they run.
-    // From the final runtime read through the watermark capture nothing may yield.
-    const branch = diskBranch === undefined || this.hasActiveWork(session) || this.events.currentSeq(session.sessionId) !== seqBeforeRead
+    const initial = await this.getOrOpen(ref, { passiveRead: true });
+    const seqBeforeRead = this.events.currentSeq(initial.sessionId);
+    const diskBranch = this.hasActiveWork(initial) ? undefined : await this.readableSessionBranch(ref, initial);
+    // A stop and reopen can replace the runtime during the idle disk read.
+    // Capture all fields from the current runtime without yielding again.
+    const session = this.activeForRef(ref)?.runtime.session;
+    if (!session) throw new Error("Session stopped during transcript refresh");
+    const branch = session !== initial || diskBranch === undefined || this.hasActiveWork(session) || this.events.currentSeq(session.sessionId) !== seqBeforeRead
       ? session.sessionManager.getBranch()
       : diskBranch;
     const messages = historyMessagesFromEntries(branch);
@@ -3060,7 +3057,8 @@ export class PiSessionService implements SessionRouteService {
       status: this.statusFromSession(session, transcriptMessageCount(branch) + echoes.length),
       seq: this.events.currentSeq(session.sessionId),
       partial: this.publishedAssistantPartials.get(session) ?? null,
-      ...this.displaySnapshot(session),
+      streamSource: this.streamSource,
+      ...this.extensionDisplays?.get(session)?.snapshot(),
     };
   }
 
@@ -3132,12 +3130,7 @@ export class PiSessionService implements SessionRouteService {
         annotateAssistantThinkingLevel(projectBrowserMessage(streamingMessage), session.thinkingLevel),
         this.assistantStreamIds.get(session),
       );
-    return { seq, partial, ...this.displaySnapshot(session) };
-  }
-
-  private displaySnapshot(session: PiAgentSession) {
-    if (this.displaySource === undefined) return {};
-    return { displaySource: this.displaySource, ...this.extensionDisplays?.get(session)?.snapshot() };
+    return { seq, partial, streamSource: this.streamSource, ...this.extensionDisplays?.get(session)?.snapshot() };
   }
 
   async getSessionDefaults(ref: PiSessionRef): Promise<SessionDefaults> {

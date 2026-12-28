@@ -890,11 +890,13 @@ describe("API parsers", () => {
 
   it("preserves extension text and rejects unsupported placements", () => {
     const entry = { placement: "aboveEditor", key: "checks", text: "one\ntwo" };
-    const snapshot = { seq: 2, displaySource: "daemon", extensionDisplay: [entry] };
+    const snapshot = { seq: 2, streamSource: "daemon", extensionDisplay: [entry] };
     expect(parseSessionStreamSnapshot(snapshot)).toMatchObject(snapshot);
     const event = { type: "extension.display", entries: [entry] };
     expect(parseSessionStreamEvent(event)).toEqual(event);
-    const clear = { type: "extension.display", entries: [], displaySource: "daemon" };
+    const join = { type: "session.join", streamSource: "daemon", extensionDisplay: [entry] };
+    expect(parseSessionStreamEvent(join)).toEqual(join);
+    const clear = { type: "extension.display", entries: [] };
     expect(parseSessionStreamEvent(clear)).toEqual(clear);
     expect(() => parseSessionStreamEvent({ ...event, entries: [{ ...entry, placement: "unknown" }] })).toThrow();
     expect(parseSessionStatus({ ...statusWire(), extensionDisplay: [entry] })).not.toHaveProperty("extensionDisplay");

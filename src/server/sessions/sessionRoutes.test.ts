@@ -1193,7 +1193,7 @@ describe("session routes", () => {
     }
   });
 
-  it("delivers live extension text and both reconnect snapshots at the same conversation watermark", async () => {
+  it.each([false, true])("identifies the joined daemon and delivers only permitted extension text (enabled: %s)", async (extensionDisplayEnabled) => {
     const routeApp = Fastify({ logger: false });
     await routeApp.register(fastifyWebsocket);
     const hub = new SessionEventHub();
@@ -1204,7 +1204,7 @@ describe("session routes", () => {
       sessionManager: sessionGateway([sessionRecord(fake.session.sessionId)]),
       archiveStore: emptyArchiveStore(),
       createAgentRuntime: runtimeCreator(fake.runtime),
-      extensionDisplayEnabled: true,
+      extensionDisplayEnabled,
     });
     registerSessionRoutes(routeApp, routeService, hub);
     const path = `/sessions/${fake.session.sessionId}`;
@@ -1216,9 +1216,9 @@ describe("session routes", () => {
       ui.setWidget("task", ["old"]);
       // A gateway can finish the HTTP catch-up before its upstream socket joins.
       const snapshot = await routeApp.inject({ method: "GET", url: `${path}/transcript-snapshot${query}` });
-      const { displaySource, seq: priorSeq } = snapshot.json<SessionStreamSnapshot>();
-      expect(displaySource).toBeTypeOf("string");
-      const clearSeq = priorSeq + 1;
+      const { streamSource, seq: priorSeq } = snapshot.json<SessionStreamSnapshot>();
+      expect(streamSource).toBeTypeOf("string");
+      const clearSeq = extensionDisplayEnabled ? priorSeq + 1 : priorSeq;
       ui.setWidget("task", undefined);
       let joined!: Promise<unknown[]>;
       const socket = await routeApp.injectWS(`${path}/events${query}`, {}, {
@@ -1226,7 +1226,11 @@ describe("session routes", () => {
       });
       try {
         const [join] = await joined;
-        expect(JSON.parse(String(join))).toEqual({ type: "extension.display", displaySource, entries: [], seq: clearSeq });
+        expect(JSON.parse(String(join))).toEqual({ type: "session.join", streamSource, seq: clearSeq });
+        if (!extensionDisplayEnabled) {
+          expect(snapshot.json()).not.toHaveProperty("extensionDisplay");
+          return;
+        }
         const frame: Promise<unknown[]> = once(socket, "message");
         ui.setWidget("task", ["checking"]);
         const [payload] = await frame;
@@ -1235,7 +1239,7 @@ describe("session routes", () => {
         expect(JSON.parse(String(payload))).toEqual({ type: "extension.display", entries, seq });
         for (const route of ["stream-snapshot", "transcript-snapshot"]) {
           const response = await routeApp.inject({ method: "GET", url: `${path}/${route}${query}` });
-          expect(response.json()).toMatchObject({ seq, displaySource, extensionDisplay: entries });
+          expect(response.json()).toMatchObject({ seq, streamSource, extensionDisplay: entries });
         }
       } finally { socket.terminate(); }
     } finally {

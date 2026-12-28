@@ -343,13 +343,36 @@ describe("SessionController snapshot reconciliation", () => {
     }
   });
 
+  it("retries a foreign snapshot and replays only transcript frames newer than the joined daemon's snapshot", async () => {
+    const h = harness();
+    try {
+      const old = snapshot({ seq: 90, streamSource: "old", extensionDisplay: [task] });
+      h.nextSnapshot(Promise.resolve(old));
+      await h.controller.selectSession(oldSession, { updateUrl: false });
+      const response = deferred<SessionTranscriptSnapshot>();
+      h.transcriptSnapshot.mockImplementationOnce(() => response.promise);
+      h.nextSnapshot(Promise.resolve(snapshot({ streamSource: "disabled", seq: 1, page: secondQuestionPage })));
+      const refresh = h.controller.refreshSelectedSession();
+      h.socket.emit({ type: "session.join", streamSource: "disabled", seq: 0 });
+      h.socket.emit(secondUserEvent(1));
+      h.socket.emit({ type: "assistant.delta", text: "new answer", seq: 2 });
+      response.resolve(old);
+      await refresh;
+      runPendingAnimationFrames();
+      expect(h.state().extensionDisplay).toEqual([]);
+      expect(h.state().messages).toEqual(twoTurns);
+    } finally {
+      h.controller.dispose();
+    }
+  });
+
   it("orders display frames only against snapshots from the subscribed daemon", async () => {
     const h = harness();
     try {
-      const old = snapshot({ seq: 90, displaySource: "old", extensionDisplay: [task] });
+      const old = snapshot({ seq: 90, streamSource: "old", extensionDisplay: [task] });
       h.nextSnapshot(Promise.resolve(old));
       await h.controller.selectSession(oldSession, { updateUrl: false });
-      h.socket.emit({ type: "extension.display", displaySource: "new", entries: [], seq: 0 });
+      h.socket.emit({ type: "session.join", streamSource: "new", seq: 0 });
       expect(h.state().extensionDisplay).toEqual([]);
 
       h.nextSnapshot(Promise.resolve(old));
@@ -359,7 +382,7 @@ describe("SessionController snapshot reconciliation", () => {
       h.socket.emit({ type: "extension.display", entries: [current], seq: 1 });
       expect(h.state().extensionDisplay).toEqual([current]);
 
-      h.nextSnapshot(Promise.resolve(snapshot({ seq: 3, displaySource: "new" })));
+      h.nextSnapshot(Promise.resolve(snapshot({ seq: 3, streamSource: "new" })));
       const refresh = h.controller.refreshSelectedSession();
       h.socket.emit({ type: "extension.display", entries: [current], seq: 2 });
       await refresh;

@@ -128,6 +128,7 @@ interface SuppressedCreatedSession {
 
 interface SelectedSessionRefreshBuffer {
   target: SelectedSessionRefreshTarget;
+  historyRevision: number;
   events: SessionUiEvent[];
   pendingDialogs: PendingExtensionDialog[];
 }
@@ -180,10 +181,10 @@ export class SessionController {
   // stream snapshot: buffered/live events with `seq <= seq` are already reflected
   // in the committed history + seeded partial and must be dropped, so every event
   // applies exactly once. Reset whenever the selection changes.
-  private streamWatermark: { sessionId: string; seq: number } | undefined;
+  private streamWatermark: { sessionId: string; seq: number; source: string | undefined } | undefined;
   // Every accepted snapshot supersedes older display frames, even when the
   // unchanged transcript fast path deliberately leaves streamWatermark alone.
-  private displayStream: { watermark?: number; snapshotSource?: string | undefined; socketSource?: string } = {};
+  private subscription: { source?: string; displayWatermark?: number } = {};
   // Fingerprint of the last applied selected-session refresh, bound to that
   // selection: a poll whose page, status, and partial all match what is already
   // held skips the redundant merge, sessionStorage rewrite, and render. The
@@ -441,7 +442,7 @@ export class SessionController {
         if (!this.isCurrentSessionSelection(session.id, machineId, seq)) return;
         // Even the first socket can reach a different daemon than the HTTP
         // snapshot. Retire its display sequence before catch-up can fail.
-        this.displayStream = {};
+        this.subscription = {};
         const buffer = this.refreshEventBuffer;
         if (buffer) buffer.events = buffer.events.filter((event) => event.type !== "extension.display");
         if (this.getState().extensionDisplay.length > 0) this.setState({ extensionDisplay: [] });
@@ -1618,7 +1619,7 @@ export class SessionController {
 
   private closeSessionSubscription(): void {
     this.selectedSessionSubscriptionSeq = undefined;
-    this.displayStream = {};
+    this.subscription = {};
     this.sessionConnectionOpen = false;
     this.socket.close();
   }
@@ -1672,7 +1673,10 @@ export class SessionController {
   private bufferRefreshEvents(target: SelectedSessionRefreshTarget): SelectedSessionRefreshBuffer {
     if (this.refreshEventBuffer !== undefined && this.isCurrentRefreshTarget(this.refreshEventBuffer.target)) return this.refreshEventBuffer;
     this.flushPendingUpdates();
-    const buffer: SelectedSessionRefreshBuffer = { target, events: [], pendingDialogs: this.getState().pendingDialogs };
+    const buffer: SelectedSessionRefreshBuffer = {
+      target, events: [], pendingDialogs: this.getState().pendingDialogs,
+      historyRevision: this.transcripts.historyRevision(machineSessionKey(target.machineId, target.session.id)),
+    };
     this.refreshEventBuffer = buffer;
     return buffer;
   }
@@ -1749,8 +1753,7 @@ export class SessionController {
 
   private async readSelectedSessionSnapshot(target: SelectedSessionRefreshTarget, key: string): Promise<void> {
     const buffer = this.bufferRefreshEvents(target);
-    const displayStream = this.displayStream;
-    const historyRevision = this.transcripts.historyRevision(key);
+    const subscription = this.subscription;
     const observeRuntime = this.observeSessionSnapshot?.(target.machineId, target.session.id);
     const signal = this.selectedSessionReadAbort.signal;
     let appliedHistoryRevision: number;
@@ -1759,37 +1762,42 @@ export class SessionController {
       sessionBrowserErrorScope(target.machineId, target.session.id, target.errorOwner), "session-refresh",
     );
     try {
-      const snapshot = await this.api.transcriptSnapshot(target.session, {
+      const read = () => this.api.transcriptSnapshot(target.session, {
         limit: MESSAGE_PAGE_SIZE,
         signal,
         timeoutMs: 10_000,
       }, target.machineId);
-      if (!this.isCurrentRefreshTarget(target) || this.transcripts.historyRevision(key) !== historyRevision) return;
+      const current = () => this.isCurrentRefreshTarget(target) && this.transcripts.historyRevision(key) === buffer.historyRevision;
+      const compatible = (source?: string) => this.subscription.source === undefined || this.subscription.source === source;
+      let snapshot = await read();
+      if (!current()) return;
+      // HTTP and WebSocket proxy targets can diverge during a handoff. Keep
+      // buffering across one fresh lookup; never certify a foreign snapshot.
+      if (!compatible(snapshot.streamSource)) {
+        snapshot = await read();
+        if (!current()) return;
+        if (!compatible(snapshot.streamSource)) throw new Error("Session snapshot and subscription reached different daemons");
+      }
       this.browserErrors.clearRecovered(recoveryError);
       const { page, status } = snapshot;
-      // A proxy can route HTTP and the socket to different daemons during a
-      // handoff. Once subscribed, only that producer can seed this stream.
-      const sameStream = displayStream === this.displayStream
-        && (displayStream.socketSource === undefined || displayStream.socketSource === snapshot.displaySource);
+      const sameStream = subscription === this.subscription;
       const extensionDisplay = sameStream ? snapshot.extensionDisplay ?? [] : this.getState().extensionDisplay;
       this.preserveBufferedDialogOutcomes(buffer, snapshot.seq);
       if (!this.isUnchangedSelectedRefresh(target, key, page, status, snapshot)) {
         // History, partial, and watermark describe the same daemon boundary.
         // Replay only events newer than it; never overwrite an already-applied
         // live event with a response that was captured before that event.
+        if (this.streamWatermark && this.streamWatermark.source !== snapshot.streamSource) this.transcripts.discard(key);
         const history = this.transcripts.mergeSnapshot(key, page);
         const messages = this.transcripts.seedStreamingPartial(history.messages, snapshot.partial);
-        this.streamWatermark = { sessionId: target.session.id, seq: snapshot.seq };
+        this.streamWatermark = { sessionId: target.session.id, seq: snapshot.seq, source: snapshot.streamSource };
         this.setState({ ...history, messages, extensionDisplay, status, activity: this.getState().sessionActivities[target.session.id] });
         this.applyStatus(status);
         this.lastAppliedSelectedRefresh = { selectionSeq: target.selectionSeq, partialJson: selectedRefreshPartialJson(snapshot) };
       } else if (JSON.stringify(extensionDisplay) !== JSON.stringify(this.getState().extensionDisplay)) {
         this.setState({ extensionDisplay });
       }
-      if (sameStream) {
-        displayStream.snapshotSource = snapshot.displaySource;
-        displayStream.watermark = snapshot.seq;
-      }
+      if (sameStream) subscription.displayWatermark = snapshot.seq;
       appliedHistoryRevision = this.transcripts.historyRevision(key);
       appliedStatus = status;
     } catch (error) {
@@ -1847,7 +1855,7 @@ export class SessionController {
     const last = this.lastAppliedSelectedRefresh;
     if (last?.selectionSeq !== target.selectionSeq) return false;
     // A restarted daemon starts a new sequence even if its history is identical.
-    if (streamSnapshot.seq < (this.streamWatermark?.seq ?? 0)) return false;
+    if (streamSnapshot.streamSource !== this.streamWatermark?.source || streamSnapshot.seq < (this.streamWatermark?.seq ?? 0)) return false;
     if (selectedRefreshPartialJson(streamSnapshot) !== last.partialJson) return false;
     if (!isHistoryTailSlice(this.transcripts.rawHistoryPage(key), page)) return false;
     if (JSON.stringify(status) !== JSON.stringify(this.getState().status)) return false;
@@ -2445,6 +2453,38 @@ export class SessionController {
     this.setState({ sessions: sessions.map(update), selectedSession: selectedSession === undefined ? undefined : update(selectedSession) });
   }
 
+  private joinSessionStream(event: Extract<SessionUiEvent, { type: "session.join" }>): void {
+    this.subscription.source = event.streamSource;
+    const previous = this.streamWatermark;
+    if (previous && previous.source !== event.streamSource) {
+      // Retire the projection and any pagination reads, not just its sequence.
+      const key = this.sessionCacheKey(previous.sessionId);
+      this.transcripts.discard(key);
+      this.streamWatermark = undefined;
+      this.lastAppliedSelectedRefresh = undefined;
+      delete this.subscription.displayWatermark;
+      this.pendingTranscriptEvents = [];
+      this.setState({
+        messages: [], messagePageStart: 0, messagePageEnd: 0, messagePageTotal: 0,
+        conversationRefreshedAt: undefined, pendingDialogs: [], extensionDisplay: [],
+      });
+      const buffer = this.refreshEventBuffer;
+      if (buffer) {
+        // The in-flight refresh now requires a matching producer. Only frames
+        // following this join can be replayed against its response.
+        buffer.historyRevision = this.transcripts.historyRevision(key);
+        buffer.events = [];
+        buffer.pendingDialogs = [];
+      } else {
+        void this.refreshSelectedSession(previous.sessionId, { recoverNetwork: true });
+      }
+    }
+    const watermark = this.subscription.displayWatermark;
+    if (watermark !== undefined && event.seq !== undefined && event.seq <= watermark) return;
+    if (event.seq !== undefined) this.subscription.displayWatermark = event.seq;
+    this.setState({ extensionDisplay: event.extensionDisplay ?? [] });
+  }
+
   private applyEvent(event: SessionUiEvent) {
     // Notification revisions use their own join snapshot. Handle them before the
     // transcript watermark so a notification event sharing an already-seeded
@@ -2453,20 +2493,21 @@ export class SessionController {
       this.notifications?.applyInboxEvent(selectedMachineId(this.getState()), event);
       return;
     }
+    // The daemon sends its identity before live frames, even when display is
+    // disabled. Process it before buffering so an in-flight HTTP read sees it.
+    if (event.type === "session.join") {
+      this.joinSessionStream(event);
+      return;
+    }
     const buffer = this.refreshEventBuffer;
     if (buffer !== undefined && this.isCurrentRefreshTarget(buffer.target)) {
       buffer.events.push(event);
       return;
     }
     if (event.type === "extension.display") {
-      if (event.displaySource !== undefined) {
-        // The join frame precedes all live frames on this socket.
-        this.displayStream.socketSource = event.displaySource;
-        if (event.displaySource !== this.displayStream.snapshotSource) delete this.displayStream.watermark;
-      }
       if (event.seq !== undefined) {
-        if (this.displayStream.watermark !== undefined && event.seq <= this.displayStream.watermark) return;
-        this.displayStream.watermark = event.seq;
+        if (this.subscription.displayWatermark !== undefined && event.seq <= this.subscription.displayWatermark) return;
+        this.subscription.displayWatermark = event.seq;
       }
       this.setState({ extensionDisplay: event.entries });
       return;
