@@ -385,6 +385,35 @@ describe("SessionController snapshot reconciliation", () => {
     } finally { h.controller.dispose(); }
   });
 
+  it.each(["queued", "painted", "delayed socket"])("retains a live append's count across an older snapshot (%s)", async (order) => {
+    const h = harness();
+    try {
+      await h.controller.selectSession(oldSession, { updateUrl: false });
+      const delayed = deferred<SessionTranscriptSnapshot>();
+      h.nextSnapshot(delayed.promise);
+      const refresh = h.controller.refreshSelectedSession();
+      const latest = { ...status(oldSession.id), messageCount: 3, statusRevision: { source: "daemon", seq: 12 } };
+      const deliver = () => {
+        h.socket.emit(secondUserEvent(11));
+        h.socket.emit({ type: "status.update", status: latest, seq: 12 });
+      };
+      h.controller.applyGlobalEvent({ type: "status.update", status: latest });
+      if (order !== "queued") runPendingAnimationFrames();
+      if (order !== "delayed socket") deliver();
+      delayed.resolve(snapshot({
+        streamSource: "daemon", seq: 10,
+        status: { ...status(oldSession.id), messageCount: 2, statusRevision: { source: "daemon", seq: 10 } },
+      }));
+      await refresh;
+      if (order === "delayed socket") deliver();
+      runPendingAnimationFrames();
+      expect(h.state().messages).toEqual(twoTurns.slice(0, 3));
+      expect(h.state().status?.messageCount).toBe(3);
+      expect(h.state().selectedSession?.messageCount).toBe(3);
+      expect(h.state().sessions.find((row) => row.id === oldSession.id)?.messageCount).toBe(3);
+    } finally { h.controller.dispose(); }
+  });
+
   it.each([true, false])("keeps a newer join display when delayed HTTP history arrives (clear: %s)", async (clear) => {
     const h = harness();
     try {

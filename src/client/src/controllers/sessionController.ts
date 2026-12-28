@@ -185,7 +185,7 @@ export class SessionController {
   private streamWatermark: { sessionId: string; seq: number; source: string | undefined } | undefined;
   // Every accepted snapshot supersedes older display frames, even when the
   // unchanged transcript fast path deliberately leaves streamWatermark alone.
-  private subscription: { source?: string; displayWatermark?: number } = {};
+  private subscription: { source?: string; displayWatermark?: number; countWatermark?: number } = {};
   // Fingerprint of the last applied selected-session refresh, bound to that
   // selection: a poll whose page, status, and partial all match what is already
   // held skips the redundant merge, sessionStorage rewrite, and render. The
@@ -1787,11 +1787,8 @@ export class SessionController {
       this.browserErrors.clearRecovered(recoveryError);
       const { page } = snapshot;
       const applied = this.getState().sessionStatuses[target.session.id];
-      // Runtime revisions order settings and warnings, not external appends.
-      // Only the accepted transcript read knows the count on its disk branch.
-      const status = applied && olderStatus(snapshot.status, applied)
-        ? withMessageCount(applied, snapshot.status.messageCount)
-        : snapshot.status;
+      const status = reconcileTranscriptStatus(snapshot.status, snapshot.seq, applied, buffer.events);
+      if (subscription === this.subscription) subscription.countWatermark = snapshot.seq;
       const acceptDisplay = subscription === this.subscription
         && (subscription.displayWatermark === undefined || snapshot.seq >= subscription.displayWatermark);
       const extensionDisplay = acceptDisplay ? snapshot.extensionDisplay ?? [] : this.getState().extensionDisplay;
@@ -2392,12 +2389,14 @@ export class SessionController {
     const state = this.getState();
     const previous = state.sessionStatuses[status.sessionId];
     if (olderStatus(status, previous)) return;
-    // The same publication can arrive through HTTP and both sockets. A
-    // duplicate must not revert the count reconciled by a transcript read.
-    const revision = status.statusRevision;
-    if (origin === "runtime" && revision && previous?.statusRevision?.source === revision.source
-      && previous.statusRevision.seq === revision.seq) status = withMessageCount(status, previous.messageCount);
     const isSelected = state.selectedSession?.id === status.sessionId;
+    // A duplicate publication must not undo an external disk append, but a
+    // live message beyond that snapshot releases its count independently.
+    const revision = status.statusRevision;
+    if (isSelected && origin === "runtime" && this.subscription.countWatermark !== undefined
+      && revision && previous?.statusRevision?.source === revision.source && previous.statusRevision.seq === revision.seq) {
+      status = withMessageCount(status, previous.messageCount);
+    }
     const clearsStaleActivity = state.sessionActivities[status.sessionId]?.phase === "active" && !isSessionActive(status);
     this.setState({
       sessionStatuses: { ...state.sessionStatuses, [status.sessionId]: status },
@@ -2490,6 +2489,7 @@ export class SessionController {
       this.streamWatermark = undefined;
       this.lastAppliedSelectedRefresh = undefined;
       delete this.subscription.displayWatermark;
+      delete this.subscription.countWatermark;
       this.pendingTranscriptEvents = [];
       this.setState({
         messages: [], messagePageStart: 0, messagePageEnd: 0, messagePageTotal: 0,
@@ -2540,6 +2540,8 @@ export class SessionController {
     // so live content streams directly on top of the seeded partial.
     if (this.isStreamEventBelowWatermark(event)) return;
 
+    if ((event.type === "message.append" || event.type === "message.end") && this.subscription.countWatermark !== undefined
+      && (event.seq === undefined || event.seq > this.subscription.countWatermark)) delete this.subscription.countWatermark;
     if (event.type === "session.tree.changed") {
       this.invalidateSessionTree();
       return;
@@ -2772,6 +2774,17 @@ export class SessionController {
     if (watermark === undefined || watermark.sessionId !== this.getState().selectedSession?.id) return false;
     return event.seq !== undefined && event.seq <= watermark.seq;
   }
+}
+
+function reconcileTranscriptStatus(snapshot: SessionStatus, seq: number, applied: SessionStatus | undefined, buffered: SessionUiEvent[]): SessionStatus {
+  if (!applied?.statusRevision || !olderStatus(snapshot, applied)) return snapshot;
+  // A newer settings or warning revision can still carry the idle runtime's
+  // stale disk count. Trust its count only if a message changed after capture
+  // and the status was published after that change on the same stream.
+  const published = applied.statusRevision.seq;
+  const includesNewMessage = buffered.some((event) => event.seq !== undefined && event.seq > seq && event.seq <= published
+    && (event.type === "message.append" || event.type === "message.end"));
+  return includesNewMessage ? applied : withMessageCount(applied, snapshot.messageCount);
 }
 
 function withMessageCount(status: SessionStatus, messageCount: number | undefined): SessionStatus {
