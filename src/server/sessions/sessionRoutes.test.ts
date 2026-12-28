@@ -1212,13 +1212,24 @@ describe("session routes", () => {
     try {
       const initial = await routeApp.inject({ method: "GET", url: `${path}/stream-snapshot${query}` });
       expect(initial.statusCode).toBe(200);
-      const socket = await routeApp.injectWS(`${path}/events${query}`);
+      const ui = fake.session.extensionRunner.getUIContext();
+      ui.setWidget("task", ["old"]);
+      // A gateway can finish the HTTP catch-up before its upstream socket joins.
+      const snapshot = await routeApp.inject({ method: "GET", url: `${path}/transcript-snapshot${query}` });
+      const clearSeq = snapshot.json<SessionStreamSnapshot>().seq + 1;
+      ui.setWidget("task", undefined);
+      let joined!: Promise<unknown[]>;
+      const socket = await routeApp.injectWS(`${path}/events${query}`, {}, {
+        onInit(ws) { joined = once(ws, "message"); },
+      });
       try {
+        const [join] = await joined;
+        expect(JSON.parse(String(join))).toEqual({ type: "extension.display", entries: [], seq: clearSeq });
         const frame: Promise<unknown[]> = once(socket, "message");
-        fake.session.extensionRunner.getUIContext().setWidget("task", ["checking"]);
+        ui.setWidget("task", ["checking"]);
         const [payload] = await frame;
         const entries = [{ key: "task", placement: "aboveEditor", text: "checking" }];
-        const seq = initial.json<SessionStreamSnapshot>().seq + 1;
+        const seq = clearSeq + 1;
         expect(JSON.parse(String(payload))).toEqual({ type: "extension.display", entries, seq });
         for (const route of ["stream-snapshot", "transcript-snapshot"]) {
           const response = await routeApp.inject({ method: "GET", url: `${path}/${route}${query}` });

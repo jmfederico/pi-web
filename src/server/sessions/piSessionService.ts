@@ -1398,7 +1398,14 @@ export class PiSessionService implements SessionRouteService {
       now: () => this.now().getTime(),
       onError: (error) => { this.logger.info({ err: error }, "Could not update advisory session activity marker"); },
     });
-    if (deps.extensionDisplayEnabled === true) this.extensionDisplays = new WeakMap();
+    if (deps.extensionDisplayEnabled === true) {
+      this.extensionDisplays = new WeakMap();
+      this.events.setSessionJoinFrame((sessionId) => {
+        const session = this.active.get(sessionId)?.runtime.session;
+        const display = session && this.extensionDisplays?.get(session);
+        return { type: "extension.display", entries: display?.snapshot().extensionDisplay ?? [] };
+      });
+    }
     this.notificationStore = deps.notificationStore ?? new SessionNotificationStore();
     this.unreadStore = deps.unreadStore ?? new SessionUnreadStore();
     this.onUnreadChanged = deps.onUnreadChanged;
@@ -1602,6 +1609,7 @@ export class PiSessionService implements SessionRouteService {
   }
 
   async dispose(): Promise<void> {
+    if (this.extensionDisplays) this.events.setSessionJoinFrame(undefined);
     this.idleEvictionStopped = true;
     clearInterval(this.idleEvictionTimer);
     if (this.idleEvictions.size > 0) await Promise.all(this.idleEvictions.values());

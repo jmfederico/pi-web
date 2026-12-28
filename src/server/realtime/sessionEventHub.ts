@@ -16,6 +16,7 @@ export class SessionEventHub {
   private readonly globalSockets = new Set<RealtimeSocket>();
   private readonly seqBySession = new Map<string, number>();
   private globalJoinFrame: (() => RealtimeEvent) | undefined;
+  private sessionJoinFrame: ((sessionId: string) => SessionUiEvent) | undefined;
 
   /** The service and routes use this same owned index; service disposal clears it. */
   constructor(readonly mediaIndex = new SessionMediaIndex()) {}
@@ -32,6 +33,16 @@ export class SessionEventHub {
       sockets.delete(socket);
       if (subscribers.inline.size === 0 && subscribers.reference.size === 0) this.socketsBySession.delete(sessionId);
     });
+    // HTTP catch-up can finish before a proxy subscribes upstream. Seed only
+    // this socket, at the existing watermark, without publishing a new event.
+    const frame = this.sessionJoinFrame?.(sessionId);
+    if (frame !== undefined) {
+      this.sendToSocket(sockets, socket, JSON.stringify({ ...projectBrowserSessionEvent(frame), seq: this.currentSeq(sessionId) }));
+    }
+  }
+
+  setSessionJoinFrame(frame: ((sessionId: string) => SessionUiEvent) | undefined): void {
+    this.sessionJoinFrame = frame;
   }
 
   /**
