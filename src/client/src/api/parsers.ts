@@ -587,8 +587,10 @@ export function parseSessionStatus(value: unknown): SessionStatus {
   const record = requireRecord(value);
   const warnings = record["warnings"] === undefined ? undefined : arrayOf(parseSessionWarning)(record["warnings"]);
   const recentlyActiveElsewhere = parseOptionalBoolean(record["recentlyActiveElsewhere"], "recentlyActiveElsewhere");
+  const revision = record["statusRevision"] === undefined ? undefined : requireRecord(record["statusRevision"]);
   return {
     sessionId: requireString(record, "sessionId"),
+    ...(revision === undefined ? {} : { statusRevision: { source: requireNonEmptyString(revision, "source"), seq: requireNonNegativeSafeInteger(revision, "seq") } }),
     ...optionalField("persisted", parseOptionalBoolean(record["persisted"], "persisted")),
     recentlyActiveElsewhere: recentlyActiveElsewhere ?? warnings?.some(isLegacyOtherInstanceActivityWarning) ?? false,
     ...optionalField("interventionRequired", parseOptionalBoolean(record["interventionRequired"], "interventionRequired")),

@@ -54,6 +54,23 @@ describe("PiSessionService.transcriptSnapshot", () => {
     } finally { prompt.resolve(undefined); await service.dispose(); }
   });
 
+  it("orders a settings response and both socket deliveries by the same daemon status revision", async () => {
+    const { service, fake, events } = fixture();
+    fake.session.getAvailableThinkingLevels = () => ["off", "high"];
+    const local = vi.spyOn(events, "publish");
+    const global = vi.spyOn(events, "publishGlobal");
+    try {
+      const response = await service.setThinkingLevel(ref, "high");
+      const snapshot = await service.transcriptSnapshot(ref);
+      const revision = { source: snapshot.streamSource, seq: events.currentSeq(ref.id) };
+      expect(response.statusRevision).toEqual(revision);
+      expect(local.mock.calls.at(-1)?.[1]).toMatchObject({ type: "status.update", status: { statusRevision: revision } });
+      expect(global.mock.calls.at(-1)?.[0]).toMatchObject({ type: "status.update", status: { statusRevision: revision } });
+      const next = await service.setThinkingLevel(ref, "off");
+      expect(next.statusRevision?.seq).toBeGreaterThan(revision.seq);
+    } finally { await service.dispose(); }
+  });
+
   it("uses an unchanged idle disk branch for both history and status", async () => {
     const { service, events } = fixture(() => Promise.resolve([{ type: "message", message: user }]));
     try {

@@ -1352,12 +1352,15 @@ export class SessionController {
 
   private async updateModelSettings(sessionId: string, mutate: () => Promise<SessionStatus>): Promise<void> {
     const pending = this.pendingStatusBySession.get(sessionId);
+    const selection = this.selectionSeq;
     const status = await mutate();
-    // Only the frame queued before the mutation is known to be stale. A
-    // replacement may reflect a later change from another browser.
-    if (pending && this.pendingStatusBySession.get(sessionId) === pending) {
-      this.pendingStatusBySession.delete(sessionId);
-    }
+    if (selection !== this.selectionSeq || this.disposed) return;
+    if (status.statusRevision && this.subscription.source !== undefined && status.statusRevision.source !== this.subscription.source) return;
+    const queued = this.pendingStatusBySession.get(sessionId);
+    if (olderStatus(status, queued)) return;
+    // Legacy daemons have no revision: only the pre-request frame is known
+    // to precede the response. Never discard an unversioned replacement.
+    if (queued && (queued === pending || olderStatus(queued, status))) this.pendingStatusBySession.delete(sessionId);
     this.applyStatus(status);
   }
 
@@ -1782,9 +1785,12 @@ export class SessionController {
       }
       if (buffer.source !== undefined && buffer.source !== snapshot.streamSource) buffer.events = [];
       this.browserErrors.clearRecovered(recoveryError);
-      const { page, status } = snapshot;
-      const sameStream = subscription === this.subscription;
-      const extensionDisplay = sameStream ? snapshot.extensionDisplay ?? [] : this.getState().extensionDisplay;
+      const { page } = snapshot;
+      const applied = this.getState().sessionStatuses[target.session.id];
+      const status = applied && olderStatus(snapshot.status, applied) ? applied : snapshot.status;
+      const acceptDisplay = subscription === this.subscription
+        && (subscription.displayWatermark === undefined || snapshot.seq >= subscription.displayWatermark);
+      const extensionDisplay = acceptDisplay ? snapshot.extensionDisplay ?? [] : this.getState().extensionDisplay;
       this.preserveBufferedDialogOutcomes(buffer, snapshot.seq);
       if (!this.isUnchangedSelectedRefresh(target, key, page, status, snapshot)) {
         // History, partial, and watermark describe the same daemon boundary.
@@ -1800,7 +1806,7 @@ export class SessionController {
       } else if (JSON.stringify(extensionDisplay) !== JSON.stringify(this.getState().extensionDisplay)) {
         this.setState({ extensionDisplay });
       }
-      if (sameStream) subscription.displayWatermark = snapshot.seq;
+      if (acceptDisplay) subscription.displayWatermark = snapshot.seq;
       appliedHistoryRevision = this.transcripts.historyRevision(key);
       appliedStatus = status;
     } catch (error) {
@@ -2380,6 +2386,7 @@ export class SessionController {
 
   private applyStatus(status: SessionStatus) {
     const state = this.getState();
+    if (olderStatus(status, state.sessionStatuses[status.sessionId])) return;
     const isSelected = state.selectedSession?.id === status.sessionId;
     const clearsStaleActivity = state.sessionActivities[status.sessionId]?.phase === "active" && !isSessionActive(status);
     this.setState({
@@ -2570,6 +2577,8 @@ export class SessionController {
   }
 
   private queueStatusUpdate(status: SessionStatus): void {
+    if (olderStatus(status, this.pendingStatusBySession.get(status.sessionId))
+      || olderStatus(status, this.getState().sessionStatuses[status.sessionId])) return;
     this.pendingStatusBySession.set(status.sessionId, status);
     this.schedulePendingFlush();
   }
@@ -2753,6 +2762,12 @@ export class SessionController {
     if (watermark === undefined || watermark.sessionId !== this.getState().selectedSession?.id) return false;
     return event.seq !== undefined && event.seq <= watermark.seq;
   }
+}
+
+function olderStatus(candidate: SessionStatus, current: SessionStatus | undefined): boolean {
+  const next = candidate.statusRevision;
+  const previous = current?.statusRevision;
+  return next !== undefined && previous !== undefined && next.source === previous.source && next.seq < previous.seq;
 }
 
 function selectedRefreshPartialJson(snapshot: SessionStreamSnapshot): string {

@@ -298,6 +298,26 @@ describe("SessionController snapshot reconciliation", () => {
     }
   });
 
+  it.each([1, 3])("orders the model response at revision 2 against an already flushed status at %i", async (seq) => {
+    const response = deferred<SessionStatus>();
+    const h = harness({ setModel: () => response.promise });
+    const modelStatus = (revision: number) => ({
+      ...status(oldSession.id), model: { provider: "provider", id: String(revision) }, statusRevision: { source: "daemon", seq: revision },
+    });
+    try {
+      await h.controller.selectSession(oldSession, { updateUrl: false });
+      const changing = h.controller.setModel("provider", "2");
+      h.controller.applyGlobalEvent({ type: "status.update", status: modelStatus(seq) });
+      runPendingAnimationFrames();
+      response.resolve(modelStatus(2));
+      await changing;
+      expect(h.state().status?.model?.id).toBe(String(Math.max(seq, 2)));
+      h.socket.emit({ type: "status.update", status: modelStatus(1) });
+      runPendingAnimationFrames();
+      expect(h.state().sessionStatuses[oldSession.id]?.model).toEqual(modelStatus(Math.max(seq, 2)).model);
+    } finally { h.controller.dispose(); }
+  });
+
   it("keeps live display replacements and clears independent of direct and queued statuses", async () => {
     const h = harness({ setModel: () => Promise.resolve(status(oldSession.id)) });
     try {
@@ -341,6 +361,21 @@ describe("SessionController snapshot reconciliation", () => {
     } finally {
       h.controller.dispose();
     }
+  });
+
+  it.each([true, false])("keeps a newer join display when delayed HTTP history arrives (clear: %s)", async (clear) => {
+    const h = harness();
+    try {
+      const delayed = deferred<SessionTranscriptSnapshot>();
+      h.nextSnapshot(delayed.promise);
+      const selecting = h.controller.selectSession(oldSession, { updateUrl: false });
+      const joined = clear ? [] : [task];
+      h.socket.emit({ type: "session.join", streamSource: "daemon", seq: 12, extensionDisplay: joined });
+      delayed.resolve(snapshot({ streamSource: "daemon", seq: 11, extensionDisplay: clear ? [task] : [] }));
+      await selecting;
+      expect(h.state().messages).toEqual(twoTurns.slice(0, 2));
+      expect(h.state().extensionDisplay).toEqual(joined);
+    } finally { h.controller.dispose(); }
   });
 
   it("retries a foreign snapshot and replays only transcript frames newer than the joined daemon's snapshot", async () => {

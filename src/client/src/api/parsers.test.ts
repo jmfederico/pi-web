@@ -888,6 +888,13 @@ describe("API parsers", () => {
     }
   });
 
+  it("preserves status ordering across HTTP and realtime parsing", () => {
+    const statusRevision = { source: "daemon", seq: 7 };
+    const status = { ...statusWire(), statusRevision };
+    expect(parseSessionStatus(status).statusRevision).toEqual(statusRevision);
+    expect(parseRealtimeStreamEvent({ type: "status.update", status })).toMatchObject({ status: { statusRevision } });
+  });
+
   it("preserves extension text and rejects unsupported placements", () => {
     const entry = { placement: "aboveEditor", key: "checks", text: "one\ntwo" };
     const snapshot = { seq: 2, streamSource: "daemon", extensionDisplay: [entry] };

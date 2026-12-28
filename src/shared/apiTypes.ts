@@ -1294,6 +1294,8 @@ export interface SessionWarning {
 
 export interface SessionStatus {
   sessionId: string;
+  /** Latest status publication for this runtime, shared by HTTP and both sockets. Absent on older daemons. */
+  statusRevision?: { source: string; seq: number };
   /** Live value, including false; absent on older daemons. */
   interventionRequired?: boolean;
   /** True when the server has verified a backing session file exists; false when known transient. */

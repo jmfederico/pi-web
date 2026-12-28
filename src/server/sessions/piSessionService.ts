@@ -1362,6 +1362,7 @@ export class PiSessionService implements SessionRouteService {
   private readonly notificationStore: SessionNotificationStore;
   private readonly extensionDisplays?: WeakMap<PiAgentSession, ReturnType<typeof createExtensionDisplay>>;
   private readonly streamSource = randomUUID();
+  private readonly statusRevisions = new WeakMap<PiAgentSession, number>();
   private readonly notificationGenerationBySession = new WeakMap<PiAgentSession, SessionNotificationGeneration>();
   /** Last idle-poll transcript file resolution per runtime, throttled; entries die with their runtime. */
   private readonly idleSessionFileResolutions = new WeakMap<PiAgentSession, { at: number; path: string | undefined }>();
@@ -3254,8 +3255,7 @@ export class PiSessionService implements SessionRouteService {
     if (model === undefined) throw new Error(`Model not found: ${provider}/${modelId}`);
     await this.runSessionEntryMutation(session, "change models", () => session.setModel(model));
     this.publishActivity(session, { kind: "model", value: model.id }, "idle", model.provider);
-    this.publishStatus(session);
-    return this.statusFromSession(session);
+    return this.publishStatus(session);
   }
 
   async cycleModel(ref: PiSessionRef, direction: "forward" | "backward"): Promise<ClientSessionStatus> {
@@ -3270,8 +3270,7 @@ export class PiSessionService implements SessionRouteService {
     });
     if (result === undefined) throw new Error(session.scopedModels.length > 0 ? "Only one model in scope" : "Only one model available");
     this.publishActivity(session, { kind: "model", value: result.model.id }, "idle", result.model.provider);
-    this.publishStatus(session);
-    return this.statusFromSession(session);
+    return this.publishStatus(session);
   }
 
   async availableThinkingLevels(ref: PiSessionRef): Promise<ClientThinkingLevel[]> {
@@ -3290,8 +3289,7 @@ export class PiSessionService implements SessionRouteService {
     if (match === undefined) throw new Error(`Invalid thinking level: ${level}`);
     session.setThinkingLevel(match);
     this.publishActivity(session, { kind: "thinking", value: session.thinkingLevel }, "idle");
-    this.publishStatus(session);
-    return this.statusFromSession(session);
+    return this.publishStatus(session);
   }
 
   async cycleThinkingLevel(ref: PiSessionRef): Promise<ClientSessionStatus> {
@@ -3301,8 +3299,7 @@ export class PiSessionService implements SessionRouteService {
     const level = session.cycleThinkingLevel();
     if (level === undefined) throw new Error("Current model does not support thinking");
     this.publishActivity(session, { kind: "thinking", value: level }, "idle");
-    this.publishStatus(session);
-    return this.statusFromSession(session);
+    return this.publishStatus(session);
   }
 
   /** Persist the session display name without treating it as agent activity. */
@@ -6128,14 +6125,20 @@ export class PiSessionService implements SessionRouteService {
     }
   }
 
-  private publishStatus(session: PiAgentSession): void {
+  private publishStatus(session: PiAgentSession): ClientSessionStatus {
     void this.refreshActivityMarker(session);
     const status = this.statusFromSession(session);
     this.clearStaleActiveActivity(session);
     this.workspaceActivity?.applySessionStatus(session.sessionManager.getCwd(), status);
+    // Stamp the next synchronous publication after any activity frames. The
+    // mutation response and global feed share the session socket's ordering.
+    const seq = this.events.currentSeq(session.sessionId) + 1;
+    this.statusRevisions.set(session, seq);
+    status.statusRevision = { source: this.streamSource, seq };
     this.events.publish(session.sessionId, { type: "status.update", status });
     this.events.publishGlobal({ type: "status.update", status });
     this.observeUnreadActivityState(session);
+    return status;
   }
 
   private clearStaleActiveActivity(session: PiAgentSession): void {
@@ -6182,6 +6185,7 @@ export class PiSessionService implements SessionRouteService {
     const lastAgentProgressAt = this.lastAgentProgressTimes.get(session);
     return {
       sessionId: session.sessionId,
+      statusRevision: { source: this.streamSource, seq: this.statusRevisions.get(session) ?? 0 },
       persisted: sessionFileExists(session.sessionFile),
       recentlyActiveElsewhere: this.activityMarker.isActiveElsewhere(session.sessionFile),
       interventionRequired: this.interventionRequired(session) || pendingDialogs.length > 0,
