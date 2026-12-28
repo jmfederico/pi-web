@@ -1348,13 +1348,20 @@ export class SessionController {
     }
   }
 
+  private applyModelSettingsResponse(status: SessionStatus): void {
+    // The mutation response supersedes a status waiting for the next paint.
+    // Snapshot reads, in contrast, may have newer events queued behind them.
+    this.pendingStatusBySession.delete(status.sessionId);
+    this.applyStatus(status);
+  }
+
   async setModel(provider: string, modelId: string) {
     const session = this.getState().selectedSession;
     if (!session || session.archived === true) return;
     const machineId = selectedMachineId(this.getState());
     const errorOwner = this.captureSessionErrorOwner(session);
     try {
-      this.applyStatus(await this.api.setModel(session, provider, modelId, machineId));
+      this.applyModelSettingsResponse(await this.api.setModel(session, provider, modelId, machineId));
       await this.refreshAvailableThinkingLevels();
     } catch (error) {
       this.reportSessionError(session, machineId, error, errorOwner);
@@ -1367,7 +1374,7 @@ export class SessionController {
     const machineId = selectedMachineId(this.getState());
     const errorOwner = this.captureSessionErrorOwner(session);
     try {
-      this.applyStatus(await this.api.cycleModel(session, direction, machineId));
+      this.applyModelSettingsResponse(await this.api.cycleModel(session, direction, machineId));
       await this.refreshAvailableThinkingLevels();
     } catch (error) {
       this.reportSessionError(session, machineId, error, errorOwner);
@@ -1405,7 +1412,7 @@ export class SessionController {
     const machineId = selectedMachineId(this.getState());
     const errorOwner = this.captureSessionErrorOwner(session);
     try {
-      this.applyStatus(await this.api.setThinkingLevel(session, level, machineId));
+      this.applyModelSettingsResponse(await this.api.setThinkingLevel(session, level, machineId));
     } catch (error) {
       this.reportSessionError(session, machineId, error, errorOwner);
     }
@@ -1417,7 +1424,7 @@ export class SessionController {
     const machineId = selectedMachineId(this.getState());
     const errorOwner = this.captureSessionErrorOwner(session);
     try {
-      this.applyStatus(await this.api.cycleThinkingLevel(session, machineId));
+      this.applyModelSettingsResponse(await this.api.cycleThinkingLevel(session, machineId));
     } catch (error) {
       this.reportSessionError(session, machineId, error, errorOwner);
     }

@@ -256,6 +256,29 @@ describe("SessionController snapshot reconciliation", () => {
     }
   });
 
+  it("does not let an older queued status undo a model or thinking-level response", async () => {
+    const model = { provider: "provider", id: "new" };
+    const selected = { ...status(oldSession.id), model, thinkingLevel: "low" };
+    const h = harness({
+      setModel: () => Promise.resolve(selected),
+      setThinkingLevel: () => Promise.resolve({ ...selected, thinkingLevel: "high" }),
+    });
+    try {
+      await h.controller.selectSession(oldSession, { updateUrl: false });
+      h.socket.emit({ type: "status.update", status: status(oldSession.id) });
+      await h.controller.setModel(model.provider, model.id);
+      runPendingAnimationFrames();
+      expect(h.state().status?.model).toEqual(model);
+      h.controller.applyGlobalEvent({ type: "status.update", status: selected });
+      await h.controller.setThinkingLevel("high");
+      runPendingAnimationFrames();
+      expect(h.state().status?.thinkingLevel).toBe("high");
+      expect(h.state().sessionStatuses[oldSession.id]?.thinkingLevel).toBe("high");
+    } finally {
+      h.controller.dispose();
+    }
+  });
+
   it("keeps live display replacements and clears independent of direct and queued statuses", async () => {
     const h = harness({ setModel: () => Promise.resolve(status(oldSession.id)) });
     try {
