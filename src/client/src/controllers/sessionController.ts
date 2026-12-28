@@ -183,7 +183,7 @@ export class SessionController {
   private streamWatermark: { sessionId: string; seq: number } | undefined;
   // Every accepted snapshot supersedes older display frames, even when the
   // unchanged transcript fast path deliberately leaves streamWatermark alone.
-  private displayStream: { watermark?: number } = {};
+  private displayStream: { watermark?: number; snapshotSource?: string | undefined; socketSource?: string } = {};
   // Fingerprint of the last applied selected-session refresh, bound to that
   // selection: a poll whose page, status, and partial all match what is already
   // held skips the redundant merge, sessionStorage rewrite, and render. The
@@ -1767,8 +1767,11 @@ export class SessionController {
       if (!this.isCurrentRefreshTarget(target) || this.transcripts.historyRevision(key) !== historyRevision) return;
       this.browserErrors.clearRecovered(recoveryError);
       const { page, status } = snapshot;
-      // A read started before reconnect cannot seed the replacement stream.
-      const extensionDisplay = displayStream === this.displayStream ? snapshot.extensionDisplay ?? [] : this.getState().extensionDisplay;
+      // A proxy can route HTTP and the socket to different daemons during a
+      // handoff. Once subscribed, only that producer can seed this stream.
+      const sameStream = displayStream === this.displayStream
+        && (displayStream.socketSource === undefined || displayStream.socketSource === snapshot.displaySource);
+      const extensionDisplay = sameStream ? snapshot.extensionDisplay ?? [] : this.getState().extensionDisplay;
       this.preserveBufferedDialogOutcomes(buffer, snapshot.seq);
       if (!this.isUnchangedSelectedRefresh(target, key, page, status, snapshot)) {
         // History, partial, and watermark describe the same daemon boundary.
@@ -1783,7 +1786,10 @@ export class SessionController {
       } else if (JSON.stringify(extensionDisplay) !== JSON.stringify(this.getState().extensionDisplay)) {
         this.setState({ extensionDisplay });
       }
-      displayStream.watermark = snapshot.seq;
+      if (sameStream) {
+        displayStream.snapshotSource = snapshot.displaySource;
+        displayStream.watermark = snapshot.seq;
+      }
       appliedHistoryRevision = this.transcripts.historyRevision(key);
       appliedStatus = status;
     } catch (error) {
@@ -2453,6 +2459,11 @@ export class SessionController {
       return;
     }
     if (event.type === "extension.display") {
+      if (event.displaySource !== undefined) {
+        // The join frame precedes all live frames on this socket.
+        this.displayStream.socketSource = event.displaySource;
+        if (event.displaySource !== this.displayStream.snapshotSource) delete this.displayStream.watermark;
+      }
       if (event.seq !== undefined) {
         if (this.displayStream.watermark !== undefined && event.seq <= this.displayStream.watermark) return;
         this.displayStream.watermark = event.seq;

@@ -1360,6 +1360,7 @@ export class PiSessionService implements SessionRouteService {
   private readonly now: () => Date;
   private readonly notificationStore: SessionNotificationStore;
   private readonly extensionDisplays?: WeakMap<PiAgentSession, ReturnType<typeof createExtensionDisplay>>;
+  private readonly displaySource?: string;
   private readonly notificationGenerationBySession = new WeakMap<PiAgentSession, SessionNotificationGeneration>();
   /** Last idle-poll transcript file resolution per runtime, throttled; entries die with their runtime. */
   private readonly idleSessionFileResolutions = new WeakMap<PiAgentSession, { at: number; path: string | undefined }>();
@@ -1399,11 +1400,13 @@ export class PiSessionService implements SessionRouteService {
       onError: (error) => { this.logger.info({ err: error }, "Could not update advisory session activity marker"); },
     });
     if (deps.extensionDisplayEnabled === true) {
+      const displaySource = randomUUID();
+      this.displaySource = displaySource;
       this.extensionDisplays = new WeakMap();
       this.events.setSessionJoinFrame((sessionId) => {
         const session = this.active.get(sessionId)?.runtime.session;
         const display = session && this.extensionDisplays?.get(session);
-        return { type: "extension.display", entries: display?.snapshot().extensionDisplay ?? [] };
+        return { type: "extension.display", displaySource, entries: display?.snapshot().extensionDisplay ?? [] };
       });
     }
     this.notificationStore = deps.notificationStore ?? new SessionNotificationStore();
@@ -3057,7 +3060,7 @@ export class PiSessionService implements SessionRouteService {
       status: this.statusFromSession(session, transcriptMessageCount(branch) + echoes.length),
       seq: this.events.currentSeq(session.sessionId),
       partial: this.publishedAssistantPartials.get(session) ?? null,
-      ...this.extensionDisplays?.get(session)?.snapshot(),
+      ...this.displaySnapshot(session),
     };
   }
 
@@ -3129,7 +3132,12 @@ export class PiSessionService implements SessionRouteService {
         annotateAssistantThinkingLevel(projectBrowserMessage(streamingMessage), session.thinkingLevel),
         this.assistantStreamIds.get(session),
       );
-    return { seq, partial, ...this.extensionDisplays?.get(session)?.snapshot() };
+    return { seq, partial, ...this.displaySnapshot(session) };
+  }
+
+  private displaySnapshot(session: PiAgentSession) {
+    if (this.displaySource === undefined) return {};
+    return { displaySource: this.displaySource, ...this.extensionDisplays?.get(session)?.snapshot() };
   }
 
   async getSessionDefaults(ref: PiSessionRef): Promise<SessionDefaults> {

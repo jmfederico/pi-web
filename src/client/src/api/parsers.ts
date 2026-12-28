@@ -616,6 +616,7 @@ export function parseSessionStreamSnapshot(value: unknown): SessionStreamSnapsho
   return {
     seq: requireNumber(record, "seq"),
     partial: record["partial"] ?? null,
+    ...optionalField("displaySource", optionalString(record, "displaySource")),
     ...(record["extensionDisplay"] === undefined ? {} : { extensionDisplay: arrayOf(parseExtensionDisplayEntry)(record["extensionDisplay"]) }),
   };
 }
@@ -741,7 +742,10 @@ export function parseSessionStreamEvent(value: unknown): SessionUiEvent {
   const record = requireRecord(value);
   switch (record["type"]) {
     case "extension.display":
-      return { type: "extension.display", entries: arrayOf(parseExtensionDisplayEntry)(record["entries"]) };
+      return {
+        type: "extension.display", entries: arrayOf(parseExtensionDisplayEntry)(record["entries"]),
+        ...optionalField("displaySource", optionalString(record, "displaySource")),
+      };
     case "message.append":
       // The message payload is a projected Pi message; only its presence is
       // guaranteed at this boundary.

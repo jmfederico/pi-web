@@ -1515,6 +1515,8 @@ export type ConversationDisplayEntry = import("./pluginApiTypes.js").Conversatio
  */
 export interface SessionStreamSnapshot {
   seq: number;
+  /** Opaque daemon identity shared with the socket join frame. Sequences are local to this source. */
+  displaySource?: string;
   /** Live conversation text at this watermark. Missing means empty, including on older daemons. */
   extensionDisplay?: ConversationDisplayEntry[];
   /** Browser-projected in-flight `AssistantMessage`, or `null` when idle. */
@@ -1542,7 +1544,7 @@ export type CommandResult =
 export type SessionUiEvent = SessionUiEventBody & { seq?: number };
 
 type SessionUiEventBody =
-  | { type: "extension.display"; entries: ConversationDisplayEntry[] }
+  | { type: "extension.display"; entries: ConversationDisplayEntry[]; displaySource?: string }
   | { type: "message.append"; message: unknown }
   | { type: "assistant.start"; message: unknown }
   | { type: "assistant.delta"; text: string; streamId?: string }
