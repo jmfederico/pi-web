@@ -157,15 +157,19 @@ it.runIf(process.platform === "win32" && process.env["PI_WEB_TEST_WINDOWS_SCM"] 
         rmSync(root, { force: true, recursive: true, maxRetries: 10, retryDelay: 100 });
       }
     }, 60_000);
-    const service = (command: string) => powershell(`
+    const service = (command: string, input?: string) => powershell(`
       $user = Get-LocalUser -Name $name
       if ($user.Description -ne $env:TEST_OWNER) { throw 'Fixture account changed' }
       $sid = $user.SID.Value
       $web = "PiWeb-$sid-web"
       $daemon = "PiWeb-$sid-sessiond"
       ${command}
-    `);
-    const manage = (action: string) => service(`& $env:TEST_REGISTER -Sid $sid -HostPath $exe -PlanPath $plan -Action ${action}`);
+    `, input);
+    const manage = (action: string) => action === "uninstall" ? service(`
+      $password = ConvertTo-SecureString ([Console]::In.ReadToEnd()) -AsPlainText -Force
+      $credential = [pscredential]::new($account, $password)
+      & $env:TEST_REGISTER -Sid $sid -HostPath $exe -PlanPath $plan -Action uninstall -Credential $credential
+    `, password) : service(`& $env:TEST_REGISTER -Sid $sid -HostPath $exe -PlanPath $plan -Action ${action}`);
     const starts = (id: string) => {
       const log = join(state, `${id}.log`);
       if (!existsSync(log)) return [];
@@ -273,11 +277,15 @@ it.runIf(process.platform === "win32" && process.env["PI_WEB_TEST_WINDOWS_SCM"] 
       await expectTrees(await started("sessiond", 4));
       expect(service("(Get-Service $web).Status")).toBe("Stopped");
 
-      // Exercise the data-only interface used by the administrator's installed helper.
-      service(`
-        $data = @{ action = 'uninstall'; sid = $sid; host = $exe; plan = $plan; webId = 'web' } | ConvertTo-Json -Compress
-        & $env:TEST_REGISTER -Request ([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($data)))
-      `);
+      // The fixture uses ProgramData. A request from the desktop must never be
+      // allowed to pair that directory with a different service account.
+      for (const action of ["install", "uninstall"]) {
+        expect(() => service(`
+          $data = @{ action = '${action}'; sid = $sid; host = $exe; plan = $plan; webId = 'web' } | ConvertTo-Json -Compress
+          & $env:TEST_REGISTER -Request ([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($data)))
+        `)).toThrow("Service files must be in the local profile");
+      }
+      manage("uninstall");
       const statuses = () => service("foreach ($s in $web,$daemon) { sc.exe query $s | Out-Null; $LASTEXITCODE }");
       await expect.poll(() => statuses().split(/\s+/), { timeout: 10_000 }).toEqual(["1060", "1060"]); // ERROR_SERVICE_DOES_NOT_EXIST
       await expectTrees();

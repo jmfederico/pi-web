@@ -179,7 +179,7 @@ $archive = npm.cmd pack @jmfederico/pi-web --ignore-scripts --silent
 if ($LASTEXITCODE -ne 0) { throw 'Package download failed' }
 tar.exe -xf $archive --strip-components=4 package/dist/nativeServices/windows/register.ps1
 if ($LASTEXITCODE -ne 0) { throw 'Helper extraction failed' }</code></pre>
-              <p>Close the administrator window. Run these commands as the standard user:</p>
+              <p>Close the administrator window. Sign in as the standard user and run these commands from that desktop. The helper requires the account’s own <code>AppData\Local</code> directory under its Windows profile; redirected paths are not supported:</p>
               <div class="code-card">
                 <div class="copy-row">
                   <strong>Install from PowerShell</strong>

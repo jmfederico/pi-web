@@ -11,8 +11,8 @@ $env:PSModulePath = "$PSHOME\Modules"
 $fromRequest = $PSBoundParameters.ContainsKey('Request')
 trap {
   if ($fromRequest) {
-    Write-Host "PI WEB: $_"
-    Read-Host 'Press Enter to close' | Out-Null
+    [Console]::Error.WriteLine("PI WEB: $_")
+    if (![Console]::IsInputRedirected) { Read-Host 'Press Enter to close' | Out-Null }
     exit 1
   }
   break
@@ -38,8 +38,65 @@ if ($fromRequest) {
 }
 $owner = [Security.Principal.SecurityIdentifier]::new($Sid)
 $account = $owner.Translate([Security.Principal.NTAccount]).Value
-if ($fromRequest) {
-  Write-Host "PI WEB $Action for $account ($Sid)`nHost: $HostPath`nPlan: $PlanPath"
+if ($Action -in 'install','uninstall') {
+  # UAC can change the process identity. Windows still knows which user owns
+  # the interactive session, and SCM uses a separate, unfiltered logon token.
+  Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Security;
+using System.Security.Principal;
+public static class PiWebRegistration {
+    [DllImport("wtsapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    static extern bool WTSQuerySessionInformation(IntPtr server, int session, int field, out IntPtr value, out int size);
+    [DllImport("wtsapi32.dll")] static extern void WTSFreeMemory(IntPtr value);
+    [DllImport("advapi32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+    static extern bool LogonUser(string user, string domain, IntPtr password, int type, int provider, out IntPtr token);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+
+    static string SessionField(int field) {
+        IntPtr value;
+        int size;
+        if (!WTSQuerySessionInformation(IntPtr.Zero, -1, field, out value, out size)) throw new Win32Exception();
+        try { return Marshal.PtrToStringUni(value); }
+        finally { WTSFreeMemory(value); }
+    }
+    public static string SessionSid() {
+        string domain = SessionField(7), user = SessionField(5); // WTSDomainName, WTSUserName
+        if (String.IsNullOrEmpty(domain) || String.IsNullOrEmpty(user)) throw new InvalidOperationException("No signed-in Windows user.");
+        return new NTAccount(domain, user).Translate(typeof(SecurityIdentifier)).Value;
+    }
+    public static void CheckServiceAccount(string account, SecureString password, string sid) {
+        int separator = account.IndexOf('\\');
+        IntPtr secret = Marshal.SecureStringToGlobalAllocUnicode(password), token = IntPtr.Zero;
+        try {
+            if (!LogonUser(account.Substring(separator + 1), account.Substring(0, separator), secret, 5, 0, out token))
+                throw new Win32Exception(); // LOGON32_LOGON_SERVICE
+            using (var identity = new WindowsIdentity(token)) {
+                if (identity.User.Value != sid || identity.IsSystem || new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+                    throw new UnauthorizedAccessException("PI WEB requires a standard Windows service account.");
+            }
+        } finally {
+            Marshal.ZeroFreeGlobalAllocUnicode(secret);
+            if (token != IntPtr.Zero) CloseHandle(token);
+        }
+    }
+}
+'@
+  if ($fromRequest) {
+    $profileKey = "HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$Sid"
+    $profilePath = [Microsoft.Win32.Registry]::GetValue($profileKey, 'ProfileImagePath', $null)
+    if (!$profilePath -or ![string]::Equals($HostPath, [IO.Path]::Combine($profilePath, 'AppData\Local\PI WEB\Services\PiWebService.exe'), 'OrdinalIgnoreCase')) {
+      throw 'Service files must be in the local profile of the requested account.'
+    }
+    $HostPath = [IO.Path]::Combine($profilePath, 'AppData\Local\PI WEB\Services\PiWebService.exe')
+    $PlanPath = [IO.Path]::Combine([IO.Path]::GetDirectoryName($HostPath), 'services.json')
+    if ([PiWebRegistration]::SessionSid() -ne $Sid) { throw 'The service account must be the signed-in user.' }
+    Write-Host "PI WEB $Action for $account ($Sid)`nHost: $HostPath`nPlan: $PlanPath"
+  } elseif (!$Credential -or $Credential.UserName -ne $account) {
+    throw 'Direct administration requires an explicit service account credential.'
+  }
 }
 $sc = "$env:SystemRoot\System32\sc.exe"
 $recoveryDelayMs = 3000
@@ -102,6 +159,7 @@ function Stop-Managed($service) {
   throw "Timed out waiting for $($service.ServiceName) to stay stopped."
 }
 if ($Action -eq 'uninstall') {
+  if (!$fromRequest) { [PiWebRegistration]::CheckServiceAccount($account, $Credential.Password, $Sid) }
   foreach ($id in 'web','uiDev','sessiond') {
     $service = $installed[$id]
     if (!$service) { continue }
@@ -142,13 +200,14 @@ $logon = [System.ServiceProcess.ServiceProcessInstaller]::new()
 $logon.Context = [System.Configuration.Install.InstallContext]::new()
 $logon.Account = 'User'
 $logon.Username = $account
-# Only New-Service needs the secret. An empty (not null) value suppresses
+# An empty (not null) value suppresses
 # the installer's own credential dialog while it grants the logon right.
 $logon.Password = ''
 $saved = @{}
 $created = @()
 try {
   $logon.Install($saved)
+  [PiWebRegistration]::CheckServiceAccount($account, $Credential.Password, $Sid)
   foreach ($id in 'sessiond',$WebId) {
     $name = "PiWeb-$Sid-$id"
     $command = CommandLine $name $id
