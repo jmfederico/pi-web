@@ -146,7 +146,8 @@ it.runIf(process.platform === "win32" && process.env["PI_WEB_TEST_WINDOWS_SCM"] 
         ...process.env, TEST_ROOT: root, TEST_USER: name, TEST_OWNER: owner,
         TEST_REGISTER: register, TEST_EXE: exe, TEST_NODE: node, TEST_PLAN: planPath,
       },
-      input, encoding: "utf8", timeout: 45_000,
+      // Uninstall waits for two independent 30-second SCM stop budgets.
+      input, encoding: "utf8", timeout: 70_000,
     }).trim();
     // Report cleanup separately so it cannot hide a service lifecycle failure.
     onTestFinished(() => {
@@ -421,6 +422,9 @@ async function smokePackagedServices(input: {
   expect(await web(`${path}.list`, { revision, input: null })).toContainEqual(expect.objectContaining({ id: terminalId, exited: false }));
   await web(`${path}.close`, { revision, input: { terminalId } });
   manage("uninstall");
+  for (const id of ["web", "sessiond"]) {
+    expect(readFileSync(join(state, "logs", `${id}.log`), "utf8")).not.toContain("Graceful shutdown timed out");
+  }
   expect(JSON.parse(manage("inspect"))).toEqual([]);
   expect(readFileSync(configPath, "utf8")).toBe("{}");
 }

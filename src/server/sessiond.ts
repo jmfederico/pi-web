@@ -175,7 +175,7 @@ process.on("SIGINT", handleShutdownSignal);
 process.on("SIGTERM", handleShutdownSignal);
 if (process.platform === "win32" && daemonEnvironment["PI_WEB_WINDOWS_SERVICE"] === "1") {
   // The SCM host owns stdin; Windows has no POSIX SIGTERM delivery.
-  process.stdin.once("data", () => { process.stdin.pause(); handleShutdownSignal("SIGTERM"); });
+  process.stdin.once("data", () => { process.stdin.destroy(); handleShutdownSignal("SIGTERM"); });
 }
 
 // Agent-executed processes (bash tool, terminals, subsessions) are spawned from

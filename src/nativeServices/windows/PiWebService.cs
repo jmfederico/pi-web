@@ -186,7 +186,8 @@ sealed class PiWebService : ServiceBase
             var timer = Stopwatch.StartNew();
             try
             {
-                child.StandardInput.WriteLine();
+                // End the one-shot channel so a pending Windows pipe read cannot keep Node alive.
+                using (var input = child.StandardInput) input.WriteLine();
             }
             catch (IOException) { /* Node may have already closed stdin. */ }
             while (!finished.IsSet)
