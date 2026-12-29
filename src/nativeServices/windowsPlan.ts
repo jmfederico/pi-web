@@ -54,7 +54,7 @@ export function windowsServicePlan(input: WindowsPlanInput): WindowsServicePlan 
     const value = env[key];
     if (value !== undefined) environment[key] = value;
   }
-  for (const key of ["PI_WEB_DEFAULTS_CONFIG", "PI_WEB_SESSION_ARCHIVE_DIR"]) {
+  for (const key of ["PI_WEB_DEFAULTS_CONFIG", "PI_WEB_SESSION_ARCHIVE_DIR", "PI_WEB_PROJECTS_FILE", "PI_WEB_MACHINES_FILE"]) {
     const value = env[key];
     if (value !== undefined) environment[key] = win32.resolve(value);
   }

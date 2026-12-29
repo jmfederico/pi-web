@@ -1,3 +1,4 @@
+import { win32 } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { parseWindowsServicePlan, windowsBash, windowsServicePlan } from "./windowsPlan.js";
 import { windowsProbeOptions, windowsServiceAction, type WindowsService } from "./windowsServices.js";
@@ -35,6 +36,15 @@ describe("Windows service plan", () => {
     expect(plan.environment["PI_WEB_CONFIG"]).toBe(input.configPath);
     expect(parseWindowsServicePlan(JSON.stringify(plan))).toEqual(plan);
     expect(() => parseWindowsServicePlan(JSON.stringify({ ...plan, args: { web: ["cmd.exe"] } }))).toThrow();
+  });
+
+  it("pins registry overrides before the service changes working directory", () => {
+    const plan = windowsServicePlan({ ...input, environment: {
+      PI_WEB_PROJECTS_FILE: "state/projects.json", PI_WEB_MACHINES_FILE: "D:\\shared\\machines.json",
+    } });
+    expect(plan.environment).toMatchObject({
+      PI_WEB_PROJECTS_FILE: win32.resolve("state/projects.json"), PI_WEB_MACHINES_FILE: "D:\\shared\\machines.json",
+    });
   });
 
   it("uses npm's own hooks from the checkout for split development services", () => {
