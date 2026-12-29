@@ -16,6 +16,25 @@ test("a question context can link to a workspace file without closing the form",
   await expect(page.getByRole("button", { name: "Send answers", exact: true })).toBeVisible();
 });
 
+test("an intervention shows actionable instructions without a separate chat reply", async ({ page }) => {
+  await page.goto("/questions.html?intervention");
+  const chat = page.locator("chat-view");
+  await chat.evaluate((element) => {
+    element.addEventListener("workspace-file-open", (event) => {
+      event.preventDefault();
+      element.setAttribute("data-file-open-requested", "");
+    }, { once: true });
+  });
+  const request = page.getByRole("region", { name: "Input requested", exact: true });
+  await expect(request.getByText("Upload the signed form.", { exact: true })).toBeInViewport();
+  const instructions = request.getByRole("link", { name: "handoff instructions", exact: true });
+  await expect(instructions).toBeInViewport();
+  await expect(instructions).toHaveAttribute("data-workspace-file", "handoff.md");
+  await instructions.click();
+  await expect(chat).toHaveAttribute("data-file-open-requested", "");
+  await expect(page.locator("prompt-editor .cm-content")).toBeVisible();
+});
+
 for (const short of [false, true]) {
   test(`question actions remain reachable and exclusive with chat${short ? " in a short viewport" : ""}`, async ({ page }, testInfo) => {
     if (short) await page.setViewportSize({ width: 390, height: 430 });

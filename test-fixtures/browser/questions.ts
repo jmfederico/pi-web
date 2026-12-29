@@ -2,6 +2,7 @@ import { ConversationLayout } from "../../src/client/src/components/Conversation
 import { ChatView } from "../../src/client/src/components/ChatView";
 import { PromptEditor } from "../../src/client/src/components/PromptEditor";
 import { api, type AskUserSubmission } from "../../src/client/src/api";
+import { normalizeMessages } from "../../src/client/src/chatMessages";
 import type { AskUserRequest } from "../../src/shared/apiTypes";
 
 api.commands = () => Promise.resolve([]);
@@ -62,7 +63,17 @@ function openQuestions(): void {
   ];
 }
 window.questionFixture = { openQuestions, result: () => ({ submissions, chats }) };
-openQuestions();
+if (new URLSearchParams(location.search).has("intervention")) {
+  const reason = "Upload the signed form.";
+  const context = "1. Open the [handoff instructions](file://./handoff.md).\n2. Upload the signed form to the portal.";
+  chat.messages = normalizeMessages([
+    { role: "assistant", content: [{ type: "toolCall", id: "intervene", name: "request_human_intervention", arguments: { reason, context } }] },
+    { role: "toolResult", toolCallId: "intervene", toolName: "request_human_intervention", isError: false, entryId: "intervention",
+      content: [{ type: "text", text: "Needs human input: Upload the signed form." }], details: { interventionRequired: true, reason, context } },
+  ]);
+} else {
+  openQuestions();
+}
 
 declare global {
   interface Window {
