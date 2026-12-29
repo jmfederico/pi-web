@@ -38,6 +38,10 @@ describe("Windows service plan", () => {
     expect(() => parseWindowsServicePlan(JSON.stringify({ ...plan, args: { web: ["cmd.exe"] } }))).toThrow();
   });
 
+  it.each(["PI_WEB_OFFLINE", "PI_OFFLINE", "PI_WEB_SKIP_VERSION_CHECK", "PI_SKIP_VERSION_CHECK"])("rejects explicitly empty %s", (key) => {
+    expect(() => windowsServicePlan({ ...input, environment: { [key]: "" } })).toThrow(key);
+  });
+
   it("pins registry overrides before the service changes working directory", () => {
     const plan = windowsServicePlan({ ...input, environment: {
       PI_WEB_PROJECTS_FILE: "state/projects.json", PI_WEB_MACHINES_FILE: "D:\\shared\\machines.json",

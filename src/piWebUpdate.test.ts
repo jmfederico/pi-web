@@ -234,7 +234,7 @@ describe("runPiWebUpdate", () => {
     await runPiWebUpdate(["--yes"], deps);
 
     expect(request).toHaveBeenCalledWith(new URL("/runtime", endpoint), expect.objectContaining({ method: "GET" }));
-    expect(deps.detectInstallation).toHaveBeenCalledWith(dir);
+    expect(deps.detectInstallation).toHaveBeenCalledWith(dir, plan.packageRoot);
     expect(deps.run.mock.calls[0]?.[0].env).toEqual({ ...deps.env, PI_CODING_AGENT_DIR: dir });
     expect(deps.run.mock.calls[1]?.[0].env).toEqual(deps.env);
   });
@@ -253,13 +253,13 @@ describe("runPiWebUpdate", () => {
     deps.getActiveAgentProfile.mockResolvedValue({ status: "unavailable", error: "stopped" });
 
     await runPiWebUpdate(["--yes"], deps);
-    expect(deps.detectInstallation).toHaveBeenCalledWith(configuredDir);
+    expect(deps.detectInstallation).toHaveBeenCalledWith(configuredDir, plan.packageRoot);
 
     const override = join(root, "service override");
     environment["PI_CODING_AGENT_DIR"] = override;
     deps.env["PI_CODING_AGENT_DIR"] = join(root, "shell override");
     await runPiWebUpdate(["--yes"], deps);
-    expect(deps.detectInstallation).toHaveBeenLastCalledWith(override);
+    expect(deps.detectInstallation).toHaveBeenLastCalledWith(override, plan.packageRoot);
     expect(deps.run.mock.calls[2]?.[0].env["PI_CODING_AGENT_DIR"]).toBe(override);
   });
 

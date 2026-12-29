@@ -143,7 +143,7 @@
             <article id="tools-are-not-found" class="faq-item">
               <h2>Tools are failing, node is not found, or Pi cannot find commands</h2>
               <p>
-                On Windows, add Git for Windows’ <code>bin</code> directory to PATH if <code>sh</code> is missing. Use <code>pi-web.cmd</code> if PowerShell blocks the npm script. If the installed paths changed, <a href="install#windows">reinstall the Windows services</a>.
+                On Windows, add Git for Windows’ <code>bin</code> directory to PATH if <code>sh</code> is missing. Use <code>pi-web.cmd</code> if PowerShell blocks the npm script. Services keep the PATH saved at installation. After changing PATH, uninstall and <a href="install#windows">reinstall the Windows services</a>.
               </p>
               <p>
                 On Linux and macOS, login shells need the required PATH entries for PI WEB, Pi,
@@ -217,7 +217,8 @@
                 <pre id="node-pty-install"><code><span class="prompt">$</span> npm install -g @jmfederico/pi-web --allow-scripts=node-pty</code></pre>
               </div>
               <p>
-                Then run <code>pi-web install</code> again, or restart <code>pi-web-sessiond</code> if you run PI WEB manually.
+                On Windows, restart an existing daemon with <code>pi-web.cmd restart sessiond</code>. If you need to replace registered services, run <code>pi-web.cmd uninstall</code> first, then <code>pi-web.cmd install</code> with your original options. Both restarting the daemon and uninstalling interrupt sessions and terminals.
+                On Linux or macOS, run <code>pi-web install</code> again. For manual setups, restart <code>pi-web-sessiond</code>.
                 The flag does not enable installation scripts for other dependencies.
               </p>
             </article>

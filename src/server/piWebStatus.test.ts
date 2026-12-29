@@ -430,6 +430,9 @@ describe("PI WEB status", () => {
     const daemon = daemonWithRuntime(runningSessiondRuntime());
     vi.stubEnv("PI_WEB_WINDOWS_SERVICE", "1");
     vi.stubEnv("PI_WEB_WINDOWS_SERVICE_DEV", undefined);
+    vi.stubEnv("PI_WEB_WINDOWS_SERVICE_INSTANCE", undefined);
+    expect((await getPiWebStatus(daemon, { platform: "win32" })).commands).toEqual({});
+    vi.stubEnv("PI_WEB_WINDOWS_SERVICE_INSTANCE", "managed-instance");
     const managed = await getPiWebStatus(daemon, { platform: "win32" });
     const node = shellQuote(process.execPath.replaceAll("\\", "/"));
     const cli = shellQuote(fileURLToPath(new URL("../../dist/cli.js", import.meta.url)).replaceAll("\\", "/"));

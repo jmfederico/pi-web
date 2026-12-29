@@ -62,7 +62,7 @@ export interface PiWebUpdateDependencies {
   piCliPath: string;
   interactive: boolean;
   getActiveAgentProfile(client: SessionDaemonClient): Promise<SessionDaemonAgentProfileResult>;
-  detectInstallation(agentDir: string): Promise<PiWebInstallationInfo>;
+  detectInstallation(agentDir: string, registeredRoot?: string): Promise<PiWebInstallationInfo>;
   realpath(path: string): Promise<string>;
   capture(command: PiWebUpdateCommand): Promise<string>;
   run(command: PiWebUpdateCommand): Promise<void>;
@@ -131,13 +131,15 @@ export async function runPiWebUpdate(args: readonly string[], injected?: PiWebUp
   // A fresh Windows terminal need not share the service's daemon endpoint or Pi profile.
   const windowsServices = deps.platform === "win32" && !nested && !truthy(deps.env["PI_WEB_DOCKER_RUNTIME"])
     ? deps.readWindowsServices() : [];
-  const serviceEnv = windowsServices.find(({ id }) => id === "sessiond")?.plan.environment;
+  const servicePlan = windowsServices.find(({ id }) => id === "sessiond")?.plan;
+  const serviceEnv = servicePlan?.environment;
   const client = serviceEnv === undefined ? new SessionDaemonClient() : windowsProbeOptions(serviceEnv).sessiondClient;
   const active = await deps.getActiveAgentProfile(client);
   if (active.status === "invalid") throw new Error(`Cannot safely resolve the active Pi profile: ${active.error}`);
   const agentDir = active.status === "available" ? active.profile.dir : effectivePiWebConfig({ env: serviceEnv ?? deps.env }).config.agent.dir;
   if (!isHostAbsoluteAgentDir(agentDir)) throw new Error("Cannot safely resolve the Pi profile: expected a host-absolute directory.");
-  const installation = await deps.detectInstallation(agentDir);
+  const installation = servicePlan === undefined ? await deps.detectInstallation(agentDir)
+    : await deps.detectInstallation(agentDir, servicePlan.packageRoot);
   if (installation.kind === "locked") {
     await updateLockedInstallation(installation, deps, args);
     return;

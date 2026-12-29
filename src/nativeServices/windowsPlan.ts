@@ -2,6 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { win32 } from "node:path";
 import { agentSessionDirEnvOverride, PI_CODING_AGENT_DIR_ENV, PI_CODING_AGENT_SESSION_DIR_ENV, PI_WEB_AGENT_DIR_ENV } from "../config.js";
 import { PI_WEB_PI_PACKAGE_DIR_ENV } from "../piRuntime.js";
+import { versionChecksDisabled } from "../shared/versionCheckPolicy.js";
 import type { NativeServiceId } from "./servicePlan.js";
 
 /** SCM runs Node directly. No login shell, npm shims or command strings at startup. */
@@ -29,8 +30,10 @@ interface WindowsPlanInput {
 export function windowsServicePlan(input: WindowsPlanInput): WindowsServicePlan {
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(input.environment)) {
-    if (value !== undefined && value !== "") env[key.toUpperCase()] = value;
+    if (value !== undefined) env[key.toUpperCase()] = value;
   }
+  // Validate all four switches, including explicit empty values, before registration.
+  versionChecksDisabled(env);
   if (env["PI_WEB_RUNTIME"] !== undefined && !["auto", "node"].includes(env["PI_WEB_RUNTIME"])) {
     throw new Error("Windows services require Node.js. Set PI_WEB_RUNTIME=node.");
   }
@@ -56,10 +59,10 @@ export function windowsServicePlan(input: WindowsPlanInput): WindowsServicePlan 
   }
   for (const key of ["PI_WEB_DEFAULTS_CONFIG", "PI_WEB_SESSION_ARCHIVE_DIR", "PI_WEB_PROJECTS_FILE", "PI_WEB_MACHINES_FILE"]) {
     const value = env[key];
-    if (value !== undefined) environment[key] = win32.resolve(value);
+    if (value) environment[key] = win32.resolve(value);
   }
-  const agentDir = env[PI_WEB_AGENT_DIR_ENV] ?? env[PI_CODING_AGENT_DIR_ENV];
-  if (agentDir !== undefined) environment[PI_CODING_AGENT_DIR_ENV] = agentDir;
+  const agentDir = env[PI_WEB_AGENT_DIR_ENV] || env[PI_CODING_AGENT_DIR_ENV];
+  if (agentDir) environment[PI_CODING_AGENT_DIR_ENV] = agentDir;
   const sessionDir = agentSessionDirEnvOverride(env);
   if (sessionDir !== undefined) environment[PI_CODING_AGENT_SESSION_DIR_ENV] = sessionDir;
   const port = env["PI_WEB_SESSIOND_PORT"];

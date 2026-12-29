@@ -229,7 +229,7 @@ function parsePackageInfo(value: unknown, path: string): PackageInfo | undefined
   return { name, version, path, ...(supportedPiMinimum === undefined ? {} : { supportedPiMinimum }) };
 }
 
-export async function detectPiWebInstallation(agentDir?: string): Promise<PiWebInstallationInfo> {
+export async function detectPiWebInstallation(agentDir?: string, registeredRoot?: string): Promise<PiWebInstallationInfo> {
   const docker = detectDockerInstallation();
   if (docker !== undefined) return docker;
   const root = packageRootPath();
@@ -240,7 +240,7 @@ export async function detectPiWebInstallation(agentDir?: string): Promise<PiWebI
     const piPackage = await detectPiPackageInstallation(realRoot, root, agentDir);
     if (piPackage !== undefined) return piPackage;
   }
-  const npmGlobal = await detectNpmGlobalInstallation(realRoot, root);
+  const npmGlobal = await detectNpmGlobalInstallation(realRoot, root, registeredRoot);
   if (npmGlobal !== undefined) return npmGlobal;
   return { kind: "local", path: root };
 }
@@ -310,18 +310,28 @@ async function detectPiPackageInstallation(realRoot: string, displayPath: string
   return undefined;
 }
 
-async function detectNpmGlobalInstallation(realRoot: string, displayPath: string): Promise<PiWebInstallationInfo | undefined> {
-  const npmRoot = await npmGlobalRoot();
+async function detectNpmGlobalInstallation(realRoot: string, displayPath: string, registeredRoot?: string): Promise<PiWebInstallationInfo | undefined> {
+  // Windows global shims live beside node_modules. Never infer a global
+  // installation from an arbitrary checkout or a different service target.
+  let prefix: string | undefined;
+  if (registeredRoot && isAbsolute(registeredRoot)) {
+    const candidate = dirname(dirname(dirname(registeredRoot)));
+    if (relative(registeredRoot, join(candidate, "node_modules", PI_WEB_PACKAGE_NAME)) === ""
+      && relative(realRoot, await realPathOrSelf(registeredRoot)) === "" && existsSync(join(candidate, "pi-web.cmd"))) {
+      prefix = candidate;
+    }
+  }
+  const npmRoot = await npmGlobalRoot(prefix);
   if (npmRoot === undefined) return undefined;
   const realNpmRoot = await realPathOrSelf(npmRoot);
   if (!isSameOrWithin(realNpmRoot, realRoot)) return undefined;
   return { kind: "npm-global", path: displayPath, npmRoot };
 }
 
-async function npmGlobalRoot(): Promise<string | undefined> {
+async function npmGlobalRoot(prefix?: string): Promise<string | undefined> {
   try {
     const npm = resolveNpmCommand();
-    const { executable, args, env } = npm(["root", "-g"]);
+    const { executable, args, env } = npm(prefix === undefined ? ["root", "-g"] : ["root", "-g", "--prefix", prefix]);
     const { stdout } = await execFileAsync(executable, args, { env, encoding: "utf8" });
     const root = stdout.trim();
     return root === "" ? undefined : root;
@@ -514,7 +524,7 @@ function dockerCommands(installation: PiWebInstallationInfo): PiWebStatusRespons
 }
 
 function windowsServiceCommands(): NativeServiceCommands {
-  if (process.env["PI_WEB_WINDOWS_SERVICE"] !== "1") return {};
+  if (process.env["PI_WEB_WINDOWS_SERVICE"] !== "1" || !process.env["PI_WEB_WINDOWS_SERVICE_INSTANCE"]) return {};
   // Git Bash may start outside the checkout, and dev services do not build dist/cli.js.
   const development = process.env["PI_WEB_WINDOWS_SERVICE_DEV"] === "1";
   const entry = development
