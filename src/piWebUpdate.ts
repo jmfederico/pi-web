@@ -164,6 +164,15 @@ export async function runPiWebUpdate(args: readonly string[], injected?: PiWebUp
   } else {
     if (installation.path === undefined || !isAbsolute(installation.path)) throw new Error("Cannot safely locate this PI WEB installation; nothing changed.");
     restart = command(deps.nodeExecutable, [join(installation.path, "dist", "cli.js"), "restart"]);
+    if (serviceEnv !== undefined) {
+      // Restart probes must follow the registered endpoint, not the updater's terminal.
+      // Windows treats differently cased environment keys as the same variable.
+      for (const key of Object.keys(restart.env)) {
+        if (key.toUpperCase() === "PI_WEB_CONFIG") delete restart.env[key];
+      }
+      const config = serviceEnv["PI_WEB_CONFIG"];
+      if (config !== undefined && config !== "") restart.env["PI_WEB_CONFIG"] = config;
+    }
     if (installation.kind === "local") {
       const localPlan = await planLocalCheckoutUpdate(deps, installation.path);
       localCheckoutPull = localPlan.pull;

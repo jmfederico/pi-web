@@ -254,6 +254,8 @@ describe("runPiWebUpdate", () => {
 
     await runPiWebUpdate(["--yes"], deps);
     expect(deps.detectInstallation).toHaveBeenCalledWith(configuredDir, plan.packageRoot);
+    expect(deps.run.mock.calls[1]?.[0].env["PI_WEB_CONFIG"]).toBe(config);
+    expect(deps.env["PI_WEB_CONFIG"]).toBe(join(root, "unrelated.json"));
 
     const override = join(root, "service override");
     environment["PI_CODING_AGENT_DIR"] = override;
@@ -272,6 +274,7 @@ describe("runPiWebUpdate", () => {
     const npmCli = String.raw`C:\Program Files\nodejs\node_modules\npm\bin\npm-cli.js`;
     deps.exists.mockImplementation((path) => path === npmCli);
     deps.capture.mockResolvedValueOnce(npmRoot).mockResolvedValueOnce('"1.202610.3"');
+    deps.env["Pi_Web_Config"] = "unrelated.json";
     const plan = { packageRoot, environment: {} };
     deps.readWindowsServices.mockReturnValue([{ id: "sessiond", plan }, { id: "web", plan }]);
 
@@ -282,6 +285,8 @@ describe("runPiWebUpdate", () => {
       [deps.nodeExecutable, npmCli, "view", "--global", "--prefix", prefix, "@jmfederico/pi-web@latest", "version", "--json"],
     ]);
     expect(deps.readWindowsServices.mock.invocationCallOrder[0]).toBeLessThan(deps.confirm.mock.invocationCallOrder[0] ?? 0);
+    expect(deps.run.mock.calls[1]?.[0].env).not.toHaveProperty("Pi_Web_Config");
+    expect(deps.run.mock.calls[1]?.[0].env).not.toHaveProperty("PI_WEB_CONFIG");
     expect(deps.run.mock.calls.map(([command]) => [command.executable, ...command.args])).toEqual([
       [deps.nodeExecutable, npmCli, "install", "--global", "--prefix", prefix, "@jmfederico/pi-web@1.202610.3", "--allow-scripts=node-pty"],
       [deps.nodeExecutable, join(packageRoot, "dist", "cli.js"), "restart"],
