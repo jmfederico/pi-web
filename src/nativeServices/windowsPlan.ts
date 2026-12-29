@@ -59,10 +59,10 @@ export function windowsServicePlan(input: WindowsPlanInput): WindowsServicePlan 
   }
   for (const key of ["PI_WEB_DEFAULTS_CONFIG", "PI_WEB_SESSION_ARCHIVE_DIR", "PI_WEB_PROJECTS_FILE", "PI_WEB_MACHINES_FILE"]) {
     const value = env[key];
-    if (value) environment[key] = win32.resolve(value);
+    if (value !== undefined && value !== "") environment[key] = win32.resolve(value);
   }
-  const agentDir = env[PI_WEB_AGENT_DIR_ENV] || env[PI_CODING_AGENT_DIR_ENV];
-  if (agentDir) environment[PI_CODING_AGENT_DIR_ENV] = agentDir;
+  const agentDir = [env[PI_WEB_AGENT_DIR_ENV], env[PI_CODING_AGENT_DIR_ENV]].find((value) => value !== undefined && value !== "");
+  if (agentDir !== undefined) environment[PI_CODING_AGENT_DIR_ENV] = agentDir;
   const sessionDir = agentSessionDirEnvOverride(env);
   if (sessionDir !== undefined) environment[PI_CODING_AGENT_SESSION_DIR_ENV] = sessionDir;
   const port = env["PI_WEB_SESSIOND_PORT"];

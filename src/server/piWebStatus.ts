@@ -314,7 +314,7 @@ async function detectNpmGlobalInstallation(realRoot: string, displayPath: string
   // Windows global shims live beside node_modules. Never infer a global
   // installation from an arbitrary checkout or a different service target.
   let prefix: string | undefined;
-  if (registeredRoot && isAbsolute(registeredRoot)) {
+  if (registeredRoot !== undefined && isAbsolute(registeredRoot)) {
     const candidate = dirname(dirname(dirname(registeredRoot)));
     if (relative(registeredRoot, join(candidate, "node_modules", PI_WEB_PACKAGE_NAME)) === ""
       && relative(realRoot, await realPathOrSelf(registeredRoot)) === "" && existsSync(join(candidate, "pi-web.cmd"))) {
@@ -524,7 +524,7 @@ function dockerCommands(installation: PiWebInstallationInfo): PiWebStatusRespons
 }
 
 function windowsServiceCommands(): NativeServiceCommands {
-  if (process.env["PI_WEB_WINDOWS_SERVICE"] !== "1" || !process.env["PI_WEB_WINDOWS_SERVICE_INSTANCE"]) return {};
+  if (process.env["PI_WEB_WINDOWS_SERVICE"] !== "1" || (process.env["PI_WEB_WINDOWS_SERVICE_INSTANCE"] ?? "") === "") return {};
   // Git Bash may start outside the checkout, and dev services do not build dist/cli.js.
   const development = process.env["PI_WEB_WINDOWS_SERVICE_DEV"] === "1";
   const entry = development
