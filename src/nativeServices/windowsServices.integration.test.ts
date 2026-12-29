@@ -1,10 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { createServer } from "node:net";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it, onTestFinished } from "vitest";
-import type { WindowsServicePlan } from "./windowsPlan.js";
+import { SessionDaemonClient } from "../sessiond/sessionDaemonClient.js";
+import { windowsBash, windowsServicePlan, type WindowsServicePlan } from "./windowsPlan.js";
 import { compileWindowsServiceHost, readWindowsServices } from "./windowsServices.js";
 
 // The descendant deliberately outlives its parent unless the service job closes.
@@ -74,8 +76,12 @@ try {
 }
 `;
 
+const packageRoot = process.env["PI_WEB_TEST_WINDOWS_PACKAGE_ROOT"];
+
 it.runIf(process.platform === "win32" && process.env["PI_WEB_TEST_WINDOWS_SCM"] === "1")(
-  "runs isolated SCM services, recovers crashes, and tears down their independent process trees",
+  packageRoot === undefined
+    ? "runs isolated SCM services, recovers crashes, and tears down their independent process trees"
+    : "installs the npm package as SCM services and preserves the live session and terminal across a web restart",
   async () => {
     // SCM can keep a deleted user's profile hive loaded until reboot. Only the
     // disposable runner VM owns that profile; never force-unload it on a host.
@@ -153,6 +159,10 @@ it.runIf(process.platform === "win32" && process.env["PI_WEB_TEST_WINDOWS_SCM"] 
       // Hosted Node can live in the runner's private tool cache.
       copyFileSync(process.execPath, node);
       compileWindowsServiceHost(exe);
+      if (packageRoot !== undefined) {
+        await smokePackagedServices({ packageRoot, root, state, node, install: () => powershell(install), manage, service });
+        return;
+      }
       writeFileSync(script, fixture);
       const plan: WindowsServicePlan = {
         node, packageRoot: root, workingDirectory: state, logDirectory: state,
@@ -216,8 +226,112 @@ it.runIf(process.platform === "win32" && process.env["PI_WEB_TEST_WINDOWS_SCM"] 
       await expect.poll(() => statuses().split(/\s+/), { timeout: 10_000 }).toEqual(["1060", "1060"]); // ERROR_SERVICE_DOES_NOT_EXIST
       await expectTrees();
     } catch (error) {
-      console.error("SCM fixture logs:", { sessiond: starts("sessiond"), web: starts("web") });
+      if (packageRoot === undefined) {
+        console.error("SCM fixture logs:", { sessiond: starts("sessiond"), web: starts("web") });
+      } else {
+        for (const id of ["sessiond", "web"]) {
+          const log = join(state, "logs", `${id}.log`);
+          if (existsSync(log)) console.error(`${id}:`, readFileSync(log, "utf8").slice(-16_000));
+        }
+      }
       throw error;
     }
   }, 180_000,
 );
+
+async function unusedPort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  await new Promise<void>((resolve, reject) => server.close((error) => { if (error) reject(error); else resolve(); }));
+  if (address === null || typeof address === "string") throw new Error("Could not allocate Windows smoke test port");
+  return address.port;
+}
+
+async function smokePackagedServices(input: {
+  packageRoot: string;
+  root: string;
+  state: string;
+  node: string;
+  install(): string;
+  manage(action: string): string;
+  service(command: string): string;
+}): Promise<void> {
+  const { packageRoot, root, state, node, manage, service } = input;
+  const port = await unusedPort();
+  const pipe = `\\\\.\\pipe\\pi-web-smoke-${randomBytes(12).toString("hex")}`;
+  const cwd = join(state, "workspace");
+  const configPath = join(state, "config.json");
+  mkdirSync(cwd);
+  writeFileSync(configPath, "{}");
+  const bash = windowsBash(process.env);
+  const plan = windowsServicePlan({
+    node, packageRoot, home: state, dataDirectory: state, configPath,
+    piPackage: join(dirname(dirname(packageRoot)), "@earendil-works", "pi-coding-agent"),
+    environment: {
+      PATH: `${dirname(bash)};${dirname(node)};${process.env["SystemRoot"]}\\System32`,
+      PI_WEB_HOST: "127.0.0.1", PI_WEB_PORT: String(port), PI_WEB_SESSIOND_SOCKET: pipe, PI_WEB_SKIP_VERSION_CHECK: "1",
+      PI_CODING_AGENT_DIR: join(state, "agent"),
+    },
+  });
+  plan.environment["SHELL"] = bash;
+  writeFileSync(join(root, "plan.json"), JSON.stringify(plan));
+  input.install();
+  expect(JSON.parse(manage("inspect"))).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: "sessiond", automatic: true }),
+    expect.objectContaining({ id: "web", automatic: true }),
+  ]));
+
+  const webUrl = `http://127.0.0.1:${port}`;
+  const web = async <T>(path: string, body?: unknown): Promise<T> => {
+    const response = await fetch(webUrl + path, {
+      signal: AbortSignal.timeout(5_000),
+      ...(body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    });
+    const text = await response.text();
+    expect(response.ok, `${path}: ${text}`).toBe(true);
+    return JSON.parse(text) as T;
+  };
+  const daemon = new SessionDaemonClient({ socketPath: pipe });
+  const daemonJson = async <T>(path: string, body?: unknown): Promise<T> => {
+    const result = await daemon.request(body === undefined ? "GET" : "POST", path, body, { signal: AbortSignal.timeout(5_000) });
+    expect(result.statusCode, `${path}: ${result.body}`).toBeGreaterThanOrEqual(200);
+    expect(result.statusCode, `${path}: ${result.body}`).toBeLessThan(300);
+    return JSON.parse(result.body) as T;
+  };
+  const ready = () => expect.poll(() => web("/api/pi-web/version"), { timeout: 45_000 }).toMatchObject({
+    components: { web: { available: true }, sessiond: { available: true } },
+  });
+  manage("start -Target sessiond");
+  manage("start -Target web");
+  await ready();
+  expect((await fetch(webUrl, { signal: AbortSignal.timeout(5_000) })).ok).toBe(true);
+  const session = await daemonJson<{ id?: string; sessionId?: string }>("/sessions", { cwd });
+  expect(session.sessionId ?? session.id).toBeTruthy();
+  const project = await daemonJson<{ id: string }>("/projects", { path: cwd, name: "Windows smoke" });
+  const projectId = encodeURIComponent(project.id);
+  const catalog = await web<{ workspaces: { id: string }[] }>(`/api/projects/${projectId}/workspaces`);
+  const workspace = catalog.workspaces[0];
+  if (workspace === undefined) throw new Error("Smoke test project has no workspace");
+  const workspaceId = encodeURIComponent(workspace.id);
+  const manifest = await web<{ plugins: { id: string; backendRevision?: string }[] }>("/pi-web-plugins/manifest.json");
+  const revision = manifest.plugins.find(({ id }) => id === "pi-web.terminal")?.backendRevision;
+  expect(typeof revision).toBe("string");
+  const path = `/api/paired-plugin-backends/pi-web.terminal/projects/${projectId}/workspaces/${workspaceId}/terminal`;
+  const terminal = await web<{ id: string }>(`${path}.create`, { revision, input: {} });
+  const daemonPid = () => service("(Get-CimInstance Win32_Service -Filter \"Name='$daemon'\").ProcessId");
+  const pid = daemonPid();
+  expect(Number(pid)).toBeGreaterThan(0);
+  manage("restart -Target web");
+  await ready();
+  expect(daemonPid()).toBe(pid);
+  expect(await daemonJson("/health")).toMatchObject({ activeSessions: 1 });
+  expect(await web(`${path}.list`, { revision, input: null })).toContainEqual(expect.objectContaining({ id: terminal.id, exited: false }));
+  await web(`${path}.close`, { revision, input: { terminalId: terminal.id } });
+  manage("uninstall");
+  expect(JSON.parse(manage("inspect"))).toEqual([]);
+  expect(readFileSync(configPath, "utf8")).toBe("{}");
+}
