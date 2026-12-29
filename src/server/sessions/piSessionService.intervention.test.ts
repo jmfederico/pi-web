@@ -26,11 +26,20 @@ function interventionService(required = false) {
 }
 
 describe("generic human intervention", () => {
-  it("terminates a prose-question run and emits a generic signal without a form", async () => {
+  it("terminates an action request and records the steps in the tool result", async () => {
     const tool = createRequestHumanInterventionToolDefinition();
-    const result = await tool.execute("call", { reason: "Approve the migration described above" }, undefined, undefined, stubExtensionToolContext());
+    const reason = "Upload the signed form.";
+    const context = "1. Open **Documents**.\n2. Upload the signed form.";
+    const result = await tool.execute("call", { reason, context }, undefined, undefined, stubExtensionToolContext());
     expect(result.terminate).toBe(true);
-    expect(result.details).toEqual({ interventionRequired: true, reason: "Approve the migration described above" });
+    expect(result.details).toEqual({ interventionRequired: true, reason, context });
+  });
+
+  it("accepts reason-only requests and rejects blank reasons", async () => {
+    const tool = createRequestHumanInterventionToolDefinition();
+    const reason = "Upload the signed form.";
+    const result = await tool.execute("call", { reason }, undefined, undefined, stubExtensionToolContext());
+    expect(result.details).toEqual({ interventionRequired: true, reason });
     await expect(tool.execute("call", { reason: "  " }, undefined, undefined, stubExtensionToolContext())).rejects.toThrow("must not be empty");
   });
 

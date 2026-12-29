@@ -8,12 +8,15 @@ const REQUEST_HUMAN_INTERVENTION_TOOL = "request_human_intervention";
  * intervention signal. Sessions saved before results carried the reason fall
  * back to the validated arguments of the core tool.
  */
-export function interventionRequestText(part: ChatPart): string | undefined {
+export function interventionRequest(part: ChatPart): { reason: string; context?: string } | undefined {
   if (part.type !== "toolExecution" || part.status !== "success") return undefined;
   if (!isRecord(part.details) || part.details["interventionRequired"] !== true) return undefined;
-  const reason = nonEmptyString(part.details["reason"]);
-  if (reason !== undefined) return reason;
-  return part.toolName === REQUEST_HUMAN_INTERVENTION_TOOL && isRecord(part.args) ? nonEmptyString(part.args["reason"]) : undefined;
+  const coreRequest = part.toolName === REQUEST_HUMAN_INTERVENTION_TOOL;
+  const reason = nonEmptyString(part.details["reason"])
+    ?? (coreRequest && isRecord(part.args) ? nonEmptyString(part.args["reason"]) : undefined);
+  if (reason === undefined) return undefined;
+  const context = coreRequest ? nonEmptyString(part.details["context"]) : undefined;
+  return { reason, ...(context === undefined ? {} : { context }) };
 }
 
 function nonEmptyString(value: unknown): string | undefined {
