@@ -90,6 +90,7 @@ export const DEFAULT_ATTACHMENT_FOLDER = ".pi-web/attachments";
  * enabled.
  */
 export const DEFAULT_EXTENSION_DIALOGS_TIMEOUT_MS = 300_000;
+const DEFAULT_SESSION_IDLE_EVICTION_MS = 30 * 60 * 1000;
 const MAX_TIMER_TIMEOUT_MS = 2_147_483_647;
 
 export const PI_WEB_AGENT_COMMAND_ENV = "PI_WEB_AGENT_COMMAND";
@@ -266,7 +267,7 @@ export function resolveEffectivePiWebConfig(loaded: LoadedPiWebConfig, options: 
       environmentFacts: environmentFactsEnabled({}, config),
       // Always resolved; the unattended-dialog safety valve, not a gate.
       extensionDialogsTimeoutMs: config.extensionDialogsTimeoutMs ?? DEFAULT_EXTENSION_DIALOGS_TIMEOUT_MS,
-      sessionIdleEvictionMs: config.sessionIdleEvictionMs ?? 0,
+      sessionIdleEvictionMs: config.sessionIdleEvictionMs ?? DEFAULT_SESSION_IDLE_EVICTION_MS,
       agent,
     },
   };

@@ -648,7 +648,7 @@ Outcome and review conditions come from your instructions. Called alone, a succe
 
 #### Human intervention
 
-An agent can call `request_human_intervention` with a short, self-contained `reason` to mark the session **Needs input** and end its run. The reason appears in the transcript as an **Input requested** card, so the request is visible even when the agent wrote nothing else. This tool is always available, independently of the spawning, messaging, and question-form settings. It also covers approvals and actions outside PI WEB; questions in text alone do not set the indicator.
+An agent can call `request_human_intervention` with a short, self-contained `reason` to mark the session **Needs input** and end its run. The **Input requested** card shows the reason and any Markdown instructions supplied in the optional `context` field. Both stay visible in the transcript even if the agent sends no separate chat reply. This tool is always available, independently of the spawning, messaging, and question-form settings. It also covers approvals and actions outside PI WEB; questions in text alone do not set the indicator.
 
 The static hollow ring appears on the session and rolls up to its workspace, project, and machine, including collapsed agent-subsession groups. Unread activity remains separate. The state clears as soon as the conversation continues: a message from you, an agent reply or tool result, or answers to the question form. This includes a message you queued earlier that is delivered after the request. Passive entries, such as extension notices, `!command` output, and compaction or branch summaries, do not clear it; a run woken by another agent or a system message clears it once the agent replies. Merely queueing a message, reading the session, or navigating its transcript does not clear it. If the agent still needs help after resuming, it requests intervention again.
 
@@ -714,7 +714,7 @@ The key is edited directly in the global config file. Restart the session daemon
 
 ### Idle session runtime eviction
 
-To free memory and stop session-owned MCP processes on always-on machines, set `sessionIdleEvictionMs` in the machine config file. For example, `21600000` is six hours. The value is a non-negative integer in milliseconds; `0` (the default) keeps runtime eviction off. `PI_WEB_SESSION_IDLE_EVICTION_MS` overrides the file value.
+PI WEB frees memory and stops session-owned MCP processes after 30 minutes of inactivity by default. To change the timeout, set `sessionIdleEvictionMs` in the machine config file to a non-negative integer in milliseconds (`1800000` is 30 minutes). Set it to `0` to disable eviction. `PI_WEB_SESSION_IDLE_EVICTION_MS` overrides the file value.
 
 PI WEB closes eligible idle runtimes without archiving or deleting conversations. The next time you open the session or send it a message, the daemon loads it again. Sessions stay hosted while they are being viewed, have running or queued work, cannot be reopened from disk, or have pending runtime-only state such as an extension dialog or undismissed notifications. The daemon checks again periodically when a session stays idle.
 
