@@ -63,7 +63,7 @@ $other = New-FixtureUser "$name-b" $password
 $credential = [pscredential]::new("$env:COMPUTERNAME\$($other.Name)", $password)
 foreach ($s in $web,$daemon) {
   $result = Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "control $s 128" -Credential $credential -WorkingDirectory $env:SystemRoot -Wait -PassThru
-  $result.ExitCode
+  if ($result.ExitCode -ne 5) { throw "Expected ERROR_ACCESS_DENIED for $s, got $($result.ExitCode)" }
 }
 `;
 
@@ -229,7 +229,7 @@ it.runIf(process.platform === "win32" && process.env["PI_WEB_TEST_WINDOWS_SCM"] 
       const web = await started("web", 1);
       await expectTrees(daemon, web);
       // Default SCM grants can include custom controls for interactive users.
-      expect(service(otherUserControls).split(/\s+/)).toEqual(["5", "5"]); // ERROR_ACCESS_DENIED
+      service(otherUserControls);
 
       manage("restart -Target web");
       const restarted = await started("web", 2);
