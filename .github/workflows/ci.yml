@@ -101,6 +101,7 @@ jobs:
 
       - name: Smoke test packaged Windows services
         if: runner.os == 'Windows'
+        timeout-minutes: 8
         env:
           PI_WEB_TEST_WINDOWS_SCM: '1'
         run: |
@@ -115,7 +116,7 @@ jobs:
           $tarball = Join-Path $prefix $package.filename
           $piVersion = node -p "require('./package-lock.json').packages['node_modules/@earendil-works/pi-coding-agent'].version"
           if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the locked Pi SDK version' }
-          npm.cmd install --global --prefix $prefix --allow-scripts=node-pty $tarball "@earendil-works/pi-coding-agent@$piVersion"
+          npm.cmd install --global --prefix $prefix --allow-scripts=node-pty --no-audit --no-fund --fetch-retries=1 $tarball "@earendil-works/pi-coding-agent@$piVersion"
           if ($LASTEXITCODE -ne 0) { throw 'npm install failed' }
           $env:PI_WEB_TEST_WINDOWS_PACKAGE_ROOT = Join-Path $prefix 'node_modules\@jmfederico\pi-web'
           npm.cmd run test:windows -- src/nativeServices/windowsServices.integration.test.ts

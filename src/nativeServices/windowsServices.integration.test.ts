@@ -256,9 +256,9 @@ async function smokePackagedServices(input: {
   root: string;
   state: string;
   node: string;
-  install(): string;
-  manage(action: string): string;
-  service(command: string): string;
+  install: () => string;
+  manage: (action: string) => string;
+  service: (command: string) => string;
 }): Promise<void> {
   const { packageRoot, root, state, node, manage, service } = input;
   const port = await unusedPort();
@@ -268,11 +268,12 @@ async function smokePackagedServices(input: {
   mkdirSync(cwd);
   writeFileSync(configPath, "{}");
   const bash = windowsBash(process.env);
+  const systemRoot = process.env["SystemRoot"] ?? "C:\\Windows";
   const plan = windowsServicePlan({
     node, packageRoot, home: state, dataDirectory: state, configPath,
     piPackage: join(dirname(dirname(packageRoot)), "@earendil-works", "pi-coding-agent"),
     environment: {
-      PATH: `${dirname(bash)};${dirname(node)};${process.env["SystemRoot"]}\\System32`,
+      PATH: `${dirname(bash)};${dirname(node)};${systemRoot}\\System32`,
       PI_WEB_HOST: "127.0.0.1", PI_WEB_PORT: String(port), PI_WEB_SESSIOND_SOCKET: pipe, PI_WEB_SKIP_VERSION_CHECK: "1",
       PI_CODING_AGENT_DIR: join(state, "agent"),
     },
@@ -285,22 +286,22 @@ async function smokePackagedServices(input: {
     expect.objectContaining({ id: "web", automatic: true }),
   ]));
 
-  const webUrl = `http://127.0.0.1:${port}`;
-  const web = async <T>(path: string, body?: unknown): Promise<T> => {
+  const webUrl = `http://127.0.0.1:${String(port)}`;
+  const web = async (path: string, body?: unknown): Promise<unknown> => {
     const response = await fetch(webUrl + path, {
       signal: AbortSignal.timeout(5_000),
       ...(body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
     });
     const text = await response.text();
     expect(response.ok, `${path}: ${text}`).toBe(true);
-    return JSON.parse(text) as T;
+    return JSON.parse(text);
   };
   const daemon = new SessionDaemonClient({ socketPath: pipe });
-  const daemonJson = async <T>(path: string, body?: unknown): Promise<T> => {
+  const daemonJson = async (path: string, body?: unknown): Promise<unknown> => {
     const result = await daemon.request(body === undefined ? "GET" : "POST", path, body, { signal: AbortSignal.timeout(5_000) });
     expect(result.statusCode, `${path}: ${result.body}`).toBeGreaterThanOrEqual(200);
     expect(result.statusCode, `${path}: ${result.body}`).toBeLessThan(300);
-    return JSON.parse(result.body) as T;
+    return JSON.parse(result.body);
   };
   const ready = () => expect.poll(() => web("/api/pi-web/version"), { timeout: 45_000 }).toMatchObject({
     components: { web: { available: true }, sessiond: { available: true } },
@@ -309,19 +310,20 @@ async function smokePackagedServices(input: {
   manage("start -Target web");
   await ready();
   expect((await fetch(webUrl, { signal: AbortSignal.timeout(5_000) })).ok).toBe(true);
-  const session = await daemonJson<{ id?: string; sessionId?: string }>("/sessions", { cwd });
-  expect(session.sessionId ?? session.id).toBeTruthy();
-  const project = await daemonJson<{ id: string }>("/projects", { path: cwd, name: "Windows smoke" });
-  const projectId = encodeURIComponent(project.id);
-  const catalog = await web<{ workspaces: { id: string }[] }>(`/api/projects/${projectId}/workspaces`);
-  const workspace = catalog.workspaces[0];
-  if (workspace === undefined) throw new Error("Smoke test project has no workspace");
-  const workspaceId = encodeURIComponent(workspace.id);
-  const manifest = await web<{ plugins: { id: string; backendRevision?: string }[] }>("/pi-web-plugins/manifest.json");
-  const revision = manifest.plugins.find(({ id }) => id === "pi-web.terminal")?.backendRevision;
-  expect(typeof revision).toBe("string");
+  const session = await daemonJson("/sessions", { cwd });
+  expect(field(session, "sessionId") ?? field(session, "id")).toEqual(expect.any(String));
+  const project = await daemonJson("/projects", { path: cwd, name: "Windows smoke" });
+  const projectId = encodeURIComponent(stringField(project, "id"));
+  const catalog = await web(`/api/projects/${projectId}/workspaces`);
+  const workspaces = field(catalog, "workspaces");
+  if (!Array.isArray(workspaces)) throw new Error("Missing workspaces in project catalog");
+  const workspaceId = encodeURIComponent(stringField(workspaces[0], "id"));
+  const manifest = await web("/pi-web-plugins/manifest.json");
+  const plugins = field(manifest, "plugins");
+  if (!Array.isArray(plugins)) throw new Error("Missing plugins in plugin manifest");
+  const revision = stringField(plugins.find((plugin: unknown) => field(plugin, "id") === "pi-web.terminal"), "backendRevision");
   const path = `/api/paired-plugin-backends/pi-web.terminal/projects/${projectId}/workspaces/${workspaceId}/terminal`;
-  const terminal = await web<{ id: string }>(`${path}.create`, { revision, input: {} });
+  const terminalId = stringField(await web(`${path}.create`, { revision, input: {} }), "id");
   const daemonPid = () => service("(Get-CimInstance Win32_Service -Filter \"Name='$daemon'\").ProcessId");
   const pid = daemonPid();
   expect(Number(pid)).toBeGreaterThan(0);
@@ -329,9 +331,19 @@ async function smokePackagedServices(input: {
   await ready();
   expect(daemonPid()).toBe(pid);
   expect(await daemonJson("/health")).toMatchObject({ activeSessions: 1 });
-  expect(await web(`${path}.list`, { revision, input: null })).toContainEqual(expect.objectContaining({ id: terminal.id, exited: false }));
-  await web(`${path}.close`, { revision, input: { terminalId: terminal.id } });
+  expect(await web(`${path}.list`, { revision, input: null })).toContainEqual(expect.objectContaining({ id: terminalId, exited: false }));
+  await web(`${path}.close`, { revision, input: { terminalId } });
   manage("uninstall");
   expect(JSON.parse(manage("inspect"))).toEqual([]);
   expect(readFileSync(configPath, "utf8")).toBe("{}");
+}
+
+function field(value: unknown, key: string): unknown {
+  return value !== null && typeof value === "object" ? Object.getOwnPropertyDescriptor(value, key)?.value : undefined;
+}
+
+function stringField(value: unknown, key: string): string {
+  const entry = field(value, key);
+  if (typeof entry !== "string") throw new Error(`Missing ${key} in ${JSON.stringify(value)}`);
+  return entry;
 }
