@@ -512,8 +512,13 @@ describe("maxUploadBytes", () => {
 });
 
 describe("sessionIdleEvictionMs", () => {
-  it("defaults to off and supports a saved timeout overridden by the deployment", () => {
+  it("defaults to 30 minutes and honors a machine-level opt-out", () => {
+    expect(effectivePiWebConfig(testOptions()).config.sessionIdleEvictionMs).toBe(1_800_000);
+    savePiWebConfig({ sessionIdleEvictionMs: 0 }, testOptions());
     expect(effectivePiWebConfig(testOptions()).config.sessionIdleEvictionMs).toBe(0);
+  });
+
+  it("lets the deployment override a saved timeout", () => {
     savePiWebConfig({ sessionIdleEvictionMs: 21_600_000 }, testOptions());
     expect(effectivePiWebConfig(testOptions()).config.sessionIdleEvictionMs).toBe(21_600_000);
     const env = { ...testOptions().env, PI_WEB_SESSION_IDLE_EVICTION_MS: "0" };
