@@ -3,10 +3,10 @@ import { randomBytes } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect, it, onTestFinished } from "vitest";
 import { SessionDaemonClient } from "../sessiond/sessionDaemonClient.js";
-import { windowsBash, windowsServicePlan, type WindowsServicePlan } from "./windowsPlan.js";
+import type { WindowsServicePlan } from "./windowsPlan.js";
 import { compileWindowsServiceHost, readWindowsServices } from "./windowsServices.js";
 
 // The descendant deliberately outlives its parent unless the service job closes.
@@ -33,9 +33,20 @@ setInterval(() => {
 console.log(id, userInfo().username, process.env.TEST_MARKER, process.pid, child.pid);
 `;
 
+const fixtureUser = String.raw`
+function New-FixtureUser($login, $password) {
+  $user = New-LocalUser -Name $login -Password $password -Description $env:TEST_OWNER -AccountExpires ([DateTime]::Now.AddHours(1))
+  # Start-Process -Credential needs interactive logon, unlike the service itself.
+  $users = 'S-1-5-32-545'
+  if ($user.SID -notin (Get-LocalGroupMember -SID $users).SID) { Add-LocalGroupMember -SID $users -Member $user }
+  $user
+}
+`;
+
 const install = String.raw`
-$password = ConvertTo-SecureString ("Aa1!" + [guid]::NewGuid().ToString('N')) -AsPlainText -Force
-$user = New-LocalUser -Name $name -Password $password -Description $env:TEST_OWNER -AccountExpires ([DateTime]::Now.AddHours(1))
+${fixtureUser}
+$password = ConvertTo-SecureString ([Console]::In.ReadToEnd()) -AsPlainText -Force
+$user = New-FixtureUser $name $password
 $sid = $user.SID.Value
 $credential = [pscredential]::new($account, $password)
 icacls.exe $root /grant "*$($sid):(OI)(CI)RX" /T | Out-Null
@@ -45,7 +56,20 @@ if ($LASTEXITCODE) { throw 'Cannot grant fixture state access' }
 & $env:TEST_REGISTER -Action install -Sid $sid -HostPath $exe -PlanPath $plan -WebId web -Credential $credential
 `;
 
+const otherUserControls = String.raw`
+${fixtureUser}
+$password = ConvertTo-SecureString ("Aa1!" + [guid]::NewGuid().ToString('N')) -AsPlainText -Force
+$other = New-FixtureUser "$name-b" $password
+$credential = [pscredential]::new("$env:COMPUTERNAME\$($other.Name)", $password)
+foreach ($s in $web,$daemon) {
+  $result = Start-Process -FilePath "$env:SystemRoot\System32\sc.exe" -ArgumentList "control $s 128" -Credential $credential -WorkingDirectory $env:SystemRoot -Wait -PassThru
+  $result.ExitCode
+}
+`;
+
 const cleanup = String.raw`
+$other = Get-LocalUser -Name "$name-b" -ErrorAction SilentlyContinue
+if ($other -and $other.Description -eq $env:TEST_OWNER) { Remove-LocalUser -SID $other.SID }
 $user = Get-LocalUser -Name $name -ErrorAction SilentlyContinue
 if (!$user -or $user.Description -ne $env:TEST_OWNER) { exit 0 }
 $sid = $user.SID.Value
@@ -57,8 +81,8 @@ try {
     sc.exe delete $service | Out-Null
     if ($LASTEXITCODE -notin 0,1060,1072) { $failed += $service }
   }
-  Get-Process -Name $name,"$name-host" -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -in $exe, "$root\$name.exe" } |
+  Get-Process -Name $name,"PiWebService","node" -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -in $exe, $env:TEST_NODE } |
     Stop-Process -Force -ErrorAction Continue -ErrorVariable processErrors
   # Normal uninstall preserves shared logon rights. This new account had none.
   Add-Type -AssemblyName System.Configuration.Install, System.ServiceProcess
@@ -94,28 +118,35 @@ it.runIf(process.platform === "win32" && process.env["PI_WEB_TEST_WINDOWS_SCM"] 
     const shared = process.env["ProgramData"];
     if (shared === undefined || shared === "") throw new Error("Missing Windows ProgramData directory");
     const root = mkdtempSync(join(shared, "PI WEB SCM "));
-    const exe = join(root, `${name}-host.exe`);
-    const node = join(root, `${name}.exe`);
+    const node = join(root, packageRoot === undefined ? `${name}.exe` : "node.exe");
     const state = join(root, "state");
+    // Match the CLI's LOCALAPPDATA layout. The host writes instance markers beside the plan.
+    const services = join(state, "PI WEB", "Services");
+    const exe = join(services, "PiWebService.exe");
+    const planPath = join(services, "services.json");
+    const register = packageRoot === undefined ? fileURLToPath(new URL("./windows/register.ps1", import.meta.url))
+      : join(packageRoot, "dist", "nativeServices", "windows", "register.ps1");
     const script = join(root, "service fixture.mjs");
     const owner = randomBytes(16).toString("hex");
-    const powershell = (command: string) => execFileSync("powershell.exe", [
+    // Only the registration and owner logon processes receive the password, over stdin.
+    const password = `Aa1!${randomBytes(16).toString("hex")}`;
+    const powershell = (command: string, input?: string) => execFileSync("powershell.exe", [
       "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-Command", String.raw`
         $ErrorActionPreference = 'Stop'
         $env:PSModulePath = "$PSHOME\Modules"
         $root = $env:TEST_ROOT
         $name = $env:TEST_USER
         $account = "$env:COMPUTERNAME\$name"
-        $exe = "$root\$name-host.exe"
-        $plan = "$root\plan.json"
+        $exe = $env:TEST_EXE
+        $plan = $env:TEST_PLAN
         ${command}
       `,
     ], {
       env: {
         ...process.env, TEST_ROOT: root, TEST_USER: name, TEST_OWNER: owner,
-        TEST_REGISTER: fileURLToPath(new URL("./windows/register.ps1", import.meta.url)),
+        TEST_REGISTER: register, TEST_EXE: exe, TEST_NODE: node, TEST_PLAN: planPath,
       },
-      encoding: "utf8", timeout: 45_000,
+      input, encoding: "utf8", timeout: 45_000,
     }).trim();
     // Report cleanup separately so it cannot hide a service lifecycle failure.
     onTestFinished(() => {
@@ -155,14 +186,17 @@ it.runIf(process.platform === "win32" && process.env["PI_WEB_TEST_WINDOWS_SCM"] 
         .toEqual(trees.flatMap(({ pid, child }) => [pid, child]).sort());
     };
     try {
-      mkdirSync(state);
+      mkdirSync(services, { recursive: true });
       // Hosted Node can live in the runner's private tool cache.
       copyFileSync(process.execPath, node);
-      compileWindowsServiceHost(exe);
       if (packageRoot !== undefined) {
-        await smokePackagedServices({ packageRoot, root, state, node, install: () => powershell(install), manage, service });
+        await smokePackagedServices({
+          packageRoot, root, state, node, exe, planPath, manage, service,
+          withPassword: (command) => powershell(command, password),
+        });
         return;
       }
+      compileWindowsServiceHost(exe);
       writeFileSync(script, fixture);
       const plan: WindowsServicePlan = {
         node, packageRoot: root, workingDirectory: state, logDirectory: state,
@@ -171,8 +205,8 @@ it.runIf(process.platform === "win32" && process.env["PI_WEB_TEST_WINDOWS_SCM"] 
         },
         args: { sessiond: [script, "sessiond"], web: [script, "web"] },
       };
-      writeFileSync(join(root, "plan.json"), JSON.stringify(plan));
-      powershell(install);
+      writeFileSync(planPath, JSON.stringify(plan));
+      powershell(install, password);
       // A regular CLI inspection by the runner must not pick up another user's services.
       expect(readWindowsServices()).toEqual([]);
       expect(JSON.parse(manage("inspect"))).toEqual(expect.arrayContaining([
@@ -194,6 +228,8 @@ it.runIf(process.platform === "win32" && process.env["PI_WEB_TEST_WINDOWS_SCM"] 
       const daemon = await started("sessiond", 1);
       const web = await started("web", 1);
       await expectTrees(daemon, web);
+      // Default SCM grants can include custom controls for interactive users.
+      expect(service(otherUserControls).split(/\s+/)).toEqual(["5", "5"]); // ERROR_ACCESS_DENIED
 
       manage("restart -Target web");
       const restarted = await started("web", 2);
@@ -221,7 +257,26 @@ it.runIf(process.platform === "win32" && process.env["PI_WEB_TEST_WINDOWS_SCM"] 
       expect(service("(Get-Service $web).Status")).toBe("Stopped");
       expect(starts("web")).toHaveLength(3);
 
-      manage("uninstall");
+      // Enter stop while SCM has recovery queued, without a second PowerShell startup.
+      // A replacement may start during stop, but must not be left running afterward.
+      manage("start -Target web");
+      const crashing = await started("web", 4);
+      service(String.raw`
+        $service = Get-Service $web
+        [IO.File]::WriteAllText((Join-Path "$root\state" "${Number(crashing.pid)}.crash"), '')
+        $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(10))
+        & $env:TEST_REGISTER -Sid $sid -HostPath $exe -PlanPath $plan -Action stop -Target web
+      `);
+      expect(service("(Get-Service $web).Status")).toBe("Stopped");
+      writeFileSync(join(state, `${recovered.pid}.crash`), "");
+      await expectTrees(await started("sessiond", 4));
+      expect(service("(Get-Service $web).Status")).toBe("Stopped");
+
+      // Exercise the data-only interface used by the administrator's installed helper.
+      service(`
+        $data = @{ action = 'uninstall'; sid = $sid; host = $exe; plan = $plan; webId = 'web' } | ConvertTo-Json -Compress
+        & $env:TEST_REGISTER -Request ([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($data)))
+      `);
       const statuses = () => service("foreach ($s in $web,$daemon) { sc.exe query $s | Out-Null; $LASTEXITCODE }");
       await expect.poll(() => statuses().split(/\s+/), { timeout: 10_000 }).toEqual(["1060", "1060"]); // ERROR_SERVICE_DOES_NOT_EXIST
       await expectTrees();
@@ -256,11 +311,19 @@ async function smokePackagedServices(input: {
   root: string;
   state: string;
   node: string;
-  install: () => string;
+  exe: string;
+  planPath: string;
+  withPassword: (command: string) => string;
   manage: (action: string) => string;
   service: (command: string) => string;
 }): Promise<void> {
-  const { packageRoot, root, state, node, manage, service } = input;
+  const { packageRoot, root, state, node, exe, planPath, manage, service } = input;
+  const modules = join(packageRoot, "dist", "nativeServices");
+  // oxlint-disable-next-line typescript/no-unsafe-assignment -- Compile the shipped C# source via the installed build of this module.
+  const packaged: typeof import("./windowsServices.js") = await import(pathToFileURL(join(modules, "windowsServices.js")).href);
+  // oxlint-disable-next-line typescript/no-unsafe-assignment -- The smoke test installs this checkout's build at a runtime-selected prefix.
+  const { windowsServicePlan, windowsBash }: typeof import("./windowsPlan.js") = await import(pathToFileURL(join(modules, "windowsPlan.js")).href);
+  packaged.compileWindowsServiceHost(exe);
   const port = await unusedPort();
   const pipe = `\\\\.\\pipe\\pi-web-smoke-${randomBytes(12).toString("hex")}`;
   const cwd = join(state, "workspace");
@@ -269,18 +332,36 @@ async function smokePackagedServices(input: {
   writeFileSync(configPath, "{}");
   const bash = windowsBash(process.env);
   const systemRoot = process.env["SystemRoot"] ?? "C:\\Windows";
+  const toolPath = `${dirname(bash)};${dirname(node)};${systemRoot}\\System32`;
   const plan = windowsServicePlan({
     node, packageRoot, home: state, dataDirectory: state, configPath,
     piPackage: join(dirname(dirname(packageRoot)), "@earendil-works", "pi-coding-agent"),
     environment: {
-      PATH: `${dirname(bash)};${dirname(node)};${systemRoot}\\System32`,
+      PATH: toolPath, LOCALAPPDATA: state,
       PI_WEB_HOST: "127.0.0.1", PI_WEB_PORT: String(port), PI_WEB_SESSIOND_SOCKET: pipe, PI_WEB_SKIP_VERSION_CHECK: "1",
       PI_CODING_AGENT_DIR: join(state, "agent"),
     },
   });
   plan.environment["SHELL"] = bash;
-  writeFileSync(join(root, "plan.json"), JSON.stringify(plan));
-  input.install();
+  writeFileSync(planPath, JSON.stringify(plan));
+  // Use the npm shim with the same Git Bash and Node available to the services.
+  const shim = join(packageRoot, "..", "..", "..", "pi-web.cmd");
+  writeFileSync(join(root, "owner.cmd"), [
+    "@echo off",
+    `set "LOCALAPPDATA=${state}"`,
+    `set "PATH=${toolPath}"`,
+    `call "${shim}" %* > "${state}\\cli.log" 2>&1`,
+    "exit /b %ERRORLEVEL%",
+  ].join("\r\n"));
+  const cli = (args: "status" | "restart web") => input.withPassword(String.raw`
+    $password = ConvertTo-SecureString ([Console]::In.ReadToEnd()) -AsPlainText -Force
+    $credential = [pscredential]::new($account, $password)
+    $process = Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -ArgumentList '/d /c owner.cmd ${args}' -Credential $credential -WorkingDirectory $root -Wait -PassThru
+    $output = Get-Content -LiteralPath "$root\state\cli.log" -Raw
+    if ($process.ExitCode -ne 0) { throw "pi-web ${args} failed ($($process.ExitCode)): $output" }
+    $output
+  `);
+  input.withPassword(install);
   expect(JSON.parse(manage("inspect"))).toEqual(expect.arrayContaining([
     expect.objectContaining({ id: "sessiond", automatic: true }),
     expect.objectContaining({ id: "web", automatic: true }),
@@ -327,8 +408,14 @@ async function smokePackagedServices(input: {
   const daemonPid = () => service("(Get-CimInstance Win32_Service -Filter \"Name='$daemon'\").ProcessId");
   const pid = daemonPid();
   expect(Number(pid)).toBeGreaterThan(0);
-  manage("restart -Target web");
+  const status = cli("status");
+  expect(status).toContain("web: Running");
+  expect(status).toContain("sessiond: Running");
+  const webInstance = () => readFileSync(`${planPath}.web.instance`, "utf8").trim();
+  const instance = webInstance();
+  cli("restart web");
   await ready();
+  expect(webInstance()).not.toBe(instance);
   expect(daemonPid()).toBe(pid);
   expect(await daemonJson("/health")).toMatchObject({ activeSessions: 1 });
   expect(await web(`${path}.list`, { revision, input: null })).toContainEqual(expect.objectContaining({ id: terminalId, exited: false }));

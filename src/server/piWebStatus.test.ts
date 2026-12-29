@@ -441,8 +441,10 @@ describe("PI WEB status", () => {
     });
 
     vi.stubEnv("PI_WEB_WINDOWS_SERVICE_DEV", "1");
+    const tsx = shellQuote(fileURLToPath(import.meta.resolve("tsx/cli")).replaceAll("\\", "/"));
+    const source = shellQuote(fileURLToPath(new URL("../cli.ts", import.meta.url)).replaceAll("\\", "/"));
     expect((await getPiWebStatus(daemon, { platform: "win32" })).commands).toEqual({
-      status: `${node} ${cli} status`, restartWeb: `${node} ${cli} restart web`,
+      status: `${node} ${tsx} ${source} status`, restartWeb: `${node} ${tsx} ${source} restart web`,
     });
     vi.stubEnv("PI_WEB_WINDOWS_SERVICE", undefined);
     expect((await getPiWebStatus(daemon, { platform: "win32" })).commands).toEqual({});

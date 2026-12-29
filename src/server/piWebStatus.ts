@@ -515,12 +515,15 @@ function dockerCommands(installation: PiWebInstallationInfo): PiWebStatusRespons
 
 function windowsServiceCommands(): NativeServiceCommands {
   if (process.env["PI_WEB_WINDOWS_SERVICE"] !== "1") return {};
-  // Use this installation even if Git Bash has another pi-web on PATH.
-  const node = shellQuote(process.execPath.replaceAll("\\", "/"));
-  const cli = shellQuote(join(packageRootPath(), "dist", "cli.js").replaceAll("\\", "/"));
-  const commands = { status: `${node} ${cli} status`, restartWeb: `${node} ${cli} restart web` };
-  if (process.env["PI_WEB_WINDOWS_SERVICE_DEV"] === "1") return commands;
-  return { ...commands, restart: `${node} ${cli} restart`, restartSessiond: `${node} ${cli} restart sessiond` };
+  // Git Bash may start outside the checkout, and dev services do not build dist/cli.js.
+  const development = process.env["PI_WEB_WINDOWS_SERVICE_DEV"] === "1";
+  const entry = development
+    ? [fileURLToPath(import.meta.resolve("tsx/cli")), join(packageRootPath(), "src", "cli.ts")]
+    : [join(packageRootPath(), "dist", "cli.js")];
+  const cli = [process.execPath, ...entry].map((path) => shellQuote(path.replaceAll("\\", "/"))).join(" ");
+  const commands = { status: `${cli} status`, restartWeb: `${cli} restart web` };
+  if (development) return commands;
+  return { ...commands, restart: `${cli} restart`, restartSessiond: `${cli} restart sessiond` };
 }
 
 async function piWebCliCommands(installation: PiWebInstallationInfo | undefined): Promise<NativeServiceCommands> {

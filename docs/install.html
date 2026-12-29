@@ -124,7 +124,7 @@
               <p>PI WEB reuses your existing Pi SDK. Installing or updating PI WEB does not install, pin, or update Pi. Each PI WEB release supports the latest Pi minor version it was tested with. An older Pi still runs, but the Updates panel and <code>pi-web doctor</code> recommend updating it. New Pi major versions are evaluated before PI WEB adopts them.</p>
               <details class="config-details">
                 <summary>Changing or upgrading your Pi installation</summary>
-                <p>Run <code>pi update</code> to update Pi; it uses the method that installed Pi, such as the pi.dev installer or a global npm or Bun install. When Pi is older than PI WEB supports, the Updates panel offers this command as <strong>Update Pi</strong> on locked, global npm, and Pi-package installs when <code>pi</code> is on PATH. Updating Pi does not restart PI WEB. After upgrading or downgrading Pi, restart the web/API service before the session daemon to use the changed version. Restart promptly: an in-place update can leave active sessions unable to load parts of Pi until the daemon restarts. Restarting the daemon interrupts active sessions. If a Pi upgrade causes compatibility problems, you can downgrade Pi. If Pi was previously installed only as part of PI WEB, install Pi itself before updating PI WEB.</p>
+                <p>Run <code>pi update</code> to update Pi; it uses the method that installed Pi, such as the pi.dev installer or a global npm or Bun install. On Windows, run it from a host terminal. On Linux and macOS, when Pi is older than PI WEB supports, the Updates panel offers this command as <strong>Update Pi</strong> on locked, global npm, and Pi-package installs when <code>pi</code> is on PATH. Updating Pi does not restart PI WEB. After upgrading or downgrading Pi, restart the web/API service before the session daemon to use the changed version. Restart promptly: an in-place update can leave active sessions unable to load parts of Pi until the daemon restarts. Restarting the daemon interrupts active sessions. If a Pi upgrade causes compatibility problems, you can downgrade Pi. If Pi was previously installed only as part of PI WEB, install Pi itself before updating PI WEB.</p>
               </details>
               <div class="callout warning">
                 <strong>Important PATH detail:</strong>
@@ -171,6 +171,15 @@
               <h2>Windows: native services</h2>
               <p>Install from a <strong>standard Windows account</strong> with a password, not a member of Administrators. Configure Pi under that account and give it access to your workspaces. Windows asks for administrator approval to register services, but PI WEB and its tools run as the standard user.</p>
               <p>Use Node.js, npm and <a href="https://gitforwindows.org/">Git for Windows</a>. Add Git’s <code>bin</code> folder (usually <code>C:\Program Files\Git\bin</code>) to your user PATH so the npm commands can find <code>sh.exe</code> and terminals can use Bash. Open a new PowerShell window. Stop any previous startup scripts, scheduled tasks or manual PI WEB processes first.</p>
+              <p><strong>Administrator setup:</strong> in a separate elevated Windows PowerShell window, use the administrator’s own trusted npm installation to obtain the registration helper. Keep it in an administrator-controlled directory for both install and uninstall. Never copy it from a standard user’s checkout or npm directory.</p>
+              <pre><code>$dir = Join-Path $env:ProgramFiles 'PI WEB'
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+Set-Location $dir
+$archive = npm.cmd pack @jmfederico/pi-web --ignore-scripts --silent
+if ($LASTEXITCODE -ne 0) { throw 'Package download failed' }
+tar.exe -xf $archive --strip-components=4 package/dist/nativeServices/windows/register.ps1
+if ($LASTEXITCODE -ne 0) { throw 'Helper extraction failed' }</code></pre>
+              <p>Close the administrator window. Run these commands as the standard user:</p>
               <div class="code-card">
                 <div class="copy-row">
                   <strong>Install from PowerShell</strong>
@@ -183,7 +192,8 @@ pi-web.cmd doctor</code></pre>
               <p>Approve the Windows elevation prompt, then enter the <strong>standard user’s password</strong> (not a PIN) in the separate service logon prompt. Windows stores the service credentials. Open <a href="http://127.0.0.1:8504">http://127.0.0.1:8504</a>. If you cannot register services, use the <a href="#manual-run">manual commands</a> instead.</p>
               <details class="config-details">
                 <summary>Startup, permissions and maintenance</summary>
-                <p>Windows starts the web server and session daemon at boot, even before sign-in. Production services restart independently after a crash. A clean exit or explicit stop leaves the service stopped until you start it or reboot. Services cannot interact with your desktop. Use paths available at boot rather than mapped drives.</p>
+                <p>Windows starts the web server and session daemon at boot, even before sign-in. Services cannot interact with your desktop. Use paths available at boot rather than mapped drives.</p>
+                <p>After a crash, Windows schedules a restart of just the failed production service after three seconds. A clean exit does not trigger recovery. Allow a few extra seconds per service for <code>pi-web.cmd stop</code> or <code>pi-web.cmd restart</code>: PI WEB waits through the recovery delay and stops any instance Windows starts in the meantime.</p>
                 <p>Use <code>pi-web.cmd status</code> and <code>pi-web.cmd logs</code>. Run <code>pi-web.cmd restart web</code> without interrupting sessions. Restarting <code>sessiond</code> or both services interrupts sessions and terminals. The <code>start</code> and <code>stop</code> commands accept the same component names. Run updates, stops, reinstalls and development daemon restarts outside PI WEB.</p>
                 <p>Setup uses Windows PowerShell 5.1 and the .NET Framework compiler included with Windows. It grants the account “Log on as a service” and installs the host and launch settings in <code>%LOCALAPPDATA%\PI WEB\Services</code>. Services use the selected Node executable, Pi installation, config and data paths, and PATH. The daemon uses a local named pipe by default.</p>
                 <p>If you move the installation, change Node or tool paths, change the account password, or switch between production and development, run <code>pi-web.cmd uninstall</code> and install again with your original options, including <code>--config</code> if used. Removal needs administrator approval. It preserves config, logs, data and the account’s service logon right, which other services may use.</p>
@@ -257,7 +267,7 @@ pi-web.cmd doctor</code></pre>
 
             <section id="manual-run">
               <h2>Run without user services</h2>
-              <p>If you cannot install services, run the daemon and web server in separate terminals. On Windows, use <code>pi-web-sessiond.cmd</code> and <code>pi-web-server.cmd</code> without the shell variable prefix for the default port.</p>
+              <p>If you cannot install services, run the daemon and web server in separate terminals. On Windows, set <code>$env:SHELL = 'C:\Program Files\Git\bin\bash.exe'</code> in the daemon’s PowerShell window first, adjusting the path for your Git installation. Then run <code>pi-web-sessiond.cmd</code> there and <code>pi-web-server.cmd</code> in the other window without the shell variable prefix for the default port.</p>
               <details class="config-details">
                 <summary>Start the daemon and web server manually</summary>
               <div class="code-card">

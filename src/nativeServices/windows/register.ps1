@@ -4,12 +4,45 @@ param(
   [string]$Sid, [string]$HostPath, [string]$PlanPath,
   [ValidateSet('web','uiDev')][string]$WebId = 'web',
   [ValidateSet('sessiond','web','uiDev')][string]$Target,
-  [PSCredential]$Credential
+  [PSCredential]$Credential, [string]$Request
 )
 $ErrorActionPreference = 'Stop'
+$env:PSModulePath = "$PSHOME\Modules"
+$fromRequest = $PSBoundParameters.ContainsKey('Request')
+trap {
+  if ($fromRequest) {
+    Write-Host "PI WEB: $_"
+    Read-Host 'Press Enter to close' | Out-Null
+    exit 1
+  }
+  break
+}
+if ($fromRequest) {
+  # The elevated helper takes only data, not a script or a caller-supplied password.
+  $data = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Request)) | ConvertFrom-Json
+  if ($PSBoundParameters.Count -ne 1 -or $data -isnot [PSCustomObject]) { throw 'Invalid service request.' }
+  foreach ($field in 'action','sid','host','plan','webId') {
+    if ($data.$field -isnot [string]) { throw "Invalid service request field: $field" }
+  }
+  if ($data.action -cnotin 'install','uninstall' -or $data.webId -cnotin 'web','uiDev' -or
+      $data.sid -cnotmatch '^S-1-5-21-(?:[0-9]+-){3}[0-9]+\z') { throw 'Invalid service request.' }
+  $Action = $data.action
+  $WebId = $data.webId
+  $Sid = $data.sid
+  $HostPath = $data.host
+  if ($HostPath -notmatch '^[a-z]:\\(?:[^\\]+\\)*PI WEB\\Services\\PiWebService\.exe\z' -or
+      $HostPath.Substring(2) -match '[\p{Cc}"%:<>|?*/]' -or [IO.Path]::GetFullPath($HostPath) -ne $HostPath -or
+      [IO.DriveInfo]::new($HostPath.Substring(0,3)).DriveType -notin 'Fixed','Removable','Ram') { throw 'Invalid local service host path.' }
+  $PlanPath = [IO.Path]::Combine([IO.Path]::GetDirectoryName($HostPath), 'services.json')
+  if (![string]::Equals($data.plan, $PlanPath, 'OrdinalIgnoreCase')) { throw 'Invalid service plan path.' }
+}
 $owner = [Security.Principal.SecurityIdentifier]::new($Sid)
 $account = $owner.Translate([Security.Principal.NTAccount]).Value
+if ($fromRequest) {
+  Write-Host "PI WEB $Action for $account ($Sid)`nHost: $HostPath`nPlan: $PlanPath"
+}
 $sc = "$env:SystemRoot\System32\sc.exe"
+$recoveryDelayMs = 3000
 function Invoke-Sc {
   $output = & $sc @args
   if ($LASTEXITCODE -ne 0) { throw ($output -join "`n") }
@@ -44,10 +77,29 @@ if ($Action -eq 'inspect') {
   return
 }
 function Stop-Managed($service) {
-  if ($service.Status -ne 'Stopped') {
-    if ($service.Status -ne 'StopPending') { $service.Stop() }
-    $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+  # A standard user cannot cancel an SCM restart already queued by a crash.
+  # Require a full recovery interval plus scheduling margin in Stopped, even
+  # when initially stopped. Stop a recovered instance before returning.
+  $timer = [Diagnostics.Stopwatch]::StartNew()
+  $stoppedSince = $null
+  while ($timer.ElapsedMilliseconds -lt 30000) {
+    $service.Refresh()
+    if ($service.Status -eq 'Stopped') {
+      if ($installed.ContainsKey('uiDev')) { return }
+      if ($null -eq $stoppedSince) { $stoppedSince = $timer.ElapsedMilliseconds }
+      if ($timer.ElapsedMilliseconds - $stoppedSince -ge $recoveryDelayMs + 1000) { return }
+    } else {
+      $stoppedSince = $null
+      if ($service.Status -notin 'StartPending','StopPending') {
+        try { $service.Stop() } catch {
+          # A concurrent transition can reject controls or stop the service.
+          if ($_.Exception.GetBaseException().NativeErrorCode -notin 1061,1062) { throw }
+        }
+      }
+    }
+    Start-Sleep -Milliseconds 100
   }
+  throw "Timed out waiting for $($service.ServiceName) to stay stopped."
 }
 if ($Action -eq 'uninstall') {
   foreach ($id in 'web','uiDev','sessiond') {
@@ -104,19 +156,21 @@ try {
     $created += $name
     # Do not give a programmable agent the impersonation privileges of a service.
     Invoke-Sc privs $name SeChangeNotifyPrivilege | Out-Null
-    if ($WebId -eq 'web') { Invoke-Sc failure $name reset= 86400 actions= restart/3000 | Out-Null }
-    # Preserve the manager's ACL and allow just this user to query, start, stop
-    # and send the application control. Never grant change-config or deletion.
-    $sddl = (Invoke-Sc sdshow $name | Where-Object { $_ -match '^D:' })
-    $descriptor = [Security.AccessControl.RawSecurityDescriptor]::new($sddl)
-    $ace = [Security.AccessControl.CommonAce]::new('None', 'AccessAllowed', 0x13d, $owner, $false, $null)
-    $descriptor.DiscretionaryAcl.InsertAce($descriptor.DiscretionaryAcl.Count, $ace)
-    Invoke-Sc sdset $name ($descriptor.GetSddlForm('Access')) | Out-Null
+    if ($WebId -eq 'web') { Invoke-Sc failure $name reset= 86400 actions= "restart/$recoveryDelayMs" | Out-Null }
+    # SCM's default ACL lets other users send custom controls. Only SYSTEM and
+    # Administrators get full access; the owner gets query, start, stop and custom controls.
+    Invoke-Sc sdset $name "D:(A;;0xf01ff;;;SY)(A;;0xf01ff;;;BA)(A;;0x13d;;;$Sid)" | Out-Null
   }
   foreach ($name in $created) { Set-Service -Name $name -StartupType Automatic }
 } catch {
   $failure = $_
-  foreach ($name in $created) { Invoke-Sc delete $name | Out-Null }
-  if ($saved.ContainsKey('hadServiceLogonRight')) { $logon.Rollback($saved) }
+  $cleanupErrors = @()
+  foreach ($name in $created) {
+    try { Invoke-Sc delete $name | Out-Null } catch { $cleanupErrors += "Delete ${name}: $_" }
+  }
+  if ($saved.ContainsKey('hadServiceLogonRight')) {
+    try { $logon.Rollback($saved) } catch { $cleanupErrors += "Restore logon right for ${account}: $_" }
+  }
+  if ($cleanupErrors.Count) { throw "$failure`nRollback failed:`n$($cleanupErrors -join "`n")" }
   throw $failure
 }

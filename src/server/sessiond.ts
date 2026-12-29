@@ -185,6 +185,7 @@ if (process.platform === "win32" && daemonEnvironment["PI_WEB_WINDOWS_SERVICE"] 
 // now fails loudly through the ownership claim below instead of corrupting it
 // silently. The daemon keeps using the captured daemonEnvironment above; its
 // runtime stores resolve their paths from it explicitly below.
+delete process.env["PI_WEB_WINDOWS_SERVICE_INSTANCE"];
 const scrubbedEnvKeys = scrubNonAgentVisibleEnvKeys(process.env);
 // Capture the prepared child environment, not daemonEnvironment: it includes
 // the canonical active profile and nesting marker, without daemon-only keys.
@@ -556,6 +557,7 @@ function registerSessionDaemonRoutes({ eventHub, machineStatus, statusAttributio
 
   app.get("/health", () => ({
     ok: true,
+    serviceInstance: daemonEnvironment["PI_WEB_WINDOWS_SERVICE_INSTANCE"],
     activeSessions: sessions.activeCount(),
     checkedAt: new Date().toISOString(),
     version: {

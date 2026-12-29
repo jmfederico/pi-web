@@ -776,7 +776,7 @@
 <th scope="row"><code>PI_WEB_SESSIOND_SOCKET</code></th>
 <td>Web/API + sessiond</td>
 <td><code>$PI_WEB_DATA_DIR/sessiond.sock</code> on Unix; a named pipe scoped to the user and data directory on Windows</td>
-<td>Both processes must use the same socket path or pipe name.</td>
+<td>Both processes must use the same socket path or pipe name. For Windows services, use <code>\\.\pipe\</code> followed by 1–247 ASCII letters, digits, dots, underscores or hyphens.</td>
 <td>Web/API + sessiond restart</td>
 </tr>
 <tr>

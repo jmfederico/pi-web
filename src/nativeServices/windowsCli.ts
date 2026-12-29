@@ -1,5 +1,6 @@
 import { closeSync, existsSync, fstatSync, openSync, readSync, watchFile } from "node:fs";
 import { homedir } from "node:os";
+import { StringDecoder } from "node:string_decoder";
 import { join } from "node:path";
 import { effectivePiWebConfig, piWebDataDir } from "../config.js";
 import { resolveNpmCommand } from "../npmCommand.js";
@@ -111,21 +112,27 @@ export function windowsLogs(): void {
   for (const { id, plan } of services) {
     const path = join(plan.logDirectory, `${id}.log`);
     let offset = 0;
-    const show = () => {
+    let decoder = new StringDecoder("utf8");
+    const show = (snapshot: boolean) => {
       if (!existsSync(path)) return;
       const file = openSync(path, "r");
       try {
         const size = fstatSync(file).size;
         if (size === offset) return;
-        const start = Math.max(size > offset ? offset : 0, size - 64 * 1024);
-        const bytes = Buffer.alloc(size - start);
-        const length = readSync(file, bytes, 0, bytes.length, start);
+        if (size < offset) { offset = 0; decoder = new StringDecoder("utf8"); }
+        if (snapshot) offset = Math.max(0, size - 64 * 1024);
+        const bytes = Buffer.alloc(Math.min(size - offset, 64 * 1024));
         console.log(`==> ${path} <==`);
-        process.stdout.write(bytes.toString("utf8", 0, length).split("\n").slice(-101).join("\n"));
-        offset = start + length;
+        while (offset < size) {
+          const length = readSync(file, bytes, 0, Math.min(bytes.length, size - offset), offset);
+          if (!length) break;
+          const text = decoder.write(bytes.subarray(0, length));
+          process.stdout.write(snapshot ? text.split("\n").slice(-101).join("\n") : text);
+          offset += length;
+        }
       } finally { closeSync(file); }
     };
-    show();
-    if (process.stdout.isTTY) watchFile(path, { interval: 500 }, show);
+    show(true);
+    if (process.stdout.isTTY) watchFile(path, { interval: 500 }, () => { show(false); });
   }
 }

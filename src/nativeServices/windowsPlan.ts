@@ -73,8 +73,11 @@ export function windowsServicePlan(input: WindowsPlanInput): WindowsServicePlan 
     Object.assign(environment, { PI_WEB_SESSIOND_HOST: "127.0.0.1", PI_WEB_SESSIOND_PORT: port, PI_WEB_SESSIOND_URL: url });
   } else {
     const pipe = env["PI_WEB_SESSIOND_SOCKET"];
-    if (env["PI_WEB_SESSIOND_URL"] !== undefined || (pipe !== undefined && !pipe.startsWith("\\\\.\\pipe\\"))) {
-      throw new Error("Windows services need a local named pipe or a matching PI_WEB_SESSIOND_PORT.");
+    // ws+unix serializes the pipe into a URL and splits at the first colon.
+    const prefix = "\\\\.\\pipe\\";
+    if (env["PI_WEB_SESSIOND_URL"] !== undefined || (pipe !== undefined
+      && (!pipe.startsWith(prefix) || !/^[a-zA-Z0-9._-]{1,247}$/u.test(pipe.slice(prefix.length))))) {
+      throw new Error("Use a local named pipe with letters, digits, dots, underscores or hyphens, or set PI_WEB_SESSIOND_PORT.");
     }
     if (pipe !== undefined) environment["PI_WEB_SESSIOND_SOCKET"] = pipe;
   }

@@ -44,6 +44,12 @@ describe("Windows service plan", () => {
     expect(plan.args).toEqual({ sessiond: [npmCli, "run", "start:sessiond"], uiDev: [npmCli, "run", "dev:ui"] });
   });
 
+  it("only accepts local pipe names that survive ws+unix URL parsing", () => {
+    const plan = (name: string) => windowsServicePlan({ ...input, environment: { PI_WEB_SESSIOND_SOCKET: `\\\\.\\pipe\\${name}` } });
+    expect(plan("pi-web.1").environment["PI_WEB_SESSIOND_SOCKET"]).toBe("\\\\.\\pipe\\pi-web.1");
+    for (const name of ["", "pi#web", "pi:web", "pi?web", "pi web", "pi\\web"]) expect(() => plan(name)).toThrow();
+  });
+
   it("uses Git Bash instead of the System32 WSL launcher", () => {
     const shell = windowsBash({ PATH: "C:\\Windows\\System32;D:\\Git\\bin", SHELL: "/bin/bash" }, () => true);
     expect(shell).toBe("D:\\Git\\bin\\bash.exe");

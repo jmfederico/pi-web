@@ -8,6 +8,7 @@ using System.Security.Principal;
 using System.ServiceProcess;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
 sealed class PiWebService : ServiceBase
@@ -21,13 +22,15 @@ sealed class PiWebService : ServiceBase
         public Dictionary<string, string[]> Args { get; set; }
     }
 
+    // Leave room in the manager's 30s stop deadline for logging and observing SCM recovery.
+    const int ShutdownGraceMs = 23000;
     readonly string planPath, serviceId;
     readonly Process child = new Process();
     readonly CountdownEvent streamsClosed = new CountdownEvent(2);
     readonly ManualResetEventSlim finished = new ManualResetEventSlim();
     readonly object lifetime = new object();
     TextWriter log;
-    bool stopping;
+    bool logFailed, stopping;
     volatile bool stopRequested;
 
     static int Main(string[] args)
@@ -72,7 +75,7 @@ sealed class PiWebService : ServiceBase
         Directory.CreateDirectory(plan.LogDirectory);
         var file = new FileStream(Path.Combine(plan.LogDirectory, serviceId + ".log"),
             FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
-        log = TextWriter.Synchronized(new StreamWriter(file, new UTF8Encoding(false)) { AutoFlush = true });
+        log = new StreamWriter(file, new UTF8Encoding(false)) { AutoFlush = true };
         try
         {
             child.StartInfo = new ProcessStartInfo
@@ -88,13 +91,21 @@ sealed class PiWebService : ServiceBase
                 StandardOutputEncoding = Encoding.UTF8,
                 StandardErrorEncoding = Encoding.UTF8
             };
-            foreach (var entry in plan.Environment)
-                child.StartInfo.EnvironmentVariables[entry.Key] = entry.Value;
+            // An absent selector in the plan means use the configured default, not SCM's environment.
+            var environment = child.StartInfo.EnvironmentVariables;
+            foreach (string key in new[] {
+                "PI_WEB_SESSIOND_HOST", "PI_WEB_SESSIOND_PORT", "PI_WEB_SESSIOND_URL", "PI_WEB_SESSIOND_SOCKET",
+                "PI_WEB_HOST", "PI_WEB_PORT", "PORT"
+            }) environment.Remove(key);
+            foreach (var entry in plan.Environment) environment[entry.Key] = entry.Value;
 
             ServiceJob.Attach();
             child.OutputDataReceived += WriteLog;
             child.ErrorDataReceived += WriteLog;
             child.Exited += ChildExited;
+            string instance = Guid.NewGuid().ToString();
+            environment["PI_WEB_WINDOWS_SERVICE_INSTANCE"] = instance;
+            File.WriteAllText(planPath + "." + serviceId + ".instance", instance);
             child.Start();
             child.BeginOutputReadLine();
             child.BeginErrorReadLine();
@@ -102,7 +113,7 @@ sealed class PiWebService : ServiceBase
         }
         catch (Exception error)
         {
-            log.WriteLine(error);
+            WriteLine(error.ToString(), hostError: true);
             throw;
         }
     }
@@ -110,7 +121,35 @@ sealed class PiWebService : ServiceBase
     void WriteLog(object sender, DataReceivedEventArgs line)
     {
         if (line.Data == null) streamsClosed.Signal();
-        else log.WriteLine(line.Data);
+        else WriteLine(line.Data);
+    }
+
+    void WriteLine(string message, bool hostError = false)
+    {
+        lock (log)
+        {
+            if (!logFailed)
+            {
+                try { log.WriteLine(message); return; }
+                catch (Exception error)
+                {
+                    // Keep both readers draining, without retrying a broken writer for every line.
+                    logFailed = true;
+                    ReportError("Cannot write " + serviceId + ".log; discarding child output. " + error.Message);
+                }
+            }
+        }
+        if (hostError) ReportError(message);
+    }
+
+    void ReportError(string message)
+    {
+        try
+        {
+            // A standard account cannot register a new event source.
+            System.Diagnostics.EventLog.WriteEntry(".NET Runtime", ServiceName + ": " + message, EventLogEntryType.Error);
+        }
+        catch (Exception) { /* Event Log failures must not terminate the host either. */ }
     }
 
     void ChildExited(object sender, EventArgs args)
@@ -128,27 +167,41 @@ sealed class PiWebService : ServiceBase
         Stop();
     }
 
-    protected override void OnStop() { StopChild(false); }
-    protected override void OnShutdown() { StopChild(false); }
+    protected override void OnStop() { StopChild(restart: false, stopPending: true); }
+    protected override void OnShutdown() { StopChild(restart: false); }
     protected override void OnCustomCommand(int command)
     {
-        if (command == 128) StopChild(true);
+        if (command == 128) StopChild(restart: true);
     }
 
-    void StopChild(bool restart)
+    void StopChild(bool restart, bool stopPending = false)
     {
         if (!restart) stopRequested = true;
+        // Only OnStop is in STOP_PENDING. A custom restart may already hold the lock.
+        if (stopPending) RequestAdditionalTime(ShutdownGraceMs + 2000);
         lock (lifetime)
         {
             if (stopping) return;
             stopping = true;
+            var timer = Stopwatch.StartNew();
             try
             {
                 child.StandardInput.WriteLine();
             }
             catch (IOException) { /* Node may have already closed stdin. */ }
-            // Host exit closes the job even if Node ignores the request or leaves descendants.
-            finished.Wait(5000);
+            while (!finished.IsSet)
+            {
+                int remaining = ShutdownGraceMs - (int)timer.ElapsedMilliseconds;
+                if (remaining <= 0)
+                {
+                    // Host exit closes the job. A stalled log must not prevent that exit.
+                    Task.Run(() => WriteLine("Graceful shutdown timed out after " + ShutdownGraceMs +
+                        " ms; forcing termination of the service process tree.", hostError: true)).Wait(1000);
+                    break;
+                }
+                if (finished.Wait(Math.Min(remaining, 3000))) break;
+                if (stopPending) RequestAdditionalTime(5000);
+            }
             if (restart && !stopRequested) Environment.Exit(1);
         }
     }

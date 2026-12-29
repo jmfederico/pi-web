@@ -78,10 +78,10 @@ export function runningComponentsReady(info: RunningVersionInfo, expected: reado
  */
 export async function probeRunningComponentReady(
   component: RunningComponentId,
-  options: Pick<PiWebVersionReportOptions, "configEnv" | "fetch" | "sessiondClient"> = {},
+  options: Pick<PiWebVersionReportOptions, "configEnv" | "fetch" | "sessiondClient"> & { expectedInstance?: string } = {},
 ): Promise<boolean> {
   if (component === "sessiond") {
-    const sessiond = await collectRunningSessiondInfo(options.sessiondClient);
+    const sessiond = await collectRunningSessiondInfo(options.sessiondClient, options.expectedInstance);
     return sessiond.component !== undefined;
   }
   const endpoint = webVersionEndpoint(options.configEnv);
@@ -94,13 +94,15 @@ export async function probeRunningComponentReady(
     if (response.status !== 404) {
       if (!response.ok) return false;
       const health: unknown = await response.json();
-      return typeof health === "object" && health !== null && "ok" in health && health.ok === true;
+      return isRecord(health) && health["ok"] === true
+        && (options.expectedInstance === undefined || health["serviceInstance"] === options.expectedInstance);
     }
+    if (options.expectedInstance !== undefined) return false;
     await fetchPiWebVersionResponse(endpoint.endpoint, fetchImplementation);
     return true;
   } catch (error) {
     const statusEndpoint = statusEndpointFor(endpoint.endpoint);
-    if (!isHttpNotFound(error) || statusEndpoint === endpoint.endpoint) return false;
+    if (options.expectedInstance !== undefined || !isHttpNotFound(error) || statusEndpoint === endpoint.endpoint) return false;
     try {
       await fetchPiWebVersionResponse(statusEndpoint, fetchImplementation);
       return true;
@@ -290,7 +292,7 @@ async function runningVersionInfoWithSessiondFallback(base: { webError: string }
   };
 }
 
-async function collectRunningSessiondInfo(client: SessionDaemonRequestClient = new SessionDaemonClient()): Promise<{ component?: PiWebComponentStatus; error?: string }> {
+async function collectRunningSessiondInfo(client: SessionDaemonRequestClient = new SessionDaemonClient(), expectedInstance?: string): Promise<{ component?: PiWebComponentStatus; error?: string }> {
   try {
     const response = await withTimeout(
       client.request("GET", "/health"),
@@ -299,6 +301,9 @@ async function collectRunningSessiondInfo(client: SessionDaemonRequestClient = n
     );
     if (response.statusCode < 200 || response.statusCode >= 300) throw new Error(`HTTP ${String(response.statusCode)}`);
     const parsed: unknown = response.body === "" ? undefined : JSON.parse(response.body);
+    if (expectedInstance !== undefined && (!isRecord(parsed) || parsed["serviceInstance"] !== expectedInstance)) {
+      throw new Error("A different session daemon answered the health check");
+    }
     const version = isRecord(parsed) ? parsed["version"] : undefined;
     const component = parsePiWebComponentStatus(version);
     if (component === undefined) throw new Error("health response did not include version information");
