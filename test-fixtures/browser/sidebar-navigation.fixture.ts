@@ -4,7 +4,8 @@ import { serveFixture, timestamp } from "./sidebar-app.fixture";
 export const longName = "A long navigation label that must truncate without covering the secondary action";
 const prefix = "/api/machines/local";
 const repo = { id: "p1", name: longName, path: "/repo", createdAt: timestamp };
-const other = { id: "p2", name: "Second project", path: "/other", createdAt: timestamp };
+export const folderProjectPath = "/other/very-long-project-path/without-workspace-navigation";
+const other = { id: "p2", name: "Second project", path: folderProjectPath, createdAt: timestamp };
 const workspace = (id: string, label: string, path: string, isMain: boolean, projectId = repo.id) => ({ id, projectId, label, path, isMain, effectiveConfig: {} });
 const main = workspace("w1", longName, repo.path, true);
 const second = { ...workspace("w2", "Second workspace", "/repo/second", false),
@@ -26,7 +27,7 @@ export async function revealSection(page: Page, section: string) {
   await expect(navigationRows(page, section).first()).toBeVisible();
 }
 
-export async function openNavigation(page: Page, options: { workflows?: boolean; labels?: boolean; css?: string; deepForks?: boolean; activeSession?: "s1" | "s2" } = {}) {
+export async function openNavigation(page: Page, options: { workflows?: boolean; labels?: boolean; css?: string; deepForks?: boolean; activeSession?: "s1" | "s2"; folderProject?: boolean } = {}) {
   const workspaces = [main, second, otherRoot];
   let sessions: (typeof parent & { name?: string; metadata?: Record<string, unknown>; archived?: boolean; parentSessionPath?: string })[] = [parent,
     options.labels === true ? { ...sibling, metadata: { fixture: { inlineLabels: true } } } : sibling, child,
@@ -36,6 +37,7 @@ export async function openNavigation(page: Page, options: { workflows?: boolean;
       { ...session("fork-3", "Deep manual fork"), parentSessionPath: "/sessions/fork-2.jsonl" },
       { ...session("orphan", "Detached from unavailable parent"), parentSessionPath: "/sessions/missing.jsonl" },
     ] : [])];
+  let folderProjectTrusted = false;
   let realtime: WebSocketRoute | undefined;
   let statusRevision = 0;
   let catalogRevision = 0;
@@ -87,7 +89,13 @@ export async function openNavigation(page: Page, options: { workflows?: boolean;
       };
       else if (path.startsWith(`${prefix}/sessions/`) && path.endsWith("/transcript-snapshot")) json = { page: { messages: [], start: 0, total: 0 }, status: null, seq: 0, partial: null };
       else if (path.startsWith(`${prefix}/sessions/`) && path.endsWith("/messages")) json = { messages: [], start: 0, total: 0 };
-      else if (path.endsWith("/trust")) json = { path: path.includes("/p2/") ? other.path : repo.path, trusted: false, decision: false };
+      else if (path === `${prefix}/projects/p2/workspaces/${otherRoot.id}/trust`) {
+        if (request.method() === "PUT") {
+          expect(request.postDataJSON()).toEqual({ trusted: true });
+          folderProjectTrusted = true;
+        } else expect(request.method()).toBe("GET");
+        json = { path: other.path, trusted: folderProjectTrusted, decision: folderProjectTrusted };
+      } else if (path.endsWith("/trust")) json = { path: repo.path, trusted: false, decision: false };
       else if (path.startsWith(`${prefix}/projects/`) && path.endsWith("/workspaces")) {
         const projectId = path.split("/").at(-2);
         const resolution = projectId === repo.id ? { status: "provider", ownerPluginId: "fixture" } : { status: "folder" };
@@ -123,7 +131,11 @@ export async function openNavigation(page: Page, options: { workflows?: boolean;
       return true;
     },
   });
-  const params = new URLSearchParams({ project: repo.id, workspace: main.id, view: "navigation" });
+  const params = new URLSearchParams({
+    project: options.folderProject === true ? other.id : repo.id,
+    workspace: options.folderProject === true ? otherRoot.id : main.id,
+    view: "navigation",
+  });
   if (options.activeSession !== undefined) params.set("session", options.activeSession);
   await page.goto(`/primary-sidebar.html?${params}`);
   await expect(sidebar(page)).toBeVisible();

@@ -260,6 +260,12 @@ if (useAppShell) {
   const load: unknown = Reflect.get(app, "loadClientConfig");
   if (typeof load !== "function") throw new Error("Missing gateway config loading boundary");
   await Reflect.apply(load, app, []);
+  if (parameters.has("chat")) {
+    const loadPlugins: unknown = Reflect.get(app, "loadExternalPlugins");
+    if (typeof loadPlugins !== "function" || await Reflect.apply(loadPlugins, app, []) !== true) {
+      throw new Error("Could not load the sidebar fixture manifest");
+    }
+  }
   await app.updateComplete;
   document.body.dataset["ready"] = "true";
 }

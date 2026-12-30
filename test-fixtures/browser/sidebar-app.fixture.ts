@@ -35,13 +35,7 @@ const apiResponses: Record<string, unknown> = {
   "/api/theme": { catalog: themeCatalog, stylesheets: [] },
 };
 
-// Run the actual application startup, manifest loader, and browser routing.
-// Only the gateway/daemon responses are fake; nothing reaches a live daemon.
-export async function serveFixture(page: Page, pluginEnabled: () => boolean, options?: { module?: string; withFixturePlugin?: boolean; includeStandard?: boolean; withWorkflows?: boolean; api?: (route: Route, path: string) => Promise<boolean>; realtime?: (socket: WebSocketRoute) => void }) {
-  await page.routeWebSocket("**/api/machines/local/events", (socket) => {
-    socket.send(JSON.stringify({ type: "machine.status", status: apiResponses["/api/machines/local/status"] }));
-    options?.realtime?.(socket);
-  });
+export async function serveSidebarManifest(page: Page, pluginEnabled: () => boolean, options?: { module?: string; withFixturePlugin?: boolean; includeStandard?: boolean; withWorkflows?: boolean }) {
   await page.route("**/pi-web-plugins/manifest.json", (route) => route.fulfill({ json: {
     lifecycleVersion: PI_WEB_PLUGIN_LIFECYCLE_VERSION, terminalMode: "recovery-disabled",
     plugins: [
@@ -53,6 +47,16 @@ export async function serveFixture(page: Page, pluginEnabled: () => boolean, opt
       ] : []),
     ],
   } }));
+}
+
+// Run the actual application startup, manifest loader, and browser routing.
+// Only the gateway/daemon responses are fake; nothing reaches a live daemon.
+export async function serveFixture(page: Page, pluginEnabled: () => boolean, options?: Parameters<typeof serveSidebarManifest>[2] & { api?: (route: Route, path: string) => Promise<boolean>; realtime?: (socket: WebSocketRoute) => void }) {
+  await page.routeWebSocket("**/api/machines/local/events", (socket) => {
+    socket.send(JSON.stringify({ type: "machine.status", status: apiResponses["/api/machines/local/status"] }));
+    options?.realtime?.(socket);
+  });
+  await serveSidebarManifest(page, pluginEnabled, options);
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
