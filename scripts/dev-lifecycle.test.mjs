@@ -1,4 +1,7 @@
 import { execFile } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
+import { runDevelopmentServices } from "./dev-services.mjs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +12,23 @@ import { describe, expect, it } from "vitest";
 const exec = promisify(execFile);
 const npmCli = process.env.npm_execpath;
 const groupLauncher = fileURLToPath(new URL("./dev-services.mjs", import.meta.url));
+
+it("handles the Windows service stop line in the UI supervisor instead of reloading its watchers", async () => {
+  const stdin = new PassThrough();
+  const stopped = [];
+  const group = runDevelopmentServices(["dev:web", "dev:client"], {
+    env: { npm_execpath: "npm-cli.js", PI_WEB_WINDOWS_SERVICE_DEV: "1", PI_WEB_WINDOWS_SERVICE_INSTANCE: "ui" },
+    stdin,
+    launch: (_entry, [, script], _env, options) => {
+      expect(options.stdin).toBe("ignore");
+      return Object.assign(new EventEmitter(), { script, exitCode: null, signalCode: null });
+    },
+    stop: (child) => { stopped.push(child.script); child.emit("exit", 0); },
+  });
+  stdin.end("\r\n");
+  await expect(group).resolves.toBe(0);
+  expect(stopped).toEqual(["dev:web", "dev:client"]);
+});
 
 // npm supplies its own CLI path when running either npm test or npm exec vitest.
 describe.skipIf(!npmCli)("development npm lifecycles (requires npm-provided CLI)", () => {

@@ -1,6 +1,9 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import * as windowsServices from "./nativeServices/windowsServices.js";
+import { windowsServicePlan } from "./nativeServices/windowsPlan.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   commandWithVersionCheck,
@@ -584,6 +587,23 @@ describe("expectedRunningComponents", () => {
 });
 
 describe("server plugin recovery restart planning", () => {
+  it("keeps the TypeScript runner when restarting from a Windows checkout", ({ onTestFinished }) => {
+    const configPath = "C:\\profile\\config.json";
+    const plan = windowsServicePlan({
+      configPath, packageRoot: "C:\\checkout", home: "C:\\profile", dataDirectory: "C:\\data",
+      node: process.execPath, piPackage: "C:\\pi", environment: {},
+    });
+    const inspect = vi.spyOn(windowsServices, "readWindowsServices").mockReturnValue([
+      { id: "sessiond", state: "Running", automatic: true, plan },
+    ]);
+    onTestFinished(() => { inspect.mockRestore(); });
+    const runCommand = vi.fn();
+    sessionDaemonRestartPlan({ platform: "win32", env: {}, configPath, runCommand }).perform?.();
+    expect(runCommand).toHaveBeenCalledWith(process.execPath, [
+      fileURLToPath(import.meta.resolve("tsx/cli")), fileURLToPath(new URL("./cli.ts", import.meta.url)), "restart", "sessiond",
+    ]);
+  });
+
   it("uses the Docker control command inside runtime and development containers", () => {
     const runCommand = vi.fn();
     const plan = sessionDaemonRestartPlan({

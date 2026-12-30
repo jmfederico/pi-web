@@ -859,7 +859,11 @@ export function sessionDaemonRestartPlan(options: SessionDaemonRestartPlanOption
     if (service && service.plan.environment["PI_WEB_CONFIG"] === options.configPath) {
       return {
         kind: "automatic", command: "pi-web restart sessiond", guidance: "Run:",
-        perform: () => { runCommand(process.execPath, [fileURLToPath(import.meta.url), "restart", "sessiond"]); },
+        perform: () => {
+          const cli = fileURLToPath(import.meta.url);
+          const runner = cli.endsWith(".ts") ? [fileURLToPath(import.meta.resolve("tsx/cli"))] : [];
+          runCommand(process.execPath, [...runner, cli, "restart", "sessiond"]);
+        },
       };
     }
     return { kind: "manual", guidance: "Restart the session daemon that uses this configuration." };
