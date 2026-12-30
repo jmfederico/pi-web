@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { SettingsSection } from "../../src/client/src/settingsRoute";
+import { serveSidebarManifest } from "./sidebar-app.fixture";
 
 const labels: Record<SettingsSection, string> = {
   general: "Appearance",
@@ -138,13 +139,16 @@ test("manage a Pi package and its plugin on the same settings page", async ({ pa
 test("the key that focuses chat cannot type into the draft before release", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await isolateRequests(page);
+  await serveSidebarManifest(page, () => false);
+  await page.route(/\/api\/machines\/local\/navigation\/projects(?:\/project\/workspaces\/workspace\/session-pins)?$/u,
+    (route) => route.fulfill({ json: { ids: [], revision: 0 } }));
   await page.goto("/settings-navigation.html?notices&chat");
   await expect(page.locator("body")).toHaveAttribute("data-ready", "true");
   const input = page.locator("prompt-editor .cm-content");
   await input.click();
   await page.keyboard.type("draft");
   await page.keyboard.down("Escape");
-  await expect(input).not.toBeFocused();
+  await expect(page.locator('#rows-sessions [aria-current="true"]').filter({ hasText: "Current chat" })).toBeFocused();
   await page.keyboard.down("Escape");
   await page.keyboard.up("Escape");
   await expect(input).not.toBeFocused();

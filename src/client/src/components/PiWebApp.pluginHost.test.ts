@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import relayPlugin from "../../../../pi-packages/relays/pi-web-plugin";
 import { FilesRuntime } from "../../../../pi-web-plugins/files/FilesRuntime";
+import standardSidebar from "../../../../pi-web-plugins/standard-sidebar/pi-web-plugin";
 import { TerminalBrowserRuntime } from "../../../../pi-web-plugins/terminal/TerminalBrowserRuntime";
 import type { TerminalContext } from "../../../../pi-web-plugins/terminal/TerminalContext";
 import { TERMINAL_BROWSER_FACADE_CAPABILITY, TerminalFacade, type RequiredTerminalBrowserFacadeV1, type RequiredTerminalWorkspaceBindingV1 } from "../../../../pi-web-plugins/terminal/TerminalFacade";
@@ -18,6 +19,7 @@ import { loadCachedNewSessions, markCachedNewSessionInfo, rememberCachedNewSessi
 import { loadDraft, saveDraft } from "../promptDraftStorage";
 import { clearStagedAttachments, loadStagedAttachments, saveStagedAttachments, type PendingAttachment } from "../promptAttachmentStaging";
 import { api as defaultApi, workspacesApi } from "../api";
+import { navigationOrderPort } from "../api/navigationOrder";
 import { machineSessionKey } from "../machineKeys";
 import { browserErrorScopeKey, machineBrowserErrorScope, workspaceBrowserErrorScope } from "../browserErrors";
 import type { MachineNavigationSnapshot } from "../controllers/machineNavigationMemory";
@@ -32,7 +34,6 @@ import type { PiWebPlugin, PiWebPluginRegistration, PiWebPluginRegistrationDecla
 import { PiWebApp } from "./PiWebApp";
 import { html, LitElement, render } from "lit";
 import { WorkspacePanel } from "./WorkspacePanel";
-import { SessionList } from "./SessionList";
 
 async function expectWorkspaceContentError(app: PiWebApp, message: string): Promise<void> {
   const host = document.createElement("div");
@@ -1021,14 +1022,34 @@ describe("PiWebApp plugin host", () => {
     Reflect.set(app, "selectSessionFromNavigation", select);
     const focus = vi.fn(() => { expect(appState(app).selectedSession?.id).toBe(restored.id); });
     Reflect.set(app, "focusNavigationTarget", focus);
-    Reflect.set(app, "withChatScrollTransition", async (action: () => Promise<void>) => { await action(); });
-    const host = document.createElement("div");
-    document.body.append(host);
-    render(callAppMethod(app, "renderSidebarNavigationList", "sessions", { id: "navigation-sessions" }), host);
-    const list = host.querySelector("session-list");
-    if (!(list instanceof SessionList)) throw new Error("Session list was not rendered");
+    const transition = vi.fn((action: () => Promise<void>) => action());
+    Reflect.set(app, "withChatScrollTransition", transition);
+    setVerifiedPluginMode(app, "local", "recovery-disabled");
+    const { host, panel } = await mountStandardSidebar(app);
+    const archivedGroup = panel.shadowRoot?.querySelector<HTMLButtonElement>('#navigation-sessions h3 button[aria-expanded="false"]');
+    expect(archivedGroup).toBeInstanceOf(HTMLButtonElement);
+    archivedGroup?.click();
+    await panel.updateComplete;
+    const actions = panel.shadowRoot?.querySelector<HTMLButtonElement>('[data-archived="true"] .ui-nav-row-action');
+    expect(actions).toBeInstanceOf(HTMLButtonElement);
+    actions?.click();
 
-    await list.onRestore?.(archived);
+    // Render the host-owned menu in this detached app fixture, without opening a native popover.
+    const menuHost = document.createElement("div");
+    host.after(menuHost);
+    await vi.waitFor(() => {
+      render(callAppMethod(app, "renderSidebarRowActions"), menuHost);
+      expect(menuHost.querySelector("navigation-row-menu")).toBeInstanceOf(LitElement);
+    });
+    const menu = menuHost.querySelector("navigation-row-menu");
+    if (!(menu instanceof LitElement)) throw new Error("Session actions menu not rendered");
+    await menu.updateComplete;
+    const restoreButton = [...menu.shadowRoot?.querySelectorAll<HTMLButtonElement>("button") ?? []]
+      .find((button) => button.textContent.trim() === "Restore");
+    expect(restoreButton).toBeInstanceOf(HTMLButtonElement);
+    restoreButton?.click();
+    expect(transition).toHaveBeenCalledOnce();
+    await transition.mock.results[0]?.value;
 
     expect(restore).toHaveBeenCalledWith(archived);
     if (outcome === "success") {
@@ -1039,6 +1060,8 @@ describe("PiWebApp plugin host", () => {
       expect(focus).not.toHaveBeenCalled();
       expect(appState(app).selectedSession).toBe(previous);
     }
+    render(null, menuHost);
+    render(null, host);
   });
 
   it("does not focus a navigation target when its guarded navigation is rejected", async () => {
@@ -2266,14 +2289,8 @@ describe("PiWebApp plugin host", () => {
         return [{ type: "text", text: typeof leg === "number" ? `Leg ${String(leg)}` : "Unknown leg" }];
       } }],
     } }) }) });
-    const host = document.createElement("div");
-    document.body.append(host);
-    render(callAppMethod(app, "renderSidebarNavigationList", "sessions", { id: "navigation-sessions" }), host);
-    const list = host.querySelector("session-list");
-    if (!(list instanceof SessionList)) throw new Error("Session list not rendered");
-    list.collapsed = false;
-    await list.updateComplete;
-    expect(list.shadowRoot?.querySelector(".session-labels")?.textContent).toContain("Leg 2");
+    const { host, panel } = await mountStandardSidebar(app);
+    expect(panel.shadowRoot?.querySelector("#navigation-sessions .row-labels")?.textContent).toContain("Leg 2");
     const context = contexts.at(-1);
     if (context === undefined) throw new Error("Row callback not invoked");
     expect(context.session).toEqual({ id: row.id, cwd: row.cwd, metadata: row.metadata, archived: false, pending: false });
@@ -2332,15 +2349,9 @@ describe("PiWebApp plugin host", () => {
     const workspaces: unknown = Reflect.get(app, "workspaces");
     if (!(workspaces instanceof WorkspaceController)) throw new Error("Workspace controller unavailable");
     const selectWorkspace = vi.spyOn(workspaces, "selectWorkspace");
-    const host = document.createElement("div");
-    document.body.append(host);
-    render(callAppMethod(app, "renderSidebarNavigationList", "sessions", { id: "navigation-sessions" }), host);
-    const list = host.querySelector("session-list");
-    if (!(list instanceof SessionList)) throw new Error("Session list missing");
-    list.collapsed = false;
-    await list.updateComplete;
-    const button = list.shadowRoot?.querySelector<HTMLButtonElement>('button[aria-label="Open Relay workflow & notes, leg 2"]');
-    expect(button).not.toBeNull();
+    const { host, panel } = await mountStandardSidebar(app);
+    const button = panel.shadowRoot?.querySelector<HTMLButtonElement>('button[aria-label="Open Relay workflow & notes, leg 2"]');
+    expect(button).toBeInstanceOf(HTMLButtonElement);
     button?.click();
     await vi.waitFor(() => { expect(appState(app).workspaceTool).toBe("relay:workspace.relays"); });
 
@@ -4966,6 +4977,19 @@ describe("PiWebApp plugin host", () => {
     expect(appPluginRegistry(app).getActions(createPluginRuntimeContext(app)).filter(({ pluginId }) => pluginId === "retryable").map(({ title }) => title)).toEqual(["Ready"]);
   });
 });
+
+async function mountStandardSidebar(app: PiWebApp) {
+  vi.spyOn(navigationOrderPort, "load").mockResolvedValue({ ids: [], revision: 0 });
+  // Use the fixture's existing lifecycle admission; route tests still need required Terminal.
+  await appPluginRegistry(app).register({ id: "standard-sidebar", plugin: adaptPublicPlugin(standardSidebar) });
+  const host = document.createElement("div");
+  document.body.append(host);
+  render(callAppMethod(app, "renderSidebar"), host);
+  const panel = host.querySelector("pi-web-bundled-standard-sidebar");
+  if (!(panel instanceof LitElement)) throw new Error("Standard Sidebar not rendered");
+  await panel.updateComplete;
+  return { host, panel };
+}
 
 function createApp(): PiWebApp {
   installBrowserWindow("http://localhost/app");

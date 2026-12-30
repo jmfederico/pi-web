@@ -3,15 +3,19 @@
 import { LitElement } from "lit";
 import { afterEach, expect, it, vi } from "vitest";
 import { initialAppState, type AppState } from "../appState";
-import type { Project, SessionInfo, Workspace } from "../api";
+import { workspacesApi, type Project, type SessionInfo, type Workspace } from "../api";
+import { navigationOrderPort } from "../api/navigationOrder";
 import { NavigationOrderController, type NavigationOrderPort, type NavigationOrderScope } from "../controllers/navigationOrderController";
 import { PluginRegistry } from "../plugins/registry";
 import { PiWebApp } from "./PiWebApp";
 import { RealtimeSocket } from "../sessionSocket";
-import { ProjectList } from "./ProjectList";
-import { WorkspaceList } from "./WorkspaceList";
-import { SessionList, sessionNavigationMessages } from "./SessionList";
+import { installPopoverFake } from "./anchoredPopup.testSupport";
+import { sessionNavigationMessages } from "./sessionNavigationText";
+import { registerStandardSidebar } from "./standardSidebar.testSupport";
+import { themeStylesheetFetch } from "./themeStylesheetFetch.testSupport";
 import type { AppAction } from "../actions";
+
+installPopoverFake();
 
 class NavigationOrderApp extends PiWebApp {
   override connectedCallback(): void { LitElement.prototype.connectedCallback.call(this); }
@@ -27,52 +31,48 @@ afterEach(() => {
 });
 
 it("renders saved scoped orders and saves menu moves and root pins without ordering other sessions", async () => {
-  vi.stubGlobal("requestAnimationFrame", () => 1);
-  vi.stubGlobal("cancelAnimationFrame", () => undefined);
+  // Happy-dom cannot track the return focus across the menu and row's sibling shadow roots.
+  vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => undefined);
   const app = new NavigationOrderApp();
   const secondProject = project("b");
   const projects = [project("a"), secondProject];
   const workspace: Workspace = { id: "ws", projectId: "a", label: "main", path: "/repo", isMain: true, effectiveConfig: {} };
   const root = session("root");
-  const sessions = [root, session("other")];
+  const sessions = [root, { ...session("child"), parentSessionPath: root.path }, session("other")];
   Reflect.set(app, "state", { ...initialAppState(), projects, selectedProject: projects[0], workspaces: [workspace], selectedWorkspace: workspace, sessions, mainView: "navigation" });
-  const save = vi.fn<NavigationOrderPort["save"]>((_scope, ids, revision) => Promise.resolve({ ids: [...ids], revision: revision + 1 }));
-  const load = vi.fn<NavigationOrderPort["load"]>((scope) => Promise.resolve({ ids: scope.kind === "projects" ? ["b", "a"] : [], revision: 0 }));
-  const controller = new NavigationOrderController({ load, save }, { onChange: () => { Reflect.set(app, "navigationOrderVersion", Number(Reflect.get(app, "navigationOrderVersion")) + 1); } });
-  Reflect.set(app, "navigationOrder", controller);
+  const save = recordOrderWrites();
+  const load = vi.spyOn(navigationOrderPort, "load").mockImplementation((scope) => Promise.resolve({ ids: scope.kind === "projects" ? ["b", "a"] : [], revision: 0 }));
   const projectScope: NavigationOrderScope = { kind: "projects", machineId: "local" };
-  await controller.ensure(projectScope);
-  document.body.append(app);
+  const pinScope: NavigationOrderScope = { kind: "sessionPins", machineId: "local", projectId: "a", workspaceId: "ws" };
+  const workspaceScope: NavigationOrderScope = { kind: "workspaces", machineId: "local", projectId: "a" };
+  vi.spyOn(workspacesApi, "workspaces").mockResolvedValue([]);
   const panel = await mountedNavigationPanel(app);
-  const projectList = panel.shadowRoot?.querySelector("project-list");
-  const sessionList = panel.shadowRoot?.querySelector("session-list");
-  if (!(projectList instanceof ProjectList) || !(sessionList instanceof SessionList)) throw new Error("Missing navigation widgets");
-  expect(projectList.projects.map((item) => item.id)).toEqual(["b", "a"]);
+  await vi.waitFor(() => {
+    expect(reorderIds(panel, "projects")).toEqual(["b", "a"]);
+    expect(load).toHaveBeenCalledWith(workspaceScope);
+    expect(load).toHaveBeenCalledWith(pinScope);
+  });
+  load.mockClear();
   Reflect.set(app, "navigationOrderConnected", true);
   const setState: unknown = Reflect.get(app, "setState");
   if (typeof setState !== "function") throw new Error("Missing state setter");
   const patch: Partial<AppState> = { error: "Unrelated state update" };
   Reflect.apply(setState, app, [patch]);
-  expect(load).toHaveBeenCalledOnce();
-  projectList.onMove?.(secondProject, 1);
-  // Explicit scope load joins the controller's serialized mutation queue.
-  await controller.mutate(projectScope, (ids) => ids);
   await app.updateComplete;
   await panel.updateComplete;
-  expect(projectList.projects.map((item) => item.id)).toEqual(["a", "b"]);
+  expect(load).not.toHaveBeenCalled();
+  const projectMenu = await openRowMenu(app, panel, "projects", "b");
+  menuButton(projectMenu, "Move down").click();
+  await vi.waitFor(() => { expect(reorderIds(panel, "projects")).toEqual(["a", "b"]); });
   expect(save).toHaveBeenCalledWith(projectScope, ["a", "b"], 0);
 
-  sessionList.onPin?.(root);
-  const pinScope: NavigationOrderScope = { kind: "sessionPins", machineId: "local", projectId: "a", workspaceId: "ws" };
-  await controller.mutate(pinScope, (ids) => ids);
-  await app.updateComplete;
-  await panel.updateComplete;
-  expect(sessionList.pinnedRootIds).toEqual(["root"]);
-  expect(sessionList.sessions).toBe(sessions);
+  const rootMenu = await openRowMenu(app, panel, "sessions", "root");
+  menuButton(rootMenu, "Pin session").click();
+  await vi.waitFor(() => { expect(reorderIds(panel, "sessions")).toEqual(["root"]); });
   expect(save).toHaveBeenLastCalledWith(pinScope, ["root"], 0);
 
-  sessionList.onPin?.({ ...session("child"), parentSessionPath: root.path });
-  await controller.mutate(pinScope, (ids) => ids);
+  const childMenu = await openRowMenu(app, panel, "sessions", "child");
+  expect([...childMenu.querySelectorAll("button")].map((button) => button.textContent.trim())).not.toContain("Pin session");
   expect(save).toHaveBeenCalledTimes(2);
 });
 
@@ -138,34 +138,34 @@ it("wires workspace and pinned-root drops to their durable scopes without prunin
     workspaces: [firstWorkspace, secondWorkspace], selectedWorkspace: firstWorkspace,
     sessions: [first, child, second, recent], mainView: "navigation",
   });
-  const save = vi.fn<NavigationOrderPort["save"]>((_scope, ids, revision) => Promise.resolve({ ids: [...ids], revision: revision + 1 }));
-  const controller = new NavigationOrderController({
-    load: (scope) => Promise.resolve({ ids: scope.kind === "workspaces" ? ["hidden-workspace", "ws-a", "ws-b"] : ["hidden-pin", "first", "second"], revision: 4 }),
-    save,
-  }, { onChange: () => { Reflect.set(app, "navigationOrderVersion", Number(Reflect.get(app, "navigationOrderVersion")) + 1); } });
-  Reflect.set(app, "navigationOrder", controller);
+  const save = recordOrderWrites();
+  vi.spyOn(navigationOrderPort, "load").mockImplementation((scope) => Promise.resolve({
+    ids: scope.kind === "workspaces" ? ["hidden-workspace", "ws-a", "ws-b"] : scope.kind === "sessionPins" ? ["hidden-pin", "first", "second"] : [],
+    revision: 4,
+  }));
   const workspaceScope: NavigationOrderScope = { kind: "workspaces", machineId: "local", projectId: "a" };
   const pinScope: NavigationOrderScope = { kind: "sessionPins", machineId: "local", projectId: "a", workspaceId: "ws-a" };
-  await Promise.all([controller.ensure(workspaceScope), controller.ensure(pinScope)]);
-  document.body.append(app);
-  const panel = await mountedNavigationPanel(app);
-  const workspaces = panel.shadowRoot?.querySelector("workspace-list");
-  const sessions = panel.shadowRoot?.querySelector("session-list");
-  if (!(workspaces instanceof WorkspaceList) || !(sessions instanceof SessionList)) throw new Error("Missing navigation lists");
-  await Promise.all([workspaces.updateComplete, sessions.updateComplete]);
-  expect(workspaces.projectId).toBe("a");
-  expect([sessions.machineId, sessions.projectId, sessions.workspaceId]).toEqual(["local", "a", "ws-a"]);
-  workspaces.onReorder?.(secondWorkspace, firstWorkspace, "before");
-  sessions.onReorderPin?.(second, first, "before");
-  await Promise.all([controller.mutate(workspaceScope, (ids) => ids), controller.mutate(pinScope, (ids) => ids)]);
+  const panel = await mountedNavigationPanel(app, new Map<string, unknown>([
+    ["/api/machines/local/plugin-catalog/projects/a/workspaces", [firstWorkspace, secondWorkspace]],
+    ["/api/machines/local/plugin-catalog/projects/a/workspaces/ws-a/sessions", [first, child, second, recent].map((row) => ({
+      ...row, archived: false, archivedAt: null, pinned: row === first || row === second, runtime: "not-hosted",
+    }))],
+  ]));
+  await vi.waitFor(() => {
+    expect(reorderIds(panel, "workspaces")).toEqual(["ws-a", "ws-b"]);
+    expect(reorderIds(panel, "sessions")).toEqual(["first", "second"]);
+  });
+  dragBeforeFirstRow(panel, "workspaces", "branch");
+  dragBeforeFirstRow(panel, "sessions", "second");
+  await vi.waitFor(() => {
+    expect(reorderIds(panel, "workspaces")).toEqual(["ws-b", "ws-a"]);
+    expect(reorderIds(panel, "sessions")).toEqual(["second", "first"]);
+  });
   expect(save).toHaveBeenCalledWith(workspaceScope, ["hidden-workspace", "ws-b", "ws-a"], 4);
   expect(save).toHaveBeenCalledWith(pinScope, ["hidden-pin", "second", "first"], 4);
-  // Neither a recent root nor a child becomes a pin through the reorder boundary.
-  sessions.onReorderPin?.(recent, first, "before");
-  sessions.onReorderPin?.(child, first, "before");
-  await controller.mutate(pinScope, (ids) => ids);
+  // Recent roots and children are visible but are not part of the pinned reorder group.
+  for (const label of ["recent", "child"]) expect(sidebarRow(panel, "sessions", label).hasAttribute("data-reorder-id")).toBe(false);
   expect(save).toHaveBeenCalledTimes(2);
-
 });
 
 it.each(["handleRealtimeEvent", "handleMachineActivityEvent"])("refreshes explicitly scoped pins through %s without using selected workspace", async (handler) => {
@@ -225,15 +225,75 @@ it("reloads cached pins for the captured machine on socket opens without followi
   expect(refreshPins.mock.calls).toEqual([["local"], ["local"]]);
 });
 
-async function mountedNavigationPanel(app: PiWebApp): Promise<LitElement> {
-  const ready: unknown = Reflect.get(app, "builtInPluginsReady");
-  if (!(ready instanceof Promise)) throw new Error("Missing built-in plugin startup");
-  await ready;
+type Section = "projects" | "workspaces" | "sessions";
+
+function recordOrderWrites() {
+  return vi.spyOn(navigationOrderPort, "save").mockImplementation((_scope, ids, revision) => Promise.resolve({ ids: [...ids], revision: revision + 1 }));
+}
+
+async function mountedNavigationPanel(app: PiWebApp, catalogReads: ReadonlyMap<string, unknown> = new Map()): Promise<LitElement> {
+  vi.stubGlobal("requestAnimationFrame", () => 1);
+  vi.stubGlobal("cancelAnimationFrame", () => undefined);
+  vi.stubGlobal("fetch", themeStylesheetFetch((input) => {
+    const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+    if (!catalogReads.has(path)) return Promise.reject(new Error(`Unexpected request: ${path}`));
+    return Promise.resolve(Response.json(catalogReads.get(path)));
+  }));
+  await registerStandardSidebar(app);
+  document.body.append(app);
   await app.updateComplete;
-  const panel = app.shadowRoot?.querySelector("pi-web-standard-sidebar");
-  if (!(panel instanceof LitElement)) throw new Error("Missing navigation panel");
+  const panel = app.shadowRoot?.querySelector("pi-web-bundled-standard-sidebar");
+  if (!(panel instanceof LitElement)) throw new Error("Missing bundled navigation panel");
   await panel.updateComplete;
   return panel;
+}
+
+function sidebarRow(panel: LitElement, section: Section, label: string): HTMLElement {
+  const trigger = [...panel.renderRoot.querySelectorAll<HTMLButtonElement>(`#rows-${section} .ui-nav-row-action`)]
+    .find((button) => button.getAttribute("aria-label") === `Actions for ${label}`);
+  const row = trigger?.closest<HTMLElement>(".ui-nav-row");
+  if (row === undefined || row === null) throw new Error(`Missing ${section} row for ${label}`);
+  return row;
+}
+
+function reorderIds(panel: LitElement, section: Section): string[] {
+  return [...panel.renderRoot.querySelectorAll<HTMLElement>(`#rows-${section} [data-reorder-id]`)].map((row) => row.dataset["reorderId"] ?? "");
+}
+
+async function openRowMenu(app: PiWebApp, panel: LitElement, section: Section, label: string): Promise<ShadowRoot> {
+  const trigger = sidebarRow(panel, section, label).querySelector<HTMLButtonElement>(".ui-nav-row-action");
+  if (trigger === null) throw new Error(`Missing actions for ${label}`);
+  trigger.click();
+  return vi.waitFor(async () => {
+    const menu = app.shadowRoot?.querySelector(`[popover][aria-label="Actions for ${label}"] navigation-row-menu`);
+    if (!(menu instanceof LitElement)) throw new Error(`Missing menu for ${label}`);
+    await menu.updateComplete;
+    if (menu.shadowRoot === null) throw new Error(`Missing menu surface for ${label}`);
+    return menu.shadowRoot;
+  });
+}
+
+function menuButton(menu: ShadowRoot, label: string): HTMLButtonElement {
+  const button = [...menu.querySelectorAll("button")].find((candidate) => candidate.textContent.trim() === label);
+  if (button === undefined) throw new Error(`Missing action: ${label}`);
+  return button;
+}
+
+// Provide fixed hit positions in happy-dom; the assertion is the package's durable order command, not drag geometry.
+function dragBeforeFirstRow(panel: LitElement, section: Section, label: string): void {
+  const body = panel.renderRoot.querySelector(`#rows-${section}`);
+  if (body === null) throw new Error(`Missing ${section} rows`);
+  vi.spyOn(body, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 120));
+  const rows = [...body.querySelectorAll("[data-reorder-id]")];
+  rows.forEach((row, index) => {
+    vi.spyOn(row, "getBoundingClientRect").mockReturnValue(new DOMRect(0, index * 30, 100, 30));
+  });
+  const pointer = (type: string, clientY: number) => new PointerEvent(type, {
+    bubbles: true, cancelable: true, isPrimary: true, pointerId: 1, pointerType: "mouse", clientX: 30, clientY,
+  });
+  sidebarRow(panel, section, label).dispatchEvent(pointer("pointerdown", 45));
+  document.dispatchEvent(pointer("pointermove", 5));
+  document.dispatchEvent(pointer("pointerup", 5));
 }
 
 function isActionProvider(value: unknown): value is (this: PiWebApp) => AppAction[] {

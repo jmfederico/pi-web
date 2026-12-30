@@ -62,7 +62,7 @@ const namespaces = [
   "plugin:git:panel",
   "plugin:info:panel",
   "plugin:mermaid:preview",
-  "plugin:pi-web.standard-sidebar:sidebar",
+  "plugin:standard-sidebar:navigation",
   "plugin:pi-web.terminal:terminal",
   "plugin:updates:panel",
   "plugin:workspace-tasks:tasks",

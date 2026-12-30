@@ -17,7 +17,6 @@ import type { Machine } from "../../api";
 import { machineStatusSnapshot } from "../../machineStatus.testSupport";
 import { AppPanelEdgeControl } from "./AppPanelEdgeControl";
 import { AppRefreshControl } from "./AppRefreshControl";
-import { NavigationSectionResizeHandle } from "./NavigationSectionResizeHandle";
 import { WorkspacePanel } from "../WorkspacePanel";
 import { horizontalScrollEdges } from "./scrollEdges";
 
@@ -132,7 +131,7 @@ it("keeps tool DOM, tab identity and raw contribution labels while formatting ba
   expect(workspace.shadowRoot?.querySelector("h2")?.textContent).toBe(m.t("selectWorkspace"));
 });
 
-it("updates panel and section controls in place and mirrors width keys in RTL", async () => {
+it("updates panel controls in place and mirrors width keys in RTL", async () => {
   const edge = new AppPanelEdgeControl();
   edge.resizable = true;
   edge.panelWidth = 340;
@@ -147,10 +146,6 @@ it("updates panel and section controls in place and mirrors width keys in RTL", 
   expect(edge.onResize).toHaveBeenLastCalledWith(364);
   handle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
   expect(edge.onResize).toHaveBeenLastCalledWith(316);
-  const section = new NavigationSectionResizeHandle();
-  section.sectionLabel = "User section";
-  await mount(section);
-  expect(section.shadowRoot?.querySelector("div")?.getAttribute("aria-label")).toBe(m.t("resizeSection", { section: "User section" }));
   const navigation = new SidebarHeader();
   navigation.onTogglePanel = vi.fn();
   navigation.onShowActions = vi.fn();
@@ -159,7 +154,7 @@ it("updates panel and section controls in place and mirrors width keys in RTL", 
   actions.focus();
   const refresh = await mount(new AppRefreshControl());
   refresh.onReload = vi.fn();
-  await locale("en-XA", navigation, refresh, section, edge);
+  await locale("en-XA", navigation, refresh, edge);
   expect(navigation.shadowRoot?.activeElement).toBe(actions);
   expect(actions.getAttribute("aria-label")).toBe(m.t("showActions"));
   expect(actions.title).toBe(m.t("showActions"));

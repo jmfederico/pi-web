@@ -1,8 +1,8 @@
-import type { TemplateResult } from "lit";
+import type { LitElement, TemplateResult } from "lit";
 import type {
   ContributionQueryValue, DisplayedMessageActionMessage, FileContentResponse, FileIconThemeContribution, HtmlTemplateTag,
   LocalContributionId, MachineLifecycle, MaintenanceTerminal, MarkdownExtensionToken, MessageActionMessageV5, MessageActionResult,
-  PiWebStatusResponse, PluginBackend, PluginCapability, PluginCapabilityProvision, PluginCatalog, PluginId, PluginLocalization, PluginMachine, PluginNavigate,
+  PiWebStatusResponse, PluginBackend, PluginCapability, PluginCapabilityProvision, PluginCatalog, PluginCatalogProject, PluginCatalogWorkspace, PluginId, PluginLocalization, PluginMachine, PluginNavigate,
   PluginProject, PluginProjectDirectorySuggestion, PluginPromptChip, PluginSelectedSession,
   PluginSessionLifecycleOptions, PluginSessionLifecycleState, PluginSessionSelection, PluginSessionSnapshot, PluginStartContext, QualifiedContributionId,
   SessionLabelItem, StylesheetContribution, SvgTemplateTag, SyntaxHighlightToken, ThemeContributionV5, ThemePairContribution,
@@ -202,12 +202,61 @@ export interface PluginProjectsV6 {
   readonly getWorktreeFolder: (projectId: string) => Promise<{ readonly path: string; readonly configured: boolean }>;
 }
 
+/** A session the browser knows about in the currently selected workspace. */
+export interface PluginBrowserSession {
+  readonly id: string;
+  readonly label: string;
+  readonly persistence: "persisted" | "transient" | "unknown";
+  /** Progress of an unsaved session's creation, when reported by the runtime. */
+  readonly creation?: "active" | "error";
+  readonly messageCount: number;
+  readonly archived: boolean;
+  readonly created: string;
+  readonly modified: string;
+  readonly archivedAt?: string;
+  /** Explicitly public session metadata, not transcript entries. */
+  readonly metadata?: PluginSessionSnapshot["metadata"];
+  /** Missing means no known parent in this workspace; `hasParent` includes parents outside the list. */
+  readonly parentSessionId?: string;
+  readonly hasParent: boolean;
+  readonly agentSubsession: boolean;
+  /** Uploading or working, even when intervention takes precedence in `attention`. */
+  readonly busy: boolean;
+  readonly attention: Pick<PluginSessionAttention, "activity" | "unread">;
+}
+
+export interface PluginBrowserSessionList {
+  readonly workspace: PluginWorkspaceSelection;
+  readonly sessions: readonly PluginBrowserSession[];
+  readonly startingCount: number;
+  /** The initial rows for this workspace are still being loaded. */
+  readonly loading?: true;
+}
+
+export type PluginBrowserSessionCommand =
+  | { readonly kind: "open" | "discard"; readonly sessionId: string }
+  | { readonly kind: "mark-read" | "archive" | "delete-archived"; readonly sessionIds: readonly string[] }
+  | { readonly kind: "preview-cleanup" }
+  /** On closing an archived group, clear the matching archived selection when the workspace has no current sessions. */
+  | { readonly kind: "deselect-archived"; readonly sessionId: string };
+
+export interface PluginBrowserSessions {
+  /** Run a browser command on the named current workspace. Unsaved sessions are valid targets for open and discard. */
+  readonly run: (workspace: PluginWorkspaceSelection, command: PluginBrowserSessionCommand, options?: PluginOperationOptionsV6) => Promise<void>;
+  /** The selected workspace on this machine, or undefined if the browser is elsewhere. Includes unsaved sessions. */
+  readonly getSnapshot: () => PluginBrowserSessionList | undefined;
+  /** Changed snapshots only. Leaving the machine or workspace can produce undefined. */
+  readonly subscribe: (listener: (list: PluginBrowserSessionList | undefined) => void | Promise<void>, options?: PluginOperationOptionsV6) => () => void;
+}
+
 /**
  * Operations on any saved session on this machine, selected or not. They leave browser navigation alone; use
  * `selection` for the commands a person would run on the open chat. Pins protect cleanup, not these explicit commands.
  */
 export interface PluginSessionsV6 {
   readonly machineId: string;
+  /** Observe the browser's current sessions, independently of the saved catalog. @since 6.0 */
+  readonly browser: PluginBrowserSessions;
   readonly get: (target: PluginSessionSelection, options?: PluginSessionLifecycleOptions) => Promise<PluginSessionLifecycleState>;
   readonly pin: (target: PluginSessionSelection, options?: PluginSessionLifecycleOptions) => Promise<void>;
   /** Remove the target workspace's pin; pins in other scopes remain in effect. */
@@ -241,6 +290,42 @@ export type PluginNavigationOrderScope =
   | { readonly kind: "workspaces"; readonly projectId: string }
   | { readonly kind: "session-pins"; readonly projectId: string; readonly workspaceId: string };
 
+/** Pointer and touch reordering for a list owned by a Lit component. @since 6.0 */
+export interface ListReorderCapabilityV1 {
+  readonly createController: <Row extends { readonly id: string }>(
+    host: Pick<LitElement, "addController" | "renderRoot" | "requestUpdate">,
+    options: ListReorderOptions<Row>,
+  ) => ListReorderInteraction<Row>;
+}
+
+export interface ListReorderOptions<Row> {
+  readonly items: () => readonly Row[];
+  readonly enabled: () => boolean;
+  readonly onDrop: (row: Row, neighbor: Row, placement: "before" | "after") => void;
+  readonly onStart?: () => void;
+  readonly label: (row: Row) => string;
+  /** A selector for this list's scroller. Defaults to .list-body. */
+  readonly listSelector?: string;
+  /** Optional dedicated drag handle within each row. */
+  readonly handleSelector?: string;
+}
+
+export interface ListReorderInteraction<Row> {
+  readonly draggingId: string | undefined;
+  readonly announcement: string;
+  readonly begin: (event: PointerEvent, row: Row) => void;
+  readonly handleLostPointerCapture: (event: PointerEvent) => void;
+  readonly consumeClick: () => boolean;
+  readonly cancel: () => void;
+  readonly rowClass: (id: string) => string;
+}
+
+export interface PluginNavigationOrderMove {
+  readonly id: string;
+  readonly neighborId: string;
+  readonly placement: "before" | "after";
+}
+
 /** The order people save in the host's own navigation. Reusing it is optional. */
 export interface PluginNavigationOrder {
   /** Read the saved order from the machine. Call from an event handler or component lifecycle, not render. */
@@ -250,6 +335,12 @@ export interface PluginNavigationOrder {
    * IDs can outlive their rows. The host rerenders panels and labels when an order changes.
    */
   readonly ids: (scope: PluginNavigationOrderScope) => readonly string[] | undefined;
+  /**
+   * Persist a move within one scope. Both rows must exist; for session pins, both must already be pinned in this workspace.
+   * Cancellation prevents a queued move from starting, but cannot undo a write already sent to the machine.
+   * @since 6.0
+   */
+  readonly move: (scope: PluginNavigationOrderScope, move: PluginNavigationOrderMove, options?: PluginOperationOptionsV6) => Promise<void>;
 }
 
 /**
@@ -272,8 +363,44 @@ export interface PluginNavigationRowLabels {
   readonly session: (session: PluginSessionSnapshot) => readonly TemplateResult[];
 }
 
+/** Rolled-up status of the work under a project or workspace. @since 6.0 */
+export interface PluginNavigationRowAttention {
+  /** True when a session is working below this row, independent of the displayed cue. */
+  readonly busy: boolean;
+  readonly unread: boolean;
+  readonly needsInput: boolean;
+  readonly work: "session" | "terminal" | "idle";
+}
+
+/** The project and workspace rows currently loaded in this browser, not the machine's catalog. @since 6.0 */
+export interface PluginBrowserNavigationRows {
+  readonly projects: readonly (PluginCatalogProject & { readonly attention: PluginNavigationRowAttention })[];
+  readonly loadingProjects: boolean;
+  readonly project?: {
+    readonly id: string;
+    readonly loadingWorkspaces: boolean;
+    /** False for an ordinary folder that does not need workspace selection. */
+    readonly workspaceSelectionVisible: boolean;
+    readonly workspaces: readonly (Pick<PluginCatalogWorkspace, "id" | "projectId" | "path" | "label" | "isMain"> & {
+      readonly attention: PluginNavigationRowAttention;
+      /** If present, the native row menu can show the removal command's output. */
+      readonly removalStatus?: "removing" | "failed";
+    })[];
+  };
+}
+
 /** Native navigation-row UI for the selected machine, available to any machine-targeted v6 caller. */
 export interface PluginNavigationRows {
+  /** Read during render. The host rerenders contributions as browser navigation state changes. @since 6.0 */
+  readonly getSnapshot: () => PluginBrowserNavigationRows;
+  /** Render contributed labels for a loaded workspace or a live session. Unknown or unloaded rows give no labels. @since 6.0 */
+  readonly currentLabels: (target: Extract<PluginNavigationRowTarget, { readonly kind: "workspace" | "session" }>) => readonly TemplateResult[];
+  /** The enabled creation action in the currently selected project, if the host offers one. */
+  readonly workspaceCreation: (projectId: string) => { readonly id: string; readonly title: string } | undefined;
+  /** Invoke that creation action if the project and action are still current. Resolves at dispatch. */
+  readonly createWorkspace: (projectId: string, actionId: string, options?: PluginOperationOptionsV6) => Promise<void>;
+  /** Open a project, or a workspace already listed for the current project, following native focus and mobile navigation. */
+  readonly open: (target: Exclude<PluginNavigationRowTarget, { readonly kind: "session" }>, options?: PluginOperationOptionsV6) => Promise<void>;
   /**
    * Start a session in a workspace row, as the host's own control does: selects the workspace and opens Chat. Resolves at
    * dispatch, not at creation. For the workspace already selected, `selection.startSession` does the same.
@@ -309,6 +436,8 @@ export interface PluginBrowserControls {
   readonly openActionPalette: () => Promise<void>;
   readonly openSettings: () => Promise<void>;
   readonly openThemePicker: () => Promise<void>;
+  /** Open the selected machine's session cleanup dialog without requiring a workspace. */
+  readonly openSessionCleanup: () => Promise<void>;
   readonly configureAuth: () => Promise<void>;
   readonly logoutAuth: () => Promise<void>;
   readonly addMachine: () => Promise<void>;
@@ -493,11 +622,25 @@ export interface ApplicationPanelContributionV6 {
   render: (context: ApplicationPanelContextV6) => TemplateResult;
 }
 
+/** The shell's viewport and optional coordination for panels that show native navigation groups. @since 6.0 */
+export type SidebarPanelLayoutV6 = {
+  readonly focusNeighbor: (from: SidebarFocusTarget, direction: -1 | 1) => void;
+  readonly cancelFocus: () => void;
+} & ({ readonly kind: "desktop" } | {
+  readonly kind: "mobile";
+  /** The shell's current group request. Missing when another surface, such as Machines, is open. */
+  readonly expandedGroup?: SidebarFocusTarget;
+  /** Toggle a group in the mobile shell, coordinating with the browser's Machines section. */
+  readonly toggleGroup: (group: SidebarFocusTarget) => void;
+});
+
 /** Input for the visible primary sidebar panel. Helpers target the machine, even with nothing selected. */
 export interface SidebarPanelContextV6 {
   readonly machine: PluginMachine;
   readonly state: PluginStateSnapshotV6;
   readonly helpers: PluginMachineCallbackHelpers;
+  /** Panels may ignore shell group requests and implement a different layout. @since 6.0 */
+  readonly layout?: SidebarPanelLayoutV6;
 }
 
 /** Host commands that focus one kind of row name it, so the panel can choose the closest match. */
@@ -512,6 +655,8 @@ export interface SidebarPanelContributionV6 {
   render: (context: SidebarPanelContextV6) => TemplateResult;
   /** Move focus inside the mounted body. Return false to focus the body itself. */
   focus?: (body: HTMLElement, target?: SidebarFocusTarget) => boolean | Promise<boolean>;
+  /** Restrict automatic selection to visible rows in the proposed list. Does not affect explicit navigation. Return undefined to defer to the host. @since 6.0 */
+  visibleSessionIds?: (body: HTMLElement, list: PluginBrowserSessionList) => readonly string[] | undefined;
 }
 
 export interface WorkspacePanelContextV6 {

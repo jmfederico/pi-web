@@ -4,6 +4,7 @@ import { LitElement, html } from "lit";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ApplicationPanelContext, PiWebPlugin, PiWebStatusResponse, PluginProjects, PluginSelectionService, WorkspacePanelContext, WorkspacePanelTerminal, MaintenanceTerminal } from "../../../plugin-api";
 import infoPlugin from "../../../../pi-web-plugins/info/pi-web-plugin";
+import standardSidebar from "../../../../pi-web-plugins/standard-sidebar/pi-web-plugin";
 import updatesPlugin from "../../../../pi-web-plugins/updates/pi-web-plugin";
 import { TerminalPanel } from "../../../../pi-web-plugins/terminal/TerminalPanel";
 import { TerminalBrowserRuntime } from "../../../../pi-web-plugins/terminal/TerminalBrowserRuntime";
@@ -17,6 +18,7 @@ import type { PluginRuntimeContext as InternalPluginRuntimeContext } from "../pl
 import type { RequiredTerminalBrowserComposition, RequiredTerminalBrowserFacadeV1 } from "../plugins/requiredTerminalFacade";
 import { initialAppState, type AppState } from "../appState";
 import { api } from "../api";
+import { navigationOrderPort } from "../api/navigationOrder";
 import { PI_WEB_PLUGIN_LIFECYCLE_VERSION } from "../../../shared/apiTypes";
 import { loadExternalPlugins } from "../plugins/external";
 import { PluginRegistry } from "../plugins/registry";
@@ -52,7 +54,7 @@ afterEach(() => {
 
 it("uses bundled Info with no project, workspace or session and follows selection without reactivation", async () => {
   const activate = vi.fn(infoPlugin.activate);
-  const app = await mount({ ...infoPlugin, activate });
+  const app = await mount({ ...infoPlugin, activate }, { withStandardSidebar: true });
   const panel = toolSurface(app);
   expect(panel.shadowRoot?.textContent).toContain("PI WEB status is not available yet");
   expect(panel.shadowRoot?.textContent).toContain("Machine");
@@ -77,7 +79,7 @@ it("uses bundled Info with no project, workspace or session and follows selectio
   expect(panel.shadowRoot?.textContent).toContain("remote machine");
   expect(panel.shadowRoot?.textContent).toContain("Workspace");
   expect(panel.shadowRoot?.textContent).toContain("/repo");
-  expect(app.shadowRoot?.querySelector("pi-web-standard-sidebar")?.shadowRoot?.querySelector("workspace-list")?.shadowRoot?.textContent).toContain("folder");
+  expect(sidebarRow(app, "workspaces", "main · main")?.getAttribute("aria-current")).toBe("true");
 
   patchState(app, { selectedProject: undefined, selectedWorkspace: undefined });
   await settle(app);
@@ -95,10 +97,8 @@ it("runs the selected project's workspace creation action and refreshes just its
     { id: "other", title: "Other", run: unrelated },
     { id: "disabled", title: "Disabled", placement: "workspace-create", enabled: () => false, run: unrelated },
     { id: "new", title: "New workspace", placement: "workspace-create", run: create },
-  ] } }) });
-  const navigation = () => app.shadowRoot?.querySelector("pi-web-standard-sidebar")?.shadowRoot;
-  const workspaces = () => navigation()?.querySelector("workspace-list")?.shadowRoot;
-  const newButton = () => workspaces()?.querySelector<HTMLButtonElement>('button[aria-label="New workspace"]');
+  ] } }) }, { withStandardSidebar: true });
+  const newButton = () => sidebarSection(app, "workspaces")?.querySelector<HTMLButtonElement>('button[aria-label="New workspace"]');
   expect(newButton()).toBeFalsy();
   const session = { id: "session", cwd: "/repo", path: "/private/session.jsonl", created: "now", modified: "now", messageCount: 1, firstMessage: "Conversation" };
   patchState(app, { selectedMachine: remote, projects: [project], selectedProject: project, selectedWorkspace: workspace, selectedSession: session, sessions: [session], workspaces: [workspace] });
@@ -110,10 +110,10 @@ it("runs the selected project's workspace creation action and refreshes just its
   button.click();
   await vi.waitFor(() => {
     expect(list).toHaveBeenCalledExactlyOnceWith(project.id, remote.id);
-    expect(workspaces()?.querySelector('[data-workspace-id="created"]')).toBeTruthy();
+    expect(sidebarRow(app, "workspaces", "created")).toBeDefined();
   });
-  expect(workspaces()?.querySelector('[data-workspace-id="workspace"]')?.getAttribute("data-current")).toBe("true");
-  expect(navigation()?.querySelector("session-list")?.shadowRoot?.querySelector('[data-session-id="session"]')?.getAttribute("data-current")).toBe("true");
+  expect(sidebarRow(app, "workspaces", "main · main")?.getAttribute("aria-current")).toBe("true");
+  expect(sidebarRow(app, "sessions", "Conversation")?.getAttribute("aria-current")).toBe("true");
   expect(unrelated).not.toHaveBeenCalled();
 });
 
@@ -715,14 +715,24 @@ function commandButtons(panel: WorkspacePanel, label: string): HTMLButtonElement
   return [...panel.shadowRoot?.querySelectorAll<HTMLButtonElement>(".updates-command-actions button") ?? []].filter((button) => button.textContent === label);
 }
 
-async function mount(plugin: PiWebPlugin, { id = "info", state = {}, machineSpecific = false }: { id?: string; state?: Partial<AppState>; machineSpecific?: boolean } = {}): Promise<ApplicationPanelsApp> {
+async function mount(plugin: PiWebPlugin, { id = "info", state = {}, machineSpecific = false, withStandardSidebar = false }: {
+  id?: string; state?: Partial<AppState>; machineSpecific?: boolean; withStandardSidebar?: boolean;
+} = {}): Promise<ApplicationPanelsApp> {
+  const modules = [{ id, module: `${id}/pi-web-plugin.js`, machineSpecific }];
+  const sidebarModule = "standard-sidebar/pi-web-plugin.js";
+  if (withStandardSidebar) {
+    modules.push({ id: "standard-sidebar", module: sidebarModule, machineSpecific: false });
+    vi.spyOn(navigationOrderPort, "load").mockResolvedValue({ ids: [], revision: 0 });
+  }
   vi.stubGlobal("fetch", themeStylesheetFetch(vi.fn().mockResolvedValue(new Response(JSON.stringify({
     lifecycleVersion: PI_WEB_PLUGIN_LIFECYCLE_VERSION, terminalMode: "recovery-disabled",
-    plugins: [{ id, module: `${id}/pi-web-plugin.js`, machineSpecific }],
+    plugins: modules,
   })))));
   const app = new ApplicationPanelsApp();
   Reflect.set(app, "verifiedPluginModeByMachine", new Map([["local", "recovery-disabled"], ["remote", "recovery-disabled"]]));
-  const loaded = await loadExternalPlugins(undefined, { moduleLoader: () => Promise.resolve({ default: plugin }) });
+  const loaded = await loadExternalPlugins(undefined, { moduleLoader: (url) => Promise.resolve({
+    default: url.endsWith(`/${sidebarModule}`) ? standardSidebar : plugin,
+  }) });
   expect(loaded.failures).toEqual([]);
   await registryFor(app).registerBatch(loaded.registrations, { declarations: loaded.declarations });
   Reflect.set(app, "state", { ...initialAppState(), workspaceTool: `${id}:workspace.${id}`, ...state });
@@ -735,6 +745,15 @@ function registryFor(app: PiWebApp): PluginRegistry {
   const registry: unknown = Reflect.get(app, "plugins");
   if (!(registry instanceof PluginRegistry)) throw new Error("Expected plugin registry");
   return registry;
+}
+
+function sidebarSection(app: PiWebApp, section: "workspaces" | "sessions"): Element | null | undefined {
+  return app.shadowRoot?.querySelector("pi-web-bundled-standard-sidebar")?.shadowRoot?.querySelector(`#navigation-${section}`);
+}
+
+function sidebarRow(app: PiWebApp, section: "workspaces" | "sessions", label: string): HTMLElement | undefined {
+  return [...sidebarSection(app, section)?.querySelectorAll<HTMLElement>(".ui-nav-row") ?? []]
+    .find((row) => row.querySelector(".ui-nav-row-label")?.textContent.trim() === label);
 }
 
 // The harness uses the stacked layout: tool content and navigation have separate hosts.

@@ -37,14 +37,21 @@ class PluginEvents<Value> {
 export class PluginSelectionHost<Snapshot = PluginSelectionSnapshot> {
   private readonly events: PluginEvents<Snapshot>;
   private lastSelection: string;
+  private lastInputs: readonly unknown[] | undefined;
 
-  constructor(private readonly readSelection: () => Snapshot, name = "selection") {
+  constructor(private readonly readSelection: () => Snapshot, name = "selection", private readonly readInputs?: () => readonly unknown[]) {
     this.events = new PluginEvents(name);
     this.lastSelection = JSON.stringify(readSelection());
   }
 
   notifyChanged(): void {
     if (!this.events.observed) return;
+    const inputs = this.readInputs?.();
+    // Projections with immutable inputs can skip constructing and comparing the public snapshot.
+    const previousInputs = this.lastInputs;
+    if (inputs !== undefined && previousInputs !== undefined && inputs.length === previousInputs.length
+      && inputs.every((value, i) => Object.is(value, previousInputs[i]))) return;
+    this.lastInputs = inputs;
     const snapshot = this.readSelection();
     const selection = JSON.stringify(snapshot);
     if (selection === this.lastSelection) return;
@@ -56,7 +63,10 @@ export class PluginSelectionHost<Snapshot = PluginSelectionSnapshot> {
     return Object.freeze({
       getSnapshot: () => structuredClone(this.readSelection()),
       subscribe: (listener: (snapshot: Snapshot) => void | Promise<void>, options?: PluginOperationOptionsV6) => {
-        if (!this.events.observed) this.lastSelection = JSON.stringify(this.readSelection());
+        if (!this.events.observed) {
+          this.lastInputs = this.readInputs?.();
+          this.lastSelection = JSON.stringify(this.readSelection());
+        }
         return this.events.subscribe(pluginId, signal, listener, options);
       },
     });

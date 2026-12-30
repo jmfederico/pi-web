@@ -4,6 +4,8 @@ import { Renderer } from "marked";
 import { expect, it, vi } from "vitest";
 import type { PiWebPluginV6, PluginActivationContextV6, PluginCallbackHelpers, PluginContributionsV6, TranscriptToolRendererInput, TranscriptToolRendererInputV6 } from "../../../plugin-api";
 import * as backendTransport from "../api/pluginBackends";
+import { initialAppState } from "../appState";
+import { PluginBrowserSessionsHost } from "./browserSessions";
 import { BROWSER_PLUGIN_API_V6_MINOR } from "./browserPluginVersion";
 import { testCallbackHost } from "./callbackHost.testSupport";
 import { loadExternalPlugins } from "./external";
@@ -53,6 +55,38 @@ it("checks live machine eligibility for explicit lookups and retained session co
       await expect(sessions.archive({ projectId: "project", workspaceId: "workspace", sessionId: "session" })).rejects.toMatchObject({ code: "unavailable" });
       expect(fetch).not.toHaveBeenCalled();
     } finally { fetch.mockRestore(); }
+  } finally { await registry.dispose(); }
+});
+
+it("clears a retained browser session subscription on machine departure without exposing unavailable data", async () => {
+  const state = initialAppState();
+  state.selectedWorkspace = { id: "work", projectId: "project", path: "/work", label: "Work", isMain: true, effectiveConfig: {} };
+  let machineId = "local";
+  let eligible = true;
+  const unread = new Set<string>();
+  const browser = new PluginBrowserSessionsHost(() => ({ state, machineId, unread, loading: false, labelRevision: 0 }));
+  const registry = new PluginRegistry({
+    callbackHost: { ...testCallbackHost(), browserSessions: browser.forPlugin.bind(browser) },
+    isContributionEnabled: (_id, machine) => eligible && machine === machineId,
+  });
+  const capture = vi.fn<(helpers: PluginCallbackHelpers) => void>();
+  try {
+    await register(registry, "probe", { syntaxHighlighters: [{
+      id: "grammar", languages: ["demo"], highlight({ helpers }) { capture(helpers); return []; },
+    }] });
+    await registry.syntaxHighlighting.highlight({ machineId: "local", language: "demo", text: "x", signal: new AbortController().signal });
+    const sessions = capture.mock.calls[0]?.[0].machine?.sessions.browser;
+    if (sessions === undefined) throw new Error("Missing browser session helpers");
+    expect(sessions.getSnapshot()?.workspace.workspaceId).toBe("work");
+    const notify = vi.fn();
+    sessions.subscribe(notify);
+    machineId = "remote";
+    browser.notifyChanged();
+    expect(notify).toHaveBeenCalledExactlyOnceWith(undefined);
+    machineId = "local";
+    eligible = false;
+    browser.notifyChanged();
+    expect(notify).toHaveBeenCalledTimes(1);
   } finally { await registry.dispose(); }
 });
 

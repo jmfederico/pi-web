@@ -12,6 +12,7 @@ import { createSyntaxHighlightingCapability, runSyntaxHighlighter, snapshotSynta
 import { createPluginCatalog } from "./catalog";
 import { createPluginSessionLifecycle } from "./sessionLifecycle";
 import { stylesheetIntegrationCapability, stylesheetIntegrationCapabilityToken } from "./styles";
+import { listReorderProvision } from "./listReorder";
 import type { QualifiedStylesheetContribution, StylesheetContribution } from "./types";
 import { createPluginBackend } from "./pluginPeer";
 import type { ContentRenderRequest, DisplayedMessageActionAvailabilityContext, DisplayedMessageActionContext, MessageActionAvailabilityContext, MessageActionContext, MessageActionContribution, MessageActionResult, PluginSelectionSnapshot, PluginStateSnapshotV6, SidebarPanelContextV6, SidebarPanelContributionV6 } from "../../../plugin-api";
@@ -98,7 +99,7 @@ type RegisteredPluginAction = Omit<PluginAction, "id"> & {
   sourcePluginId?: string;
 };
 
-type RegisteredSidebarPanel = Readonly<Pick<SidebarPanelContributionV6, "title" | "icon" | "focus">> & {
+type RegisteredSidebarPanel = Readonly<Pick<SidebarPanelContributionV6, "title" | "icon" | "focus" | "visibleSessionIds">> & {
   readonly id: QualifiedContributionId;
   readonly pluginId: string;
   readonly machineId?: string;
@@ -362,6 +363,7 @@ export class PluginRegistry {
       { capability: transcriptRenderingCapabilityToken, value: transcriptRenderingCapability },
       { capability: syntaxHighlightingCapabilityToken, value: this.syntaxHighlighting },
       { capability: stylesheetIntegrationCapabilityToken, value: stylesheetIntegrationCapability },
+      listReorderProvision,
       ...(options.hostCapabilities ?? []),
     ], undefined, "Browser host capability provisions")) {
       const internal = internalCapabilityProvision(provision);
@@ -764,12 +766,15 @@ export class PluginRegistry {
     const actions = (contributions.actions ?? []).map((action) => this.qualifyAction(runtimePluginId, action, registration.machineId, registration.sourcePluginId, contributionIds));
     const applicationPanels = (contributions.applicationPanels ?? []).map((panel) => this.qualifyApplicationPanel(runtimePluginId, panel, apiVersion, registration.machineId, registration.sourcePluginId, contributionIds));
     const sidebarPanels = (contributions.sidebarPanels ?? []).map((panel): RegisteredSidebarPanel => {
-      const { id: localId, title, render, focus } = panel;
+      const { id: localId, title, render, focus, visibleSessionIds } = panel;
       if (typeof localId !== "string" || typeof title !== "string" || title.trim() === "" || typeof render !== "function") {
         throw new BrowserPluginIncompatibleError(`Sidebar panels in ${runtimePluginId} need an ID, a non-empty title, and a render callback`);
       }
       if (focus !== undefined && typeof focus !== "function") {
         throw new BrowserPluginIncompatibleError(`Sidebar panel focus in ${runtimePluginId} must be a callback`);
+      }
+      if (visibleSessionIds !== undefined && typeof visibleSessionIds !== "function") {
+        throw new BrowserPluginIncompatibleError(`Sidebar panel session visibility in ${runtimePluginId} must be a callback`);
       }
       const id = this.qualify(runtimePluginId, localId, contributionIds);
       const { machineId, sourcePluginId } = registration;
@@ -777,6 +782,7 @@ export class PluginRegistry {
         id, title, pluginId: runtimePluginId,
         ...(panel.icon === undefined ? {} : { icon: panel.icon }),
         ...(focus === undefined ? {} : { focus: (body, target) => !lifetimeSignal.aborted && focus.call(panel, body, target) }),
+        ...(visibleSessionIds === undefined ? {} : { visibleSessionIds: (body, list) => lifetimeSignal.aborted ? undefined : visibleSessionIds.call(panel, body, list) }),
         ...(machineId === undefined ? {} : { machineId }),
         ...(sourcePluginId === undefined ? {} : { sourcePluginId }),
         render: (context, mount) => {
