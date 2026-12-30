@@ -1,4 +1,4 @@
-import type { PluginCatalog, PluginNavigationOrder, PluginNavigationOrderScope } from "../../../plugin-api";
+import type { PluginBrowserSessionList, PluginCatalog, PluginNavigationOrder, PluginNavigationOrderScope } from "../../../plugin-api";
 import type { NavigationOrderController, NavigationOrderScope } from "../controllers/navigationOrderController";
 import { moveOrderedId, orderItems } from "../navigationOrder";
 import { helperError } from "./helperError";
@@ -38,6 +38,7 @@ export function createPluginNavigationOrder(
   catalog: PluginCatalog,
   getHost: () => PluginNavigationOrderHost,
   requireEligible: () => void,
+  readBrowserSessions: () => PluginBrowserSessionList | undefined,
 ): PluginNavigationOrder {
   return Object.freeze<PluginNavigationOrder>({
     async load(scope) {
@@ -61,15 +62,31 @@ export function createPluginNavigationOrder(
       const rows = await orderableRows(catalog, target, signal);
       check();
       const rowIds = new Set(rows.map((row) => row.id));
-      if (!rowIds.has(id) || !rowIds.has(neighborId)) throw helperError("unavailable", "Both rows must be in the requested order scope");
+      if (target.kind !== "sessionPins" && (!rowIds.has(id) || !rowIds.has(neighborId))) {
+        throw helperError("unavailable", "Both rows must be in the requested order scope");
+      }
       const outcome: { rejected?: { reason: unknown } } = {};
       await host.mutate(target, (saved) => {
         try {
           // Recheck after queued writes finish, before submitting this write.
           check();
-          const displayed = target.kind === "sessionPins" ? saved.filter((id) => rowIds.has(id)) : orderItems(rows, saved).map((row) => row.id);
-          if (target.kind === "sessionPins" && (!displayed.includes(id) || !displayed.includes(neighborId))) {
-            throw helperError("unavailable", "Both rows must already be pinned in this workspace");
+          let displayed: readonly string[];
+          if (target.kind === "sessionPins") {
+            // Creating and unsaved browser-only sessions may already have pins in this workspace.
+            // Resolve them against the live selection after any earlier write has finished.
+            const browser = readBrowserSessions();
+            const eligibleIds = new Set(rowIds);
+            if (browser?.workspace.projectId === target.projectId && browser.workspace.workspaceId === target.workspaceId) {
+              for (const row of browser.sessions) {
+                if (row.persistence === "transient" && !row.archived && !row.hasParent) eligibleIds.add(row.id);
+              }
+            }
+            displayed = saved.filter((id) => eligibleIds.has(id));
+            if (!displayed.includes(id) || !displayed.includes(neighborId)) {
+              throw helperError("unavailable", "Both rows must already be pinned in this workspace");
+            }
+          } else {
+            displayed = orderItems(rows, saved).map((row) => row.id);
           }
           return id === neighborId ? saved : moveOrderedId(saved, displayed, id, neighborId, placement);
         } catch (error) {

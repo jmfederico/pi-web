@@ -44,7 +44,8 @@ it("notifies only the target machine’s observer and revokes the service at dis
   const state = initialAppState();
   let machineId = "local";
   state.selectedWorkspace = { id: "work", projectId: "project", path: "/work", label: "Work", isMain: true, effectiveConfig: {} };
-  const source = new PluginBrowserSessionsHost(() => ({ machineId, list: browserSessionList(state, machineId, new Set()) }));
+  const unread = new Set<string>();
+  const source = new PluginBrowserSessionsHost(() => ({ state, machineId, unread, loading: false }));
   const lifetime = new AbortController();
   const local = source.forPlugin("local", "example", lifetime.signal);
   const remote = source.forPlugin("remote", "example", lifetime.signal);
@@ -70,4 +71,29 @@ it("notifies only the target machine’s observer and revokes the service at dis
   expect(notified).toHaveBeenCalledTimes(2);
   expect(remoteNotified).toHaveBeenCalledOnce();
   expect(() => local.getSnapshot()).toThrow(expect.objectContaining({ name: "AbortError" }));
+});
+
+it("does not project session rows for transcript-only changes, but publishes updated row metadata", () => {
+  let state = initialAppState();
+  state.selectedWorkspace = { id: "work", projectId: "project", path: "/work", label: "Work", isMain: true, effectiveConfig: {} };
+  const readMetadata = vi.fn(() => ({ sample: { value: 1 } }));
+  state.sessions = [Object.defineProperty(session("s"), "metadata", { get: readMetadata })];
+  const unread = new Set<string>();
+  const source = new PluginBrowserSessionsHost(() => ({ state, machineId: "local", unread, loading: false }));
+  const notified = vi.fn();
+  const lifetime = new AbortController();
+  source.forPlugin("local", "example", lifetime.signal).subscribe(notified);
+  readMetadata.mockClear();
+
+  state = { ...state, messages: [...state.messages] };
+  source.notifyChanged();
+  expect(readMetadata).not.toHaveBeenCalled();
+  expect(notified).not.toHaveBeenCalled();
+
+  state = { ...state, sessions: [session("s", { metadata: { sample: { value: 2 } } })] };
+  source.notifyChanged();
+  expect(notified).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    sessions: [expect.objectContaining({ metadata: { sample: { value: 2 } } })],
+  }));
+  lifetime.abort();
 });

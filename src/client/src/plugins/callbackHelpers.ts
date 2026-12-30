@@ -216,7 +216,8 @@ function createMachineHelpers(
       }),
       attention: (session) => available().sessionAttention(machineId, session),
     }),
-    order: createPluginNavigationOrder(machineId, signal, catalog, () => requireHost(host).navigationOrder, () => { requireEligible(machineId); }),
+    order: createPluginNavigationOrder(machineId, signal, catalog, () => requireHost(host).navigationOrder,
+      () => { requireEligible(machineId); }, () => browserSessions().getSnapshot()),
     navigationRows: Object.freeze<PluginNavigationRows>({
       getSnapshot() {
         return selectedHost(signal).navigationRows.getSnapshot();

@@ -51,8 +51,15 @@ export function browserSessionList(state: AppState, machineId: string, unread: R
 export class PluginBrowserSessionsHost {
   private readonly changes: PluginSelectionHost<{ machineId: string; list: PluginBrowserSessionList | undefined }>;
 
-  constructor(read: () => { machineId: string; list: PluginBrowserSessionList | undefined }) {
-    this.changes = new PluginSelectionHost(read, "browser sessions");
+  constructor(read: () => { state: AppState; machineId: string; unread: ReadonlySet<string>; loading: boolean }) {
+    this.changes = new PluginSelectionHost(() => {
+      const { state, machineId, unread, loading } = read();
+      return { machineId, list: browserSessionList(state, machineId, unread, state.sessions, loading) };
+    }, "browser sessions", () => {
+      const { state, machineId, unread, loading } = read();
+      return [machineId, state.selectedWorkspace, state.sessions, state.startingSessionCount, loading, unread,
+        state.sessionStatuses, state.sessionActivities, state.sendingPrompts, state.machineStatusSnapshots[machineId]?.sessions];
+    });
   }
 
   notifyChanged(): void { this.changes.notifyChanged(); }

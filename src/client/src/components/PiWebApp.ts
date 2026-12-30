@@ -295,7 +295,7 @@ export class PiWebApp extends LitElement {
   private readonly pluginBrowserSessions = new PluginBrowserSessionsHost(() => {
     const machineId = selectedMachineId(this.state);
     const loading = this.pendingProjectNavigation?.seq === this.navigationSelectionSeq && this.state.sessions.length === 0;
-    return { machineId, list: browserSessionList(this.state, machineId, this.unreadSessionIds, this.state.sessions, loading) };
+    return { state: this.state, machineId, unread: this.unreadSessionIds, loading };
   });
   private unreadConnected = false;
   private committedChatIdentity: string | undefined;

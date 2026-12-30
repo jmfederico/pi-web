@@ -1,15 +1,17 @@
 import { expect, it, vi } from "vitest";
+import type { PluginBrowserSessionList } from "../../../plugin-api";
 import { NavigationOrderController, type NavigationOrderScope, type NavigationOrderSnapshot } from "../controllers/navigationOrderController";
 import { createPluginCatalog } from "./catalog";
 import { createPluginNavigationOrder } from "./navigationOrder";
 
-function fixture(rows: unknown[], initialIds: string[]) {
+function fixture(rows: unknown[], initialIds: string[], readBrowserSessions: () => PluginBrowserSessionList | undefined = () => undefined) {
   const lifetime = new AbortController();
   const list = vi.fn(() => Promise.resolve(rows));
   const save = vi.fn((_scope: NavigationOrderScope, ids: readonly string[], revision: number) => Promise.resolve({ ids: [...ids], revision: revision + 1 }));
   const onError = vi.fn();
   const controller = new NavigationOrderController({ load: () => Promise.resolve({ ids: initialIds, revision: 3 }), save }, { onError });
-  const order = createPluginNavigationOrder("remote", lifetime.signal, createPluginCatalog("remote", lifetime.signal, list), () => controller, () => undefined);
+  const order = createPluginNavigationOrder("remote", lifetime.signal, createPluginCatalog("remote", lifetime.signal, list),
+    () => controller, () => undefined, readBrowserSessions);
   return { order, controller, save, list, onError };
 }
 
@@ -33,6 +35,23 @@ it("moves existing workspace pins without turning an unpinned session into a pin
   expect(onError).not.toHaveBeenCalled();
   await order.move(pins, { id: "b", neighborId: "a", placement: "before" });
   expect(save).toHaveBeenCalledExactlyOnceWith({ kind: "sessionPins", machineId: "remote", projectId: "p", workspaceId: "w" }, ["b", "a", "retained"], 3);
+});
+
+it("reorders a browser-only pin only in its selected workspace", async () => {
+  const transient = { id: "creating:1", label: "New", persistence: "transient", messageCount: 0, archived: false, created: "now", modified: "now",
+    hasParent: false, agentSubsession: false, busy: true, attention: { activity: "working", unread: false } } as const;
+  const rows = [{ id: "a", cwd: "/main", archived: false, pinned: true, runtime: "idle", created: null, modified: null, archivedAt: null }];
+  let workspaceId = "other";
+  const { order, save } = fixture(rows, ["a", transient.id], () => ({
+    workspace: { projectId: "p", workspaceId }, startingCount: 1, sessions: [transient],
+  }));
+  const pins = { kind: "session-pins", projectId: "p", workspaceId: "w" } as const;
+  const move = { id: "a", neighborId: transient.id, placement: "after" } as const;
+  await expect(order.move(pins, move)).rejects.toMatchObject({ code: "unavailable" });
+  expect(save).not.toHaveBeenCalled();
+  workspaceId = "w";
+  await order.move(pins, move);
+  expect(save).toHaveBeenCalledExactlyOnceWith({ kind: "sessionPins", machineId: "remote", projectId: "p", workspaceId: "w" }, [transient.id, "a"], 3);
 });
 
 it("does not write a move cancelled while waiting for an earlier navigation-order write", async () => {

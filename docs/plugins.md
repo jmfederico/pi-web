@@ -198,7 +198,7 @@ The `title` names the switcher button. Supply an optional decorative SVG `icon` 
 
 `context.layout` describes the shell viewport. On mobile, panels that render Projects, Workspaces and Sessions can honor `expandedGroup` and use `toggleGroup()` to coordinate with the shell's Machines list. Panels with a different layout can ignore the group request. `focusNeighbor()` hands off directional keyboard focus to the adjacent native group; `cancelFocus()` returns focus to Chat. These controls belong to the current panel mount.
 
-A mounted panel can provide `visibleSessionIds(body, list)` to restrict the host’s automatic session selection, for example after archiving a selected session. The proposed browser session list may differ from the rows currently rendered. Return visible IDs from that list, an empty array if none are visible, or `undefined` to leave host selection unchanged. This callback is synchronous and does not change explicit session navigation.
+A mounted panel can provide `visibleSessionIds(body, list)` to restrict the host’s automatic session selection, for example after archiving a selected session. The proposed browser session list may differ from the rows currently rendered. Return visible IDs from that list, an empty array if none are visible, or `undefined` to let the host choose candidates using its default policy. This callback is synchronous and does not change explicit session navigation.
 
 Switching panels is a browser preference. It does not change the selection, URL or history, and shared links open without the sender's plugin. A sidebar panel ID is not a `view` or `tool`.
 
@@ -999,7 +999,7 @@ File rows are gapless and **32px high for every pointer type**, intentionally re
 
 These are appearance patterns: the plugin still owns events, selection, keyboard navigation, and ARIA semantics. Styling a row as tabs does not implement an ARIA tab widget. Do not deep-import client source files. Menu, form, and dialog styles are not currently included in the shared bundle. You can target internal selectors through [contributed CSS files](#css-files-and-shadow-roots), but those selectors and markup may change between releases.
 
-In browser API v6, place `<shortcut-hint action="your-plugin:your-action"></shortcut-hint>` inside a control to show its resolved keyboard shortcut while the shortcut leader is pending. Use the qualified ID of the registered action, not the shortcut text. The badge is decorative and does not register or invoke an action. Shared `.ui-button` styles position it; see [shortcut hints](ui-primitives.md#shortcut-hints) for other controls.
+In browser API v6, place `<shortcut-hint action="your-plugin:your-action"></shortcut-hint>` inside a control to show its resolved keyboard shortcut while the shortcut leader is pending. Use the qualified ID of the registered action, not the shortcut text. The badge is decorative and does not register or invoke an action. Shared `.ui-button` styles position it; see [shortcut hints](https://github.com/jmfederico/pi-web/blob/main/docs/ui-primitives.md#shortcut-hints) for other controls.
 
 Stylesheet integration works with supported browser APIs v4, v5 and v6. Its capability version describes the integration interface, not a stable set of CSS classes or a promise of unchanged appearance. Shared styling follows the running PI WEB frontend after reload. The earlier unreleased `ui-styles` CSS-text capability has been replaced by this root opt-in.
 

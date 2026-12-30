@@ -53,7 +53,7 @@ const catalogs: Record<string, Record<string, string>> = {
     "addProject": "Añadir proyecto",
     "start": "Iniciar una sesión nueva",
     "startAnother": "Iniciar otra sesión",
-    "noSelection": "Ninguna sesión seleccionada",
+    "noSelection": "Nada seleccionado",
     "unreadCount": "{count, number} sin leer",
     "starting": "{count, plural, one {Iniciando sesión…} other {Iniciando # sesiones…}}",
     "waiting": "{count, plural, one {Esperando a que se cree la nueva sesión} other {Esperando a que se creen las nuevas sesiones}}",
