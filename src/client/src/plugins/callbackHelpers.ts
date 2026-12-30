@@ -212,7 +212,8 @@ function createMachineHelpers(
           await selected.runBrowserSessionCommand(command);
         },
         getSnapshot: () => browserSessions().getSnapshot(),
-        subscribe: (listener, options) => browserSessions().subscribe((snapshot) => canContribute(machineId) ? listener(snapshot) : undefined, options),
+        subscribe: (listener, options) => browserSessions().subscribe((snapshot) =>
+          snapshot === undefined || canContribute(machineId) ? listener(snapshot) : undefined, options),
       }),
       attention: (session) => available().sessionAttention(machineId, session),
     }),

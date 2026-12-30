@@ -999,7 +999,13 @@ File rows are gapless and **32px high for every pointer type**, intentionally re
 
 These are appearance patterns: the plugin still owns events, selection, keyboard navigation, and ARIA semantics. Styling a row as tabs does not implement an ARIA tab widget. Do not deep-import client source files. Menu, form, and dialog styles are not currently included in the shared bundle. You can target internal selectors through [contributed CSS files](#css-files-and-shadow-roots), but those selectors and markup may change between releases.
 
-In browser API v6, place `<shortcut-hint action="your-plugin:your-action"></shortcut-hint>` inside a control to show its resolved keyboard shortcut while the shortcut leader is pending. Use the qualified ID of the registered action, not the shortcut text. The badge is decorative and does not register or invoke an action. Shared `.ui-button` styles position it; see [shortcut hints](https://github.com/jmfederico/pi-web/blob/main/docs/ui-primitives.md#shortcut-hints) for other controls.
+In browser API v6, place a `<shortcut-hint>` inside a control to show its resolved shortcut while the shortcut leader is pending. Use `runtimePluginId` and `html` from `activate(context)` to reference the action you registered, including on federated machines:
+
+```ts
+html`<shortcut-hint action=${`${runtimePluginId}:your-action`}></shortcut-hint>`
+```
+
+The badge is decorative and does not register or invoke an action. Shared `.ui-button` styles position it; see [shortcut hints](https://github.com/jmfederico/pi-web/blob/main/docs/ui-primitives.md#shortcut-hints) for other controls.
 
 Stylesheet integration works with supported browser APIs v4, v5 and v6. Its capability version describes the integration interface, not a stable set of CSS classes or a promise of unchanged appearance. Shared styling follows the running PI WEB frontend after reload. The earlier unreleased `ui-styles` CSS-text capability has been replaced by this root opt-in.
 

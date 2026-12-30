@@ -45,7 +45,7 @@ it("notifies only the target machine’s observer and revokes the service at dis
   let machineId = "local";
   state.selectedWorkspace = { id: "work", projectId: "project", path: "/work", label: "Work", isMain: true, effectiveConfig: {} };
   const unread = new Set<string>();
-  const source = new PluginBrowserSessionsHost(() => ({ state, machineId, unread, loading: false }));
+  const source = new PluginBrowserSessionsHost(() => ({ state, machineId, unread, loading: false, labelRevision: 0 }));
   const lifetime = new AbortController();
   const local = source.forPlugin("local", "example", lifetime.signal);
   const remote = source.forPlugin("remote", "example", lifetime.signal);
@@ -79,7 +79,8 @@ it("does not project session rows for transcript-only changes, but publishes upd
   const readMetadata = vi.fn(() => ({ sample: { value: 1 } }));
   state.sessions = [Object.defineProperty(session("s"), "metadata", { get: readMetadata })];
   const unread = new Set<string>();
-  const source = new PluginBrowserSessionsHost(() => ({ state, machineId: "local", unread, loading: false }));
+  let labelRevision = 0;
+  const source = new PluginBrowserSessionsHost(() => ({ state, machineId: "local", unread, loading: false, labelRevision }));
   const notified = vi.fn();
   const lifetime = new AbortController();
   source.forPlugin("local", "example", lifetime.signal).subscribe(notified);
@@ -90,10 +91,16 @@ it("does not project session rows for transcript-only changes, but publishes upd
   expect(readMetadata).not.toHaveBeenCalled();
   expect(notified).not.toHaveBeenCalled();
 
-  state = { ...state, sessions: [session("s", { metadata: { sample: { value: 2 } } })] };
+  let name = "New session";
+  state = { ...state, sessions: [{ ...session("s", { persisted: false, metadata: { sample: { value: 2 } } }), get name() { return name; } }] };
   source.notifyChanged();
   expect(notified).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    sessions: [expect.objectContaining({ metadata: { sample: { value: 2 } } })],
+    sessions: [expect.objectContaining({ label: "New session", metadata: { sample: { value: 2 } } })],
   }));
+  name = "Ny session";
+  labelRevision += 1;
+  source.notifyChanged();
+  expect(notified).toHaveBeenLastCalledWith(expect.objectContaining({ sessions: [expect.objectContaining({ label: "Ny session" })] }));
+  expect(notified).toHaveBeenCalledTimes(2);
   lifetime.abort();
 });

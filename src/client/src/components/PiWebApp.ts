@@ -220,7 +220,10 @@ interface SessionCleanupDialogState {
 export class PiWebApp extends LitElement {
   constructor() {
     super();
-    new LocalizationController(this, localization, () => { this.invalidateWorkspaceSurface(); });
+    new LocalizationController(this, localization, () => {
+      this.browserSessionLabelRevision += 1;
+      this.invalidateWorkspaceSurface();
+    });
     stylesheetIntegrationCapability.createController(this);
     this.shellViewport = new ShellViewportController(this);
     let stopObserving: (() => void) | undefined;
@@ -292,10 +295,11 @@ export class PiWebApp extends LitElement {
     },
   });
   @state() private unreadSessionIds: ReadonlySet<string> = this.sessionUnread.unreadSessionIds(selectedMachineId(this.state), this.state.sessions);
+  private browserSessionLabelRevision = 0;
   private readonly pluginBrowserSessions = new PluginBrowserSessionsHost(() => {
     const machineId = selectedMachineId(this.state);
     const loading = this.pendingProjectNavigation?.seq === this.navigationSelectionSeq && this.state.sessions.length === 0;
-    return { state: this.state, machineId, unread: this.unreadSessionIds, loading };
+    return { state: this.state, machineId, unread: this.unreadSessionIds, loading, labelRevision: this.browserSessionLabelRevision };
   });
   private unreadConnected = false;
   private committedChatIdentity: string | undefined;

@@ -106,8 +106,15 @@ for (const kind of ["projects", "workspaces", "sessions"]) {
 test("row text resists native selection while the project menu path remains selectable and copyable", async ({ page }) => {
   const fixture = await open(page);
   const row = page.locator('[data-reorder-id="1"]');
-  await row.locator(".ui-nav-row-label").dblclick({ position: { x: 15, y: 8 } });
+  const label = row.locator(".ui-nav-row-label");
+  await expect(page.locator(`${projectBody} .list-status`)).toHaveCount(0);
+  await label.hover({ position: { x: 15, y: 8 } });
+  // The second mouse press selects a word before click dispatch. Isolate that
+  // press so a first click cannot navigate and move the row under the pointer.
+  await page.mouse.down({ clickCount: 2 });
   expect(await page.evaluate(() => window.getSelection()?.toString().trim())).toBe("");
+  await page.mouse.move(0, 0);
+  await page.mouse.up({ clickCount: 2 });
   await fixture.showRows();
   await row.locator(".ui-nav-row-action").click();
   const menu = page.locator(menuPanel);

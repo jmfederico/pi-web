@@ -51,13 +51,14 @@ export function browserSessionList(state: AppState, machineId: string, unread: R
 export class PluginBrowserSessionsHost {
   private readonly changes: PluginSelectionHost<{ machineId: string; list: PluginBrowserSessionList | undefined }>;
 
-  constructor(read: () => { state: AppState; machineId: string; unread: ReadonlySet<string>; loading: boolean }) {
+  constructor(read: () => { state: AppState; machineId: string; unread: ReadonlySet<string>; loading: boolean; labelRevision: number }) {
     this.changes = new PluginSelectionHost(() => {
       const { state, machineId, unread, loading } = read();
       return { machineId, list: browserSessionList(state, machineId, unread, state.sessions, loading) };
     }, "browser sessions", () => {
-      const { state, machineId, unread, loading } = read();
-      return [machineId, state.selectedWorkspace, state.sessions, state.startingSessionCount, loading, unread,
+      const { state, machineId, unread, loading, labelRevision } = read();
+      // A pending session's display name is a live localized getter.
+      return [machineId, state.selectedWorkspace, state.sessions, state.startingSessionCount, loading, unread, labelRevision,
         state.sessionStatuses, state.sessionActivities, state.sendingPrompts, state.machineStatusSnapshots[machineId]?.sessions];
     });
   }
