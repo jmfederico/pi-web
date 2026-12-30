@@ -14,7 +14,28 @@ export default {
             Open Beta workspace
           </button>`;
       },
+    }], workspaceLabels: [{
+      id: "fixture-workspace-label",
+      items: ({ workspace }) => workspace.id === "w1"
+        ? [{ type: "link", text: "Workspace guide", href: "https://example.com/workspace" }]
+        : [],
     }], sessionLabels: [{
+      id: "fixture-inline",
+      items({ session }) {
+        if (session.metadata?.["fixture"]?.["inlineLabels"] !== true) return [];
+        return [
+          { type: "render", render: () => html`<span role="button" tabindex="0" @click=${(event: Event) => {
+            if (event.currentTarget instanceof HTMLElement) event.currentTarget.textContent = "Inspected";
+          }}>Inspect</span>` },
+          { type: "text", text: "Leg 2", title: "Workflow membership" },
+          { type: "link", text: "Saved packet", href: "https://example.com/packet" },
+          { type: "link", text: "Unsafe link", href: "javascript:alert(1)" },
+          { type: "render", render: () => html`<button type="button" @click=${(event: Event) => {
+            if (event.currentTarget instanceof HTMLButtonElement) event.currentTarget.textContent = "Workflow opened";
+          }}>Open workflow</button>` },
+        ];
+      },
+    }, {
       id: "fixture-workflow",
       items({ session, workspace, state, machine, helpers }) {
         const workflow = session.metadata?.["fixture"]?.["workflow"];

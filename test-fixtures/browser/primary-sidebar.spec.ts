@@ -1,68 +1,196 @@
-import { expect, test, type Page, type Route, type WebSocketRoute } from "@playwright/test";
-import { PI_WEB_PLUGIN_LIFECYCLE_VERSION } from "../../src/shared/apiTypes";
+import { expect, test, type WebSocketRoute } from "@playwright/test";
+import { projects, serveFixture, timestamp, workspaces } from "./sidebar-app.fixture";
 
-const timestamp = "2026-01-01T00:00:00Z";
-const projects = ["alpha", "beta"].map((id) => ({
-  id, name: id === "alpha" ? "Alpha" : "Beta", path: `/fixture/${id}`, createdAt: timestamp,
-}));
-const workspaces = projects.map(({ id, path }) => ({ id: `main-${id}`, projectId: id, path, label: `${id} workspace`, isMain: true, effectiveConfig: {} }));
-const packageName = "@jmfederico/pi-web";
-const themeCatalog = { themes: [], themePairs: [] };
-const apiResponses: Record<string, unknown> = {
-  "/api/config": {
-    path: "/fixture/config.json", exists: false, config: {}, effectiveConfig: {},
-    envOverrides: { host: false, port: false, allowedHosts: false, spawnSessions: false, subsessions: false, askUser: false },
-  },
-  "/api/machines": { machines: [{ id: "local", name: "Fixture machine", kind: "local", createdAt: timestamp, updatedAt: timestamp }] },
-  "/api/machines/local/health": { machineId: "local", ok: true, checkedAt: timestamp },
-  "/api/machines/local/runtime": { machineId: "local", ok: true, checkedAt: timestamp, capabilities: [] },
-  "/api/machines/local/status": { epochId: "fixture", revision: 0, generatedAt: timestamp, machine: {}, projects: {}, workspaces: {}, unattributed: {} },
-  "/api/machines/local/projects": projects,
-  ...Object.fromEntries(workspaces.map((workspace) => [`/api/machines/local/projects/${workspace.projectId}/workspaces`, {
-    projectId: workspace.projectId, status: "folder", diagnostics: [], workspaces: [workspace],
-  }])),
-  "/api/machines/local/sessions": [],
-  "/api/machines/local/sessions/unread": { catalogId: "fixture", catalogRevision: 0, sessions: [] },
-  "/api/machines/local/notices": { daemonInstanceId: "fixture", revision: 0, notices: [] },
-  "/api/pi-web/status": {
-    packageName, generatedAt: timestamp, release: { packageName, updateAvailable: false }, commands: {}, messages: [],
-    components: {
-      web: { component: "web", label: "Web", available: true, stale: false },
-      sessiond: { component: "sessiond", label: "Session daemon", available: true, stale: false },
+test("bundled Standard switches panels and archives a selected branch with its hidden agents", async ({ page, hasTouch }) => {
+  await page.setViewportSize({ width: hasTouch ? 390 : 1280, height: 800 });
+  const parentPath = "/fixture/sessions/parent.jsonl";
+  const sessions = [
+    { id: "parent", name: "Parent conversation", path: parentPath },
+    { id: "child", name: "Child conversation", path: "/fixture/sessions/child.jsonl", parentSessionPath: parentPath, agentSubsession: true },
+    { id: "transient", name: "Unsaved conversation", path: "/fixture/sessions/unsaved.jsonl", persisted: false },
+  ].map((row) => ({ cwd: "/fixture/alpha", created: timestamp, modified: timestamp, persisted: true, archived: false, messageCount: 1, firstMessage: "Hello", ...row }));
+  const archiveRequests: unknown[] = [];
+  await serveFixture(page, () => true, {
+    module: "project-tree-plugin.js",
+    async api(route, path) {
+      const catalog = "/api/machines/local/plugin-catalog";
+      if (path === `${catalog}/projects`) await route.fulfill({ json: projects });
+      else if (path === `${catalog}/projects/alpha/workspaces`) await route.fulfill({ json: workspaces.filter(({ projectId }) => projectId === "alpha") });
+      else if (path === `${catalog}/projects/alpha/workspaces/main-alpha/sessions`) await route.fulfill({ json: sessions.map((session) => ({
+        ...session, archivedAt: session.archived ? timestamp : null, pinned: false, runtime: "idle",
+      })) });
+      else if (path === "/api/machines/local/sessions") await route.fulfill({ json: sessions });
+      else if (path === "/api/machines/local/sessions/bulk/archive" && route.request().method() === "POST") {
+        archiveRequests.push(route.request().postDataJSON());
+        for (const row of sessions) if (row.id !== "transient") row.archived = true;
+        await route.fulfill({ json: { archived: true, archivedSessionIds: ["parent", "child"], failures: [], generatedAt: timestamp } });
+      } else if (path === "/api/machines/local/sessions/parent/restore" && route.request().method() === "POST") {
+        const parent = sessions.find((row) => row.id === "parent");
+        if (parent === undefined) throw new Error("Missing parent fixture");
+        parent.archived = false;
+        await route.fulfill({ json: { restored: true } });
+      } else if (path === "/api/machines/local/sessions/parent/transcript-snapshot") await route.fulfill({ json: {
+        page: { messages: [], start: 0, total: 0 }, status: null, seq: 0, partial: null,
+      } });
+      else if (path === "/api/machines/local/sessions/parent/messages") await route.fulfill({ json: { messages: [], start: 0, total: 0 } });
+      else if (path === "/api/machines/local/sessions/parent/notifications") await route.fulfill({ json: {
+        daemonInstanceId: "fixture", catalogRevision: 0,
+        summary: { sessionId: "parent", cwd: "/fixture/alpha", inboxRevision: 0, retainedCount: 0, discardedCount: 0 },
+        notifications: [], dismissThrough: { order: 0, overflowWatermark: 0 },
+      } });
+      else return false;
+      return true;
     },
-  },
-  "/api/themes": themeCatalog,
-  "/api/theme": { catalog: themeCatalog, stylesheets: [] },
-};
+  });
+  await page.routeWebSocket("**/api/machines/local/sessions/parent/events", () => undefined);
+  await page.goto("/primary-sidebar.html?project=alpha&workspace=main-alpha&view=navigation");
+  const panel = page.locator("pi-web-bundled-standard-sidebar");
+  await expect(panel.getByText("Alpha", { exact: true })).toBeVisible();
+  // An ordinary folder opens its only workspace without showing a workspace selector.
+  await expect(panel.locator("#navigation-workspaces")).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: /^Projects/ })).toHaveAttribute("aria-expanded", String(!hasTouch));
+  await expect(panel.getByRole("button", { name: /^Sessions/ })).toHaveAttribute("aria-expanded", "true");
+  if (!hasTouch) {
+    const badge = panel.getByRole("button", { name: /^Sessions/ }).locator("kbd");
+    await page.keyboard.press("w");
+    await expect(badge).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(badge).toHaveCount(0);
+    await panel.getByRole("button", { name: /^Projects/ }).click();
+  }
+  const disclosure = panel.getByRole("button", { name: /Agent subsessions/ });
+  const child = panel.getByText(/Child conversation/);
+  await expect(child).toHaveCount(0);
+  if (hasTouch) await disclosure.tap();
+  else await disclosure.press("Enter");
+  await expect(child).toBeInViewport();
+  const parentRow = panel.locator(".ui-nav-row").filter({ hasText: "Parent conversation" });
+  await expect(parentRow).toHaveAttribute("data-expanded", "true");
+  const childTrigger = panel.getByRole("button", { name: "Actions for Child conversation" });
+  await childTrigger.click();
+  const childMenu = page.getByRole("group", { name: "Actions for Child conversation" });
+  await expect(childMenu).toBeVisible();
+  expect(await childTrigger.evaluate((trigger: HTMLButtonElement) =>
+    trigger.ariaControlsElements?.[0]?.matches(".ui-nav-row-menu:popover-open"))).toBe(true);
+  // A plugin-local rerender removes the anchor; no pointer light dismissal.
+  await disclosure.evaluate((button: HTMLButtonElement) => { button.click(); });
+  await expect(childTrigger).toHaveCount(0);
+  await expect(childMenu).toHaveCount(0);
+  await expect(parentRow).toHaveAttribute("data-expanded", "false");
+  const actions = panel.getByRole("button", { name: "Actions for Parent conversation" });
+  if (hasTouch) await actions.tap();
+  else await actions.press("Enter");
+  const menu = page.getByRole("group", { name: "Actions for Parent conversation" });
+  await expect(menu.getByRole("button", { name: "Copy session ID" })).toBeVisible();
+  await page.getByRole("group", { name: "Sidebar panel" }).getByRole("button", { name: "Project Tree (beta)" }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Project Tree" })).toBeVisible();
+  const picker = page.getByRole("group", { name: "Sidebar panel" });
+  if (hasTouch) {
+    await page.locator("app-context-bar").getByRole("button", { name: /^Session:/ }).tap();
+    await expect(picker.getByRole("button", { name: "Project Tree (beta)" })).toHaveAttribute("aria-pressed", "true");
+  }
+  const standardButton = picker.getByRole("button", { name: "Standard", exact: true });
+  await expect(standardButton.locator("svg")).toBeVisible();
+  await standardButton.click();
+  await expect(panel.getByRole("button", { name: /^Projects/ })).toHaveAttribute("aria-expanded", "false");
+  await expect(child).toHaveCount(0);
+  await panel.getByRole("button", { name: "Select current sessions" }).click();
+  await expect(parentRow).toHaveAttribute("data-selecting", "true");
+  await panel.getByRole("checkbox", { name: "Select Parent conversation" }).check();
+  await expect(parentRow).toHaveAttribute("data-selected", "true");
+  await expect(panel.getByRole("button", { name: "Clear selected (2)" })).toBeVisible();
+  await panel.getByRole("checkbox", { name: "Select Unsaved conversation" }).check();
+  await expect(panel.getByRole("button", { name: "Clear selected (3)" })).toBeVisible();
+  await panel.getByRole("button", { name: "Archive", exact: true }).click();
+  const archived = panel.getByRole("button", { name: "Archived (2)" });
+  await expect(archived).toHaveAttribute("aria-expanded", "false");
+  expect(archiveRequests).toEqual([{ sessions: [{ id: "parent", cwd: "/fixture/alpha" }, { id: "child", cwd: "/fixture/alpha" }] }]);
+  await archived.click();
+  await actions.click();
+  const restored = page.waitForResponse((response) => response.url().endsWith("/sessions/parent/restore") && response.ok());
+  await menu.getByRole("button", { name: "Restore", exact: true }).click();
+  await restored;
+  await expect(page).toHaveURL((url) => url.searchParams.get("session") === "parent");
+});
 
-// Run the actual application startup, manifest loader, and browser routing.
-// Only the gateway/daemon responses are fake; nothing reaches a live daemon.
-async function serveFixture(page: Page, pluginEnabled: () => boolean, options?: { module: string; withFixturePlugin?: boolean; api: (route: Route, path: string) => Promise<boolean>; realtime?: (socket: WebSocketRoute) => void }) {
-  await page.routeWebSocket("**/api/machines/local/events", (socket) => {
-    socket.send(JSON.stringify({ type: "machine.status", status: apiResponses["/api/machines/local/status"] }));
-    options?.realtime?.(socket);
+test("retains a legacy Standard preference when falling back to Project Tree", async ({ page, hasTouch }) => {
+  await page.setViewportSize({ width: hasTouch ? 390 : 1280, height: 800 });
+  await page.addInitScript(() => { localStorage.setItem("pi-web.sidebar-panel", "core:sidebar.standard"); });
+  await serveFixture(page, () => true, {
+    module: "project-tree-plugin.js", includeStandard: false,
+    async api(route, path) {
+      if (path === "/api/machines/local/plugin-catalog/projects") {
+        await route.fulfill({ json: projects });
+        return true;
+      }
+      return false;
+    },
   });
-  await page.route("**/pi-web-plugins/manifest.json", (route) => route.fulfill({ json: {
-    lifecycleVersion: PI_WEB_PLUGIN_LIFECYCLE_VERSION, terminalMode: "recovery-disabled",
-    plugins: pluginEnabled() ? [
-      { id: "fixture-sidebar", module: options?.module ?? "primary-sidebar-plugin.js" },
-      ...(options?.withFixturePlugin === true ? [{ id: "fixture-labels", module: "primary-sidebar-plugin.js" }] : []),
-    ] : [],
-  } }));
-  await page.route("**/api/**", async (route) => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname;
-    if (await options?.api(route, path) === true) return;
-    if (request.method() !== "GET") throw new Error(`Unexpected fixture request: ${request.method()} ${path}`);
-    if (path.startsWith("/api/machines/local/navigation/projects")) {
-      await route.fulfill({ json: { ids: [], revision: 0 } });
-    } else if (Object.hasOwn(apiResponses, path)) {
-      await route.fulfill({ json: apiResponses[path] });
-    } else {
-      throw new Error(`Unexpected fixture request: ${path}`);
-    }
+  await page.goto("/primary-sidebar.html?view=navigation");
+  await expect(page.getByRole("navigation", { name: "Project Tree" })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("pi-web.sidebar-panel"))).toBe("core:sidebar.standard");
+});
+
+test("bundled Standard persists project drag order without selecting the dragged row", async ({ page, context, hasTouch }) => {
+  await page.setViewportSize({ width: hasTouch ? 390 : 1280, height: 800 });
+  await serveFixture(page, () => true, {
+    module: "project-tree-plugin.js",
+    async api(route, path) {
+      if (path === "/api/machines/local/plugin-catalog/projects") {
+        await route.fulfill({ json: projects });
+        return true;
+      }
+      if (path === "/api/machines/local/navigation/projects" && route.request().method() === "PUT") {
+        const body: unknown = route.request().postDataJSON();
+        expect(body).toEqual({ ids: ["beta", "alpha"], revision: 0 });
+        await route.fulfill({ json: { ids: ["beta", "alpha"], revision: 1 } });
+        return true;
+      }
+      return false;
+    },
   });
-}
+  await page.goto("/primary-sidebar.html?project=alpha&workspace=main-alpha&view=navigation");
+  const panel = page.locator("pi-web-bundled-standard-sidebar");
+  const heading = panel.getByRole("button", { name: /^Projects/ });
+  await expect(heading).toBeVisible();
+  if (await heading.getAttribute("aria-expanded") === "false") await heading.click();
+  const alpha = panel.locator('[data-reorder-id="alpha"]');
+  const beta = panel.locator('[data-reorder-id="beta"]');
+  await expect(alpha).toBeInViewport();
+  await expect(beta).toBeInViewport();
+  const from = await beta.boundingBox();
+  const to = await alpha.boundingBox();
+  if (from === null || to === null) throw new Error("Project rows are not positioned");
+  const x = from.x + 36;
+  const y = from.y + from.height / 2;
+  const targetY = to.y + to.height / 4;
+  const preview = panel.locator(".list-drag-preview");
+  if (hasTouch) {
+    const client = await context.newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", touchY: number) => client.send("Input.dispatchTouchEvent", {
+      type, touchPoints: type === "touchEnd" ? [] : [{ x, y: touchY, id: 1 }],
+    });
+    await touch("touchStart", y);
+    await touch("touchMove", y + 2);
+    await expect(preview).toBeVisible();
+    await touch("touchMove", targetY);
+    await touch("touchEnd", targetY);
+  } else {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, targetY, { steps: 6 });
+    await expect(preview).toBeVisible();
+    await page.mouse.up();
+  }
+  await expect(panel.locator("#rows-projects [data-reorder-id]").first()).toHaveAttribute("data-reorder-id", "beta");
+  await expect(alpha).toHaveAttribute("aria-current", "true");
+  await expect(preview).toHaveCount(0);
+  await alpha.press("ArrowRight");
+  await expect(panel.getByRole("button", { name: /^Sessions/ })).toBeFocused();
+  await expect(heading).toHaveAttribute("aria-expanded", String(!hasTouch));
+});
 
 test("mobile navigation has one Actions button and opens machines from the context bar", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 660 });
@@ -103,11 +231,12 @@ for (const layout of ["desktop", "mobile"]) {
     const picker = page.getByRole("group", { name: "Sidebar panel" });
     const standardPanel = picker.getByRole("button", { name: "Standard" });
     const fixturePanel = picker.getByRole("button", { name: "Fixture panel" });
-    const alpha = page.locator('project-list [data-project-id="alpha"]');
-    const beta = page.locator('project-list [data-project-id="beta"]');
+    const standard = page.locator("pi-web-bundled-standard-sidebar");
+    const alpha = standard.locator('#rows-projects [data-reorder-id="alpha"]');
+    const beta = standard.locator('#rows-projects [data-reorder-id="beta"]');
     const currentProject = page.getByText(/^Current project:/);
     const open = page.getByRole("button", { name: "Open Beta workspace" });
-    const projectsSection = page.getByRole("heading", { name: /Projects/ }).getByRole("button");
+    const projectsSection = standard.getByRole("button", { name: /^Projects/ });
     // On mobile, Standard initially expands Sessions for a selected workspace.
     if (layout === "mobile") await projectsSection.click();
     await expect(alpha).toHaveAttribute("aria-current", "true");
@@ -167,6 +296,7 @@ for (const layout of ["desktop", "mobile"]) {
     await expect(beta).toHaveAttribute("aria-current", "true");
     await expect(page.getByRole("button", { name: "Start a new session" })).toBeEnabled();
     await expect(picker).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem("pi-web.sidebar-panel"))).toBe("fixture-sidebar:custom");
     await expect(open).toHaveCount(0);
     await expect(page).toHaveURL(destination.href);
   });

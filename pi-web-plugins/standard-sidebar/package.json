@@ -1,0 +1,14 @@
+{
+  "name": "@pi-web/standard-sidebar-plugin",
+  "private": true,
+  "piWeb": {
+    "plugins": [
+      {
+        "id": "standard-sidebar",
+        "browserRoot": "browser",
+        "module": "browser/pi-web-plugin.js",
+        "defaultEnabled": true
+      }
+    ]
+  }
+}

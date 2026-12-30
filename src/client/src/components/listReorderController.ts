@@ -1,24 +1,14 @@
 import type { LitElement, ReactiveController } from "lit";
+import type { ListReorderOptions } from "../../../plugin-api";
 import { localization } from "../localization/browser";
 import definitions from "./listReorder.messages";
 import { autoscrollStep, dropTarget, insertionSlot, type DropPosition } from "./listReorder";
 
 const messages = localization.registerMessages("core.listReorder", definitions);
 
-interface ReorderOptions<T> {
-  items: () => readonly T[];
-  enabled: () => boolean;
-  onDrop: (item: T, neighbor: T, position: DropPosition) => void;
-  onStart: () => void;
-  label: (item: T) => string;
-  /** Limit initiation to a dedicated handle; other row controls keep their gestures. */
-  handleSelector?: string;
-  listSelector?: string;
-}
-
 /** Pointer gestures are ephemeral; each list's parent owns ordering and persistence. */
 export class ListReorderController<T extends { id: string }> implements ReactiveController {
-  constructor(private readonly host: LitElement, private readonly options: ReorderOptions<T>) {
+  constructor(private readonly host: Pick<LitElement, "addController" | "renderRoot" | "requestUpdate">, private readonly options: ListReorderOptions<T>) {
     host.addController(this);
   }
 
@@ -54,7 +44,7 @@ export class ListReorderController<T extends { id: string }> implements Reactive
       if (handle === null || !element.contains(handle) || handle.matches(":disabled")) return;
     } else if (event.target.closest(".action-menu, button, a, input, select, textarea") !== null) return;
     this.announcement = "";
-    this.options.onStart();
+    this.options.onStart?.();
     const rect = element.getBoundingClientRect();
     const candidate: PointerReorderCandidate = {
       itemId: item.id,
@@ -221,10 +211,10 @@ export class ListReorderController<T extends { id: string }> implements Reactive
     clone.setAttribute("aria-hidden", "true");
     clone.inert = true;
     clone.popover = "manual";
-    clone.querySelector(".action-menu")?.remove();
+    for (const control of clone.querySelectorAll(".action-menu, .ui-nav-row-action")) control.remove();
     clone.style.width = px(Math.max(0, candidate.element.getBoundingClientRect().width - PREVIEW_INSET_PX * 2));
     // Preserve scoped theme selectors as well as the component's styles.
-    const container = this.host.renderRoot.querySelector("section") ?? candidate.element.parentElement;
+    const container = candidate.element.closest("section") ?? this.scrollBody()?.parentElement ?? candidate.element.parentElement;
     container?.append(clone);
     this.ghost = clone;
     clone.showPopover();
@@ -313,8 +303,10 @@ export class ListReorderController<T extends { id: string }> implements Reactive
   }
 
   private rowRects(): { top: number; bottom: number }[] {
-    const members = [...this.host.renderRoot.querySelectorAll<HTMLElement>("[data-reorder-group-id]")];
-    return [...this.host.renderRoot.querySelectorAll<HTMLElement>("[data-reorder-id]")].map((row) => {
+    const body = this.scrollBody();
+    if (body === null) return [];
+    const members = [...body.querySelectorAll<HTMLElement>("[data-reorder-group-id]")];
+    return [...body.querySelectorAll<HTMLElement>("[data-reorder-id]")].map((row) => {
       const rect = row.getBoundingClientRect();
       const group = members.filter((member) => member.dataset["reorderGroupId"] === row.dataset["reorderId"]);
       const bottom = Math.max(rect.bottom, ...group.map((member) => member.getBoundingClientRect().bottom));

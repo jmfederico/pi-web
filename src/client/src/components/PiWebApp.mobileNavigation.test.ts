@@ -4,9 +4,11 @@ import { LitElement } from "lit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, type Project, type SessionInfo, type Workspace } from "../api";
 import { initialAppState } from "../appState";
+import { navigationOrderPort } from "../api/navigationOrder";
 import { AppShellController } from "../appShell/appShellController";
 import * as themeCatalogApi from "../themeCatalog";
 import { PiWebApp } from "./PiWebApp";
+import { registerStandardSidebar } from "./standardSidebar.testSupport";
 import { themeStylesheetFetch } from "./themeStylesheetFetch.testSupport";
 
 // Same render-only boundary as PiWebApp.rendering.test.ts: retain the real
@@ -25,6 +27,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   window.history.replaceState(null, "", "/");
   unexpectedRequest.mockClear();
+  vi.spyOn(navigationOrderPort, "load").mockResolvedValue({ ids: [], revision: 0 });
   vi.stubGlobal("fetch", themeStylesheetFetch(unexpectedRequest));
   vi.spyOn(themeCatalogApi, "loadThemeBootstrap").mockResolvedValue({ catalog: { themes: [], themePairs: [] }, stylesheets: [] });
   vi.spyOn(themeCatalogApi, "loadThemeCatalog").mockResolvedValue({ themes: [], themePairs: [] });
@@ -53,8 +56,8 @@ describe("mobile project selection", () => {
 
     expect(resolution).toHaveBeenCalledWith(firstProject.id, "local");
     expectExpanded(app, "projects");
-    expect(list(app, "projects").shadowRoot?.querySelector('[aria-busy="true"]')).not.toBeNull();
-    expect(list(app, "projects").shadowRoot?.querySelector('[role="status"]')).not.toBeNull();
+    expect(list(app, "projects").querySelector('[aria-busy="true"]')).not.toBeNull();
+    expect(list(app, "projects").querySelector('[role="status"]')).not.toBeNull();
   });
 
   it.each([1, 2])("opens the resolved destination for %s worktrees before sessions finish loading", async (count) => {
@@ -65,12 +68,12 @@ describe("mobile project selection", () => {
 
     expect(sessionRequests).toHaveBeenCalledOnce();
     expectExpanded(app, count === 1 ? "sessions" : "workspaces");
-    expect(list(app, "sessions").shadowRoot?.querySelector('[aria-busy="true"]') !== null).toBe(count === 1);
+    expect(list(app, "sessions").querySelector('[aria-busy="true"]') !== null).toBe(count === 1);
 
     finishSessions([]);
     await flush(app);
     expectExpanded(app, count === 1 ? "sessions" : "workspaces");
-    expect(list(app, "sessions").shadowRoot?.querySelector('[aria-busy="true"]')).toBeNull();
+    expect(list(app, "sessions").querySelector('[aria-busy="true"]')).toBeNull();
   });
 
   it.each(["resolution", "sessions"] as const)("clears loading feedback after a %s failure", async (phase) => {
@@ -85,7 +88,7 @@ describe("mobile project selection", () => {
     await flush(app);
     expectExpanded(app, phase === "resolution" ? "workspaces" : "sessions");
     for (const section of ["projects", "sessions"] as const) {
-      expect(list(app, section).shadowRoot?.querySelector('[aria-busy="true"]')).toBeNull();
+      expect(list(app, section).querySelector('[aria-busy="true"]')).toBeNull();
     }
   });
 
@@ -131,7 +134,7 @@ describe("mobile project selection", () => {
     expectExpanded(app, "workspaces");
     sectionToggle(app, "projects").click();
     await flush(app);
-    expect(list(app, "projects").shadowRoot?.querySelector('[aria-current="true"]')?.getAttribute("data-project-id")).toBe(secondProject.id);
+    expect(list(app, "projects").querySelector('[aria-current="true"]')?.querySelector(".ui-nav-row-label")?.textContent.trim()).toBe(secondProject.name);
   });
 });
 
@@ -147,6 +150,7 @@ async function mountNavigation() {
   });
   const sessionRequests = vi.spyOn(api, "sessions").mockReturnValue(sessions.promise);
   const app = new MobileNavigationApp();
+  await registerStandardSidebar(app);
   // Plugin discovery is unrelated to project/section selection; do not replace
   // route restoration or the WorkspaceController that publishes resolution.
   Reflect.set(app, "loadPluginsForSelectedMachine", () => Promise.resolve());
@@ -188,22 +192,25 @@ function deferred<T>() {
 
 type Section = "projects" | "workspaces" | "sessions";
 
-function list(app: PiWebApp, section: Section): LitElement {
-  const panel = app.shadowRoot?.querySelector("pi-web-standard-sidebar");
-  const element = panel?.shadowRoot?.querySelector(`${section === "projects" ? "project" : section === "workspaces" ? "workspace" : "session"}-list`);
-  if (!(element instanceof LitElement)) throw new Error(`Missing ${section} list`);
+function sectionElement(app: PiWebApp, section: Section): Element | null | undefined {
+  return app.shadowRoot?.querySelector("pi-web-bundled-standard-sidebar")?.shadowRoot?.querySelector(`#navigation-${section}`);
+}
+
+function list(app: PiWebApp, section: Section): Element {
+  const element = sectionElement(app, section);
+  if (element == null) throw new Error(`Missing ${section} list`);
   return element;
 }
 
 function sectionToggle(app: PiWebApp, section: Section): HTMLButtonElement {
-  const button = list(app, section).shadowRoot?.querySelector("h2 button[aria-expanded]");
+  const button = list(app, section).querySelector("h2 button[aria-expanded]");
   if (!(button instanceof HTMLButtonElement)) throw new Error(`Missing ${section} disclosure`);
   return button;
 }
 
 function expectExpanded(app: PiWebApp, expected: Section | undefined): void {
   for (const section of ["projects", "workspaces", "sessions"] as const) {
-    const element = app.shadowRoot?.querySelector("pi-web-standard-sidebar")?.shadowRoot?.querySelector(`${section === "projects" ? "project" : section === "workspaces" ? "workspace" : "session"}-list`);
+    const element = sectionElement(app, section);
     // Providers can hide the workspace chooser; absence is not expansion.
     if (element === null || element === undefined) {
       expect(section).not.toBe(expected);
@@ -214,7 +221,8 @@ function expectExpanded(app: PiWebApp, expected: Section | undefined): void {
 }
 
 async function clickProject(app: PiWebApp, project: Project): Promise<void> {
-  const row = list(app, "projects").shadowRoot?.querySelector(`[data-project-id="${project.id}"]`);
+  const label = [...list(app, "projects").querySelectorAll(".ui-nav-row-label")].find((item) => item.textContent.trim() === project.name);
+  const row = label?.closest(".ui-nav-row");
   if (!(row instanceof HTMLElement)) throw new Error(`Missing project row ${project.id}`);
   row.click();
   await flush(app);

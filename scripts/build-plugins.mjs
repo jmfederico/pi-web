@@ -17,8 +17,9 @@ const mermaidPluginSourceDir = resolve(bundledPluginsSourceDir, "mermaid");
 const mermaidPluginOutputDir = resolve(bundledPluginsOutputDir, "mermaid");
 const codeHighlightSourceDir = resolve(bundledPluginsSourceDir, "code-highlight");
 const codeHighlightOutputDir = resolve(bundledPluginsOutputDir, "code-highlight");
-const projectTreeSourceDir = resolve(bundledPluginsSourceDir, "project-tree");
-const projectTreeOutputDir = resolve(bundledPluginsOutputDir, "project-tree");
+const navigationBrowserPackages = ["project-tree", "standard-sidebar"].map((id) => ({
+  source: resolve(bundledPluginsSourceDir, id), output: resolve(bundledPluginsOutputDir, id),
+}));
 // elkjs 0.12 and later, bundled by Mermaid; PI WEB uses the EPL-2.0 option.
 const ELKJS_DUAL_LICENSE = "EPL-2.0 OR GPL-3.0-or-later";
 
@@ -58,7 +59,7 @@ async function buildAll() {
           await realpath(terminalPluginSourceDir),
           await realpath(mermaidPluginSourceDir),
           await realpath(codeHighlightSourceDir),
-          await realpath(projectTreeSourceDir),
+          ...await Promise.all(navigationBrowserPackages.map(({ source }) => realpath(source))),
         ])
       : new Set();
     const result = target.label === "package"
@@ -69,7 +70,7 @@ async function buildAll() {
       await buildTerminalPackage(terminalPluginSourceDir, terminalPluginOutputDir);
       await buildMermaidPackage(mermaidPluginSourceDir, mermaidPluginOutputDir);
       await buildBrowserPackage(codeHighlightSourceDir, codeHighlightOutputDir);
-      await buildBrowserPackage(projectTreeSourceDir, projectTreeOutputDir);
+      for (const { source, output } of navigationBrowserPackages) await buildBrowserPackage(source, output);
     } else {
       for (const [packageName, config] of [
         ["relays", "vite.config.mjs"],

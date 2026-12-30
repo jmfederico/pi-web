@@ -129,13 +129,15 @@ A theme may use a different geometric cue for completions. Keep focus independen
 
 Projects, workspaces, and sessions share row styling hooks while keeping their own data, actions, selection, and tree behavior. Existing containers carry these hooks; there is no extra wrapper or new generic widget.
 
-| Host | Section context |
+Scope Standard Sidebar rules with the section's `data-ui-context`. When upgrading a theme that scoped rules to the old list shadow hosts, replace the host selector with the matching context:
+
+| Previous scope | Standard Sidebar scope |
 | --- | --- |
 | `:host(project-list)` | `[data-ui-context="projects"]` |
 | `:host(workspace-list)` | `[data-ui-context="workspaces"]` |
 | `:host(session-list)` | `[data-ui-context="sessions"]` |
 
-The section's `data-collapsed="true"` or `"false"` tracks whether its row list is hidden. A collapsed section retains its heading, but removes its list and rows from the DOM.
+If a rule already includes the matching context, remove the old host selector and keep the context. To style a section based on whether it is open, use `data-collapsed="true"` or `"false"` on the section. A collapsed section retains its heading and hides its list container; its rows are not rendered.
 
 ### Anatomy
 
@@ -149,13 +151,13 @@ The section's `data-collapsed="true"` or `"false"` tracks whether its row list i
 | `.ui-nav-row-leading` | Optional activity/unread mark inside the main content |
 | `.ui-nav-row-actions` | Direct child containing the independent secondary action |
 | `button.ui-nav-row-action` | Native action-popup trigger; retains `.ui-button` styling |
-| `.ui-nav-row-menu` | Associated native popover; locate it through the trigger's `aria-controls`, not DOM nesting |
+| `.ui-nav-row-menu` | Associated native popover, rendered by the app outside the Standard Sidebar shadow root |
 | `button.ui-nav-row-disclosure` | Optional agent-subsession disclosure immediately after its owning session row |
 | `button.ui-nav-section-toggle` | Existing section disclosure; also used for the archived-session subsection |
 
 Only the two main/actions child boundaries are shared across row kinds. Do not depend on a particular nesting between a label, metadata, or status mark and the main content. Lists may contain non-row elements between rows.
 
-Session action popovers live outside the row scroller; project/workspace popovers currently live inside their rows. All remain in their owner's shadow root. The popup trigger's `aria-expanded` tracks its open state; `aria-controls` identifies the popup when rendered. The ID format is not part of the styling contract.
+Style row popovers separately from their rows. For example, scope a rule to `.ui-nav-row-menu[data-ui-context="workspace-actions"]`; the other contexts are `project-actions` and `session-actions`. The trigger's `aria-expanded` still tracks its open state. Code that needs to find the open panel can use the trigger's reflected `ariaControlsElements` association instead of resolving a string `aria-controls` in the row's shadow root.
 
 The row itself remains the primary activation surface, not a button enclosing secondary buttons. Existing Enter/Space activation and arrow-key navigation stay component-owned. Metadata can contain independently interactive plugin content. These hooks do not turn the list into an ARIA tree or listbox.
 
@@ -181,11 +183,11 @@ A session that needs input also carries the `.intervention-required` state hook.
 Base defaults for these surfaces, including session-specific row styles, use `pi-web-base`. For example, an ordinary contributed sheet can compose context and anatomy without matching implementation selectors:
 
 ```css
-:host(workspace-list) [data-ui-context="workspaces"] .ui-nav-row-label {
+[data-ui-context="workspaces"] .ui-nav-row-label {
   text-decoration: underline;
 }
 
-:host(session-list) .ui-nav-row[data-current="true"] .ui-nav-row-meta {
+[data-ui-context="sessions"] .ui-nav-row[data-current="true"] .ui-nav-row-meta {
   color: var(--pi-text);
 }
 ```
@@ -268,7 +270,7 @@ Panels use these contexts: `project-actions`, `workspace-actions`, `session-acti
 
 ### Native state and association
 
-- `aria-expanded` (`true` or `false`) belongs to the trigger; `aria-controls` identifies its panel in the same shadow root. IDs are opaque and may not resolve while a conditionally rendered panel is closed. Nested triggers have independent associations.
+- `aria-expanded` (`true` or `false`) belongs to the trigger. Same-root popups use `aria-controls`; IDs are opaque and may not resolve while a panel is closed. Standard Sidebar row popups use the trigger's reflected `ariaControlsElements` association across shadow roots while open. Nested triggers have independent associations.
 - `.ui-popup-panel:popover-open` is the panel's native visibility state. There is no duplicate `data-open` flag. Do not use `aria-expanded` or a theme's `display` rule to force a closed popover visible.
 - Native buttons expose `:disabled`, `:hover`, and `:focus-visible`. Checkbox options expose their actual input's `:checked` and `:disabled`; themes can use `.ui-menu-item:has(input:checked)`. A label is not itself a disabled control.
 - Workspace trust labels additionally expose `data-busy` (`true` or `false`) while their read/save operation is pending. This does not replace input disabled state or imply that the whole popup is busy.

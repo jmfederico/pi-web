@@ -1,19 +1,19 @@
 import type {
-  MachineLifecycle, MaintenanceTerminal, PluginBrowserControls, PluginCallbackHelpers, PluginCallbackTarget, PluginCatalogChange, PluginConversationCallbackHelpers,
+  MachineLifecycle, MaintenanceTerminal, PluginBrowserControls, PluginBrowserSessionCommand, PluginBrowserSessions, PluginCallbackHelpers, PluginCallbackTarget, PluginCatalogChange, PluginConversationCallbackHelpers,
   PluginConversationTarget, PluginHelpersFor, PluginHistoryResultV6, PluginMachineCallbackHelpers, PluginMachineHelpers, PluginMachineTarget,
-  PluginNavigationOptions, PluginNavigationOrder, PluginNavigationOrderScope, PluginNavigationPatchDestination, PluginNavigationRowLabels,
+  PluginNavigationOptions, PluginNavigationPatchDestination, PluginNavigationRowLabels,
   PluginNavigationRows, PluginNavigationRowTarget, PluginOperationOptionsV6,
   PluginProjectsV6, PluginPromptEditorV6, PluginSelectionControls, PluginSessionAttention, PluginSessionsV6, PluginSessionSnapshot,
   PluginStateV6, PluginTranscriptCallbackHelpers, PluginTranscriptTarget, PluginWorkspaceCallbackHelpers,
   PluginWorkspaceFilesV6, PluginWorkspaceSelection, PluginWorkspaceTarget, WorkspacePanelTerminal,
 } from "../../../plugin-api";
 import type { Workspace } from "../api";
-import type { NavigationOrderScope } from "../controllers/navigationOrderController";
 import { projectsApi } from "../api/clients";
 import { snapshotTarget, targetDepths } from "./callbackTarget";
 import type { PluginObservations } from "./selection";
 import { createPluginCatalog } from "./catalog";
 import { helperError } from "./helperError";
+import { createPluginNavigationOrder, type PluginNavigationOrderHost } from "./navigationOrder";
 import { createPluginBackend } from "./pluginPeer";
 import { createPluginProjects } from "./projects";
 import { createPluginSessionLifecycle } from "./sessionLifecycle";
@@ -40,15 +40,20 @@ export interface BrowserCallbackHost {
   navigate(target: PluginCallbackTarget, destination: PluginNavigationPatchDestination, options?: PluginNavigationOptions): Promise<void>;
   requestRender(): void;
   sessionAttention(machineId: string, session: PluginSessionSnapshot): PluginSessionAttention;
+  browserSessions(machineId: string, pluginId: string, signal: AbortSignal): Omit<PluginBrowserSessions, "run">;
+  runBrowserSessionCommand(command: PluginBrowserSessionCommand): void | Promise<void>;
   navigationRows: {
+    getSnapshot(): ReturnType<PluginNavigationRows["getSnapshot"]>;
+    currentLabels(target: Parameters<PluginNavigationRows["currentLabels"]>[0]): ReturnType<PluginNavigationRows["currentLabels"]>;
+    workspaceCreation(projectId: string): ReturnType<PluginNavigationRows["workspaceCreation"]>;
+    createWorkspace(projectId: string, actionId: string): void | Promise<void>;
+    openProject(projectId: string): void | Promise<void>;
+    openWorkspace(target: PluginWorkspaceTarget): void | Promise<void>;
     startSession(target: PluginWorkspaceTarget, signal: AbortSignal): Promise<void>;
     openActions(machineId: string, target: PluginNavigationRowTarget, anchor: HTMLButtonElement, useHostOrder: boolean, signal: AbortSignal): void;
     resolveLabels(target: PluginWorkspaceTarget, signal: AbortSignal): Promise<PluginNavigationRowLabels>;
   };
-  navigationOrder: {
-    load(scope: NavigationOrderScope): Promise<void>;
-    loadedIds(scope: NavigationOrderScope): readonly string[] | undefined;
-  };
+  navigationOrder: PluginNavigationOrderHost;
   /** Returns an idempotent unsubscribe function. */
   onCatalogChange(machineId: string, listener: (change: PluginCatalogChange) => void): () => void;
   browser: HostCommands<Omit<PluginBrowserControls, "logoutAuth">> & { logoutAuth: OpenAfterLoading };
@@ -83,6 +88,7 @@ function createBrowserControls(host: BrowserCallbackHost | undefined, signal: Ab
     openActionPalette: async () => { await controls().openActionPalette(); },
     openSettings: async () => { await controls().openSettings(); },
     openThemePicker: async () => { await controls().openThemePicker(); },
+    openSessionCleanup: async () => { await controls().openSessionCleanup(); },
     configureAuth: async () => { await controls().configureAuth(); },
     logoutAuth: async () => { await controls().logoutAuth(signal); },
     addMachine: async () => { await controls().addMachine(); },
@@ -118,19 +124,6 @@ function createSelectionControls(host: BrowserCallbackHost | undefined, target: 
     archiveSession: async () => { await controls("sessionId").archiveSession(); },
     stopActiveWork: async () => { await controls("sessionId").stopActiveWork(); },
   });
-}
-
-function navigationOrderScope(machineId: string, scope: PluginNavigationOrderScope): NavigationOrderScope {
-  const id = (value: unknown, name: string): string => {
-    if (typeof value !== "string" || value === "") throw new TypeError(`Navigation order ${name} must be a non-empty string`);
-    return value;
-  };
-  switch (scope.kind) {
-    case "projects": return { kind: "projects", machineId };
-    case "workspaces": return { kind: "workspaces", machineId, projectId: id(scope.projectId, "projectId") };
-    case "session-pins": return { kind: "sessionPins", machineId, projectId: id(scope.projectId, "projectId"), workspaceId: id(scope.workspaceId, "workspaceId") };
-    default: throw new TypeError("Unknown navigation order scope");
-  }
 }
 
 export function createHelpersFor(
@@ -170,10 +163,12 @@ function createMachineHelpers(
   host: BrowserCallbackHost | undefined, binding: WorkspacePluginBinding, ownerMachineId: string | undefined,
   machineId: string, signal: AbortSignal, canContribute: (machineId: string) => boolean,
 ): PluginMachineHelpers {
+  const catalog = createPluginCatalog(machineId, signal);
   const { suggestDirectories, getWorktreeFolder } = createPluginProjects(projectsApi, machineId, signal);
-  const { get, pin, unpin, archive, restore, delete: remove, abort, close } = createPluginSessionLifecycle(machineId, signal, undefined, (id) => {
+  const requireEligible = (id: string) => {
     if (!canContribute(id)) throw helperError("unavailable", "This plugin is unavailable on the requested machine");
-  });
+  };
+  const { get, pin, unpin, archive, restore, delete: remove, abort, close } = createPluginSessionLifecycle(machineId, signal, undefined, requireEligible);
   const backend = ownerMachineId === machineId ? createPluginBackend(binding, machineId, signal, true) : undefined;
   const maintenanceTerminal = host?.maintenanceTerminal(machineId, binding.registrationPluginId, signal);
   const available = () => { signal.throwIfAborted(); return requireHost(host); };
@@ -181,8 +176,13 @@ function createMachineHelpers(
   const selectedHost = (operation: AbortSignal) => {
     operation.throwIfAborted();
     const selected = requireSelected(host, { machineId }, "machineId");
-    if (!canContribute(machineId)) throw helperError("unavailable", "This plugin is unavailable on the requested machine");
+    requireEligible(machineId);
     return selected;
+  };
+  const browserSessions = () => {
+    const host = available();
+    requireEligible(machineId);
+    return host.browserSessions(machineId, binding.registrationPluginId, signal);
   };
   const workspaceTarget = ({ projectId, workspaceId }: PluginWorkspaceSelection): PluginWorkspaceTarget => {
     if (typeof projectId !== "string" || projectId === "" || typeof workspaceId !== "string" || workspaceId === "") {
@@ -191,7 +191,7 @@ function createMachineHelpers(
     return { machineId, projectId, workspaceId };
   };
   return Object.freeze<PluginMachineHelpers>({
-    catalog: createPluginCatalog(machineId, signal),
+    catalog,
     onCatalogChange(listener, options) {
       const operation = operationSignal(options);
       operation.throwIfAborted();
@@ -203,16 +203,52 @@ function createMachineHelpers(
     projects: Object.freeze<PluginProjectsV6>({ machineId, suggestDirectories, getWorktreeFolder }),
     sessions: Object.freeze<PluginSessionsV6>({
       machineId, get, pin, unpin, archive, restore, delete: remove, abort, close,
+      browser: Object.freeze<PluginBrowserSessions>({
+        async run(workspace, command, options) {
+          const operation = operationSignal(options);
+          const target = workspaceTarget(workspace);
+          const selected = selectedHost(operation);
+          requireSelected(selected, target, "workspaceId");
+          await selected.runBrowserSessionCommand(command);
+        },
+        getSnapshot: () => browserSessions().getSnapshot(),
+        subscribe: (listener, options) => browserSessions().subscribe((snapshot) => canContribute(machineId) ? listener(snapshot) : undefined, options),
+      }),
       attention: (session) => available().sessionAttention(machineId, session),
     }),
-    order: Object.freeze<PluginNavigationOrder>({
-      load: async (scope) => {
-        await available().navigationOrder.load(navigationOrderScope(machineId, scope));
-        signal.throwIfAborted();
-      },
-      ids: (scope) => available().navigationOrder.loadedIds(navigationOrderScope(machineId, scope)),
-    }),
+    order: createPluginNavigationOrder(machineId, signal, catalog, () => requireHost(host).navigationOrder, () => { requireEligible(machineId); }),
     navigationRows: Object.freeze<PluginNavigationRows>({
+      getSnapshot() {
+        return selectedHost(signal).navigationRows.getSnapshot();
+      },
+      currentLabels(target) {
+        const { navigationRows } = selectedHost(signal);
+        const { projectId, workspaceId } = workspaceTarget(target);
+        switch (target.kind) {
+          case "workspace": return navigationRows.currentLabels({ kind: "workspace", projectId, workspaceId });
+          case "session":
+            if (typeof target.sessionId !== "string" || target.sessionId === "") throw new TypeError("Expected a session ID");
+            return navigationRows.currentLabels({ kind: "session", projectId, workspaceId, sessionId: target.sessionId });
+          default: throw new TypeError("Expected a workspace or session row");
+        }
+      },
+      workspaceCreation(projectId) {
+        return selectedHost(signal).navigationRows.workspaceCreation(projectId);
+      },
+      async createWorkspace(projectId, actionId, options) {
+        await selectedHost(operationSignal(options)).navigationRows.createWorkspace(projectId, actionId);
+      },
+      async open(target, options) {
+        const selected = selectedHost(operationSignal(options));
+        switch (target.kind) {
+          case "workspace": await selected.navigationRows.openWorkspace(workspaceTarget(target)); break;
+          case "project":
+            if (typeof target.projectId !== "string" || target.projectId === "") throw new TypeError("Expected a project ID");
+            await selected.navigationRows.openProject(target.projectId);
+            break;
+          default: throw new TypeError("Expected a project or workspace row");
+        }
+      },
       async startSession(target, options) {
         const operation = operationSignal(options);
         await selectedHost(operation).navigationRows.startSession(workspaceTarget(target), operation);

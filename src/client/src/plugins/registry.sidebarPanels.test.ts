@@ -46,7 +46,7 @@ it("uses the shared machine helpers and lets a sidebar opt into mount-bound clea
   const loadedIds = vi.fn(() => ["session"]);
   const sessionAttention = vi.fn(() => ({ unread: true, activity: "working" as const }));
   const registry = new PluginRegistry({ callbackHost: {
-    ...testCallbackHost(), sessionAttention, navigationOrder: { load, loadedIds },
+    ...testCallbackHost(), sessionAttention, navigationOrder: { ...testCallbackHost().navigationOrder, load, loadedIds },
     onCatalogChange: (machineId, listener) => {
       expect(machineId).toBe("remote");
       listeners.add(listener);
@@ -99,13 +99,21 @@ it("uses the shared machine helpers and lets a sidebar opt into mount-bound clea
 it("exposes navigation operations from activation without a sidebar contribution", async () => {
   const target = { machineId: "remote", projectId: "demo", workspaceId: "main" };
   const startSession = vi.fn(() => Promise.resolve());
+  const openProject = vi.fn();
+  const openWorkspace = vi.fn();
+  const runBrowserSessionCommand = vi.fn();
   const labels = { workspace: () => [], session: () => [] };
   const resolveLabels = vi.fn(() => Promise.resolve(labels));
+  const snapshot = { projects: [], loadingProjects: true };
+  const getSnapshot = vi.fn(() => snapshot);
+  const currentLabels = vi.fn(() => []);
   let selected = "remote";
+  let workspaceId = "main";
   const host = testCallbackHost();
   const registry = new PluginRegistry({ callbackHost: {
-    ...host, currentTarget: () => ({ machineId: selected }),
-    navigationRows: { ...host.navigationRows, startSession, resolveLabels },
+    ...host, currentTarget: () => ({ machineId: selected, projectId: target.projectId, workspaceId }),
+    runBrowserSessionCommand,
+    navigationRows: { ...host.navigationRows, getSnapshot, currentLabels, openProject, openWorkspace, startSession, resolveLabels },
   } });
   let lookup: (() => ReturnType<PluginHelpersFor>) | undefined;
   await registry.register({ id: "background", plugin: {
@@ -117,17 +125,33 @@ it("exposes navigation operations from activation without a sidebar contribution
   } });
   const helpers = await lookup?.();
   if (helpers?.machine === undefined) throw new Error("Expected machine helpers");
-  const { navigationRows } = helpers.machine;
+  const { navigationRows, sessions } = helpers.machine;
   expect(helpers.mountSignal).toBeUndefined();
+  expect(navigationRows.getSnapshot()).toBe(snapshot);
+  const loadedRow = { kind: "workspace", projectId: target.projectId, workspaceId: target.workspaceId } as const;
+  expect(navigationRows.currentLabels(loadedRow)).toEqual([]);
+  expect(currentLabels).toHaveBeenCalledExactlyOnceWith(loadedRow);
   await navigationRows.startSession(target);
   expect(startSession).toHaveBeenCalledExactlyOnceWith(target, helpers.signal);
   await expect(navigationRows.resolveLabels(target)).resolves.toBe(labels);
   expect(resolveLabels).toHaveBeenCalledExactlyOnceWith(target, helpers.signal);
+  await navigationRows.open({ kind: "project", projectId: target.projectId });
+  expect(openProject).toHaveBeenCalledExactlyOnceWith(target.projectId);
+  await navigationRows.open({ kind: "workspace", ...target });
+  expect(openWorkspace).toHaveBeenCalledExactlyOnceWith(target);
+  const discard = { kind: "discard", sessionId: "draft" } as const;
+  await sessions.browser.run(target, discard);
+  expect(runBrowserSessionCommand).toHaveBeenCalledExactlyOnceWith(discard);
+  workspaceId = "other";
+  await expect(sessions.browser.run(target, discard)).rejects.toMatchObject({ code: "not-selected" });
+  expect(runBrowserSessionCommand).toHaveBeenCalledOnce();
 
   const operation = new AbortController();
   operation.abort();
   await expect(navigationRows.startSession(target, { signal: operation.signal })).rejects.toMatchObject({ name: "AbortError" });
   selected = "local";
+  expect(() => navigationRows.getSnapshot()).toThrow(expect.objectContaining({ code: "not-selected" }));
+  expect(() => navigationRows.currentLabels(loadedRow)).toThrow(expect.objectContaining({ code: "not-selected" }));
   await expect(navigationRows.resolveLabels(target)).rejects.toMatchObject({ code: "not-selected" });
   await registry.dispose();
 });
