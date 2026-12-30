@@ -1418,6 +1418,8 @@ Upgrade/restart the web/API process **before** starting the updated session daem
 
 If a plugin is missing or fails, first check **Settings → Packages** on the affected machine. Confirm it is installed, enabled, compatible, and active. Check the browser console for browser failures and `pi-web logs` on the target for server failures. A restart-required or stale state usually needs a session-daemon restart followed by a browser reload.
 
+If the required Terminal browser plugin fails to load or start, sidebar navigation for projects, workspaces, and sessions is unavailable on the affected machine. Unlike the former built-in sidebar, the bundled Standard Sidebar follows the same startup checks as other plugins. Settings and the machine switcher remain available. After fixing the Terminal failure, reload the browser.
+
 When the UI cannot recover, run these commands on the affected machine:
 
 ```sh
