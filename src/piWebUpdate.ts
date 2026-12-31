@@ -168,7 +168,9 @@ export async function runPiWebUpdate(args: readonly string[], injected?: PiWebUp
       }
       let latestVersion: string;
       try {
-        const version: unknown = JSON.parse(await deps.capture(command("npm", ["view", "--global", "--prefix", resolve(prefix), `${PACKAGE_NAME}@latest`, "version", "--json"])));
+        // npm <= 11 returns a JSON string for a single field; npm 12+ wraps single results in a 1-element array.
+        const parsed: unknown = JSON.parse(await deps.capture(command("npm", ["view", "--global", "--prefix", resolve(prefix), `${PACKAGE_NAME}@latest`, "version", "--json"])));
+        const version: unknown = Array.isArray(parsed) && parsed.length === 1 ? parsed[0] : parsed;
         if (typeof version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(version)) {
           throw new Error("npm did not return a package version");
         }
