@@ -28,7 +28,6 @@ afterEach(() => {
   restoreEnv("HOME", originalHome);
   restoreEnv("PATH", originalPath);
   restoreEnv("PI_WEB_DOCKER_RUNTIME", originalDockerRuntime);
-  vi.unstubAllEnvs();
   restoreEnv("PI_WEB_DOCKER_MODE", originalDockerMode);
   restoreEnv("PI_WEB_DOCKER_INSTALL_DIR", originalDockerInstallDir);
   restoreEnv("PI_WEB_DOCKER_DEV_REPO_ROOT", originalDockerDevRepoRoot);
@@ -422,35 +421,6 @@ describe("PI WEB status", () => {
       { kind: "npm-global", path: "/opt/pi-web" },
       { activeAgentProfile: activeProfile("/opt/pi/state"), hasCommand: () => Promise.resolve(true) },
     )).toBe(`PI_CODING_AGENT_DIR=${shellQuote("/opt/pi/state")} ${shellQuote(process.execPath)} ${shellQuote(join("/opt/pi-web", "dist", "cli.js"))} update`);
-  });
-
-  it("offers scoped Windows controls only for managed services and never a nested update", async () => {
-    process.env["PI_WEB_SKIP_VERSION_CHECK"] = "1";
-    disableDockerRuntimeEnv();
-    const daemon = daemonWithRuntime(runningSessiondRuntime());
-    vi.stubEnv("PI_WEB_WINDOWS_SERVICE", "1");
-    vi.stubEnv("PI_WEB_WINDOWS_SERVICE_DEV", undefined);
-    vi.stubEnv("PI_WEB_WINDOWS_SERVICE_INSTANCE", undefined);
-    expect((await getPiWebStatus(daemon, { platform: "win32" })).commands).toEqual({});
-    vi.stubEnv("PI_WEB_WINDOWS_SERVICE_INSTANCE", "managed-instance");
-    const managed = await getPiWebStatus(daemon, { platform: "win32" });
-    const node = shellQuote(process.execPath.replaceAll("\\", "/"));
-    const cli = shellQuote(fileURLToPath(new URL("../../dist/cli.js", import.meta.url)).replaceAll("\\", "/"));
-    expect(managed.commands).toEqual({
-      status: `${node} ${cli} status`,
-      restart: `${node} ${cli} restart`,
-      restartWeb: `${node} ${cli} restart web`,
-      restartSessiond: `${node} ${cli} restart sessiond`,
-    });
-
-    vi.stubEnv("PI_WEB_WINDOWS_SERVICE_DEV", "1");
-    const tsx = shellQuote(fileURLToPath(import.meta.resolve("tsx/cli")).replaceAll("\\", "/"));
-    const source = shellQuote(fileURLToPath(new URL("../cli.ts", import.meta.url)).replaceAll("\\", "/"));
-    expect((await getPiWebStatus(daemon, { platform: "win32" })).commands).toEqual({
-      status: `${node} ${tsx} ${source} status`, restartWeb: `${node} ${tsx} ${source} restart web`,
-    });
-    vi.stubEnv("PI_WEB_WINDOWS_SERVICE", undefined);
-    expect((await getPiWebStatus(daemon, { platform: "win32" })).commands).toEqual({});
   });
 
   it.skipIf(process.platform !== "linux")("suggests native systemd commands for local development services", async () => {

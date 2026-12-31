@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { promisify } from "node:util";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DefaultPackageManager, SettingsManager, VERSION as PI_CODING_AGENT_VERSION } from "../piSdk.js";
 import type { ActiveAgentProfileDescriptor, PiWebCapability, PiWebComponentStatus, PiWebDeprecatedAgentInput, PiWebInstallationInfo, PiWebReleaseStatus, PiWebRuntimeComponent, PiWebRuntimeResponse, PiWebServiceComponent, PiWebStatusMessage, PiWebStatusResponse, PiWebVersionResponse } from "../shared/apiTypes.js";
@@ -12,7 +12,6 @@ import { piWebDockerCommand } from "../docker/piWebDockerCommandPlan.js";
 import { piWebRuntimeIdentity } from "../shared/piWebRuntime.js";
 import { parsePiWebRuntimeComponent } from "../shared/piWebStatusParsing.js";
 import { lockedInstallationRoot } from "../lockedInstallation.js";
-import { resolveNpmCommand } from "../npmCommand.js";
 import { SessionDaemonClient } from "../sessiond/sessionDaemonClient.js";
 import { isHostAbsoluteAgentDir, loadPiWebConfig, PI_CODING_AGENT_DIR_ENV, type LoadedPiWebConfig } from "../config.js";
 import { versionChecksDisabled } from "../shared/versionCheckPolicy.js";
@@ -82,7 +81,6 @@ interface PiWebStatusDaemon {
 }
 
 export interface PiWebStatusOptions {
-  platform?: NodeJS.Platform;
   forceReleaseCheck?: boolean;
   activeAgentProfile?: ActiveAgentProfileDescriptor;
   hasCommand?: (command: string) => Promise<boolean>;
@@ -182,7 +180,6 @@ export async function getPiWebStatus(daemon: PiWebStatusDaemon = new SessionDaem
   const supportedPiMinimum = runtimePackageInfo?.supportedPiMinimum;
   const unsupportedPi = unsupportedLoadedPi(components, supportedPiMinimum);
   const commands = await commandsFor(components, {
-    platform: options.platform ?? process.platform,
     activeAgentProfile: options.activeAgentProfile,
     hasCommand: options.hasCommand ?? hasCommand,
     piUpdateRecommended: unsupportedPi !== undefined,
@@ -229,7 +226,7 @@ function parsePackageInfo(value: unknown, path: string): PackageInfo | undefined
   return { name, version, path, ...(supportedPiMinimum === undefined ? {} : { supportedPiMinimum }) };
 }
 
-export async function detectPiWebInstallation(agentDir?: string, registeredRoot?: string): Promise<PiWebInstallationInfo> {
+export async function detectPiWebInstallation(agentDir?: string): Promise<PiWebInstallationInfo> {
   const docker = detectDockerInstallation();
   if (docker !== undefined) return docker;
   const root = packageRootPath();
@@ -240,7 +237,7 @@ export async function detectPiWebInstallation(agentDir?: string, registeredRoot?
     const piPackage = await detectPiPackageInstallation(realRoot, root, agentDir);
     if (piPackage !== undefined) return piPackage;
   }
-  const npmGlobal = await detectNpmGlobalInstallation(realRoot, root, registeredRoot);
+  const npmGlobal = await detectNpmGlobalInstallation(realRoot, root);
   if (npmGlobal !== undefined) return npmGlobal;
   return { kind: "local", path: root };
 }
@@ -310,29 +307,17 @@ async function detectPiPackageInstallation(realRoot: string, displayPath: string
   return undefined;
 }
 
-async function detectNpmGlobalInstallation(realRoot: string, displayPath: string, registeredRoot?: string): Promise<PiWebInstallationInfo | undefined> {
-  // Windows global shims live beside node_modules. Never infer a global
-  // installation from an arbitrary checkout or a different service target.
-  let prefix: string | undefined;
-  if (registeredRoot !== undefined && isAbsolute(registeredRoot)) {
-    const candidate = dirname(dirname(dirname(registeredRoot)));
-    if (relative(registeredRoot, join(candidate, "node_modules", PI_WEB_PACKAGE_NAME)) === ""
-      && relative(realRoot, await realPathOrSelf(registeredRoot)) === "" && existsSync(join(candidate, "pi-web.cmd"))) {
-      prefix = candidate;
-    }
-  }
-  const npmRoot = await npmGlobalRoot(prefix);
+async function detectNpmGlobalInstallation(realRoot: string, displayPath: string): Promise<PiWebInstallationInfo | undefined> {
+  const npmRoot = await npmGlobalRoot();
   if (npmRoot === undefined) return undefined;
   const realNpmRoot = await realPathOrSelf(npmRoot);
   if (!isSameOrWithin(realNpmRoot, realRoot)) return undefined;
   return { kind: "npm-global", path: displayPath, npmRoot };
 }
 
-async function npmGlobalRoot(prefix?: string): Promise<string | undefined> {
+async function npmGlobalRoot(): Promise<string | undefined> {
   try {
-    const npm = resolveNpmCommand();
-    const { executable, args, env } = npm(prefix === undefined ? ["root", "-g"] : ["root", "-g", "--prefix", prefix]);
-    const { stdout } = await execFileAsync(executable, args, { env, encoding: "utf8" });
+    const { stdout } = await execFileAsync("npm", ["root", "-g"], { encoding: "utf8" });
     const root = stdout.trim();
     return root === "" ? undefined : root;
   } catch {
@@ -350,7 +335,7 @@ async function realPathOrSelf(path: string): Promise<string> {
 
 function isSameOrWithin(parent: string, candidate: string): boolean {
   const rel = relative(parent, candidate);
-  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+  return rel === "" || (!rel.startsWith("..") && !rel.startsWith(sep));
 }
 
 async function getSessiondRuntimeComponent(daemon: PiWebStatusDaemon): Promise<PiWebRuntimeComponent> {
@@ -452,16 +437,12 @@ async function fetchLatestNpmVersion(currentVersion: string): Promise<string> {
 }
 
 async function commandsFor(components: PiWebStatusResponse["components"], options: {
-  platform: NodeJS.Platform;
   activeAgentProfile: ActiveAgentProfileDescriptor | undefined;
   hasCommand: (command: string) => Promise<boolean>;
   piUpdateRecommended: boolean;
 }): Promise<PiWebStatusResponse["commands"]> {
   const installation = preferredInstallation(components);
   if (installation?.kind === "docker") return dockerCommands(installation);
-  // These commands run inside sessiond. Windows can hand off service control,
-  // but cannot safely complete an update from the process tree it replaces.
-  if (options.platform === "win32") return windowsServiceCommands();
 
   const [serviceCommands, cliCommands, updatePi] = await Promise.all([
     nativeServiceCommands(),
@@ -521,19 +502,6 @@ function dockerCommands(installation: PiWebInstallationInfo): PiWebStatusRespons
     restartSessiond: piWebDockerCommand(installation.dockerMode, "restart-sessiond"),
     status: piWebDockerCommand(installation.dockerMode, "status"),
   };
-}
-
-function windowsServiceCommands(): NativeServiceCommands {
-  if (process.env["PI_WEB_WINDOWS_SERVICE"] !== "1" || (process.env["PI_WEB_WINDOWS_SERVICE_INSTANCE"] ?? "") === "") return {};
-  // Git Bash may start outside the checkout, and dev services do not build dist/cli.js.
-  const development = process.env["PI_WEB_WINDOWS_SERVICE_DEV"] === "1";
-  const entry = development
-    ? [fileURLToPath(import.meta.resolve("tsx/cli")), join(packageRootPath(), "src", "cli.ts")]
-    : [join(packageRootPath(), "dist", "cli.js")];
-  const cli = [process.execPath, ...entry].map((path) => shellQuote(path.replaceAll("\\", "/"))).join(" ");
-  const commands = { status: `${cli} status`, restartWeb: `${cli} restart web` };
-  if (development) return commands;
-  return { ...commands, restart: `${cli} restart`, restartSessiond: `${cli} restart sessiond` };
 }
 
 async function piWebCliCommands(installation: PiWebInstallationInfo | undefined): Promise<NativeServiceCommands> {

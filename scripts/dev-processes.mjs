@@ -20,13 +20,13 @@ export function developmentRuntimeEnvironment(env) {
 }
 
 /** Only the outer owner creates groups; nested watchers/runtimes stay in their lifecycle group. */
-export function startDevelopmentProcess(entry, args, env, { ipc = false, execArgv = [], cwd, stdin = "inherit" } = {}) {
+export function startDevelopmentProcess(entry, args, env, { ipc = false, execArgv = [], cwd } = {}) {
   const detached = process.platform !== "win32" && process.env.PI_WEB_DEV_SUPERVISED !== "1";
   const child = spawn(process.execPath, [...execArgv, entry, ...args], {
     env,
     cwd,
     detached,
-    stdio: ipc ? [stdin, "inherit", "inherit", "ipc"] : [stdin, "inherit", "inherit"],
+    stdio: ipc ? ["inherit", "inherit", "inherit", "ipc"] : "inherit",
   });
   if (detached) detachedChildren.add(child);
   return child;
@@ -61,7 +61,7 @@ async function waitForDevelopmentProcess(child) {
 }
 
 /** An exited builder or API must not leave the other half running and appearing healthy. */
-export async function superviseDevelopmentProcesses(start, { signals = process, stop = stopDevelopmentProcess, shutdownInput } = {}) {
+export async function superviseDevelopmentProcesses(start, { signals = process, stop = stopDevelopmentProcess } = {}) {
   const children = new Set();
   let finished = false;
   let finish;
@@ -81,8 +81,6 @@ export async function superviseDevelopmentProcesses(start, { signals = process, 
   };
   const onInterrupt = () => finishWith(130);
   const onTerminate = () => finishWith(143);
-  const onShutdown = () => finishWith(0);
-  shutdownInput?.once("data", onShutdown);
   signals.on("SIGINT", onInterrupt);
   signals.on("SIGTERM", onTerminate);
   try {
@@ -101,8 +99,6 @@ export async function superviseDevelopmentProcesses(start, { signals = process, 
       }
     } finally {
       // npm and the outer process group may both forward the shutdown signal.
-      shutdownInput?.removeListener("data", onShutdown);
-      shutdownInput?.destroy();
       signals.removeListener("SIGINT", onInterrupt);
       signals.removeListener("SIGTERM", onTerminate);
     }

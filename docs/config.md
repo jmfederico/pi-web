@@ -26,7 +26,7 @@ Pi package settings are separate from PI WEB config. They live in Pi's package-m
 | --- | --- |
 | Use the installed config | Run `pi-web start`, `pi-web restart`, or `pi-web doctor` normally. |
 | Override the path for one command | Supply a nonempty `PI_WEB_CONFIG` when invoking that command. This does not rewrite service definitions. |
-| Change the managed service config path | Run `pi-web install --config /path/to/config.json` to regenerate both web/API and sessiond service definitions. On Windows, run `pi-web uninstall` first; this interrupts sessions. |
+| Change the managed service config path | Run `pi-web install --config /path/to/config.json` to regenerate both web/API and sessiond service definitions. |
 | Upgrade from an installation that set the path only for the web service | Rerun that same install command so both services use the same config. |
 | systemd cannot verify the loaded service config | The command stops. Reinstall services with the intended config path and reload the service manager before retrying. |
 | systemd uses `EnvironmentFile=` | Accepted with a warning; config-path overrides in that file cannot be verified. |
@@ -365,7 +365,7 @@ Rows with JSON key `—` are runtime-only environment variables, not config-file
 | Global config file path | — | `PI_WEB_CONFIG` (`XDG_CONFIG_HOME` affects the default path) | Process/env | Selects the global config file; not a project config | Restart services/processes after changing env |
 | Managed data directory | — | `PI_WEB_DATA_DIR` | Process/env | Not supported locally | Restart web/API and session daemon |
 | Git hook instance namespace | — | `PI_WEB_INSTANCE_NAMESPACE` | Session daemon env | Not supported locally | Restart session daemon; see [running multiple instances](#git-instance-namespace) |
-| Session daemon socket (Windows: named pipe scoped to the user and data directory; custom service names use `\\.\pipe\` followed by 1–247 ASCII letters, digits, dots, underscores or hyphens) | — | `PI_WEB_SESSIOND_SOCKET` | Web/API + session daemon env | Not supported locally | Restart daemon and web/API; both must match |
+| Session daemon socket (Windows: named pipe based on the user and data directory by default) | — | `PI_WEB_SESSIOND_SOCKET` | Web/API + session daemon env | Not supported locally | Restart daemon and web/API; both must match |
 | Session daemon TCP port | — | `PI_WEB_SESSIOND_PORT` | Session daemon env | Not supported locally | Restart session daemon; set `PI_WEB_SESSIOND_URL` for web/API too |
 | Session daemon TCP host | — | `PI_WEB_SESSIOND_HOST` | Session daemon env | Not supported locally | Restart session daemon |
 | Web-to-daemon URL | — | `PI_WEB_SESSIOND_URL` | Web/API env | Not supported locally | Restart web/API |

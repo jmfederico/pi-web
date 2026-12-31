@@ -38,18 +38,6 @@ describe("piSupportCheckLines", () => {
 });
 
 describe("probeRunningComponentReady", () => {
-  it.each([undefined, "previous", "current"])("compares the responding instance with the service launch: %s", async (serviceInstance) => {
-    const body = JSON.stringify({ ok: true, serviceInstance, version: sessiondStatus() });
-    const options = {
-      expectedInstance: "current", configEnv: { PI_WEB_CONFIG: join(tmpdir(), "pi-web-unused-config.json") },
-      sessiondClient: { request: () => Promise.resolve({ statusCode: 200, headers: {}, body }) },
-      fetch: () => Promise.resolve(new Response(body)),
-    };
-    for (const component of ["web", "sessiond"] as const) {
-      await expect(probeRunningComponentReady(component, options)).resolves.toBe(serviceInstance === "current");
-    }
-  });
-
   it("resolves the web endpoint from an injected managed config environment", async () => {
     const directory = mkdtempSync(join(tmpdir(), "pi-web-version-probe-"));
     const configPath = join(directory, "managed.json");

@@ -3,17 +3,15 @@ import { mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { homedir, userInfo } from "node:os";
-import { basename, dirname, isAbsolute, join, resolve, win32 } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { isatty } from "node:tty";
 import { promisify } from "node:util";
 import { effectivePiWebConfig, isHostAbsoluteAgentDir, PI_CODING_AGENT_DIR_ENV } from "./config.js";
 import { detectPiWebInstallation } from "./server/piWebStatus.js";
-import { SessionDaemonClient, type SessionDaemonAgentProfileResult } from "./sessiond/sessionDaemonClient.js";
+import { SessionDaemonClient } from "./sessiond/sessionDaemonClient.js";
 import type { PiWebInstallationInfo } from "./shared/apiTypes.js";
-import { nativeServiceManagerRefs, type NativeServiceId } from "./nativeServices/servicePlan.js";
-import { readWindowsServices, windowsProbeOptions } from "./nativeServices/windowsServices.js";
-import { resolveNpmCommand } from "./npmCommand.js";
+import { nativeServiceManagerRefs } from "./nativeServices/servicePlan.js";
 import { PI_WEB_PI_PACKAGE_DIR_ENV, piRuntimeCliPath, stablePiPackageSelection } from "./piRuntime.js";
 
 const selectedPiCliPath = await piRuntimeCliPath();
@@ -39,11 +37,6 @@ interface LaunchdUpdateHandoff {
   environment: NodeJS.ProcessEnv;
 }
 
-interface WindowsUpdateService {
-  id: NativeServiceId;
-  plan: { packageRoot: string; environment: NodeJS.ProcessEnv };
-}
-
 /** All process, profile, filesystem, and confirmation effects are replaceable in tests. */
 export interface PiWebUpdateDependencies {
   env: NodeJS.ProcessEnv;
@@ -54,15 +47,14 @@ export interface PiWebUpdateDependencies {
   cwd: string;
   uniqueId(): string;
   exists(path: string): boolean;
-  readWindowsServices(): readonly WindowsUpdateService[];
   mkdir(path: string): Promise<void>;
   writeFile(path: string, contents: string): Promise<void>;
   readFile(path: string): Promise<string>;
   removeFile(path: string): Promise<void>;
   piCliPath: string;
   interactive: boolean;
-  getActiveAgentProfile(client: SessionDaemonClient): Promise<SessionDaemonAgentProfileResult>;
-  detectInstallation(agentDir: string, registeredRoot?: string): Promise<PiWebInstallationInfo>;
+  agentDir(): Promise<string>;
+  detectInstallation(agentDir: string): Promise<PiWebInstallationInfo>;
   realpath(path: string): Promise<string>;
   capture(command: PiWebUpdateCommand): Promise<string>;
   run(command: PiWebUpdateCommand): Promise<void>;
@@ -80,7 +72,6 @@ function defaultDependencies(): PiWebUpdateDependencies {
     cwd: process.cwd(),
     uniqueId: randomUUID,
     exists: existsSync,
-    readWindowsServices,
     mkdir: (path) => mkdir(path, { recursive: true }).then(() => undefined),
     writeFile: (path, contents) => writeFile(path, contents, { encoding: "utf8", mode: 0o600 }),
     removeFile: (path) => rm(path, { force: true }),
@@ -88,7 +79,12 @@ function defaultDependencies(): PiWebUpdateDependencies {
     // Use the selected package's declared CLI, not a different pi on PATH.
     piCliPath: selectedPiCliPath,
     interactive: isatty(0) && isatty(1),
-    getActiveAgentProfile: (client) => client.getActiveAgentProfile(),
+    async agentDir() {
+      const active = await new SessionDaemonClient().getActiveAgentProfile();
+      if (active.status === "available") return active.profile.dir;
+      if (active.status === "invalid") throw new Error(`Cannot safely resolve the active Pi profile: ${active.error}`);
+      return effectivePiWebConfig().config.agent.dir;
+    },
     detectInstallation: detectPiWebInstallation,
     realpath,
     async capture(command) {
@@ -127,23 +123,14 @@ export async function runPiWebUpdate(args: readonly string[], injected?: PiWebUp
     deps.log(HELP);
     return;
   }
-  const nested = truthy(deps.env["PI_WEB_SESSION"]) || (deps.platform === "win32" && deps.env["PI_WEB_WINDOWS_SERVICE"] === "1");
-  // A fresh Windows terminal need not share the service's daemon endpoint or Pi profile.
-  const windowsServices = deps.platform === "win32" && !nested && !truthy(deps.env["PI_WEB_DOCKER_RUNTIME"])
-    ? deps.readWindowsServices() : [];
-  const servicePlan = windowsServices.find(({ id }) => id === "sessiond")?.plan;
-  const serviceEnv = servicePlan?.environment;
-  const client = serviceEnv === undefined ? new SessionDaemonClient() : windowsProbeOptions(serviceEnv).sessiondClient;
-  const active = await deps.getActiveAgentProfile(client);
-  if (active.status === "invalid") throw new Error(`Cannot safely resolve the active Pi profile: ${active.error}`);
-  const agentDir = active.status === "available" ? active.profile.dir : effectivePiWebConfig({ env: serviceEnv ?? deps.env }).config.agent.dir;
+  const agentDir = await deps.agentDir();
   if (!isHostAbsoluteAgentDir(agentDir)) throw new Error("Cannot safely resolve the Pi profile: expected a host-absolute directory.");
-  const installation = servicePlan === undefined ? await deps.detectInstallation(agentDir)
-    : await deps.detectInstallation(agentDir, servicePlan.packageRoot);
+  const installation = await deps.detectInstallation(agentDir);
   if (installation.kind === "locked") {
     await updateLockedInstallation(installation, deps, args);
     return;
   }
+  const nested = truthy(deps.env["PI_WEB_SESSION"]);
   if (installation.kind === "unknown") {
     deps.log("No automatic update for an unknown installation. Update using the installation's original tooling, then run pi-web restart from a host terminal. Nothing changed.");
     return;
@@ -164,13 +151,6 @@ export async function runPiWebUpdate(args: readonly string[], injected?: PiWebUp
   } else {
     if (installation.path === undefined || !isAbsolute(installation.path)) throw new Error("Cannot safely locate this PI WEB installation; nothing changed.");
     restart = command(deps.nodeExecutable, [join(installation.path, "dist", "cli.js"), "restart"]);
-    if (serviceEnv !== undefined) {
-      // Restart probes must follow the registered endpoint, not the updater's terminal.
-      // Windows treats differently cased environment keys as the same variable.
-      restart.env = Object.fromEntries(Object.entries(restart.env).filter(([key]) => key.toUpperCase() !== "PI_WEB_CONFIG"));
-      const config = serviceEnv["PI_WEB_CONFIG"];
-      if (config !== undefined && config !== "") restart.env["PI_WEB_CONFIG"] = config;
-    }
     if (installation.kind === "local") {
       const localPlan = await planLocalCheckoutUpdate(deps, installation.path);
       localCheckoutPull = localPlan.pull;
@@ -180,16 +160,15 @@ export async function runPiWebUpdate(args: readonly string[], injected?: PiWebUp
       const root = installation.npmRoot;
       if (root === undefined || !isAbsolute(root)) throw new Error("Cannot safely locate this global npm installation; nothing changed.");
       // Unix npm prefixes use lib/node_modules; Windows prefixes use node_modules.
-      const prefix = deps.platform !== "win32" && basename(dirname(root)) === "lib" ? dirname(dirname(root)) : dirname(root);
-      const npm = resolveNpmCommand(deps);
-      const actualRoot = await deps.capture(npm(["root", "--global", "--prefix", prefix]));
+      const prefix = basename(dirname(root)) === "lib" ? dirname(dirname(root)) : dirname(root);
+      const actualRoot = await deps.capture(command("npm", ["root", "--global", "--prefix", prefix]));
       if (await deps.realpath(actualRoot) !== await deps.realpath(root)
         || await deps.realpath(join(root, PACKAGE_NAME)) !== await deps.realpath(installation.path)) {
         throw new Error("Global npm target does not match this installation; nothing changed.");
       }
       let latestVersion: string;
       try {
-        const version: unknown = JSON.parse(await deps.capture(npm(["view", "--global", "--prefix", resolve(prefix), `${PACKAGE_NAME}@latest`, "version", "--json"])));
+        const version: unknown = JSON.parse(await deps.capture(command("npm", ["view", "--global", "--prefix", resolve(prefix), `${PACKAGE_NAME}@latest`, "version", "--json"])));
         if (typeof version !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(version)) {
           throw new Error("npm did not return a package version");
         }
@@ -206,7 +185,7 @@ export async function runPiWebUpdate(args: readonly string[], injected?: PiWebUp
         return;
       }
       // Install the release we checked, even if the registry tag moves during confirmation.
-      update = npm(["install", "--global", "--prefix", resolve(prefix), `${PACKAGE_NAME}@${latestVersion}`, "--allow-scripts=node-pty"]);
+      update = command("npm", ["install", "--global", "--prefix", resolve(prefix), `${PACKAGE_NAME}@${latestVersion}`, "--allow-scripts=node-pty"]);
     } else {
       if (installation.scope !== "user" || installation.source === undefined || installation.source === "" || !/^(npm:|git:|https?:\/\/|ssh:\/\/)/.test(installation.source)) {
         throw new Error("Only user-scope remote Pi packages can be updated automatically. Update this package with its original tooling; nothing changed.");
@@ -221,7 +200,7 @@ export async function runPiWebUpdate(args: readonly string[], injected?: PiWebUp
   let restartUnit: string | undefined;
   let launchdHandoff: LaunchdUpdateHandoff | undefined;
   if (restart !== undefined) {
-    await preflightNativeServices(deps, installation.path, windowsServices);
+    await preflightNativeServices(deps);
     if (nested && deps.platform === "linux") {
       restartUnit = `pi-web-update-restart-${deps.uniqueId()}`;
       const dispatchArgs = systemdDispatchArgs(deps);
@@ -252,9 +231,6 @@ export async function runPiWebUpdate(args: readonly string[], injected?: PiWebUp
     deps.log("The Docker installer owns the update and service restart.");
   }
   deps.log(WARNING);
-  if (restart !== undefined && deps.platform === "win32") {
-    deps.log("If Windows reports locked files, stop the services with pi-web stop from a host terminal before retrying the update.");
-  }
   if (!args.includes("--yes")) {
     if (!deps.interactive) throw new Error("Noninteractive update requires explicit --yes consent. Nothing changed.");
     if (!await deps.confirm("Proceed with the update and restart?")) {
@@ -332,11 +308,10 @@ async function planLocalCheckoutUpdate(deps: PiWebUpdateDependencies, path: stri
   if (branch === "") throw new Error("The local checkout is detached; check out a branch with an upstream before updating. Nothing changed.");
   const upstream = await captureGit(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], `The local checkout branch ${JSON.stringify(branch)} has no upstream branch configured.`);
   if (upstream === "") throw new Error(`The local checkout branch ${JSON.stringify(branch)} has no upstream branch configured. Nothing changed.`);
-  const npm = resolveNpmCommand(deps);
   return {
     pull: git(["pull", "--ff-only"]),
-    install: npm(["--prefix", path, "install"]),
-    build: npm(["--prefix", path, "run", "build"]),
+    install: { executable: "npm", args: ["--prefix", path, "install"], env: { ...deps.env } },
+    build: { executable: "npm", args: ["--prefix", path, "run", "build"], env: { ...deps.env } },
   };
 }
 
@@ -492,29 +467,14 @@ function xmlEscape(value: string): string {
     .replaceAll("'", "&apos;");
 }
 
-function requireCompleteServices(ids: string[]): void {
-  if (!ids.includes("sessiond") || (!ids.includes("web") && !ids.includes("uiDev"))) {
-    throw new Error("Native services are missing or incomplete. Run pi-web install from a host terminal, or update manually with the original tooling; nothing changed.");
-  }
-}
-
-async function preflightNativeServices(deps: PiWebUpdateDependencies, packageRoot: string | undefined, services: readonly WindowsUpdateService[]): Promise<void> {
-  if (deps.platform === "win32") {
-    requireCompleteServices(services.map(({ id }) => id));
-    if (packageRoot === undefined) throw new Error("Cannot safely locate this PI WEB installation; nothing changed.");
-    const target = await deps.realpath(packageRoot);
-    for (const { plan } of services) {
-      if (!isAbsolute(plan.packageRoot) || win32.relative(target, await deps.realpath(plan.packageRoot)) !== "") {
-        throw new Error("Windows services do not match this PI WEB installation; nothing changed.");
-      }
-    }
-    return;
-  }
-  if (deps.platform !== "linux" && deps.platform !== "darwin") throw new Error("Automatic native update requires Linux, macOS or Windows services; nothing changed.");
+async function preflightNativeServices(deps: PiWebUpdateDependencies): Promise<void> {
+  if (deps.platform !== "linux" && deps.platform !== "darwin") throw new Error("Automatic native update requires Linux or macOS services; nothing changed.");
   const installed = Object.entries(nativeServiceManagerRefs).filter(([, ref]) => deps.exists(deps.platform === "linux"
     ? join(deps.home, ".config", "systemd", "user", ref.systemdName)
     : join(deps.home, "Library", "LaunchAgents", ref.launchdPlistName)));
-  requireCompleteServices(installed.map(([id]) => id));
+  if (!installed.some(([id]) => id === "sessiond") || !installed.some(([id]) => id === "web" || id === "uiDev")) {
+    throw new Error("Native services are missing or incomplete. Run pi-web install from a host terminal, or update manually with the original tooling; nothing changed.");
+  }
   if (deps.platform === "linux") {
     for (const [, ref] of installed) {
       const state = await deps.capture({ executable: "systemctl", args: ["--user", "show", ref.systemdName, "--property=LoadState", "--value"], env: { ...deps.env } });

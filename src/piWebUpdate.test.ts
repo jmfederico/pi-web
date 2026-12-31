@@ -1,5 +1,3 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { basename, dirname, normalize, join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { runPiWebUpdate, type PiWebUpdateDependencies } from "./piWebUpdate.js";
@@ -16,16 +14,13 @@ function fixture(installation: PiWebInstallationInfo = { kind: "docker", dockerM
     cwd: "/project with spaces",
     uniqueId: vi.fn(() => "unique-id"),
     exists: vi.fn((path: string) => !path.includes("ui-dev")),
-    readWindowsServices: vi.fn<PiWebUpdateDependencies["readWindowsServices"]>(() => []),
     mkdir: vi.fn<PiWebUpdateDependencies["mkdir"]>(() => Promise.resolve()),
     writeFile: vi.fn<PiWebUpdateDependencies["writeFile"]>(() => Promise.resolve()),
     removeFile: vi.fn<PiWebUpdateDependencies["removeFile"]>(() => Promise.resolve()),
     readFile: vi.fn<PiWebUpdateDependencies["readFile"]>(() => Promise.resolve(JSON.stringify({ version: "1.202610.2" }))),
     piCliPath: "/owned/pi/dist/cli.js",
     interactive,
-    getActiveAgentProfile: vi.fn<PiWebUpdateDependencies["getActiveAgentProfile"]>().mockResolvedValue({
-      status: "available", profile: { schemaVersion: 2, dir: "/profiles/active agent" },
-    }),
+    agentDir: vi.fn(() => Promise.resolve("/profiles/active agent")),
     detectInstallation: vi.fn(() => Promise.resolve(installation)),
     realpath: vi.fn((path: string) => Promise.resolve(normalize(path))),
     capture: vi.fn<PiWebUpdateDependencies["capture"]>((command) => {
@@ -62,14 +57,14 @@ describe("runPiWebUpdate", () => {
   it.each([["--force", "--force"], ["--yes", "--yes"], ["latest"], ["--help", "--yes"], ["--dev"], ["--all"]])("rejects invalid arguments %j before inspecting or changing anything", async (...args) => {
     const deps = fixture();
     await expect(runPiWebUpdate(args, deps)).rejects.toThrow("Invalid update arguments");
-    expect(deps.getActiveAgentProfile).not.toHaveBeenCalled();
+    expect(deps.agentDir).not.toHaveBeenCalled();
     expect(deps.run).not.toHaveBeenCalled();
   });
 
   it("help does not inspect the installation", async () => {
     const deps = fixture();
     await runPiWebUpdate(["--help"], deps);
-    expect(deps.getActiveAgentProfile).not.toHaveBeenCalled();
+    expect(deps.agentDir).not.toHaveBeenCalled();
     expect(deps.log).toHaveBeenCalledWith(expect.stringContaining("Usage:"));
   });
 
@@ -205,135 +200,6 @@ describe("runPiWebUpdate", () => {
     await expect(runPiWebUpdate(["--yes"], deps)).rejects.toThrow("Could not fast-forward the local checkout");
     expect(deps.run).toHaveBeenCalledOnce();
     expect(deps.run.mock.calls[0]?.[0].args).toEqual(["-C", "/workspace/pi-web", "pull", "--ff-only"]);
-  });
-
-  it.each(["PI_WEB_SESSION", "PI_WEB_WINDOWS_SERVICE"])("refuses nested Windows updates marked by %s even with --yes", async (marker) => {
-    const deps = fixture(globalInstall, false, "win32");
-    deps.env[marker] = "1";
-    await expect(runPiWebUpdate(["--yes"], deps)).rejects.toThrow("host terminal outside PI WEB");
-    expect(deps.capture).not.toHaveBeenCalled();
-    expect(deps.readWindowsServices).not.toHaveBeenCalled();
-    expect(deps.run).not.toHaveBeenCalled();
-  });
-
-  it("classifies and updates a Windows Pi package with the profile from the saved daemon endpoint", async ({ onTestFinished }) => {
-    const deps = fixture(piInstall, true, "win32");
-    const endpoint = "http://127.0.0.1:8123";
-    const plan = {
-      packageRoot: piInstall.path ?? "",
-      environment: { PI_WEB_SESSIOND_URL: endpoint, PI_CODING_AGENT_DIR: "/profiles/configured", PI_WEB_WINDOWS_SERVICE: "1" },
-    };
-    deps.readWindowsServices.mockReturnValue([{ id: "sessiond", plan }, { id: "web", plan }]);
-    deps.getActiveAgentProfile.mockImplementation((client) => client.getActiveAgentProfile());
-    const dir = resolve("profiles", "running agent");
-    const request = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({
-      component: "sessiond", label: "Session daemon", available: true, capabilities: [], activeAgentProfile: { schemaVersion: 2, dir },
-    }));
-    onTestFinished(() => { request.mockRestore(); });
-
-    await runPiWebUpdate(["--yes"], deps);
-
-    expect(request).toHaveBeenCalledWith(new URL("/runtime", endpoint), expect.objectContaining({ method: "GET" }));
-    expect(deps.detectInstallation).toHaveBeenCalledWith(dir, plan.packageRoot);
-    expect(deps.run.mock.calls[0]?.[0].env).toEqual({ ...deps.env, PI_CODING_AGENT_DIR: dir });
-    expect(deps.run.mock.calls[1]?.[0].env).toEqual(deps.env);
-  });
-
-  it("uses the saved Windows config and profile override when the managed daemon is unavailable", async ({ onTestFinished }) => {
-    const deps = fixture(piInstall, true, "win32");
-    const root = await mkdtemp(join(tmpdir(), "pi-web-update-"));
-    onTestFinished(() => rm(root, { recursive: true, force: true }));
-    const config = join(root, "managed.json");
-    const configuredDir = join(root, "configured");
-    await writeFile(config, JSON.stringify({ agent: { dir: configuredDir } }));
-    const environment: NodeJS.ProcessEnv = { PI_WEB_CONFIG: config };
-    deps.env["PI_WEB_CONFIG"] = join(root, "unrelated.json");
-    const plan = { packageRoot: piInstall.path ?? "", environment };
-    deps.readWindowsServices.mockReturnValue([{ id: "sessiond", plan }, { id: "web", plan }]);
-    deps.getActiveAgentProfile.mockResolvedValue({ status: "unavailable", error: "stopped" });
-
-    await runPiWebUpdate(["--yes"], deps);
-    expect(deps.detectInstallation).toHaveBeenCalledWith(configuredDir, plan.packageRoot);
-    expect(deps.run.mock.calls[1]?.[0].env["PI_WEB_CONFIG"]).toBe(config);
-    expect(deps.env["PI_WEB_CONFIG"]).toBe(join(root, "unrelated.json"));
-
-    const override = join(root, "service override");
-    environment["PI_CODING_AGENT_DIR"] = override;
-    deps.env["PI_CODING_AGENT_DIR"] = join(root, "shell override");
-    await runPiWebUpdate(["--yes"], deps);
-    expect(deps.detectInstallation).toHaveBeenLastCalledWith(override, plan.packageRoot);
-    expect(deps.run.mock.calls[2]?.[0].env["PI_CODING_AGENT_DIR"]).toBe(override);
-  });
-
-  it("pins Windows global npm to the managed installation and invokes npm-cli.js without a shell", async () => {
-    const prefix = resolve("user & tools", "lib");
-    const npmRoot = join(prefix, "node_modules");
-    const packageRoot = join(npmRoot, "@jmfederico", "pi-web");
-    const deps = fixture({ kind: "npm-global", path: packageRoot, npmRoot }, true, "win32");
-    deps.nodeExecutable = String.raw`C:\Program Files\nodejs\node.exe`;
-    const npmCli = String.raw`C:\Program Files\nodejs\node_modules\npm\bin\npm-cli.js`;
-    deps.exists.mockImplementation((path) => path === npmCli);
-    deps.capture.mockResolvedValueOnce(npmRoot).mockResolvedValueOnce('"1.202610.3"');
-    deps.env["Pi_Web_Config"] = "unrelated.json";
-    const plan = { packageRoot, environment: {} };
-    deps.readWindowsServices.mockReturnValue([{ id: "sessiond", plan }, { id: "web", plan }]);
-
-    await runPiWebUpdate([], deps);
-
-    expect(deps.capture.mock.calls.map(([command]) => [command.executable, ...command.args])).toEqual([
-      [deps.nodeExecutable, npmCli, "root", "--global", "--prefix", prefix],
-      [deps.nodeExecutable, npmCli, "view", "--global", "--prefix", prefix, "@jmfederico/pi-web@latest", "version", "--json"],
-    ]);
-    expect(deps.readWindowsServices.mock.invocationCallOrder[0]).toBeLessThan(deps.confirm.mock.invocationCallOrder[0] ?? 0);
-    expect(deps.run.mock.calls[1]?.[0].env).not.toHaveProperty("Pi_Web_Config");
-    expect(deps.run.mock.calls[1]?.[0].env).not.toHaveProperty("PI_WEB_CONFIG");
-    expect(deps.run.mock.calls.map(([command]) => [command.executable, ...command.args])).toEqual([
-      [deps.nodeExecutable, npmCli, "install", "--global", "--prefix", prefix, "@jmfederico/pi-web@1.202610.3", "--allow-scripts=node-pty"],
-      [deps.nodeExecutable, join(packageRoot, "dist", "cli.js"), "restart"],
-    ]);
-  });
-
-  it("locates npm beside a Windows PATH shim for a development checkout", async () => {
-    const deps = fixture(localInstall, true, "win32");
-    configureLocalCheckout(deps);
-    deps.nodeExecutable = String.raw`C:\tools\node.exe`;
-    deps.env = { Path: String.raw`.;C:\my npm` };
-    const npmCli = String.raw`C:\my npm\node_modules\npm\bin\npm-cli.js`;
-    deps.exists.mockImplementation((path) => path === String.raw`C:\my npm\npm.cmd` || path === npmCli);
-    const plan = { packageRoot: "/workspace/pi-web", environment: {} };
-    deps.readWindowsServices.mockReturnValue([{ id: "sessiond", plan }, { id: "uiDev", plan }]);
-
-    await runPiWebUpdate(["--yes"], deps);
-
-    expect(deps.run.mock.calls.slice(1, 3).map(([command]) => [command.executable, ...command.args])).toEqual([
-      [deps.nodeExecutable, npmCli, "--prefix", plan.packageRoot, "install"],
-      [deps.nodeExecutable, npmCli, "--prefix", plan.packageRoot, "run", "build"],
-    ]);
-  });
-
-  it("does not run a Windows batch shim or pull when npm-cli.js cannot be located", async () => {
-    const deps = fixture(localInstall, true, "win32");
-    configureLocalCheckout(deps);
-    deps.env = { PATH: String.raw`.;C:\tools` };
-    deps.exists.mockImplementation((path) => path.endsWith("npm.cmd"));
-    await expect(runPiWebUpdate(["--yes"], deps)).rejects.toThrow("npm-cli.js");
-    expect(deps.run).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["partial", "missing or incomplete"],
-    ["mismatched", "do not match"],
-    ["unmanaged", "not managed"],
-  ])("refuses %s Windows service registrations before mutation", async (state, reason) => {
-    const deps = fixture(piInstall, true, "win32");
-    const plan = { packageRoot: piInstall.path ?? "", environment: {} };
-    if (state === "unmanaged") deps.readWindowsServices.mockImplementation(() => { throw new Error("not managed by PI WEB"); });
-    else if (state === "partial") deps.readWindowsServices.mockReturnValue([{ id: "sessiond", plan }]);
-    else deps.readWindowsServices.mockReturnValue([{ id: "sessiond", plan }, { id: "web", plan: { ...plan, packageRoot: "/another/pi-web" } }]);
-
-    await expect(runPiWebUpdate([], deps)).rejects.toThrow(reason);
-    expect(deps.confirm).not.toHaveBeenCalled();
-    expect(deps.run).not.toHaveBeenCalled();
   });
 
   it.each([globalInstall, piInstall])("hands off nested macOS update to a one-shot launchd agent ($kind)", async (installation) => {
@@ -599,7 +465,7 @@ describe("runPiWebUpdate", () => {
 
   it("fails closed if the active profile cannot be resolved", async () => {
     const deps = fixture(piInstall);
-    deps.getActiveAgentProfile.mockResolvedValue({ status: "invalid", error: "invalid active profile" });
+    deps.agentDir.mockRejectedValue(new Error("invalid active profile"));
     await expect(runPiWebUpdate(["--yes"], deps)).rejects.toThrow("invalid active profile");
     expect(deps.detectInstallation).not.toHaveBeenCalled();
     expect(deps.run).not.toHaveBeenCalled();

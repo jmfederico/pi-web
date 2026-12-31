@@ -261,7 +261,7 @@ export async function buildApp(deps: AppDependencies = {}): Promise<FastifyInsta
   });
   // Web readiness must not wait for sessiond: dev Compose starts the daemon
   // only after the web-owned initial build and API startup have completed.
-  app.get("/api/pi-web/health", () => Promise.resolve({ ok: true, serviceInstance: process.env["PI_WEB_WINDOWS_SERVICE_INSTANCE"] }));
+  app.get("/api/pi-web/health", () => Promise.resolve({ ok: true }));
   app.get("/api/pi-web/runtime", async () => getPiWebRuntime(sessionDaemon));
   app.get("/api/pi-web/identity", async () => ({ name: await readInstallationName() }));
   app.get("/api/plugins", async (_request, reply) => withProfileDependency(reply, () => piWebPlugins.plugins()));

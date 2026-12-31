@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // All package bins share one runtime-selection template, independent of installer.
-import { chmod, copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -29,11 +29,6 @@ export const launcherTargets = {
 if (isDirectExecution()) {
   const outDir = process.argv[2] === undefined ? join(repoRoot, "dist", "bin") : resolve(process.argv[2]);
   const written = await buildLaunchers({ outDir, minimumNodeVersion: await minimumSupportedNodeVersion() });
-  const windowsAssets = join(outDir, "..", "nativeServices", "windows");
-  await mkdir(windowsAssets, { recursive: true });
-  for (const asset of ["PiWebService.cs", "register.ps1"]) {
-    await copyFile(join(repoRoot, "src", "nativeServices", "windows", asset), join(windowsAssets, asset));
-  }
   console.log(`[launchers] built ${String(written.length)} runtime launchers into ${relative(repoRoot, outDir)}`);
 }
 

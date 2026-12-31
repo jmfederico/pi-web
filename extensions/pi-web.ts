@@ -81,7 +81,6 @@ function isSubcommand(value: string): value is Subcommand {
 }
 
 async function boundedLogs(): Promise<{ code: number; output: string }> {
-  if (process.platform === "win32") return runPiWeb(["logs"]);
   if (process.platform === "darwin") {
     const existingLogs = macLogPaths.filter((path) => existsSync(path));
     if (existingLogs.length === 0) return { code: 1, output: "No PI WEB log files found in ~/.pi-web/logs." };

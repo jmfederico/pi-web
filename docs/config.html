@@ -215,7 +215,7 @@
 </tr>
 <tr>
 <th scope="row">Change the managed service config path</th>
-<td>Run <code>pi-web install --config /path/to/config.json</code> to regenerate both web/API and sessiond service definitions. On Windows, run <code>pi-web uninstall</code> first; this interrupts sessions.</td>
+<td>Run <code>pi-web install --config /path/to/config.json</code> to regenerate both web/API and sessiond service definitions.</td>
 </tr>
 <tr>
 <th scope="row">Upgrade from an installation that set the path only for the web service</th>
@@ -775,15 +775,15 @@
 <tr>
 <th scope="row"><code>PI_WEB_SESSIOND_SOCKET</code></th>
 <td>Web/API + sessiond</td>
-<td><code>$PI_WEB_DATA_DIR/sessiond.sock</code> on Unix; a named pipe scoped to the user and data directory on Windows</td>
-<td>Both processes must use the same socket path or pipe name. For Windows services, use <code>\\.\pipe\</code> followed by 1–247 ASCII letters, digits, dots, underscores or hyphens.</td>
+<td><code>$PI_WEB_DATA_DIR/sessiond.sock</code> on Unix; a named pipe based on the user and data directory on Windows</td>
+<td>Both processes must use the same socket path or pipe name.</td>
 <td>Web/API + sessiond restart</td>
 </tr>
 <tr>
 <th scope="row"><code>PI_WEB_SESSIOND_PORT</code></th>
 <td>Sessiond</td>
 <td>Unset (local socket or pipe)</td>
-<td>Listen over TCP instead. Also set the web-to-daemon URL. The Windows service installer sets a matching loopback URL when given a port.</td>
+<td>Listen over TCP instead. Also set the web-to-daemon URL.</td>
 <td>Sessiond restart; update web/API connection</td>
 </tr>
 <tr>

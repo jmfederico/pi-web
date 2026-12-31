@@ -1,9 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-import * as windowsServices from "./nativeServices/windowsServices.js";
-import { windowsServicePlan } from "./nativeServices/windowsPlan.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   commandWithVersionCheck,
@@ -82,7 +79,7 @@ describe("version arguments", () => {
 });
 
 describe("CLI dispatch", () => {
-  function fakeCli(windows = false) {
+  function fakeCli() {
     const help = vi.fn();
     const action = vi.fn<(...args: unknown[]) => Promise<void>>().mockResolvedValue(undefined);
     const actions = {
@@ -96,7 +93,6 @@ describe("CLI dispatch", () => {
       plugins: action,
       workspaces: action,
       packageVersion: action,
-      ...(windows ? { targetedAction: action } : {}),
     };
     return { help, action, run: (argv: readonly string[]) => runCli(argv, actions) };
   }
@@ -127,14 +123,6 @@ describe("CLI dispatch", () => {
     await expect(run(argv)).rejects.toThrow(error);
     expect(help).not.toHaveBeenCalled();
     expect(action).not.toHaveBeenCalled();
-  });
-
-  it("only accepts component names when the service manager supports them", async () => {
-    const { run, action } = fakeCli(true);
-    await run(["restart", "web"]);
-    expect(action).toHaveBeenCalledExactlyOnceWith("restart", "web");
-    await expect(run(["stop", "unknown"])).rejects.toThrow("Unexpected argument");
-    await expect(fakeCli().run(["restart", "web"])).rejects.toThrow("Unexpected argument");
   });
 
   it("dispatches a bare restart", async () => {
@@ -210,8 +198,7 @@ describe("native-service doctor CLI contracts", () => {
   it("uses native services only on supported platforms", () => {
     expect(serviceBackendForPlatform("linux")).toEqual({ kind: "systemd", label: "systemd user services" });
     expect(serviceBackendForPlatform("darwin")).toEqual({ kind: "launchd", label: "LaunchAgents" });
-    expect(serviceBackendForPlatform("win32")?.kind).toBe("windows");
-    expect(serviceBackendForPlatform("freebsd")).toBeUndefined();
+    expect(serviceBackendForPlatform("win32")).toBeUndefined();
   });
 
   it("fails doctor for general, native-plan, node-pty, or running-component failures", () => {
@@ -587,23 +574,6 @@ describe("expectedRunningComponents", () => {
 });
 
 describe("server plugin recovery restart planning", () => {
-  it("keeps the TypeScript runner when restarting from a Windows checkout", ({ onTestFinished }) => {
-    const configPath = "C:\\profile\\config.json";
-    const plan = windowsServicePlan({
-      configPath, packageRoot: "C:\\checkout", home: "C:\\profile", dataDirectory: "C:\\data",
-      node: process.execPath, piPackage: "C:\\pi", environment: {},
-    });
-    const inspect = vi.spyOn(windowsServices, "readWindowsServices").mockReturnValue([
-      { id: "sessiond", state: "Running", automatic: true, plan },
-    ]);
-    onTestFinished(() => { inspect.mockRestore(); });
-    const runCommand = vi.fn();
-    sessionDaemonRestartPlan({ platform: "win32", env: {}, configPath, runCommand }).perform?.();
-    expect(runCommand).toHaveBeenCalledWith(process.execPath, [
-      fileURLToPath(import.meta.resolve("tsx/cli")), fileURLToPath(new URL("./cli.ts", import.meta.url)), "restart", "sessiond",
-    ]);
-  });
-
   it("uses the Docker control command inside runtime and development containers", () => {
     const runCommand = vi.fn();
     const plan = sessionDaemonRestartPlan({

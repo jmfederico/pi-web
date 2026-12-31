@@ -88,38 +88,14 @@ jobs:
         if: runner.os == 'Windows'
         run: npm run test:windows
 
-      # Do not create a service account while other filesystem tests are running.
-      - name: Check Windows service lifecycle
-        if: runner.os == 'Windows'
-        env:
-          PI_WEB_TEST_WINDOWS_SCM: '1'
-        run: npm run test:windows -- src/nativeServices/windowsServices.integration.test.ts
-
       - name: Build Windows npm package
         if: runner.os == 'Windows'
         run: npm run build
 
-      - name: Smoke test packaged Windows services
+      - name: Smoke test packaged Windows runtime
         if: runner.os == 'Windows'
         timeout-minutes: 8
-        env:
-          PI_WEB_TEST_WINDOWS_SCM: '1'
-        run: |
-          $prefix = Join-Path $env:ProgramData "pi-web-package-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
-          New-Item -ItemType Directory -Path $prefix | Out-Null
-          # The services run as a separate user who cannot read the runner's profile.
-          icacls.exe $prefix /grant '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw 'Cannot grant read access to the package directory' }
-          $pack = npm.cmd pack --ignore-scripts --json --pack-destination $prefix
-          if ($LASTEXITCODE -ne 0) { throw 'npm pack failed' }
-          $package = ($pack | ConvertFrom-Json)[0]
-          $tarball = Join-Path $prefix $package.filename
-          $piVersion = node -p "require('./package-lock.json').packages['node_modules/@earendil-works/pi-coding-agent'].version"
-          if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve the locked Pi SDK version' }
-          npm.cmd install --global --prefix $prefix --allow-scripts=node-pty --no-audit --no-fund --fetch-retries=1 $tarball "@earendil-works/pi-coding-agent@$piVersion"
-          if ($LASTEXITCODE -ne 0) { throw 'npm install failed' }
-          $env:PI_WEB_TEST_WINDOWS_PACKAGE_ROOT = Join-Path $prefix 'node_modules\@jmfederico\pi-web'
-          npm.cmd run test:windows -- src/nativeServices/windowsServices.integration.test.ts
+        run: ./scripts/smoke-windows-install.ps1
 
   delivery:
     name: Package and runtime contracts (Linux)

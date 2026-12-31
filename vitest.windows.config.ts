@@ -2,7 +2,6 @@ import { defineConfig } from "vitest/config";
 import sharedConfig from "./vitest.config.js";
 
 // Repeat real native boundaries on Windows, not the platform-independent suite.
-// The elevated SCM test also requires explicit opt-in.
 export default defineConfig({
   ...sharedConfig,
   test: {
@@ -42,7 +41,6 @@ export default defineConfig({
       "pi-web-plugins/git/git-backend.test.ts",
       "pi-web-plugins/git/server-plugin.test.ts",
       // Process execution, named pipes/TCP, streaming, and physical teardown.
-      "src/nativeServices/windowsServices.integration.test.ts",
       "src/server/plugins/serverPluginExec.test.ts",
       "src/server/workspaces/workspaceNotificationCommand.test.ts",
       "src/sessiond/sessionDaemonClient.test.ts",

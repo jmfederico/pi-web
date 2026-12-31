@@ -94,7 +94,6 @@ describe("plugin delivery artifacts", () => {
       "docs/private-input.md", "docs/scheduled-tasks.md",
       "dist/cli.js", "dist/server/app.js", "dist/server/index.js", "dist/server/sessiond.js",
       "dist/bin/pi-web.sh", "dist/bin/pi-web-server.sh", "dist/bin/pi-web-sessiond.sh", "dist/runtimePreflight.js",
-      "dist/nativeServices/windows/PiWebService.cs", "dist/nativeServices/windows/register.ps1",
       "dist/plugin-api.d.ts", "dist/browser-plugin-v6.d.ts", "dist/server-plugin-api.d.ts", "dist/server-plugin-api.js",
       "dist/shared/pluginApiTypes.d.ts", "dist/shared/pluginCatalogTypes.d.ts", "dist/shared/pluginCatalogTypes.js",
       "dist/shared/pluginSessionLifecycleTypes.d.ts", "dist/shared/pluginSessionLifecycleTypes.js",

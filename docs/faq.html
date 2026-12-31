@@ -123,12 +123,13 @@
             <article id="is-this-linux-only" class="faq-item">
               <h2>What platforms are supported?</h2>
               <p>
-                <code>pi-web install</code> registers the web server and session daemon with your operating system.
+                PI WEB can run anywhere its runtime dependencies work. The automatic <code>pi-web install</code> command uses
+                a supported per-user service manager when one is available.
               </p>
               <ul>
                 <li><strong>Linux and macOS:</strong> follow the <a href="install#user-services">locked install and service setup</a>.</li>
-                <li><strong>Windows:</strong> use <a href="install#windows">native Windows services</a> with a standard account and administrator approval.</li>
-                <li><strong>Without a service manager:</strong> <a href="install#manual-run">run the two processes manually</a>.</li>
+                <li><strong>WSL:</strong> if your distro has systemd enabled, the installer may work; otherwise use the manual run path.</li>
+                <li><strong>Native Windows:</strong> <a href="install#windows">run the daemon and web server in separate PowerShell windows</a>.</li>
               </ul>
             </article>
 
@@ -143,7 +144,7 @@
             <article id="tools-are-not-found" class="faq-item">
               <h2>Tools are failing, node is not found, or Pi cannot find commands</h2>
               <p>
-                On Windows, add Git for Windows’ <code>bin</code> directory to PATH if <code>sh</code> is missing. Use <code>pi-web.cmd</code> if PowerShell blocks the npm script. Services keep the PATH saved at installation. After changing PATH, uninstall and <a href="install#windows">reinstall the Windows services</a>.
+                On Windows, make sure <code>PATH</code> includes the <code>bin</code> directory from Git for Windows. Open new PowerShell windows after changing <code>PATH</code> and follow the <a href="install#windows">Windows setup</a>.
               </p>
               <p>
                 On Linux and macOS, login shells need the required PATH entries for PI WEB, Pi,
@@ -173,7 +174,7 @@
             <article id="doctor-fails" class="faq-item">
               <h2>What does <code>pi-web doctor</code> check?</h2>
               <p>
-                On Windows, doctor checks the registered services, saved launch paths, running versions and terminal support. On Linux and macOS, it checks whether your login shell can find Node 22.19.0 or newer, npm, Pi, and optional ripgrep.
+                Doctor checks whether your login shell can find Node 22.19.0 or newer, npm, Pi, and optional ripgrep.
                 It also checks the tools needed by your services in their service-manager environment, which can differ
                 from your terminal. Follow its login-file guidance when tools are missing.
               </p>
@@ -217,8 +218,7 @@
                 <pre id="node-pty-install"><code><span class="prompt">$</span> npm install -g @jmfederico/pi-web --allow-scripts=node-pty</code></pre>
               </div>
               <p>
-                On Windows, restart an existing daemon with <code>pi-web.cmd restart sessiond</code>. If you need to replace registered services, run <code>pi-web.cmd uninstall</code> first, then <code>pi-web.cmd install</code> with your original options. Both restarting the daemon and uninstalling interrupt sessions and terminals.
-                On Linux or macOS, run <code>pi-web install</code> again. For manual setups, restart <code>pi-web-sessiond</code>.
+                Then run <code>pi-web install</code> again, or restart <code>pi-web-sessiond</code> if you run PI WEB manually.
                 The flag does not enable installation scripts for other dependencies.
               </p>
             </article>
@@ -226,7 +226,8 @@
             <article id="systemd-not-found" class="faq-item">
               <h2>User service manager is unavailable</h2>
               <p>
-                In containers or minimal environments without a service manager, run the two processes manually:
+                The <code>pi-web install</code> command needs a supported per-user service manager. On WSL without systemd, containers
+                without a user service manager, or minimal environments, run the two processes manually:
               </p>
               <div class="code-card">
                 <div class="copy-row">
