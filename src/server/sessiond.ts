@@ -152,6 +152,8 @@ const serverPluginCatalog = new PiWebPluginCatalog({
   warningSink: (message) => { app.log.warn({ component: "server-plugins" }, message); },
 });
 
+// Supervisors without signal delivery can opt in per process, not per environment.
+const shutdownOnStdin = process.argv.slice(2).includes("--shutdown-on-stdin");
 let runtimeShutdown: (() => Promise<void>) | undefined;
 let pendingShutdownSignal: NodeJS.Signals | undefined;
 let shutdownStarted = false;
@@ -169,14 +171,12 @@ function handleShutdownSignal(signal: "SIGINT" | "SIGTERM"): void {
   // Stay registered until dispatch finishes so a dependency's signal-exit hook
   // does not re-send this signal. The next identical signal can still force exit.
   queueMicrotask(() => { process.off(signal, handleShutdownSignal); });
+  if (shutdownOnStdin) process.stdin.destroy();
   void requestShutdown(signal);
 }
 process.on("SIGINT", handleShutdownSignal);
 process.on("SIGTERM", handleShutdownSignal);
-// Supervisors without signal delivery can opt in per process, not per environment.
-if (process.argv.slice(2).includes("--shutdown-on-stdin")) {
-  process.stdin.once("data", () => { process.stdin.destroy(); handleShutdownSignal("SIGTERM"); });
-}
+if (shutdownOnStdin) process.stdin.once("data", () => { handleShutdownSignal("SIGTERM"); });
 
 // Agent-executed processes (bash tool, terminals, subsessions) are spawned from
 // this process and inherit its environment. The scrub removes only the keys
