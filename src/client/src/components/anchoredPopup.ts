@@ -37,7 +37,10 @@ export class AnchoredPopupController implements ReactiveController {
     const next = this.getPopup();
     if (next?.panel !== this.current?.panel || next?.anchor !== this.current?.anchor) {
       this.stop();
-      if (next?.anchor.isConnected === true && next.panel.isConnected) this.start(next);
+      if (next !== undefined) {
+        if (next.anchor.isConnected && next.panel.isConnected) this.start(next);
+        else next.onClose();
+      }
     }
     this.refresh();
   }
@@ -95,6 +98,18 @@ export class AnchoredPopupController implements ReactiveController {
       observer.observe(anchor);
       observer.observe(panel);
       this.cleanups.push(() => { observer.disconnect(); });
+    }
+    // An anchor can be removed by a different render owner, without a host update
+    // or a size change. Observe only its ancestor chain, not whole subtrees.
+    const connection = new MutationObserver(() => { if (!anchor.isConnected || !panel.isConnected) this.close(); });
+    this.cleanups.push(() => { connection.disconnect(); });
+    for (const node of [anchor, panel]) {
+      let ancestor: Node | null = node;
+      while (ancestor !== null) {
+        const parent: Node | null = ancestor.parentNode ?? (ancestor instanceof ShadowRoot ? ancestor.host : null);
+        if (parent !== null) connection.observe(parent, { childList: true });
+        ancestor = parent;
+      }
     }
     let ancestor: Element = anchor;
     for (;;) {

@@ -1,13 +1,9 @@
 // @vitest-environment happy-dom
 
 import { afterEach, expect, it, vi } from "vitest";
-import { trustApi, workspacesApi } from "../api";
 import { writeClipboardText } from "../clipboard";
 import { installPopoverFake } from "./anchoredPopup.testSupport";
 import { MachineList } from "./MachineList";
-import { ProjectList } from "./ProjectList";
-import { WorkspaceList } from "./WorkspaceList";
-import { SessionList } from "./SessionList";
 
 vi.mock("../clipboard", () => ({ writeClipboardText: vi.fn().mockResolvedValue(true) }));
 installPopoverFake();
@@ -23,23 +19,9 @@ afterEach(() => {
 const id = "opaque / ? identifier";
 const date = "2026-06-09T00:00:00.000Z";
 
-async function mount(kind: "machine" | "project" | "workspace" | "session") {
-  let list: MachineList | ProjectList | WorkspaceList | SessionList;
-  if (kind === "machine") {
-    list = new MachineList();
-    list.machines = [{ id, name: "Local machine", kind: "local", createdAt: date, updatedAt: date }];
-  } else if (kind === "project") {
-    vi.spyOn(workspacesApi, "workspaces").mockResolvedValue([]);
-    list = new ProjectList();
-    list.projects = [{ id, name: "Project", path: "/repo", createdAt: date }];
-  } else if (kind === "workspace") {
-    vi.spyOn(trustApi, "workspaceTrust").mockResolvedValue({ path: "/repo", trusted: true, decision: true });
-    list = new WorkspaceList();
-    list.workspaces = [{ id, projectId: "project", path: "/repo", label: "Workspace", isMain: true, effectiveConfig: {} }];
-  } else {
-    list = new SessionList();
-    list.sessions = [{ id, path: "/sessions/session.jsonl", cwd: "/repo", created: date, modified: date, messageCount: 1, firstMessage: "Session" }];
-  }
+async function mount() {
+  const list = new MachineList();
+  list.machines = [{ id, name: "Local machine", kind: "local", createdAt: date, updatedAt: date }];
   list.onSelect = vi.fn();
   document.body.append(list);
   await list.updateComplete;
@@ -48,13 +30,13 @@ async function mount(kind: "machine" | "project" | "workspace" | "session") {
   return list;
 }
 
-it.each(["machine", "project", "workspace", "session"] as const)("copies the %s ID without displaying it, closing the menu or selecting the row", async (kind) => {
-  const list = await mount(kind);
+it("copies the machine ID without displaying it, closing the menu or selecting the row", async () => {
+  const list = await mount();
   const panel = list.shadowRoot?.querySelector(".action-menu-panel");
   expect(panel).not.toBeNull();
   expect(panel?.textContent).not.toContain(id);
   const copy = panel?.querySelector<HTMLButtonElement>("[data-id-detail] button");
-  expect(copy?.textContent.trim()).toBe(`Copy ${kind} ID`);
+  expect(copy?.textContent.trim()).toBe("Copy machine ID");
   expect(copy?.closest("[data-menu-group]")?.getAttribute("data-menu-group")).toBe("details");
   // Copy ID remains last, after path/label fields where present.
   expect([...panel?.querySelectorAll("button") ?? []].at(-1)).toBe(copy);
@@ -68,7 +50,7 @@ it.each(["machine", "project", "workspace", "session"] as const)("copies the %s 
 
 it("keeps the menu available and reports a failed copy", async () => {
   vi.mocked(writeClipboardText).mockResolvedValue(false);
-  const list = await mount("machine");
+  const list = await mount();
   list.shadowRoot?.querySelector<HTMLButtonElement>("[data-id-detail] button")?.click();
   await vi.waitFor(() => { expect(list.shadowRoot?.querySelector('[data-id-detail] [role="alert"]')).not.toBeNull(); });
   expect(list.shadowRoot?.querySelector(".action-menu-panel")).not.toBeNull();

@@ -1,13 +1,10 @@
 // @vitest-environment happy-dom
-import type { TemplateResult } from "lit";
+import type { PluginBrowserSessionCommand } from "../../../plugin-api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Machine, SessionInfo, SessionStatus, SessionUnreadEvent, SessionUnreadSummary } from "../api";
 import { initialAppState, type AppState } from "../appState";
 import type { BrowserRealtimeEvent } from "../sessionSocket";
 import type { AppMobileMainTab } from "./appShell/AppMobileMainTabs";
-// Template inspection is retained here because the existing unmounted harness
-// verifies only PiWebApp's unread-state property wiring into the sidebar session list.
-import { templateValueAfterMarker } from "../templateInspection.testSupport";
 import { PiWebApp } from "./PiWebApp";
 
 afterEach(() => {
@@ -273,13 +270,12 @@ describe("PiWebApp session unread wiring", () => {
     enableUnread(app);
     setAppState(app, { ...initialAppState(), sessions: [selected, other], selectedSession: selected, mainView: "chat" });
     exposeSelectedChat(app);
-    const mark = sessionListValue(app, ".onMarkUnread=");
-    if (!isMarkSessionRead(mark)) throw new Error("Expected mark-unread callback");
-    mark(selected);
+    const mark = invokeMarkSessionUnread(app, selected);
     // Socket delivery precedes the HTTP response and must not trigger auto-read.
     handleRealtimeEvent(app, unreadEvent(1, unreadSummary(selected, 1)));
     await incorporateSelectedCompletion(app, selected);
     response.resolve(marked);
+    await mark;
     await vi.waitFor(() => { expect([...navigationUnreadSessionIds(app)]).toEqual([selected.id]); });
     invokeUpdated(app);
     await Promise.resolve();
@@ -306,7 +302,7 @@ describe("PiWebApp session unread wiring", () => {
     expect([...navigationUnreadSessionIds(app)]).toEqual([alpha.id]);
     expect(fetchMock).not.toHaveBeenCalled();
 
-    navigationMarkSessionRead(app)(alpha);
+    await markSessionsRead(app, [alpha.id]);
     await vi.waitFor(() => { expect(fetchMock).toHaveBeenCalledOnce(); });
     expect(fetchMock.mock.calls[0]?.[0]).toBe("https://pi.example.test/api/machines/local/sessions/alpha/unread/acknowledge");
     const init = fetchMock.mock.calls[0]?.[1];
@@ -332,7 +328,7 @@ describe("PiWebApp session unread wiring", () => {
     expect([...navigationUnreadSessionIds(app)]).toEqual([alpha.id, beta.id]);
     expect(fetchMock).not.toHaveBeenCalled();
 
-    navigationMarkSessionsRead(app)([alpha, beta]);
+    await markSessionsRead(app, [alpha.id, beta.id]);
     await vi.waitFor(() => { expect(fetchMock).toHaveBeenCalledTimes(2); });
     const requests = fetchMock.mock.calls.map((call) => call[0]);
     expect(requests).toContain("https://pi.example.test/api/machines/local/sessions/alpha/unread/acknowledge");
@@ -341,15 +337,14 @@ describe("PiWebApp session unread wiring", () => {
   });
 });
 
-type RenderSidebarNavigationList = (this: PiWebApp, section: "sessions", options: { id: string }) => TemplateResult;
 type SetAppState = (this: PiWebApp, patch: Partial<AppState>) => void;
 type HandleRealtimeEvent = (this: PiWebApp, machineId: string, event: BrowserRealtimeEvent) => void;
 type MobileMainTabs = (this: PiWebApp) => AppMobileMainTab[];
 type UpdatedHook = (this: PiWebApp) => void;
 type DisconnectedHook = (this: PiWebApp) => void;
 type RefreshUnread = (machineId: string) => Promise<void>;
-type MarkSessionRead = (session: SessionInfo) => void;
-type MarkSessionsRead = (sessions: SessionInfo[]) => void;
+type MarkSessionUnread = (this: PiWebApp, session: SessionInfo) => Promise<void>;
+type RunBrowserSessionCommand = (this: PiWebApp, command: PluginBrowserSessionCommand) => Promise<void>;
 
 function createApp(storedValues: Record<string, string> = {}, mobileNavigation = false): PiWebApp {
   const values = new Map(Object.entries(storedValues));
@@ -491,29 +486,23 @@ function mobileNavigationTab(app: PiWebApp): AppMobileMainTab {
 }
 
 function navigationUnreadSessionIds(app: PiWebApp): ReadonlySet<string> {
-  const value = sessionListValue(app, ".unreadSessionIds=");
+  const value: unknown = Reflect.get(app, "unreadSessionIds");
   if (!(value instanceof Set) || ![...value].every((entry: unknown) => typeof entry === "string")) {
-    throw new Error("Expected unread session ids in navigation");
+    throw new Error("Expected unread session ids in the browser");
   }
   return value;
 }
 
-function navigationMarkSessionRead(app: PiWebApp): MarkSessionRead {
-  const value = sessionListValue(app, ".onMarkRead=");
-  if (!isMarkSessionRead(value)) throw new Error("Expected mark-session-read callback in navigation");
-  return value;
+function invokeMarkSessionUnread(app: PiWebApp, session: SessionInfo): Promise<void> {
+  const method: unknown = Reflect.get(app, "markSessionUnread");
+  if (!isMarkSessionUnread(method)) throw new Error("PiWebApp.markSessionUnread is not callable");
+  return method.call(app, session);
 }
 
-function navigationMarkSessionsRead(app: PiWebApp): MarkSessionsRead {
-  const value = sessionListValue(app, ".onMarkReadMany=");
-  if (!isMarkSessionsRead(value)) throw new Error("Expected mark-sessions-read callback in navigation");
-  return value;
-}
-
-function sessionListValue(app: PiWebApp, marker: string): unknown {
-  const method: unknown = Reflect.get(app, "renderSidebarNavigationList");
-  if (!isRenderSidebarNavigationList(method)) throw new Error("PiWebApp.renderSidebarNavigationList is not callable");
-  return templateValueAfterMarker(method.call(app, "sessions", { id: "navigation-sessions" }), marker);
+function markSessionsRead(app: PiWebApp, sessionIds: string[]): Promise<void> {
+  const method: unknown = Reflect.get(app, "runBrowserSessionCommand");
+  if (!isRunBrowserSessionCommand(method)) throw new Error("PiWebApp.runBrowserSessionCommand is not callable");
+  return method.call(app, { kind: "mark-read", sessionIds });
 }
 
 function machine(id: string): Machine {
@@ -587,10 +576,6 @@ function stubJsonFetch(body: unknown) {
   return fetchMock;
 }
 
-function isRenderSidebarNavigationList(value: unknown): value is RenderSidebarNavigationList {
-  return typeof value === "function";
-}
-
 function isSetAppState(value: unknown): value is SetAppState {
   return typeof value === "function";
 }
@@ -615,10 +600,10 @@ function isRefreshUnread(value: unknown): value is RefreshUnread {
   return typeof value === "function";
 }
 
-function isMarkSessionRead(value: unknown): value is MarkSessionRead {
+function isMarkSessionUnread(value: unknown): value is MarkSessionUnread {
   return typeof value === "function";
 }
 
-function isMarkSessionsRead(value: unknown): value is MarkSessionsRead {
+function isRunBrowserSessionCommand(value: unknown): value is RunBrowserSessionCommand {
   return typeof value === "function";
 }

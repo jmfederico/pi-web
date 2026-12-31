@@ -10,8 +10,6 @@ import { loadExternalPlugins } from "../plugins/external";
 import { PluginRegistry } from "../plugins/registry";
 import { availableDisplayedMessageActions } from "../plugins/messageActions";
 import type { ApplicationPanelContext, PluginRuntimeContext, WorkspacePanelContext } from "../plugins/types";
-import { SessionList } from "./SessionList";
-import { WorkspaceList } from "./WorkspaceList";
 import { ChatView } from "./ChatView";
 import { FormattedText } from "./FormattedText";
 import { ContentRendererHost } from "./ContentRendererHost";
@@ -41,7 +39,7 @@ afterEach(async () => {
 });
 
 /** Render the real app template without starting unrelated bootstrap/network loops. */
-async function composerHost(withModel = false) {
+async function composerHost(withModel = false, sessions: SessionInfo[] = [session]) {
   const app = new PiWebApp();
   const registry = field(app, "plugins", PluginRegistry);
   registries.push(registry);
@@ -57,7 +55,7 @@ async function composerHost(withModel = false) {
     tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 }, cost: 0,
   } : undefined;
   const project = { id: workspace.projectId, name: "Repository", path: workspace.path, createdAt: "now" };
-  let state: AppState = { ...initialAppState(), machines: [local, remote], selectedMachine: local, selectedProject: project, selectedWorkspace: workspace, selectedSession: session, sessions: [session], status: status(session) };
+  let state: AppState = { ...initialAppState(), machines: [local, remote], selectedMachine: local, selectedProject: project, selectedWorkspace: workspace, workspaces: [workspace], selectedSession: session, sessions, status: status(session) };
   Reflect.set(app, "state", state);
   const host = document.createElement("div");
   document.body.append(host);
@@ -218,7 +216,8 @@ describe("plugin context → composer → server submission", () => {
   });
 
   it("pins v6 action and row helpers without lending an unselected row the current prompt", async () => {
-    const host = await composerHost();
+    const row = { ...session, id: "row-conversation", archived: true };
+    const host = await composerHost(false, [session, row]);
     const tree = vi.spyOn(workspacesApi, "workspaceTree").mockResolvedValue({ path: "", entries: [], truncated: false, scannedAt: "now" });
     let actionContext: PluginRuntimeContextV6 | undefined;
     let rowHelpers: PluginCallbackHelpers | undefined;
@@ -248,17 +247,16 @@ describe("plugin context → composer → server submission", () => {
     expect(() => prompt.getSelection()).toThrow();
     expect(() => { prompt.insertText("Late result"); }).toThrow();
     expect(replacement.view?.state.doc.toString()).toBe("Replacement draft");
-    const navigation = host.root.querySelector("pi-web-standard-sidebar")?.shadowRoot;
-    const sessionList = navigation?.querySelector("session-list");
-    const workspaceList = navigation?.querySelector("workspace-list");
-    if (!(sessionList instanceof SessionList) || !(workspaceList instanceof WorkspaceList)) throw new Error("Row label rendering unavailable");
-    sessionList.sessionLabelItems({ ...session, id: "row-conversation", archived: true });
+    const navigationRows = actionContext.helpers.machine?.navigationRows;
+    if (navigationRows === undefined) throw new Error("Missing selected machine navigation rows");
+    const workspaceSelection = { projectId: workspace.projectId, workspaceId: workspace.id };
+    navigationRows.currentLabels({ kind: "session", ...workspaceSelection, sessionId: row.id });
     if (rowHelpers?.files === undefined) throw new Error("Missing row workspace files");
     expect(rowHelpers.target).toEqual({ machineId: local.id, projectId: workspace.projectId, workspaceId: workspace.id, sessionId: "row-conversation" });
     expect(rowHelpers.prompt).toBeUndefined();
     await expect(rowHelpers.selection.focusPrompt()).rejects.toMatchObject({ code: "not-selected" });
     expect(Object.keys(actionContext).sort()).toEqual(["helpers", "state"]);
-    workspaceList.workspaceLabelItems(workspace);
+    navigationRows.currentLabels({ kind: "workspace", ...workspaceSelection });
     if (treeHelpers === undefined) throw new Error("Missing workspace label");
     // The open chat is irrelevant to a workspace command, but a conversation command still needs one.
     expect(treeHelpers.target).not.toHaveProperty("sessionId");

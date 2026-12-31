@@ -21,7 +21,6 @@ export default {
   resizeNavigation: message("Resize navigation panel", "Accessible name of navigation panel width separator"),
   resizeWorkspace: message("Resize workspace panel", "Accessible name of workspace panel width separator"),
   resizeHint: message<{ label: string }>("{label}. Double-click or double-tap to reset.", "Resize separator tooltip; label is the complete resize action"),
-  resizeSection: message<{ section: string }>("Resize {section}", "Accessible name of a navigation section height separator"),
   search: message("Search navigation", "Accessible name of destination search"),
   searchPlaceholder: message("Search navigation...", "Destination search placeholder"),
   close: message("Close", "Close destination chooser"),

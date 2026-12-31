@@ -454,6 +454,7 @@ describe("plugin delivery artifacts", () => {
   it.each([
     { id: "code-highlight", enabled: true },
     { id: "project-tree", enabled: false },
+    { id: "standard-sidebar", enabled: true },
   ])("ships $id as a self-contained portable browser plugin (enabled: $enabled)", async ({ id, enabled }) => {
     const target = join(repoRoot, "dist/pi-web-plugins", id);
     expect(await recursiveFiles(target)).toEqual(["browser/pi-web-plugin.js", "browser/pi-web-plugin.licenses.md", "package.json"]);
@@ -479,6 +480,7 @@ describe("plugin delivery artifacts", () => {
       ["dist/pi-web-plugins/code-highlight/browser/pi-web-plugin.licenses.md", "highlight.js"],
       ["dist/pi-web-plugins/mermaid/browser/pi-web-plugin.licenses.md", "lit"],
       ["dist/pi-web-plugins/project-tree/browser/pi-web-plugin.licenses.md", "lit"],
+      ["dist/pi-web-plugins/standard-sidebar/browser/pi-web-plugin.licenses.md", "lit"],
       ["dist/pi-packages/mcp-manager/browser/pi-web-plugin.licenses.md", "lit"],
       ["dist/pi-packages/private-input/browser/pi-web-plugin.licenses.md", "lit"],
       ["dist/pi-packages/scheduled-tasks/browser/pi-web-plugin.licenses.md", "lit"],
