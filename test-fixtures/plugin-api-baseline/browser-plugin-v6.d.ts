@@ -274,6 +274,8 @@ export type PluginNavigationOrderScope = {
 };
 /** Pointer and touch reordering for a list owned by a Lit component. @since 6.0 */
 export interface ListReorderCapabilityV1 {
+    /** Whether controllers support `itemList` for multiple lists sharing a scroller. */
+    readonly supportsScopedLists?: true;
     readonly createController: <Row extends {
         readonly id: string;
     }>(host: Pick<LitElement, "addController" | "renderRoot" | "requestUpdate">, options: ListReorderOptions<Row>) => ListReorderInteraction<Row>;
@@ -286,6 +288,8 @@ export interface ListReorderOptions<Row> {
     readonly label: (row: Row) => string;
     /** A selector for this list's scroller. Defaults to .list-body. */
     readonly listSelector?: string;
+    /** The active list when several lists share one scroller. Only items in this list can receive drops. */
+    readonly itemList?: () => HTMLElement | null;
     /** Optional dedicated drag handle within each row. */
     readonly handleSelector?: string;
 }
