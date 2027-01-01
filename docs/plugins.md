@@ -838,7 +838,7 @@ Browse projects, workspaces and sessions together in one tree, as an alternative
 
 Enable `project-tree` in **Settings → Packages** and reload the browser; no session-daemon restart is needed. Then choose the **Project Tree (beta)** icon at the bottom of the sidebar. Disabling it brings back Standard if Standard is enabled.
 
-- **Open:** select a workspace by its name to show its sessions. Use the chevron to show or hide sessions without switching workspaces. Use the plus button to start a session there.
+- **Open:** select a workspace by its name to show its sessions. Select the active workspace’s name again to collapse or expand the branch without leaving the current session. Use the chevron to expand or collapse any branch without selecting it, or the plus button to start a session there.
 - **Reorder:** drag project names, workspaces within a project, or pinned sessions within a workspace. On touch, press and hold before dragging. You can also use **Move up** or **Move down** in **⋯**. Changes carry over to the Standard sidebar.
 - **Follow activity:** session rows show activity, unread state and [indicators from plugins](#add-indicators-to-session-list-rows), including in workspaces you haven't opened.
 - **Manage:** open **⋯** on any row to copy its details or manage it, even in the background. To remove a workspace, open its project first. Expand a workspace for **Archived sessions** and **Select sessions**. Use **Clean Up Sessions** in the Actions palette for rule-based cleanup.

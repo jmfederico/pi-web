@@ -386,7 +386,7 @@ test("Project Tree actions copy from a background row and return focus without n
   await expect(page).toHaveURL(initialUrl);
 });
 
-test("Project Tree opens workspace sessions from the row and starts work in a collapsed empty workspace", async ({ page, hasTouch }) => {
+test("Project Tree toggles the active workspace from its row and starts work in a collapsed empty workspace", async ({ page, hasTouch }) => {
   await page.setViewportSize(hasTouch ? { width: 360, height: 660 } : { width: 1280, height: 820 });
   const prefix = "/api/machines/local";
   const cwd = "/fixture/alpha";
@@ -439,10 +439,11 @@ test("Project Tree opens workspace sessions from the row and starts work in a co
   const session = tree.getByRole("button", { name: "Beta conversation", exact: true });
   await expect(session).toBeVisible();
   const workspaceUrl = page.url();
-  await tree.getByRole("button", { name: "Hide sessions for beta workspace" }).press("Enter");
+  if (hasTouch) await beta.tap();
+  else await beta.click();
   await expect(session).not.toBeVisible();
+  await expect(beta).toHaveAttribute("aria-current", "true");
   await expect(page).toHaveURL(workspaceUrl);
-  await expect(tree.getByRole("button", { name: "Show sessions for beta workspace" })).toBeFocused();
   await beta.press("Enter");
   await expect(session).toBeVisible();
   await expect(page).toHaveURL(workspaceUrl);
@@ -689,6 +690,11 @@ test("Project Tree reveals the linked session and manages only checked rows in o
   await expect(linked).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(workspace).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(linked).not.toBeVisible();
+  await expect(page).toHaveURL(initialUrl);
+  await page.keyboard.press("Enter");
+  await expect(linked).toHaveAttribute("aria-current", "page");
   await page.keyboard.press("ArrowLeft");
   await expect(disclosure).toHaveAttribute("aria-expanded", "false");
   await page.keyboard.press("ArrowLeft");
