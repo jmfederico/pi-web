@@ -68,6 +68,11 @@ export class TreeReorder {
     if (this.active !== undefined && !this.active.button.isConnected) this.reset();
   }
 
+  clearDragClickOnPress(event: PointerEvent): void {
+    // A fresh press may be on a row that lost its drag binding after cancellation.
+    if (event.isPrimary && event.button === 0 && this.interaction.draggingId === undefined) this.interaction.consumeClick();
+  }
+
   consumeClick(event: MouseEvent): boolean {
     return event.detail !== 0 && this.active?.button === event.currentTarget && this.interaction.consumeClick();
   }

@@ -264,6 +264,7 @@ export class ProjectTree extends LitElement {
     const result = tree.result;
     return html`
       <nav aria-label=${text.t("projectTree")} tabindex="-1" @keydown=${this.onTreeKeydown}
+        @pointerdown=${(event: PointerEvent) => { this.reorder?.clearDragClickOnPress(event); }}
         @contextmenu=${(event: MouseEvent) => { if (this.reorder?.interaction.draggingId !== undefined) event.preventDefault(); }}>
         <header class="ui-toolbar tree-header">
           <span class="ui-toolbar-title">${text.t("projects")}</span>

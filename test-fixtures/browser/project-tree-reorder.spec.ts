@@ -27,6 +27,7 @@ async function openTree(page: Page, { extraProjects = 0, longWorktree = false } 
     [workspaceOrder, { ids: longWorktree ? [extra.id, alpha.id, last.id] : [alpha.id, extra.id], revision: 1 }],
     [pinOrder, { ids: ["session-0", "session-1"], revision: 1 }],
   ]);
+  let visibleProjects = catalogProjects;
   await serveFixture(page, () => true, {
     module: "project-tree-plugin.js",
     async api(route, path) {
@@ -39,7 +40,8 @@ async function openTree(page: Page, { extraProjects = 0, longWorktree = false } 
           saved.set(path, { ids: [...next.ids], revision: order.revision + 1 });
         }
         json = saved.get(path);
-      } else if (path === `${prefix}/projects` || path === `${prefix}/plugin-catalog/projects`) json = catalogProjects;
+      } else if (path === `${prefix}/projects`) json = catalogProjects;
+      else if (path === `${prefix}/plugin-catalog/projects`) json = visibleProjects;
       else if (path.startsWith(`${prefix}/plugin-catalog/projects/`) && path.endsWith("/workspaces")) {
         json = projectWorkspaces.filter(({ projectId }) => path === `${prefix}/plugin-catalog/projects/${projectId}/workspaces`);
       } else if (path === `${prefix}/projects/alpha/workspaces`) {
@@ -54,7 +56,10 @@ async function openTree(page: Page, { extraProjects = 0, longWorktree = false } 
   await page.goto("/primary-sidebar.html?project=alpha&workspace=main-alpha&view=navigation");
   await page.getByRole("button", { name: "Project Tree (beta)", exact: true }).click();
   const tree = page.getByRole("navigation", { name: "Project Tree" });
-  return { tree, row: (name: string) => tree.getByRole("button", { name, exact: true }), saved };
+  return {
+    tree, row: (name: string) => tree.getByRole("button", { name, exact: true }), saved,
+    closeProject: (id: string) => { visibleProjects = visibleProjects.filter((project) => project.id !== id); },
+  };
 }
 
 async function point(row: Locator, edge: "middle" | "top" | "bottom" = "middle") {
@@ -101,6 +106,27 @@ test("Project Tree reorders sibling lists without navigating and shares the save
   const projectToggle = standard.getByRole("button", { name: /^Projects/ });
   if (await projectToggle.getAttribute("aria-expanded") === "false") await projectToggle.click();
   await expect(standard.locator("#rows-projects .ui-nav-row-label")).toHaveText(["Beta", "Alpha"]);
+});
+
+test("Project Tree opens a row on the first click after a cancelled drag and catalog change", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 660 });
+  const { tree, row, closeProject } = await openTree(page);
+  const beta = row("Beta");
+  const start = await point(beta);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(800, start.y - 20, { steps: 8 });
+  await expect(page.locator(".list-drag-preview")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(page.locator(".list-drag-preview")).toHaveCount(0);
+
+  closeProject("alpha");
+  await tree.getByRole("button", { name: "Refresh tree" }).click();
+  await expect(row("Alpha")).toHaveCount(0);
+  await expect(beta).toHaveAttribute("aria-expanded", "false");
+  await beta.click();
+  await expect(beta).toHaveAttribute("aria-expanded", "true");
 });
 
 test("Project Tree shows where a worktree will land beside an expanded worktree", async ({ page, hasTouch }) => {
