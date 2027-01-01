@@ -173,12 +173,14 @@ export class ProjectTree extends LitElement {
       () => context.helpers.navigate({ machineId: context.machine.id, ...destination }));
   }
 
-  private openWorkspace(branch: WorkspaceBranch): Promise<void> {
-    if (!branch.expanded) {
-      branch.expanded = true;
-      void branch.sessions.load();
-    }
-    return this.open({ ...branch.target, view: "navigation" });
+  private setWorkspaceExpanded(tree: ProjectTreeState, branch: WorkspaceBranch, expanded: boolean): void {
+    if (branch.expanded === expanded) return;
+    const batch = tree.selection?.workspace === branch ? tree.selection : undefined;
+    if (batch?.saving === true) return;
+    branch.expanded = expanded;
+    if (expanded) void branch.sessions.load();
+    else if (batch !== undefined) tree.selection = undefined;
+    this.requestUpdate();
   }
 
   private async setPin(branch: WorkspaceBranch, sessionId: string, pinned: boolean): Promise<void> {
@@ -348,21 +350,24 @@ export class ProjectTree extends LitElement {
     const archiveLabel = text.t("archivedSessions");
     const selectLabel = text.t("selectSessions");
     const canSelect = branch.sessions.rows?.some((session) => canUpdate(session, branch.archived)) === true;
+    const toggle = () => { this.setWorkspaceExpanded(tree, branch, !branch.expanded); };
+    const activate = () => {
+      if (active) toggle();
+      else {
+        this.setWorkspaceExpanded(tree, branch, true);
+        void this.open({ ...branch.target, view: "navigation" });
+      }
+    };
     return html`<li>
       <div class="row-line workspace-line" ?data-active-workspace=${active} @click=${(event: MouseEvent) => {
-        if (event.target === event.currentTarget) void this.openWorkspace(branch);
+        if (event.target === event.currentTarget) activate();
       }}>
         <button type="button" class="ui-button ui-button--icon tool" title=${disclosureLabel} aria-label=${disclosureLabel}
-          aria-expanded=${String(branch.expanded)} ?disabled=${saving} @click=${() => {
-            branch.expanded = !branch.expanded;
-            if (branch.expanded) void branch.sessions.load();
-            else if (batch !== undefined) tree.selection = undefined;
-            this.requestUpdate();
-          }}><span class="chevron" aria-hidden="true"></span></button>
+          aria-expanded=${String(branch.expanded)} ?disabled=${saving} @click=${toggle}><span class="chevron" aria-hidden="true"></span></button>
         <button type="button" class=${`ui-button tree-row workspace ${drag?.className ?? ""}`} data-reorder-id=${drag?.id ?? nothing}
-          title=${workspace.path} aria-current=${active ? "true" : nothing}
-          @pointerdown=${drag?.begin} @lostpointercapture=${drag?.lostCapture}
-          @click=${(event: MouseEvent) => { if (this.reorder?.consumeClick(event) !== true) void this.openWorkspace(branch); }}>
+          title=${workspace.path} aria-current=${active ? "true" : nothing} aria-expanded=${active ? String(branch.expanded) : nothing}
+          ?disabled=${active && saving} @pointerdown=${drag?.begin} @lostpointercapture=${drag?.lostCapture}
+          @click=${(event: MouseEvent) => { if (this.reorder?.consumeClick(event) !== true) activate(); }}>
           ${treeIcon("workspace")}<span class="row-name">${workspace.label}</span>
         </button>
         <button type="button" class="ui-button ui-button--icon tool" title=${startLabel} aria-label=${startLabel}
