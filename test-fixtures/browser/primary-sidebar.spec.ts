@@ -386,7 +386,7 @@ test("Project Tree actions copy from a background row and return focus without n
   await expect(page).toHaveURL(initialUrl);
 });
 
-test("Project Tree separates workspace selection and disclosure and starts work in a collapsed empty workspace", async ({ page, hasTouch }) => {
+test("Project Tree opens workspace sessions from the row and starts work in a collapsed empty workspace", async ({ page, hasTouch }) => {
   await page.setViewportSize(hasTouch ? { width: 360, height: 660 } : { width: 1280, height: 820 });
   const prefix = "/api/machines/local";
   const cwd = "/fixture/alpha";
@@ -405,6 +405,8 @@ test("Project Tree separates workspace selection and disclosure and starts work 
         json = workspaces.filter(({ projectId }) => path === `${catalog}/projects/${projectId}/workspaces`);
       } else if (path === `${catalog}/projects/alpha/workspaces/main-alpha/sessions` && started) {
         json = [{ ...created, archived: false, runtime: "idle", archivedAt: null }];
+      } else if (path === `${catalog}/projects/beta/workspaces/main-beta/sessions`) {
+        json = [{ ...created, id: "beta-session", name: "Beta conversation", cwd: "/fixture/beta", archived: false, runtime: "idle", archivedAt: null }];
       } else if (path.startsWith(`${catalog}/projects/`) && path.endsWith("/sessions")) json = [];
       else if (path === `${prefix}/sessions` && route.request().method() === "POST") {
         expect(route.request().postDataJSON()).toMatchObject({ cwd, startupToken: expect.stringMatching(/^creating:/) });
@@ -431,16 +433,19 @@ test("Project Tree separates workspace selection and disclosure and starts work 
   await tree.getByRole("button", { name: "Beta", exact: true }).click();
   const beta = tree.getByRole("button", { name: "beta workspace", exact: true });
   if (hasTouch) await beta.tap();
-  else await beta.press("Enter");
+  else await beta.click();
   await expect(beta).toHaveAttribute("aria-current", "true");
   await expect(page).toHaveURL(/workspace=main-beta/);
-  const show = tree.getByRole("button", { name: "Show sessions for beta workspace" });
-  await expect(show).toHaveAttribute("aria-expanded", "false");
+  const session = tree.getByRole("button", { name: "Beta conversation", exact: true });
+  await expect(session).toBeVisible();
   const workspaceUrl = page.url();
-  await show.press("Enter");
-  await expect(tree.getByText("No current sessions.")).toBeVisible();
+  await tree.getByRole("button", { name: "Hide sessions for beta workspace" }).press("Enter");
+  await expect(session).not.toBeVisible();
   await expect(page).toHaveURL(workspaceUrl);
-  await expect(tree.getByRole("button", { name: "Hide sessions for beta workspace" })).toBeFocused();
+  await expect(tree.getByRole("button", { name: "Show sessions for beta workspace" })).toBeFocused();
+  await beta.press("Enter");
+  await expect(session).toBeVisible();
+  await expect(page).toHaveURL(workspaceUrl);
   const start = tree.getByRole("button", { name: "Start a session in alpha workspace" });
   if (hasTouch) await start.tap();
   else await start.press("Enter");
