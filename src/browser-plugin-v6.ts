@@ -306,6 +306,8 @@ export interface ListReorderOptions<Row> {
   readonly label: (row: Row) => string;
   /** A selector for this list's scroller. Defaults to .list-body. */
   readonly listSelector?: string;
+  /** The active list when several lists share one scroller. Only items in this list can receive drops. */
+  readonly itemList?: () => HTMLElement | null;
   /** Optional dedicated drag handle within each row. */
   readonly handleSelector?: string;
 }

@@ -44,6 +44,7 @@ const definitions = {
   pinned: text("Pinned", "Pinned session icon"),
   pinSession: text<{ session: string }>("Pin {session}", "Session pin toggle label; session is the session name"),
   unpinSession: text<{ session: string }>("Unpin {session}", "Tooltip for a pressed session pin toggle"),
+  reorderFailed: text<{ error: string }>("Couldn’t reorder this list. {error}", "Navigation order save error; error is the reason"),
   pinFailed: text<{ error: string }>("Couldn’t pin the session. {error}", "Session pin error"),
   unpinFailed: text<{ error: string }>("Couldn’t unpin the session. {error}", "Session unpin error"),
 };

@@ -193,8 +193,11 @@ export class ListReorderController<T extends { id: string }> implements Reactive
   };
 
   private isOverList(clientX: number, clientY: number): boolean {
-    const rect = this.scrollBody()?.getBoundingClientRect();
-    return rect !== undefined && clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom;
+    const containsPointer = (element: HTMLElement | null) => {
+      const rect = element?.getBoundingClientRect();
+      return rect !== undefined && clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom;
+    };
+    return containsPointer(this.scrollBody()) && (this.options.itemList === undefined || containsPointer(this.options.itemList()));
   }
 
   /** A manual popover escapes clipping/containing blocks without leaving the themed shadow root. */
@@ -303,10 +306,11 @@ export class ListReorderController<T extends { id: string }> implements Reactive
   }
 
   private rowRects(): { top: number; bottom: number }[] {
-    const body = this.scrollBody();
+    const body = this.options.itemList === undefined ? this.scrollBody() : this.options.itemList();
     if (body === null) return [];
     const members = [...body.querySelectorAll<HTMLElement>("[data-reorder-group-id]")];
-    return [...body.querySelectorAll<HTMLElement>("[data-reorder-id]")].map((row) => {
+    const ids = new Set(this.options.items().map(({ id }) => id));
+    return [...body.querySelectorAll<HTMLElement>("[data-reorder-id]")].filter((row) => ids.has(row.dataset["reorderId"] ?? "")).map((row) => {
       const rect = row.getBoundingClientRect();
       const group = members.filter((member) => member.dataset["reorderGroupId"] === row.dataset["reorderId"]);
       const bottom = Math.max(rect.bottom, ...group.map((member) => member.getBoundingClientRect().bottom));
