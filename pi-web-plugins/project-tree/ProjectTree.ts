@@ -1,6 +1,6 @@
 import { LitElement, css, html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
-import type { PluginCatalogProject, PluginCatalogWorkspace, PluginLocalization, PluginNavigationDestination, PluginNavigationRowLabels, PluginNavigationRowTarget, PluginSessionAttention, PluginSessionSnapshot, PluginWorkspaceSelection, SidebarPanelContextV6, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
+import type { PluginCatalogProject, PluginCatalogWorkspace, PluginLocalization, PluginNavigationDestination, PluginNavigationRowLabels, PluginNavigationRowTarget, PluginSessionAttention, PluginSessionSnapshot, SidebarPanelContextV6, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
 import type { ProjectTreeMessages } from "./projectTree.messages.js";
 import { ProjectTreeState, canUpdate, errorText, workspaceSessionRows, type TreeList, type WorkspaceBranch } from "./treeState.js";
 import { treeIcon } from "./treeIcons.js";
@@ -47,7 +47,6 @@ export class ProjectTree extends LitElement {
   private tree: ProjectTreeState | undefined;
   /** The host ends this with the panel's time on screen for one machine. */
   private mountedSignal: AbortSignal | undefined;
-  private openingWorkspace: PluginWorkspaceSelection | undefined;
   private actionError: { key: "openFailed" | "openWorkspaceFailed" | "startFailed" | "pinFailed" | "unpinFailed"; error: string } | undefined;
 
   override connectedCallback(): void {
@@ -78,7 +77,6 @@ export class ProjectTree extends LitElement {
       this.tree?.dispose();
       this.releaseCatalogChanges?.();
       this.mountedSignal = mountSignal;
-      this.openingWorkspace = undefined;
       this.actionError = undefined;
       const tree = new ProjectTreeState(machine.catalog, () => { this.requestUpdate(); });
       this.tree = tree;
@@ -91,7 +89,7 @@ export class ProjectTree extends LitElement {
       void machine.order.load({ kind: "projects" }).catch(() => undefined);
       void tree.projects.load();
     }
-    this.tree.reveal(context.state, this.openingWorkspace);
+    this.tree.reveal(context.state);
   }
 
   protected override updated(): void {
@@ -151,16 +149,12 @@ export class ProjectTree extends LitElement {
       () => context.helpers.navigate({ machineId: context.machine.id, ...destination }));
   }
 
-  private async openWorkspace(target: PluginWorkspaceSelection): Promise<void> {
-    // Selecting a workspace from its row must not also operate its disclosure.
-    const opening = { ...target };
-    this.openingWorkspace = opening;
-    try {
-      await this.open({ ...target, view: "navigation" });
-      await this.updateComplete;
-    } finally {
-      if (this.openingWorkspace === opening) this.openingWorkspace = undefined;
+  private openWorkspace(branch: WorkspaceBranch): Promise<void> {
+    if (!branch.expanded) {
+      branch.expanded = true;
+      void branch.sessions.load();
     }
+    return this.open({ ...branch.target, view: "navigation" });
   }
 
   private async setPin(branch: WorkspaceBranch, sessionId: string, pinned: boolean): Promise<void> {
@@ -315,7 +309,7 @@ export class ProjectTree extends LitElement {
     const canSelect = branch.sessions.rows?.some((session) => canUpdate(session, branch.archived)) === true;
     return html`<li>
       <div class="row-line workspace-line" ?data-active-workspace=${active} @click=${(event: MouseEvent) => {
-        if (event.target === event.currentTarget) void this.openWorkspace(branch.target);
+        if (event.target === event.currentTarget) void this.openWorkspace(branch);
       }}>
         <button type="button" class="ui-button ui-button--icon tool" title=${disclosureLabel} aria-label=${disclosureLabel}
           aria-expanded=${String(branch.expanded)} ?disabled=${saving} @click=${() => {
@@ -325,7 +319,7 @@ export class ProjectTree extends LitElement {
             this.requestUpdate();
           }}><span class="chevron" aria-hidden="true"></span></button>
         <button type="button" class="ui-button tree-row workspace" title=${workspace.path} aria-current=${active ? "true" : nothing}
-          @click=${() => { void this.openWorkspace(branch.target); }}>
+          @click=${() => { void this.openWorkspace(branch); }}>
           ${treeIcon("workspace")}<span class="row-name">${workspace.label}</span>
         </button>
         <button type="button" class="ui-button ui-button--icon tool" title=${startLabel} aria-label=${startLabel}

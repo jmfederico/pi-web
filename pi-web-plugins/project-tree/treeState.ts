@@ -97,7 +97,7 @@ export class ProjectTreeState {
     return branch;
   }
 
-  reveal(next: PluginStateSnapshotV6, openingWorkspace?: PluginWorkspaceSelection): void {
+  reveal(next: PluginStateSnapshotV6): void {
     const previous = this.previous;
     this.previous = next;
     const projectId = next.selectedProject?.id;
@@ -110,7 +110,7 @@ export class ProjectTreeState {
     const project = this.project(projectId);
     project.expanded = true;
     void this.loadProject(project);
-    if (workspaceId === undefined || (openingWorkspace?.projectId === projectId && openingWorkspace.workspaceId === workspaceId)) return;
+    if (workspaceId === undefined) return;
     const workspace = this.workspace({ projectId, workspaceId });
     workspace.expanded = true;
     // Preserve the filter while operating on checked rows; a successful archive can update host selection.
