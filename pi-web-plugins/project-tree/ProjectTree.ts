@@ -85,7 +85,8 @@ export class ProjectTree extends LitElement {
       this.reorder?.reset();
       return;
     }
-    if (this.reorder === undefined && this.listReorder !== undefined) {
+    // A cached client may still supply the original flat-list controller.
+    if (this.reorder === undefined && this.listReorder?.supportsScopedLists === true) {
       this.reorder = new TreeReorder(this, this.listReorder, (scope, move) => {
         const machine = this.context?.helpers.machine;
         const { tree, mountedSignal } = this;
@@ -315,8 +316,9 @@ export class ProjectTree extends LitElement {
     const scope = { kind: "workspaces", projectId: project.id } as const;
     const ownsSelection = tree.selection?.workspace.target.projectId === project.id;
     return html`<li>
-      <div class=${`row-line ${drag?.className ?? ""}`} data-reorder-id=${drag?.id ?? nothing}>
-        <button type="button" class="ui-button tree-row project" title=${project.path} aria-expanded=${String(branch.expanded)}
+      <div class="row-line">
+        <button type="button" class=${`ui-button tree-row project ${drag?.className ?? ""}`} data-reorder-id=${drag?.id ?? nothing}
+          title=${project.path} aria-expanded=${String(branch.expanded)}
           @pointerdown=${drag?.begin} @lostpointercapture=${drag?.lostCapture}
           ?disabled=${ownsSelection && tree.selection?.saving === true} @click=${(event: MouseEvent) => {
             if (this.reorder?.consumeClick(event) === true) return;
@@ -327,7 +329,7 @@ export class ProjectTree extends LitElement {
           }}><span class="chevron" aria-hidden="true"></span>${treeIcon("project")}<span class="row-name">${project.name}</span></button>
         ${this.rowActions(context, { kind: "project", projectId: project.id }, project.name, text)}
       </div>
-      ${branch.expanded ? html`<div class="children" data-reorder-group-id=${drag?.id ?? nothing}>
+      ${branch.expanded ? html`<div class="children">
         ${this.list(branch.workspaces, text.t("noWorkspaces"), (workspace, workspaceDrag) => this.renderWorkspace(context, tree, workspace, text, workspaceDrag), text, "branch",
           { scope, ids: context.helpers.machine.order.ids(scope), label: (workspace) => workspace.label })}
       </div>` : nothing}
@@ -346,7 +348,7 @@ export class ProjectTree extends LitElement {
     const selectLabel = text.t("selectSessions");
     const canSelect = branch.sessions.rows?.some((session) => canUpdate(session, branch.archived)) === true;
     return html`<li>
-      <div class=${`row-line workspace-line ${drag?.className ?? ""}`} data-reorder-id=${drag?.id ?? nothing} ?data-active-workspace=${active} @click=${(event: MouseEvent) => {
+      <div class="row-line workspace-line" ?data-active-workspace=${active} @click=${(event: MouseEvent) => {
         if (event.target === event.currentTarget) void this.openWorkspace(branch);
       }}>
         <button type="button" class="ui-button ui-button--icon tool" title=${disclosureLabel} aria-label=${disclosureLabel}
@@ -356,7 +358,8 @@ export class ProjectTree extends LitElement {
             else if (batch !== undefined) tree.selection = undefined;
             this.requestUpdate();
           }}><span class="chevron" aria-hidden="true"></span></button>
-        <button type="button" class="ui-button tree-row workspace" title=${workspace.path} aria-current=${active ? "true" : nothing}
+        <button type="button" class=${`ui-button tree-row workspace ${drag?.className ?? ""}`} data-reorder-id=${drag?.id ?? nothing}
+          title=${workspace.path} aria-current=${active ? "true" : nothing}
           @pointerdown=${drag?.begin} @lostpointercapture=${drag?.lostCapture}
           @click=${(event: MouseEvent) => { if (this.reorder?.consumeClick(event) !== true) void this.openWorkspace(branch); }}>
           ${treeIcon("workspace")}<span class="row-name">${workspace.label}</span>
@@ -382,7 +385,7 @@ export class ProjectTree extends LitElement {
             }}>${treeIcon("select")}</button>
         </div>` : nothing}
       </div>
-      ${!branch.expanded ? nothing : html`<div class="children" data-reorder-group-id=${drag?.id ?? nothing}>
+      ${!branch.expanded ? nothing : html`<div class="children">
         ${branch.archived ? html`<div class="notice archive-label">${text.t("archivedSessions")}</div>` : nothing}
         ${batch === undefined ? nothing : html`<div class="workspace-tools selection ui-toolbar ui-toolbar--borderless">
           <span class="selection-count" role="status">${saving ? text.t("saving") : text.t("selected", { count: batch.checked.size })}</span>
@@ -434,7 +437,7 @@ export class ProjectTree extends LitElement {
     const pinLabel = text.t("pinSession", { session: name });
     const icon = this.renderSessionIcon(attention, !canPin && pinned, batch !== undefined, text);
     const open = () => { void this.open({ ...branch.target, sessionId: session.id, view: "chat" }); };
-    return html`<li class=${`row-line session-line ${drag?.className ?? ""}`} data-reorder-id=${drag?.id ?? nothing} ?data-current=${current} ?data-unread=${attention.unread}
+    return html`<li class="row-line session-line" ?data-current=${current} ?data-unread=${attention.unread}
       @click=${(event: MouseEvent) => {
         // Only extend the hit target to row-owned surfaces. Buttons, checkboxes,
         // and contributed label content keep their own click behavior.
@@ -451,7 +454,8 @@ export class ProjectTree extends LitElement {
       </label>`}
       <div class="session-content">
         <div class="row-line">
-          <button type="button" class="ui-button tree-row session" title=${name} aria-current=${current ? "page" : nothing}
+          <button type="button" class=${`ui-button tree-row session ${drag?.className ?? ""}`} data-reorder-id=${drag?.id ?? nothing}
+            title=${name} aria-current=${current ? "page" : nothing}
             @pointerdown=${drag?.begin} @lostpointercapture=${drag?.lostCapture}
             @click=${(event: MouseEvent) => { if (this.reorder?.consumeClick(event) !== true) open(); }}>
             <span class="row-name">${name}</span>${icon}
@@ -531,9 +535,8 @@ export class ProjectTree extends LitElement {
     .check-target + .session-content .session-labels { padding-inline-start: 0; }
     .workspace-actions { display: flex; flex: none; align-items: stretch; }
     nav { flex: 1 1 auto; container-type: inline-size; overflow: auto; }
-    [data-reorder-id] { position: relative; }
-    [data-reorder-id] .tree-row { cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-    [data-reorder-id].dragging .tree-row { cursor: grabbing; }
+    .tree-row[data-reorder-id] { position: relative; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    .tree-row[data-reorder-id].dragging { cursor: grabbing; }
     .tree-row.list-drag-preview.ui-button { background: var(--pi-surface); border: 1px solid var(--pi-border); }
     @container (max-width: 290px) {
       .workspace-line:has(.workspace-actions) { display: grid; grid-template-columns: auto minmax(0, 1fr) repeat(2, auto); }

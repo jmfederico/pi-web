@@ -13,5 +13,8 @@ export const listReorderProvision: PluginCapabilityProvision<ListReorderCapabili
       return value;
     },
   },
-  value: Object.freeze<ListReorderCapabilityV1>({ createController: (host, options) => new ListReorderController(host, options) }),
+  value: Object.freeze<ListReorderCapabilityV1>({
+    supportsScopedLists: true,
+    createController: (host, options) => new ListReorderController(host, options),
+  }),
 };

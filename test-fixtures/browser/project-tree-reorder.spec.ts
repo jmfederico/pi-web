@@ -7,21 +7,24 @@ const projectOrder = `${prefix}/navigation/projects`;
 const workspaceOrder = `${projectOrder}/alpha/workspaces`;
 const pinOrder = `${workspaceOrder}/main-alpha/session-pins`;
 
-async function openTree(page: Page, extraProjects = 0) {
+async function openTree(page: Page, { extraProjects = 0, longWorktree = false } = {}) {
   const catalogProjects = [...projects, ...Array.from({ length: extraProjects }, (_, index) => {
     const id = `project-${String(index)}`;
     return { id, name: id, path: `/fixture/${id}`, createdAt: timestamp };
   })];
   const alpha = workspaces.find(({ id }) => id === "main-alpha");
   if (alpha === undefined) throw new Error("Missing fixture workspace");
-  const projectWorkspaces = [...workspaces, { ...alpha, id: "alpha-extra", label: "Extra workspace", path: "/fixture/alpha-extra", isMain: false }];
-  const sessions = ["First pin", "Second pin", "Unpinned"].map((name, index) => ({
+  const extra = { ...alpha, id: "alpha-extra", label: "Extra workspace", path: "/fixture/alpha-extra", isMain: false };
+  const last = { ...alpha, id: "alpha-last", label: "Last workspace", path: "/fixture/alpha-last", isMain: false };
+  const projectWorkspaces = [...workspaces, extra, ...(longWorktree ? [last] : [])];
+  const sessionLabels = ["First pin", "Second pin", "Unpinned", ...Array.from({ length: longWorktree ? 30 : 0 }, (_, index) => `Session ${String(index + 1)}`)];
+  const sessions = sessionLabels.map((name, index) => ({
     id: `session-${String(index)}`, name, cwd: alpha.path, created: timestamp, modified: timestamp,
     archived: false, archivedAt: null, runtime: "idle", pinned: index < 2,
   }));
   const saved = new Map([
     [projectOrder, { ids: catalogProjects.map(({ id }) => id), revision: 1 }],
-    [workspaceOrder, { ids: ["main-alpha", "alpha-extra"], revision: 1 }],
+    [workspaceOrder, { ids: longWorktree ? [extra.id, alpha.id, last.id] : [alpha.id, extra.id], revision: 1 }],
     [pinOrder, { ids: ["session-0", "session-1"], revision: 1 }],
   ]);
   await serveFixture(page, () => true, {
@@ -54,11 +57,11 @@ async function openTree(page: Page, extraProjects = 0) {
   return { tree, row: (name: string) => tree.getByRole("button", { name, exact: true }), saved };
 }
 
-async function point(row: Locator, edge: "middle" | "top" = "middle") {
+async function point(row: Locator, edge: "middle" | "top" | "bottom" = "middle") {
   await expect(row).toBeVisible();
   const box = await row.boundingBox();
   if (box === null) throw new Error("Missing Project Tree row geometry");
-  return { x: box.x + 30, y: box.y + (edge === "top" ? 4 : box.height / 2) };
+  return { x: box.x + 30, y: box.y + (edge === "top" ? 4 : edge === "bottom" ? box.height - 4 : box.height / 2) };
 }
 
 async function drag(page: Page, from: Locator, to: Locator, preview = false) {
@@ -100,9 +103,33 @@ test("Project Tree reorders sibling lists without navigating and shares the save
   await expect(standard.locator("#rows-projects .ui-nav-row-label")).toHaveText(["Beta", "Alpha"]);
 });
 
+test("Project Tree shows where a worktree will land beside an expanded worktree", async ({ page, hasTouch }) => {
+  await page.setViewportSize({ width: hasTouch ? 320 : 1280, height: 660 });
+  const { tree, row, saved } = await openTree(page, { longWorktree: true });
+  const target = row("alpha workspace");
+  await expect(row("First pin")).toBeInViewport();
+  await expect(row("Last workspace")).not.toBeInViewport();
+  const start = await point(row("Extra workspace"));
+  const end = await point(target, "bottom");
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 8 });
+  const marker = tree.locator(".tree-row.workspace.drop-after");
+  await expect(marker).toContainText("alpha workspace");
+  await expect(marker).toBeInViewport();
+  expect(await marker.evaluate((element) => {
+    const line = getComputedStyle(element, "::after");
+    const top = Number.parseFloat(line.top);
+    return line.content !== "none" && top >= 0 && top < element.getBoundingClientRect().height;
+  })).toBe(true);
+  await page.mouse.up();
+  await expect.poll(() => saved.get(workspaceOrder)?.ids).toEqual(["main-alpha", "alpha-extra", "alpha-last"]);
+  await expect(row("First pin")).toBeVisible();
+});
+
 test("Project Tree scrolls its shared viewport to reach off-screen siblings while dragging", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 660 });
-  const { tree, row, saved } = await openTree(page, 24);
+  const { tree, row, saved } = await openTree(page, { extraProjects: 24 });
   const start = await point(row("Beta"));
   const last = row("project-23");
   await expect(last).not.toBeInViewport();

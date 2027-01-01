@@ -292,6 +292,8 @@ export type PluginNavigationOrderScope =
 
 /** Pointer and touch reordering for a list owned by a Lit component. @since 6.0 */
 export interface ListReorderCapabilityV1 {
+  /** Whether controllers support `itemList` for multiple lists sharing a scroller. */
+  readonly supportsScopedLists?: true;
   readonly createController: <Row extends { readonly id: string }>(
     host: Pick<LitElement, "addController" | "renderRoot" | "requestUpdate">,
     options: ListReorderOptions<Row>,

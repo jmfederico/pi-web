@@ -333,6 +333,9 @@ export class ListReorderController<T extends { id: string }> implements Reactive
     if (slot === undefined || draggedId === undefined) return undefined;
     const from = this.options.items().findIndex((item) => item.id === draggedId);
     if (slot === from || slot === from + 1) return undefined;
+    // In a shared tree scroller, the next sibling can be below a long expanded branch.
+    // Show a downward move on the row the pointer just passed instead.
+    if (this.options.itemList !== undefined && slot > from) return slot - 1 === index ? "after" : undefined;
     if (slot === index) return "before";
     return slot === this.options.items().length && index === this.options.items().length - 1 ? "after" : undefined;
   }
