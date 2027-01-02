@@ -17,5 +17,5 @@ const paths = {
 };
 
 export function treeIcon(name: keyof typeof paths) {
-  return html`<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
+  return html`<svg aria-hidden="true" data-icon=${name} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
 }
