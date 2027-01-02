@@ -2,11 +2,11 @@ import { LocalizationController, localization } from "../../localization/browser
 import { horizontalScrollEdges } from "./scrollEdges";
 import { appShellMessages as m } from "../../appShellMessages";
 import { stylesheetIntegrationCapability } from "../../plugins/styles";
-import { LitElement, css, html } from "lit";
+import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import type { Machine, MachineHealth, Project, SessionInfo, Workspace } from "../../api";
 import type { MachineStatusSnapshot } from "../../../../shared/machineStatus";
-import { renderMachineActivity, renderOtherMachinesActivity } from "../machineActivity";
+import { machineActivity, machineActivityDescription, otherMachinesActivity, renderMachineActivity, type MachineActivityCue } from "../machineActivity";
 import { activityIndicatorStyles } from "../../theme/base/activityIndicatorStyles";
 import { machineIconUrl } from "../../instanceIdentity";
 import { machineMessages } from "../../machineMessages";
@@ -62,6 +62,11 @@ export class AppContextBar extends LitElement {
   override render() {
     const machine = displayMachine(this.machine, this.machines);
     const machineChoice = this.machines.length > 1;
+    const identity = machine ?? { id: "local", name: "PI-WEB", kind: "local" as const, createdAt: "", updatedAt: "" };
+    const activity = machineActivity(identity, this);
+    const elsewhere = otherMachinesActivity(identity, this);
+    const description = machineActivityDescription(activity, elsewhere);
+    const machineChip = this.renderMachineChipContent(identity, activity, elsewhere);
     const machineChipClass = machine === undefined ? "context-chip machine-chip empty" : "context-chip machine-chip";
     const projectLabel = projectContextLabel(this.project);
     const workspaceLabel = workspaceContextLabel(this.workspace);
@@ -72,20 +77,20 @@ export class AppContextBar extends LitElement {
         <ol class="context-items" @scroll=${this.onContextScroll}>
           <li class="context-item">
               ${machineChoice ? html`
-                <button type="button" class=${machineChipClass} title=${machineContextTitle(machine)} aria-label=${m.t("machineSelection", { label: machineContextLabel(machine) })} @click=${() => { this.onOpenSection?.("machines"); }}>
-                  ${this.renderMachineChipContent(machine)}
+                <button type="button" class=${machineChipClass} title=${machineContextTitle(machine)} aria-label=${m.t("machineSelection", { label: machineContextLabel(machine) })} aria-description=${description ?? nothing} @click=${() => { this.onOpenSection?.("machines"); }}>
+                  ${machineChip}
                   <shortcut-hint action="app.navigation.focus-machines"></shortcut-hint>
                 </button>
               ` : this.machines.length === 1 && machine !== undefined && this.onMachineDetails !== undefined ? html`
                 <button type="button" class=${machineChipClass} aria-haspopup="dialog"
                   title=${machineMessages.t("detailsFor", { name: machine.name })}
-                  aria-label=${machineMessages.t("detailsFor", { name: machine.name })}
+                  aria-label=${machineMessages.t("detailsFor", { name: machine.name })} aria-description=${description ?? nothing}
                   @click=${() => { this.onMachineDetails?.(machine); }}>
-                  ${this.renderMachineChipContent(machine)}<span aria-hidden="true">⋯</span>
+                  ${machineChip}<span aria-hidden="true">⋯</span>
                 </button>
               ` : html`
                 <span class="${machineChipClass} static" title=${machineContextTitle(machine)}>
-                  ${this.renderMachineChipContent(machine)}
+                  ${machineChip}
                 </span>
               `}
           </li>
@@ -116,14 +121,13 @@ export class AppContextBar extends LitElement {
     `;
   }
 
-  private renderMachineChipContent(machine: Machine | undefined) {
-    const identity = machine ?? { id: "local", name: "PI-WEB", kind: "local" as const, createdAt: "", updatedAt: "" };
+  private renderMachineChipContent(identity: Machine, activity: MachineActivityCue | undefined, elsewhere: MachineActivityCue | undefined) {
     const label = this.machines.length > 1 ? machineSelectionLabel(identity) : machineContextLabel(identity);
     return html`
       <img class="context-chip-icon" src=${machineIconUrl(identity)} alt="" @error=${this.hideBrokenIcon} />
-      ${renderMachineActivity(identity, this)}
+      ${renderMachineActivity(activity)}
       <span class="context-value">${label}</span>
-      ${renderOtherMachinesActivity(identity, this)}
+      ${renderMachineActivity(elsewhere, true)}
     `;
   }
 
@@ -187,7 +191,6 @@ export class AppContextBar extends LitElement {
   };
 
   static override styles = [activityIndicatorStyles, css`
-    .other-machines-activity { display: inline-flex; align-items: center; }
     /* Keep the refresh menu in this shadow tree above the following mobile tab strip. */
     :host { position: relative; z-index: 20; flex: 0 0 auto; min-width: 0; }
     .context-bar { position: relative; flex: 0 0 auto; min-width: 0; min-height: 44px; display: flex; align-items: stretch; border-bottom: 1px solid var(--pi-border-muted); background: var(--pi-bg); }

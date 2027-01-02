@@ -322,8 +322,9 @@ describe("primary sidebar", () => {
     await settle(app);
     expect(app.shadowRoot?.querySelector("machine-list")).toBeNull();
     const chip = app.shadowRoot?.querySelector("app-context-bar")?.shadowRoot?.querySelector(".machine-chip");
-    expect(chip?.querySelector(".unread")).toBeTruthy();
-    expect(chip?.querySelector(".other-machines-activity .intervention-required")).toBeTruthy();
+    expect(chip?.querySelector(".navigation-cue[data-unread]")).toBeTruthy();
+    expect(chip?.querySelector(".other-machines-activity[data-needs-input]")).toBeTruthy();
+    expect(chip?.getAttribute("aria-description")).toBe("Unread sessions on this machine · Needs input on other machines");
   });
 
   it("shows local project activity before a machine is selected", async () => {

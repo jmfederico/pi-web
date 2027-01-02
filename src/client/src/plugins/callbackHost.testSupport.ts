@@ -8,7 +8,7 @@ export function testCallbackHost(context?: PluginRuntimeContext, message?: { mac
     history: unused, machineLifecycle: unused, workspaceFiles: () => undefined, resolveWorkspace: unused, prompt: () => undefined,
     terminal: () => undefined, maintenanceTerminal: () => undefined, navigate: unused, requestRender: unused,
     sessionAttention: unused, browserSessions: unused, runBrowserSessionCommand: unused, navigationOrder: { load: unused, loadedIds: unused, mutate: unused }, onCatalogChange: unused,
-    navigationRows: { getSnapshot: unused, currentLabels: unused, workspaceCreation: unused, createWorkspace: unused, openProject: unused, openWorkspace: unused, startSession: unused, openActions: unused, resolveLabels: unused },
+    navigationRows: { getSnapshot: unused, attention: unused, currentLabels: unused, workspaceCreation: unused, createWorkspace: unused, openProject: unused, openWorkspace: unused, startSession: unused, openActions: unused, resolveLabels: unused },
     browser: context !== undefined ? { ...context, openSettings: () => { context.piWebUnstable?.openSettings?.(); }, openSessionCleanup: unused } : {
       openActionPalette: unused, openSettings: unused, openThemePicker: unused, openSessionCleanup: unused, addMachine: unused, configureAuth: unused, logoutAuth: unused,
       addProject: unused, selectMainView: unused, reloadPage: unused, refreshAppData: unused,

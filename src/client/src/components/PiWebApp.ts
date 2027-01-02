@@ -1,7 +1,7 @@
 import { queuedMessageRecallConfirmation, type QueuedMessageActionTarget } from "../queuedMessageActions";
 import { AnchoredPopupController } from "./anchoredPopup";
 import { loadSidebarRowActionData, type SidebarRowActionData } from "./appShell/sidebarRowActions";
-import { browserNavigationRows } from "../plugins/browserNavigationRows";
+import { browserNavigationRows, navigationRowAttention } from "../plugins/browserNavigationRows";
 import { createSidebarRowLabelResolver } from "./sidebarRowLabels";
 import { renderWorkspaceLabelInlineItems } from "./workspaceLabel";
 import { appActionMessages } from "../appActionMessages";
@@ -78,7 +78,7 @@ import { addThemeStylesheets } from "../plugins/styleSources";
 import { loadExternalPlugins, type ExternalPluginLoadResult } from "../plugins/external";
 import { publicPluginSelection, publicPluginSession, publicPluginSnapshot } from "../plugins/publicContext";
 import { browserSessionList, PluginBrowserSessionsHost, publicSessionActivity } from "../plugins/browserSessions";
-import { resolveSessionRowActivity } from "../sessionRowActivity";
+import { resolveSessionRowActivity, sessionRowIsWorking } from "../sessionRowActivity";
 import type { DisplayedMessageActionAvailabilityContext, MachineLifecycle, RestartRequest, RestartResult, RestartServices, MessageActionAvailabilityContext, MessageActionContext, MessageActionResult, PluginBrowserSessionCommand, PluginCallbackTarget, PluginCatalogChange, PluginConversationTarget, PluginNavigationRowTarget, PluginPromptEditorV6, PluginSessionAttention, PluginSessionSnapshot, PluginWorkspaceFilesV6, PluginWorkspaceTarget, SidebarFocusTarget } from "../../../plugin-api";
 import { bindMessageActionWorkspace, messageActionMessage } from "../plugins/messageActions";
 import { bindPanelQueryFreshness } from "../plugins/v6InteractiveContributions";
@@ -534,6 +534,7 @@ export class PiWebApp extends LitElement {
       runBrowserSessionCommand: (command) => this.runBrowserSessionCommand(command),
       navigationRows: {
         getSnapshot: () => browserNavigationRows(this.state, selectedMachineId(this.state)),
+        attention: (target) => navigationRowAttention(this.state.machineStatusSnapshots[selectedMachineId(this.state)], target),
         currentLabels: (target) => {
           const { state } = this;
           const matches = (workspace: Workspace) => workspace.id === target.workspaceId && workspace.projectId === target.projectId;
@@ -2866,10 +2867,16 @@ export class PiWebApp extends LitElement {
     // Live status, activity and sends are only tracked for the selected machine.
     const live = machineId === selectedMachineId(state);
     const unread = !session.archived && this.sessionUnread.isUnread(machineId, session);
-    const kind = resolveSessionRowActivity(session, live ? state.sessionStatuses[session.id] : undefined, live ? state.sessionActivities[session.id] : undefined,
-      live && state.sendingPrompts[session.id] === true, state.machineStatusSnapshots[machineId]?.sessions, session.runtime === "busy");
+    const status = live ? state.sessionStatuses[session.id] : undefined;
+    const activity = live ? state.sessionActivities[session.id] : undefined;
+    const sending = live && state.sendingPrompts[session.id] === true;
+    const flags = state.machineStatusSnapshots[machineId]?.sessions;
+    const catalogBusy = session.runtime === "busy";
+    const kind = resolveSessionRowActivity(session, status, activity, sending, flags, catalogBusy);
+    const busy = kind === "session" || kind === "sending" || (kind === "intervention-required"
+      && (sending || sessionRowIsWorking(session, status, activity, flags) || (flags === undefined && catalogBusy)));
     const indicator = renderSessionActivity(kind, unread);
-    return { unread, activity: publicSessionActivity(kind), ...(indicator === undefined ? {} : { indicator }) };
+    return { unread, activity: publicSessionActivity(kind), busy, ...(indicator === undefined ? {} : { indicator }) };
   }
 
   private async resolveNavigationRowLabels(target: PluginWorkspaceTarget, signal: AbortSignal) {

@@ -47,6 +47,7 @@ export default {
   noSelection: message("No machine selected", "Machine navigation empty selection"),
   otherTerminal: message("Terminal active on other machines", "Other machines activity accessible description"),
   otherActive: message("Other machines active", "Other machines activity accessible description"),
+  otherNeedsInput: message("Needs input on other machines", "Other machines attention accessible description"),
   otherUnread: message("Unread sessions on other machines", "Other machines unread accessible description"),
   cannotRemove: message("The local machine cannot be removed.", "Attempt to delete the local machine"),
   actionsFor: message<{ name: string }>("Actions for {name}", "Machine-specific actions accessible label"),

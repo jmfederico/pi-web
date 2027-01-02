@@ -8,7 +8,7 @@ import type { MachineStatusSnapshot } from "../../../shared/machineStatus";
 import { renderCopyIdAction } from "./copyIdAction";
 import { DetailCopyController } from "./detailCopy";
 import { createActionMenuController } from "./actionMenu";
-import { hasStatusUnread, renderActionActivityIndicator, statusActivityKind, statusWorkKind } from "./activityBadge";
+import { machineActivity, machineStatus, renderMachineActivity } from "./machineActivity";
 import type { KeyboardNavigableSection } from "./navigationFocus";
 import { activateSelectableRow, focusSelectedOrFirstSelectableRow, handleSelectableRowKeyboard } from "./selectableRow";
 import { listStyles } from "./shared";
@@ -67,8 +67,8 @@ export class MachineList extends LitElement implements KeyboardNavigableSection 
   }
 
   private renderMachine(machine: Machine) {
-    const status = this.statuses[machine.id]?.status ?? machine.status ?? "unknown";
-    const statusLabel = messages.t(status);
+    const statusLabel = messages.t(machineStatus(machine, this.statuses));
+    const cue = renderMachineActivity(machineActivity(machine, this));
     return html`
       <div
         class=${`action-row machine-row ${this.selected?.id === machine.id ? "selected" : ""} `}
@@ -80,22 +80,11 @@ export class MachineList extends LitElement implements KeyboardNavigableSection 
       >
         <div class="action-main">
           <span class="action-name machine-primary"><span class="machine-primary-label"><bdi>${machine.name}</bdi></span></span><small>${messages.t("subtitle", { location: machine.kind === "local" ? messages.t("local") : machine.baseUrl ?? messages.t("remote"), status: statusLabel })}</small>
-          ${this.renderActivity(machine)}
+          ${cue === undefined ? undefined : html`<span class="action-activity ui-nav-row-leading">${cue}</span>`}
         </div>
         ${this.renderMachineMenu(machine)}
       </div>
     `;
-  }
-
-  private renderActivity(machine: Machine) {
-    const flags = this.statusSnapshots[machine.id]?.machine;
-    const status = this.statuses[machine.id]?.status ?? machine.status;
-    // Unread survives offline: an offline machine keeps its last-known unread
-    // state (stale-but-present still counts), so only the work dot is gated.
-    const kind = status === "offline" || status === "error" ? undefined : statusActivityKind(flags);
-    const unreadLabel = hasStatusUnread(flags) ? messages.t("unread") : undefined;
-    const workKind = kind === undefined ? undefined : statusWorkKind(flags);
-    return renderActionActivityIndicator(kind, workKind === "terminal" ? messages.t("terminal") : messages.t("active"), unreadLabel, workKind);
   }
 
   private renderMachineMenu(machine: Machine) {

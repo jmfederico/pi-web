@@ -1,4 +1,7 @@
-import { html, svg } from "lit";
+import { html, nothing, svg } from "lit";
+import type { PluginNavigationRowAttention } from "@jmfederico/pi-web/plugin-api";
+import { rolledUpSidebarAttention, sidebarCue, sidebarNeedsInput, type SidebarAttention } from "../sidebarAttention.js";
+import type { ProjectTreeMessages } from "./projectTree.messages.js";
 
 const paths = {
   tree: svg`<rect x="3" y="3" width="5" height="5" rx="1"/><rect x="12" y="10" width="8" height="4" rx="1"/><rect x="12" y="17" width="8" height="4" rx="1"/><path d="M5.5 8v9a2 2 0 0 0 2 2H12m-6.5-7H12"/>`,
@@ -11,11 +14,30 @@ const paths = {
   select: svg`<rect x="4.5" y="4.5" width="15" height="15" rx="2"/><path d="m8 12 2.5 2.5L16 9"/>`,
   refresh: svg`<path d="M19.5 11a7.5 7.5 0 1 0-2.2 6.3M19.5 6v5h-5"/>`,
   pin: svg`<path d="M15 4H9l1 5-3 3v2h10v-2l-3-3zm-3 10v6"/>`,
-  running: svg`<path d="M4 13h4l2-5 4 9 2-4h4"/>`,
-  sending: svg`<path d="M12 19V5m-6 6 6-6 6 6"/>`,
-  attention: svg`<path d="M20 14a2 2 0 0 1-2 2h-7l-4 3v-3H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2zM12 8v2m0 3h.01"/>`,
 };
 
 export function treeIcon(name: keyof typeof paths) {
   return html`<svg aria-hidden="true" data-icon=${name} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
+}
+
+type BranchIcon = "project" | "workspace" | "mainWorkspace";
+
+export function branchIcon(kind: BranchIcon, attention: PluginNavigationRowAttention | undefined, text: ProjectTreeMessages) {
+  const rollup = rolledUpSidebarAttention(attention);
+  const labels = [];
+  if (rollup.needsInput === true) labels.push(text.t("needsInput"));
+  if (rollup.unread) labels.push(text.t("unread"));
+  if (rollup.activity === "working") labels.push(text.t("running"));
+  if (rollup.activity === "terminal") labels.push(text.t("terminalActive"));
+  return { label: labels.join(" · "), icon: statusGlyph(kind, rollup) };
+}
+
+export function statusGlyph(kind: BranchIcon | "session" | "pin", attention: SidebarAttention, label = "") {
+  const session = kind === "session" || kind === "pin";
+  const mark = sidebarCue(attention);
+  return html`<span class=${`status-glyph${session ? " session-icon" : ""}`} ?data-mark=${mark !== nothing}
+    ?data-unread-only=${attention.unread && !sidebarNeedsInput(attention)}
+    role=${label ? "img" : nothing} aria-label=${label || nothing} title=${label || nothing}>
+    ${treeIcon(kind)}${mark === nothing ? nothing : html`<span class="corner-cue" aria-hidden="true">${mark}</span>`}
+  </span>`;
 }

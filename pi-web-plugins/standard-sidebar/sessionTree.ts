@@ -53,5 +53,5 @@ export function includeHiddenAgentSelection(rows: readonly TreeRow[], expanded: 
 }
 
 export function agentAttention(rows: readonly TreeRow[]) {
-  return managedAttention(rows, (session) => session.attention);
+  return managedAttention(rows, (session) => ({ ...session.attention, busy: session.busy }));
 }

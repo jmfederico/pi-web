@@ -7,7 +7,7 @@ import type { Machine, MachineHealth, MachineStatus } from "../api";
 import type { MachineStatusSnapshot } from "../../../shared/machineStatus";
 import { browserGatewayDisplayUrl, machineIconUrl } from "../instanceIdentity";
 import { AnchoredPopupController } from "./anchoredPopup";
-import { machineStatus, renderMachineActivity, renderOtherMachinesActivity } from "./machineActivity";
+import { machineActivity, machineActivityDescription, machineStatus, otherMachinesActivity, renderMachineActivity } from "./machineActivity";
 import { canRemoveMachine } from "./MachineList";
 import { renderCopyIdAction } from "./copyIdAction";
 import { DetailCopyController } from "./detailCopy";
@@ -73,6 +73,8 @@ export class MachineSwitcher extends LitElement implements KeyboardNavigableSect
     if (selected === undefined) return null;
     const status = machineStatus(selected, this.statuses);
     const label = selected.name;
+    const activity = machineActivity(selected, this);
+    const elsewhere = otherMachinesActivity(selected, this);
     return html`
       <div class="machine-switcher">
         <button
@@ -80,18 +82,19 @@ export class MachineSwitcher extends LitElement implements KeyboardNavigableSect
           class=${`machine-switcher-button ui-popup-trigger ${status === "offline" || status === "error" ? "disconnected" : ""}`}
           title=${messages.t("identity", { name: selected.name, location: machineSubtitle(selected), status: machineStatusLabel(status) })}
           aria-label=${this.machineSwitcherAriaLabel(selected)}
+          aria-description=${machineActivityDescription(activity, elsewhere) ?? nothing}
           aria-expanded=${String(this.open)}
           aria-controls="machine-switcher-menu"
           @click=${() => { this.toggleMenu(); }}
           @keydown=${(event: KeyboardEvent) => { this.handleSwitcherButtonKeydown(event); }}
         >
           ${this.renderMachineIcon(selected)}
-          ${renderMachineActivity(selected, this)}
+          ${renderMachineActivity(activity)}
           <span class="machine-switcher-text">
             <span class="machine-switcher-kicker">${messages.t("machine")}</span>
             <span class="machine-switcher-label"><bdi>${label}</bdi></span>
           </span>
-          ${renderOtherMachinesActivity(selected, this)}
+          ${renderMachineActivity(elsewhere, true)}
           <span class="machine-chevron" aria-hidden="true">▾</span>
         </button>
         ${this.open ? html`
@@ -122,7 +125,7 @@ export class MachineSwitcher extends LitElement implements KeyboardNavigableSect
           @click=${() => { this.select(machine); }}
           @keydown=${(event: KeyboardEvent) => { this.handleMachineOptionKeydown(event); }}
         >
-          <span class="machine-option-name">${this.renderMachineIcon(machine)}${renderMachineActivity(machine, this)}<span><bdi>${machine.name}</bdi></span></span>
+          <span class="machine-option-name">${this.renderMachineIcon(machine)}${renderMachineActivity(machineActivity(machine, this))}<span><bdi>${machine.name}</bdi></span></span>
           <small>${messages.t("subtitle", { location: machineSubtitle(machine), status: machineStatusLabel(status) })}</small>
         </button>
         <div class="machine-option-actions">
@@ -157,9 +160,10 @@ export class MachineSwitcher extends LitElement implements KeyboardNavigableSect
 
   private renderMachineInfo(machine: Machine): TemplateResult {
     const status = machineStatus(machine, this.statuses);
+    const activity = machineActivity(machine, this);
     const content = html`
       ${this.renderMachineIcon(machine)}
-      ${renderMachineActivity(machine, this)}
+      ${renderMachineActivity(activity)}
       <span class="machine-switcher-text">
         <span class="machine-switcher-label"><bdi>${machine.name}</bdi></span>
       </span>
@@ -167,7 +171,7 @@ export class MachineSwitcher extends LitElement implements KeyboardNavigableSect
     const disconnected = status === "offline" || status === "error" ? "disconnected" : "";
     if (this.onDetails !== undefined && this.machines.length === 1) {
       const label = messages.t("detailsFor", { name: machine.name });
-      return html`<button type="button" class=${`machine-switcher-button ${disconnected}`} title=${label} aria-label=${label} aria-haspopup="dialog"
+      return html`<button type="button" class=${`machine-switcher-button ${disconnected}`} title=${label} aria-label=${label} aria-description=${activity?.label ?? nothing} aria-haspopup="dialog"
         @click=${() => this.onDetails?.(machine)}>${content}<span class="machine-chevron" aria-hidden="true">⋯</span></button>`;
     }
     return html`<div class=${`machine-info ${disconnected}`} title=${messages.t("identity", { name: machine.name, location: machineSubtitle(machine), status: machineStatusLabel(status) })}>${content}</div>`;
@@ -336,13 +340,10 @@ export class MachineSwitcher extends LitElement implements KeyboardNavigableSect
     .machine-switcher-kicker { color: var(--pi-muted); font-size: 10px; line-height: 1; text-transform: uppercase; letter-spacing: .02em; }
     .machine-switcher-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; line-height: 1.2; }
     .disconnected .machine-switcher-text { opacity: .55; }
-    .other-machines-activity { flex: 0 0 auto; display: inline-flex; align-items: center; }
     .machine-chevron { flex: 0 0 auto; color: var(--pi-muted); font-size: 11px; }
     @container machine-selector (max-width: 220px) {
       .machine-switcher-kicker { display: none; }
     }
-    /* The machine selector keeps its gentler work pulse; static states stay shared. */
-    .activity-indicator { animation-name: machine-activity-pulse; }
     .machine-icon { flex: 0 0 auto; width: 16px; height: 16px; }
     .machine-icon.dimmed { filter: grayscale(1); opacity: .45; }
     .machine-option-main .machine-icon { width: 14px; height: 14px; }
@@ -356,7 +357,6 @@ export class MachineSwitcher extends LitElement implements KeyboardNavigableSect
     .machine-option-actions { position: relative; align-self: stretch; }
     .machine-option-actions-toggle { height: 100%; }
     .machine-option.selected .machine-option-main { background: var(--pi-selection-bg); }
-    @keyframes machine-activity-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
     }
   `];
 }
