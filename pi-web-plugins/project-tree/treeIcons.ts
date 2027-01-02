@@ -4,6 +4,7 @@ const paths = {
   tree: svg`<rect x="3" y="3" width="5" height="5" rx="1"/><rect x="12" y="10" width="8" height="4" rx="1"/><rect x="12" y="17" width="8" height="4" rx="1"/><path d="M5.5 8v9a2 2 0 0 0 2 2H12m-6.5-7H12"/>`,
   project: svg`<rect x="4" y="6" width="16" height="14" rx="2"/><path d="M8 6V4h8v2M4 10h16"/>`,
   workspace: svg`<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>`,
+  mainWorkspace: svg`<path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>`,
   session: svg`<path d="M20 14a2 2 0 0 1-2 2h-7l-4 3v-3H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2z"/>`,
   plus: svg`<path d="M12 5v14M5 12h14"/>`,
   archive: svg`<rect x="3" y="4.5" width="18" height="4" rx="1"/><path d="M5 8.5v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-10m-9 4h4"/>`,

@@ -319,6 +319,7 @@ export class ProjectTree extends LitElement {
           ${result.updated === 0 ? nothing : text.t(result.archived ? "restored" : "archived", { count: result.updated })}
           ${result.firstError === undefined ? nothing : html`<div class="error">${text.t("failed", { count: result.failed, error: result.firstError })}</div>`}
         </div>`}
+        <span id="main-workspace-description" hidden>${text.t("mainWorkspace")}</span>
         <span class="list-reorder-status" role="status">${this.reorder?.interaction.announcement}</span>
         ${this.list(tree.projects, text.t("noProjects"), (project, drag) => this.renderProject(context, tree, project, text, drag), text, "roots",
           { scope, ids: context.helpers.machine.order.ids(scope), label: (project) => project.name })}
@@ -406,10 +407,12 @@ export class ProjectTree extends LitElement {
         <button type="button" class="ui-button ui-button--icon tool" title=${disclosureLabel} aria-label=${disclosureLabel}
           aria-expanded=${String(branch.expanded)} ?disabled=${saving} @click=${toggle}><span class="chevron" aria-hidden="true"></span></button>
         <button type="button" class=${`ui-button tree-row workspace ${drag?.className ?? ""}`} data-reorder-id=${drag?.id ?? nothing}
-          title=${workspace.path} aria-current=${active ? "true" : nothing} aria-expanded=${active ? String(branch.expanded) : nothing}
+          title=${workspace.isMain ? `${text.t("mainWorkspace")}\n${workspace.path}` : workspace.path}
+          aria-describedby=${workspace.isMain ? "main-workspace-description" : nothing}
+          aria-current=${active ? "true" : nothing} aria-expanded=${active ? String(branch.expanded) : nothing}
           ?disabled=${active && saving} @pointerdown=${drag?.begin} @lostpointercapture=${drag?.lostCapture}
           @click=${(event: MouseEvent) => { if (this.reorder?.consumeClick(event) !== true) activate(); }}>
-          ${treeIcon("workspace")}<span class="row-name">${workspace.label}</span>
+          ${treeIcon(workspace.isMain ? "mainWorkspace" : "workspace")}<span class="row-name">${workspace.label}</span>
         </button>
         <button type="button" class="ui-button ui-button--icon tool" title=${startLabel} aria-label=${startLabel}
           @click=${() => {
