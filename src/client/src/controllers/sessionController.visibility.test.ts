@@ -7,7 +7,7 @@ import { InMemorySessionSelectionMemory } from "./sessionSelection";
 import { WorkspaceController } from "./workspaceController";
 import { defaultApi, deferred, emptyPage, FakeSocket, oldSession, replacementSession, status, workspace, type AppState } from "./sessionController.testSupport";
 
-function harness(initiallyVisible = false) {
+function harness(initiallyVisible = false, deferArchivedSessions = false) {
   let visible = initiallyVisible;
   let state: AppState = {
     ...initialAppState(),
@@ -34,7 +34,7 @@ function harness(initiallyVisible = false) {
   const ready = vi.fn();
   const controller = new SessionController(() => state, setState, updateUrl, memory, {
     api, socket, notifications, transcripts: new ChatTranscriptStore(cache),
-    isChatVisible: () => visible, onSelectedSessionReady: ready,
+    isChatVisible: () => visible, onSelectedSessionReady: ready, deferArchivedSessions: () => deferArchivedSessions,
   });
   return {
     controller, api, cache, notifications, socket, memory, updateUrl, ready, snapshot,
@@ -47,6 +47,20 @@ function snapshot(session: SessionInfo): SessionTranscriptSnapshot {
 }
 
 describe("SessionController deferred chat loading", () => {
+  it("requests only the targeted archive row, then remembers it on workspace reopen", async () => {
+    const test = harness(false, true);
+    const archived = { ...oldSession, archived: true };
+    test.memory.rememberSession({ ...replacementSession, cwd: `local:${workspace.path}` });
+    vi.mocked(test.api.sessions).mockResolvedValue([replacementSession, archived]);
+    const workspaces = new WorkspaceController(test.state, test.setState, test.updateUrl, test.controller, undefined, { api: test.api });
+    await expect(workspaces.selectWorkspace(workspace, { sessionId: archived.id })).resolves.toBeUndefined();
+    await expect(workspaces.selectWorkspace(workspace)).resolves.toBeUndefined();
+    const args = [workspace.path, "local", { archived: false, includeSessionId: archived.id }];
+    expect(vi.mocked(test.api.sessions).mock.calls).toEqual([args, args]);
+    expect(test.state().selectedSession).toEqual(archived);
+    expect(test.socket.connectedSessionIds).toEqual([]);
+  });
+
   it.each([false, true])("finishes workspace selection before joining Chat, including side-by-side layouts (Chat visible: %s)", async (visible) => {
     const test = harness(visible);
     test.memory.rememberSession({ ...oldSession, cwd: `local:${workspace.path}` });

@@ -22,6 +22,9 @@ async function openTree(page: Page, { extraProjects = 0, longWorktree = false } 
     id: `session-${String(index)}`, name, cwd: alpha.path, created: timestamp, modified: timestamp,
     archived: false, archivedAt: null, runtime: "idle", pinned: index < 2,
   }));
+  const children = ["Agent task", "Manual fork"].map((name, index) => ({
+    ...sessions[0], id: `child-${String(index)}`, name, pinned: false, hasParent: true, parentSessionId: "session-0", agentSubsession: index === 0,
+  }));
   const saved = new Map([
     [projectOrder, { ids: catalogProjects.map(({ id }) => id), revision: 1 }],
     [workspaceOrder, { ids: longWorktree ? [extra.id, alpha.id, last.id] : [alpha.id, extra.id], revision: 1 }],
@@ -46,7 +49,7 @@ async function openTree(page: Page, { extraProjects = 0, longWorktree = false } 
         json = projectWorkspaces.filter(({ projectId }) => path === `${prefix}/plugin-catalog/projects/${projectId}/workspaces`);
       } else if (path === `${prefix}/projects/alpha/workspaces`) {
         json = { projectId: "alpha", status: "folder", diagnostics: [], workspaces: projectWorkspaces.filter(({ projectId }) => projectId === "alpha") };
-      } else if (path === `${prefix}/plugin-catalog/projects/alpha/workspaces/main-alpha/sessions`) json = sessions;
+      } else if (path === `${prefix}/plugin-catalog/projects/alpha/workspaces/main-alpha/sessions`) json = [...sessions, ...children];
       else if (path.startsWith(`${prefix}/plugin-catalog/projects/`) && path.endsWith("/sessions")) json = [];
       else return false;
       await route.fulfill({ json });
@@ -95,11 +98,15 @@ test("Project Tree reorders sibling lists without navigating and shares the save
   // Releasing over another list must not reorder the source branch.
   await drag(page, row("Extra workspace"), row("Beta"), true);
   await expect(page.locator(".list-drag-preview")).toHaveCount(0);
-  await drag(page, row("Second pin"), row("First pin"));
+  await tree.getByRole("button", { name: /Agent subsessions/ }).click();
+  await expect(row("Agent task")).toBeVisible();
+  await expect(row("Pin Manual fork")).toHaveCount(0);
+  // Below the first root's own midpoint, but above its entire group's midpoint.
+  await drag(page, row("Second pin"), tree.getByRole("button", { name: /Agent subsessions/ }));
   await expect.poll(() => saved.get(pinOrder)?.ids).toEqual(["session-1", "session-0"]);
   expect(saved.get(workspaceOrder)?.revision).toBe(2);
   await expect(page).toHaveURL(url);
-  await expect(tree.locator(".tree-row.session .row-name")).toHaveText(["Second pin", "First pin", "Unpinned"]);
+  await expect(tree.locator(".tree-row.session .row-name")).toHaveText(["Second pin", "First pin", "Agent task", "Manual fork", "Unpinned"]);
 
   await page.getByRole("button", { name: "Standard", exact: true }).click();
   const standard = page.locator("pi-web-bundled-standard-sidebar");
@@ -173,9 +180,11 @@ test("Project Tree scrolls its shared viewport to reach off-screen siblings whil
 test("Project Tree can reorder pinned sessions with a touch hold and drag", async ({ page, context, browserName, isMobile }) => {
   test.skip(browserName !== "chromium" || !isMobile, "Native touch injection uses Chromium CDP in the touch profile.");
   await page.setViewportSize({ width: 390, height: 660 });
-  const { row, saved } = await openTree(page);
+  const { tree, row, saved } = await openTree(page);
+  await tree.getByRole("button", { name: /Agent subsessions/ }).tap();
+  await expect(row("Agent task")).toBeVisible();
   const start = await point(row("Second pin"));
-  const end = await point(row("First pin"), "top");
+  const end = await point(tree.getByRole("button", { name: /Agent subsessions/ }), "top");
   const client = await context.newCDPSession(page);
   await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...start, id: 1 }] });
   await expect(page.locator(".list-drag-preview")).toBeVisible();
@@ -183,5 +192,6 @@ test("Project Tree can reorder pinned sessions with a touch hold and drag", asyn
   await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await expect.poll(() => saved.get(pinOrder)?.ids).toEqual(["session-1", "session-0"]);
   await expect(page.locator(".list-drag-preview")).toHaveCount(0);
+  await expect(tree.locator(".tree-row.session .row-name")).toHaveText(["Second pin", "First pin", "Agent task", "Manual fork", "Unpinned"]);
   await expect(page).toHaveURL(/view=navigation/);
 });

@@ -178,7 +178,7 @@ describe("primary sidebar", () => {
       expect(invalidate).not.toHaveBeenCalled();
 
       stop.resolve(new Response(JSON.stringify({ stopped: true })));
-      await vi.waitFor(() => { expect(invalidate).toHaveBeenCalledExactlyOnceWith({ kind: "sessions", sessionId: transient.id }); });
+      await vi.waitFor(() => { expect(invalidate).toHaveBeenCalledExactlyOnceWith({ kind: "sessions", sessionId: transient.id, cwds: [transient.cwd] }); });
     } finally {
       unsubscribe?.();
     }
@@ -260,6 +260,30 @@ describe("primary sidebar", () => {
       expect(save).toHaveBeenCalledExactlyOnceWith({ kind: "workspaces", machineId: "local", projectId: "background" }, [workspace.id, "feature"], 1);
       expect(down.disabled).toBe(true);
       expect(menu()?.activeElement).toBe(menu()?.querySelector("[data-move]:not(:disabled)"));
+    });
+  });
+
+  it("keeps a targeted archived chat and restores the complete list if Standard mounts during a scoped refresh", async () => {
+    const archived = { ...session, archived: true, id: "archive/1" };
+    const app = await mountApp({ selectedWorkspace: workspace, selectedSession: archived, sessions: [archived], mainView: "navigation" });
+    await registerSidebar(app, { id: "custom", title: "Custom", deferArchivedSessions: true, render: () => html`<p>Custom</p>` });
+    sidebarButton(app, "Custom").click();
+    await settle(app);
+    const controller: unknown = Reflect.get(app, "sessions");
+    if (!(controller instanceof SessionController)) throw new Error("Expected session controller");
+    const pending = deferred<SessionInfo[]>();
+    const other = { ...archived, id: "archive/2" };
+    const list = vi.spyOn(api, "sessions").mockReturnValueOnce(pending.promise).mockResolvedValue([archived, other]);
+    const refresh = controller.refreshCurrentWorkspaceSessions();
+    await vi.waitFor(() => { expect(list).toHaveBeenCalledExactlyOnceWith(workspace.path, "local", { archived: false, includeSessionId: archived.id }); });
+    sidebarButton(app, "Standard").click();
+    await settle(app);
+    pending.resolve([archived]);
+    await refresh;
+    await vi.waitFor(() => {
+      expect(list).toHaveBeenCalledTimes(2);
+      expect(list).toHaveBeenLastCalledWith(workspace.path, "local");
+      expect(Reflect.get(app, "state")).toMatchObject({ selectedSession: archived, sessions: [archived, other] });
     });
   });
 

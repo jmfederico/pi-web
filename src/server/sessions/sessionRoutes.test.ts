@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { once } from "node:events";
 import Fastify, { type FastifyInstance } from "fastify";
 import fastifyWebsocket from "@fastify/websocket";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ASK_USER_COMMENT_MAX_LENGTH, ASK_USER_ID_MAX_LENGTH, ASK_USER_OTHER_TEXT_MAX_LENGTH, ASK_USER_QUESTION_LIMIT, EXTENSION_DIALOG_ID_MAX_LENGTH, EXTENSION_DIALOG_INPUT_MAX_LENGTH, SESSION_TREE_CUSTOM_INSTRUCTIONS_MAX_LENGTH, SESSION_UNREAD_CATALOG_ID_MAX_LENGTH } from "../../shared/apiTypes.js";
 import type {
   AskUserSubmission,
@@ -61,6 +61,24 @@ afterEach(async () => {
 });
 
 describe("session routes", () => {
+  it("keeps full workspace reads by default and forwards a scoped archive exception only once", async () => {
+    const routeApp = Fastify({ logger: false });
+    const service = new CapturingRouteSessionService();
+    const list = vi.fn<SessionRouteService["list"]>().mockResolvedValue([]);
+    registerSessionRoutes(routeApp, Object.assign(service, { list }), new SessionEventHub());
+    try {
+      const cwd = resolve("/repo");
+      const url = `/sessions?cwd=${encodeURIComponent(cwd)}`;
+      expect((await routeApp.inject(url)).statusCode).toBe(200);
+      expect((await routeApp.inject(`${url}&archived=false&includeSessionId=archive%2F1`)).statusCode).toBe(200);
+      expect((await routeApp.inject(`${url}&archived=false&includeSessionId=a&includeSessionId=b`)).statusCode).toBe(400);
+      expect(list.mock.calls).toEqual([[cwd], [cwd, { archived: false, includeSessionId: "archive/1" }]]);
+    } finally {
+      await service.dispose();
+      await routeApp.close();
+    }
+  });
+
   it("returns notification catalog and selected-inbox snapshots with required cwd context", async () => {
     const routeApp = Fastify({ logger: false });
     await routeApp.register(fastifyWebsocket);

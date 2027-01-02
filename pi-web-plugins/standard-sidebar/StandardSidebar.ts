@@ -8,6 +8,7 @@ import type {
 import type { StandardSidebarMessages } from "./standardSidebar.messages.js";
 import { MIN_SECTION_HEIGHT, normalizeHeight, readSectionHeights, saveSectionHeights, type ResizableSection } from "./sectionHeights.js";
 import { defineSectionResizeHandle } from "./SectionResizeHandle.js";
+import { revealAgentParents } from "../sessionHierarchy.js";
 import { agentAttention, belongsToSessionGroup, includeHiddenAgentSelection, orderedRows, sessionBranches, visibleCandidateIds, visibleSessions, type SessionGroup as Scope } from "./sessionTree.js";
 import { panelStyles } from "./panelStyles.js";
 import { createSectionReorder, type ReorderRow } from "./sectionReorder.js";
@@ -184,13 +185,7 @@ class StandardSidebar extends LitElement {
     if (this.selectionKey !== key) {
       this.selectionKey = key;
       if (branch === "archived") this.archivedExpanded = true;
-      const parents = new Map(branches[branch].rows.map(({ session, agentParent }) => [session.id, agentParent]));
-      const seen = new Set<string>();
-      for (let id = current?.id; id !== undefined && !seen.has(id); id = parents.get(id)) {
-        seen.add(id);
-        const parent = parents.get(id);
-        if (parent !== undefined) this.expanded.add(parent);
-      }
+      if (current !== undefined) revealAgentParents(branches[branch].rows, current.id, this.expanded);
     }
     const selectedWorkspace = context.state.selectedWorkspace;
     this.trackReveal("workspaces", selectedWorkspace === undefined ? undefined : JSON.stringify([selectedWorkspace.projectId, selectedWorkspace.id]));

@@ -32,7 +32,10 @@ it("announces a host write and a v6 plugin write for their own machine once they
   await pending;
   respond(200, { sessionId: session.id, archived: true, pinned: false });
   await createPluginSessionLifecycle("remote").archive(target);
-  expect(listener.mock.calls).toEqual([["remote", session.id], ["remote", session.id]]);
+  expect(listener.mock.calls).toEqual([
+    ["remote", { sessionId: session.id, cwds: [session.cwd] }],
+    ["remote", { sessionId: session.id, workspace: { projectId: target.projectId, workspaceId: target.workspaceId } }],
+  ]);
 });
 
 it("announces failed writes too, because part of the work can have been saved", async () => {
@@ -40,7 +43,10 @@ it("announces failed writes too, because part of the work can have been saved", 
   respond(500, { error: "Archived 1 of 2 sessions" });
   await expect(sessionsApi.archiveWithDescendants(session)).rejects.toThrow("Archived 1 of 2 sessions");
   await expect(createPluginSessionLifecycle("local").restore(target)).rejects.toThrow();
-  expect(listener.mock.calls).toEqual([["local"], ["local", session.id]]);
+  expect(listener.mock.calls).toEqual([
+    ["local", { cwds: [session.cwd] }],
+    ["local", { sessionId: session.id, workspace: { projectId: target.projectId, workspaceId: target.workspaceId } }],
+  ]);
 });
 
 it("ignores reads and writes that were never sent", async () => {

@@ -361,10 +361,14 @@ export async function listSessionsInDir(sessionDir: string, scanner = new Sessio
   const [sessions, summaries] = await Promise.all([SessionManager.listAll(sessionDir), scanner.scanSessionSummariesInDir(sessionDir)]);
   // Keep SDK cleanup dates/counts, while carrying public identity into archive
   // indexes even when cleanup, rather than a workspace listing, initiates it.
-  const metadataByPath = new Map(summaries.map((summary) => [summary.path, summary.metadata]));
+  const byPath = new Map(summaries.map((summary) => [summary.path, summary]));
   return sessions.map((session) => {
-    const metadata = metadataByPath.get(session.path);
-    return { ...session, cwd: canonicalizeStoredCwd(session.cwd), ...(metadata === undefined ? {} : { metadata }) };
+    const summary = byPath.get(session.path);
+    return {
+      ...session, cwd: canonicalizeStoredCwd(session.cwd),
+      ...(summary?.metadata === undefined ? {} : { metadata: summary.metadata }),
+      ...(summary?.id === session.id && summary.agentSubsession === true ? { agentSubsession: true } : {}),
+    };
   });
 }
 

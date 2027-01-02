@@ -62,6 +62,7 @@ import { SessionArchiveStore, type ArchivedSessionRecord, type ArchiveSessionInp
 import { findArchiveCandidateByExactId, planSessionArchiveTree, type SessionArchiveTreeCandidate } from "./sessionArchiveTree.js";
 import type { ActiveSession } from "./sessionRuntimeStore.js";
 import type { PluginSessionSnapshot } from "../../shared/pluginCatalogTypes.js";
+import { sessionRelationships } from "../../shared/sessionRelationships.js";
 import type { PiWebHostPiSessionConnection } from "../../server-plugin-api.js";
 import { PiSessionEventConnections } from "./piSessionEventConnections.js";
 import { requireInitialSessionName } from "./sessionNameGenerator.js";
@@ -1666,7 +1667,7 @@ export class PiSessionService implements SessionRouteService {
     }
   }
 
-  async list(cwd: string): Promise<ClientSession[]> {
+  async list(cwd: string, options?: { archived: false; includeSessionId?: string }): Promise<ClientSession[]> {
     const [sessions, archivedRecords] = await Promise.all([this.sessionManager.list(cwd), this.archiveStore.list()]);
     const sessionsById = new Map(sessions.map((session) => [session.id, session]));
     const archivedForCwd = archivedRecords.filter((record) => record.cwd === cwd);
@@ -1704,7 +1705,11 @@ export class PiSessionService implements SessionRouteService {
       if (!this.active.has(session.id)) this.workspaceActivity?.applySessionIntervention(cwd, session.id, session.interventionRequired === true);
     }
     await this.publishUnreadMutations(this.unreadStore.reconcileCwd(canonicalizeStoredCwd(cwd), reconcilableSessionIds));
-    const archivedSessions = archivedForCwd
+    // Reconciliation needs the full membership index, but a scoped browser list
+    // only needs the archive row for an explicit or remembered selection.
+    const requestedArchives = options === undefined ? archivedForCwd
+      : options.includeSessionId === undefined ? [] : [archivedById.get(options.includeSessionId)].filter(isDefined);
+    const archivedSessions = requestedArchives
       .map((record) => clientSessionFromArchivedRecord(record, sessionsById.get(record.sessionId)))
       .filter(isDefined)
       .sort((a, b) => Date.parse(b.modified) - Date.parse(a.modified));
@@ -1737,58 +1742,74 @@ export class PiSessionService implements SessionRouteService {
   }
 
   /** Read-only plugin catalog: do not open runtimes or reconcile unread/activity state. */
-  async listCatalogSessions(cwd: string, signal?: AbortSignal): Promise<readonly Omit<PluginSessionSnapshot, "pinned">[]> {
+  async listCatalogSessions(cwd: string, signal?: AbortSignal, archivedFilter?: boolean): Promise<readonly Omit<PluginSessionSnapshot, "pinned">[]> {
     signal?.throwIfAborted();
     const [entries, archives] = await Promise.all([this.sessionManager.list(cwd), this.archiveStore.list()]);
     signal?.throwIfAborted();
     const archived = archives.filter((record) => cwdPathsEqual(record.cwd, cwd));
     const archivedIds = new Set(archived.map((record) => record.sessionId));
-    type CatalogRow = Pick<ClientSession, "id" | "cwd"> & Partial<Pick<ClientSession, "path" | "name" | "metadata" | "created" | "modified" | "archived" | "archivedAt">>;
-    const rows = new Map<string, CatalogRow>(entries.filter((entry) => !archivedIds.has(entry.id)).map((entry) => [entry.id, clientSessionFromListEntry(entry)]));
+    type CatalogRow = Pick<ClientSession, "id" | "cwd"> & Partial<Pick<ClientSession, "path" | "parentSessionPath" | "agentSubsession" | "name" | "metadata" | "created" | "modified" | "archived" | "archivedAt">>;
+    const rows = new Map<string, CatalogRow>();
     const runtimes = new Map<string, PiAgentSession>();
-    for (const active of new Set(this.active.values())) {
-      const session = active.runtime.session;
-      if (!cwdPathsEqual(session.sessionManager.getCwd(), cwd) || archivedIds.has(session.sessionId)) continue;
-      const row = rows.get(session.sessionId);
-      // A disk clone with the same id must not inherit another file's runtime.
-      if (row !== undefined && (row.path === undefined || session.sessionFile === undefined || !sessionPathsEqual(row.path, session.sessionFile))) continue;
-      runtimes.set(session.sessionId, session);
-      const headerCreated = session.sessionManager.getHeader?.()?.timestamp;
-      const metadata = metadataFromActiveSession(session);
-      const created = row?.created ?? (headerCreated !== undefined && Number.isFinite(Date.parse(headerCreated)) ? new Date(headerCreated).toISOString() : undefined);
-      // Scanner dates match native cleanup eligibility. A hosted-only runtime's
-      // header records creation, not its most recent activity.
-      rows.set(session.sessionId, {
-        id: session.sessionId,
-        cwd: session.sessionManager.getCwd(),
-        ...(session.sessionName === undefined ? {} : { name: session.sessionName }),
-        ...(metadata === undefined ? {} : { metadata }),
-        ...(created === undefined ? {} : { created }),
-        ...(row?.modified === undefined ? {} : { modified: row.modified }),
-      });
+    if (archivedFilter !== true) {
+      for (const entry of entries) if (!archivedIds.has(entry.id)) rows.set(entry.id, clientSessionFromListEntry(entry));
+      for (const active of new Set(this.active.values())) {
+        const session = active.runtime.session;
+        if (!cwdPathsEqual(session.sessionManager.getCwd(), cwd) || archivedIds.has(session.sessionId)) continue;
+        const row = rows.get(session.sessionId);
+        // A disk clone with the same id must not inherit another file's runtime.
+        if (row !== undefined && (row.path === undefined || session.sessionFile === undefined || !sessionPathsEqual(row.path, session.sessionFile))) continue;
+        runtimes.set(session.sessionId, session);
+        const header = session.sessionManager.getHeader?.();
+        const headerCreated = header?.timestamp;
+        const tracked = this.subsessionLinkForActiveChild(session);
+        const parentSessionPath = row?.parentSessionPath ?? header?.parentSession ?? tracked?.parentSessionFile;
+        const metadata = metadataFromActiveSession(session);
+        const created = row?.created ?? (headerCreated !== undefined && Number.isFinite(Date.parse(headerCreated)) ? new Date(headerCreated).toISOString() : undefined);
+        // Scanner dates match native cleanup eligibility. A hosted-only runtime's
+        // header records creation, not its most recent activity.
+        rows.set(session.sessionId, {
+          id: session.sessionId,
+          cwd: session.sessionManager.getCwd(),
+          ...(session.sessionFile === undefined ? {} : { path: session.sessionFile }),
+          ...(parentSessionPath === undefined ? {} : { parentSessionPath }),
+          ...(row?.agentSubsession === true || tracked !== undefined ? { agentSubsession: true } : {}),
+          ...(session.sessionName === undefined ? {} : { name: session.sessionName }),
+          ...(metadata === undefined ? {} : { metadata }),
+          ...(created === undefined ? {} : { created }),
+          ...(row?.modified === undefined ? {} : { modified: row.modified }),
+        });
+      }
     }
-    const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
-    for (const record of archived) {
-      const entry = entriesById.get(record.sessionId);
-      const created = record.created ?? entry?.created.toISOString();
-      const modified = record.modified ?? entry?.modified.toISOString();
-      // Legacy records may lack transcript/path fields required by the client
-      // list helper; their archive identity and known dates are still usable.
-      const row = clientSessionFromArchivedRecord(record, entry) ?? {
-        id: record.sessionId,
-        cwd: record.cwd,
-        ...(created === undefined ? {} : { created }),
-        ...(modified === undefined ? {} : { modified }),
-        archived: true,
-        archivedAt: record.archivedAt,
-      };
-      rows.set(row.id, row);
+    if (archivedFilter !== false) {
+      const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
+      for (const record of archived) {
+        const entry = entriesById.get(record.sessionId);
+        const created = record.created ?? entry?.created.toISOString();
+        const modified = record.modified ?? entry?.modified.toISOString();
+        // Legacy records may lack transcript/path fields required by the client
+        // list helper; their archive identity and known dates are still usable.
+        const row = clientSessionFromArchivedRecord(record, entry) ?? {
+          id: record.sessionId,
+          cwd: record.cwd,
+          ...(record.originalPath === undefined ? {} : { path: record.originalPath }),
+          ...(record.parentSessionPath === undefined ? {} : { parentSessionPath: record.parentSessionPath }),
+          ...(record.agentSubsession === true ? { agentSubsession: true } : {}),
+          ...(created === undefined ? {} : { created }),
+          ...(modified === undefined ? {} : { modified }),
+          archived: true,
+          archivedAt: record.archivedAt,
+        };
+        rows.set(row.id, row);
+      }
     }
+    const relationship = sessionRelationships(rows.values());
     return [...rows.values()].sort((a, b) => (b.modified === undefined ? 0 : Date.parse(b.modified)) - (a.modified === undefined ? 0 : Date.parse(a.modified))).map((row) => {
       const runtime = runtimes.get(row.id);
       return Object.freeze({
         id: row.id,
         cwd: row.cwd,
+        ...relationship(row),
         ...(row.name === undefined ? {} : { name: row.name }),
         ...(row.metadata === undefined ? {} : { metadata: structuredClone(row.metadata) }),
         archived: row.archived === true,
@@ -4129,7 +4150,7 @@ export class PiSessionService implements SessionRouteService {
         reserved.push(target.id);
       }
       const unarchivedTargets = targets.filter((target) => !target.archived);
-      const archiveInputs = unarchivedTargets.map(archiveInputFromCandidate);
+      const archiveInputs = unarchivedTargets.map((target) => this.withLiveRelationship(archiveInputFromCandidate(target)));
       await this.runTreeExclusiveOperation(
         targets.map((target) => {
           const activeSession = this.active.get(target.id)?.runtime.session;
@@ -4442,8 +4463,19 @@ export class PiSessionService implements SessionRouteService {
     return new Map(entries);
   }
 
+  /** Capture verified runtime-only links before closing the sessions being archived. */
+  private withLiveRelationship(input: ArchiveSessionInput): ArchiveSessionInput {
+    const session = this.activeForRef({ id: input.sessionId, cwd: input.cwd })?.runtime.session;
+    if (session === undefined || !sessionFileMatches(session, input.path)) return input;
+    const link = this.subsessionLinkForActiveChild(session);
+    if (link === undefined) return input;
+    const parentSessionPath = input.parentSessionPath ?? link.parentSessionFile;
+    return { ...input, agentSubsession: true, ...(parentSessionPath === undefined ? {} : { parentSessionPath }) };
+  }
+
   private executeArchiveBatch(inputs: readonly ArchiveSessionInput[]): Promise<SessionBatchExecutionResult<ArchiveSessionInput>> {
-    return this.executeSessionLifecycleBatch(inputs, "archive", async (ready) =>
+    const candidates = inputs.map((input) => this.withLiveRelationship(input));
+    return this.executeSessionLifecycleBatch(candidates, "archive", async (ready) =>
       (await this.archiveStoreArchiveMany(ready)).map((record) => record.sessionId));
   }
 
@@ -4554,7 +4586,7 @@ export class PiSessionService implements SessionRouteService {
     const [sessions, archived] = await Promise.all([this.sessionManager.list(cwd), this.archiveStore.get(session.sessionId)]);
     const sameIdListings = sessions.filter((candidate) => candidate.id === session.sessionId);
     const { listing } = resolveArchiveSource(session.sessionId, sameIdListings, archived, sessionFile);
-    return listing === undefined ? archiveInputFromActiveSession(session) : archiveInputFromListEntry(listing);
+    return this.withLiveRelationship(listing === undefined ? archiveInputFromActiveSession(session) : archiveInputFromListEntry(listing));
   }
 
   private async workspaceArchiveCandidates(cwd: string): Promise<WorkspaceArchiveCandidate[]> {
@@ -6325,6 +6357,7 @@ function archiveInputFromListEntry(session: PiSessionListEntry): ArchiveSessionI
     modified: session.modified.toISOString(),
     messageCount: session.messageCount,
     firstMessage: session.firstMessage,
+    ...(session.agentSubsession === true ? { agentSubsession: true } : {}),
     ...(session.metadata === undefined ? {} : { metadata: session.metadata }),
     ...(session.name === undefined ? {} : { name: session.name }),
     ...(session.parentSessionPath === undefined ? {} : { parentSessionPath: session.parentSessionPath }),
@@ -6457,6 +6490,7 @@ function clientSessionFromArchivedRecord(record: ArchivedSessionRecord, fallback
     modified,
     messageCount,
     firstMessage: clientSessionFirstMessagePreview(firstMessage),
+    ...(record.agentSubsession === true ? { agentSubsession: true } : {}),
     ...(parentSessionPath === undefined ? {} : { parentSessionPath }),
     archived: true,
     archivedAt: record.archivedAt,

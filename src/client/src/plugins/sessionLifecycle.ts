@@ -24,7 +24,8 @@ export function createPluginSessionLifecycle(
     signal?.throwIfAborted();
     requireDestination?.(machineId);
     const send = () => requester(path, { method, cache: "no-store", ...(signal === undefined ? {} : { signal }) });
-    const result = await (method === "GET" ? send() : sessionCatalogWrite(machineId, selection.sessionId, send));
+    const { projectId, workspaceId, sessionId } = selection;
+    const result = await (method === "GET" ? send() : sessionCatalogWrite(machineId, { sessionId, workspace: { projectId, workspaceId } }, send));
     signal?.throwIfAborted();
     return result;
   };

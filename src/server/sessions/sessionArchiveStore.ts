@@ -8,6 +8,7 @@ import { canonicalizeStoredCwd } from "../workingDirectory.js";
 import type { SessionUiMetadata } from "../../shared/pluginApiTypes.js";
 import { requireSessionUiMetadata } from "./sessionMetadata.js";
 import { readSessionHeaderSummary } from "./sessionFileHeader.js";
+import { verifiedArchivedChild } from "./sessionSummaryScanner.js";
 
 export interface ArchiveSessionInput {
   sessionId: string;
@@ -20,6 +21,7 @@ export interface ArchiveSessionInput {
   metadata?: SessionUiMetadata;
   name?: string;
   parentSessionPath?: string;
+  agentSubsession?: boolean;
 }
 
 export interface ArchivedSessionRecord {
@@ -35,6 +37,8 @@ export interface ArchivedSessionRecord {
   metadata?: SessionUiMetadata;
   name?: string;
   parentSessionPath?: string;
+  /** Display classification only; never used to authorize control of a child. */
+  agentSubsession?: boolean;
 }
 
 export interface SessionArchiveFile {
@@ -111,6 +115,14 @@ export class SessionArchiveStore {
         });
 
         await copySessionFileToArchive(session, archivePath, existing !== undefined);
+        const parentSessionPath = session.parentSessionPath;
+        if (record.agentSubsession !== true && parentSessionPath !== undefined) {
+          const parent = data.sessions.find((row) => row.originalPath === parentSessionPath && row.cwd === record.cwd);
+          if (parent?.archivePath !== undefined && await verifiedArchivedChild(
+            { sessionId: session.sessionId, originalPath: session.path, archivePath, parentSessionPath },
+            { sessionId: parent.sessionId, archivePath: parent.archivePath },
+          )) record.agentSubsession = true;
+        }
 
         if (existingIndex === -1) data.sessions.push(record);
         else data.sessions[existingIndex] = record;
@@ -270,6 +282,7 @@ function archiveRecordFromInput(session: ArchiveSessionInput, archive: { archive
     ...(session.metadata === undefined ? {} : { metadata: requireSessionUiMetadata(session.metadata) }),
     ...(session.name === undefined ? {} : { name: session.name }),
     ...(session.parentSessionPath === undefined ? {} : { parentSessionPath: session.parentSessionPath }),
+    ...(session.agentSubsession === true ? { agentSubsession: true } : {}),
   };
 }
 
@@ -399,6 +412,7 @@ function parseArchivedSessionRecord(value: unknown): ArchivedSessionRecord {
     ...(metadata === undefined ? {} : { metadata }),
     ...(name === undefined ? {} : { name }),
     ...(parentSessionPath === undefined ? {} : { parentSessionPath }),
+    ...(value["agentSubsession"] === true ? { agentSubsession: true } : {}),
   };
 }
 

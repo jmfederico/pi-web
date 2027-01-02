@@ -39,6 +39,7 @@ export {
   type PluginWorkspaceSelection,
   type PluginSessionSelection,
   type PluginCatalogReadOptions,
+  type PluginCatalogSessionListOptions,
   type PluginCatalogV1,
 } from "./shared/pluginCatalogTypes.js";
 

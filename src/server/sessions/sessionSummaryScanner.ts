@@ -164,10 +164,7 @@ export class SessionSummaryScanner {
     const listed = new Map(sessions.map((session) => [session.path, session]));
     for (const session of sessions) {
       const fold = this.memo.get(session.path)?.fold;
-      let marker: PersistedChildSubsessionLink | undefined;
-      for (const link of fold?.childLinks ?? []) {
-        if (link.spawnedSessionId === session.id) marker = link;
-      }
+      const marker = childMarker(fold, session.id);
       const parentPath = session.parentSessionPath;
       if (marker === undefined || parentPath === undefined || parentPath === "") continue;
       let parent = listed.get(parentPath);
@@ -180,10 +177,7 @@ export class SessionSummaryScanner {
         parent = await pending;
       }
       if (parent?.id !== marker.spawnedBySessionId) continue;
-      const reciprocal = this.memo.get(parentPath)?.fold.parentLinks?.some((link) =>
-        link.spawnedBySessionId === parent.id && link.spawnedSessionId === session.id
-        && link.spawnedSessionFile !== undefined && cwdPathsEqual(link.spawnedSessionFile, session.path));
-      if (reciprocal === true) session.agentSubsession = true;
+      if (hasParentLink(this.memo.get(parentPath)?.fold, parent.id, session.id, session.path)) session.agentSubsession = true;
     }
     return sessions;
   }
@@ -230,6 +224,33 @@ export class SessionSummaryScanner {
     this.memo.set(filePath, { dev: scanned.dev, ino: scanned.ino, size: scanned.size, fold: scanned.fold });
     return buildSummaryFromFold(scanned.fold, filePath, scanned.mtime);
   }
+}
+
+function childMarker(fold: SummaryFoldState | undefined, childId: string): PersistedChildSubsessionLink | undefined {
+  let marker: PersistedChildSubsessionLink | undefined;
+  for (const link of fold?.childLinks ?? []) {
+    if (link.spawnedSessionId === childId) marker = link;
+  }
+  return marker;
+}
+
+function hasParentLink(fold: SummaryFoldState | undefined, parentId: string, childId: string, childPath: string): boolean {
+  return fold?.parentLinks?.some((link) => link.spawnedBySessionId === parentId && link.spawnedSessionId === childId
+    && link.spawnedSessionFile !== undefined && cwdPathsEqual(link.spawnedSessionFile, childPath)) === true;
+}
+
+/** The parent may have moved before this child was archived. Verify both copies at write time only. */
+export async function verifiedArchivedChild(
+  child: { sessionId: string; originalPath: string; archivePath: string; parentSessionPath: string },
+  parent: { sessionId: string; archivePath: string },
+): Promise<boolean> {
+  const buffer = Buffer.allocUnsafe(SCAN_CHUNK_BYTES);
+  const childFold = (await scanWholeSessionFile(child.archivePath, () => buffer))?.fold;
+  if (childFold?.header?.["id"] !== child.sessionId || childFold.header["parentSession"] !== child.parentSessionPath) return false;
+  const marker = childMarker(childFold, child.sessionId);
+  if (marker?.spawnedBySessionId !== parent.sessionId) return false;
+  const parentFold = (await scanWholeSessionFile(parent.archivePath, () => buffer))?.fold;
+  return parentFold?.header?.["id"] === parent.sessionId && hasParentLink(parentFold, parent.sessionId, child.sessionId, child.originalPath);
 }
 
 /** One memoized file: the identity and size it was scanned at, plus its summary state. */

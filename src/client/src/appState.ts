@@ -19,6 +19,10 @@ export interface AppState {
   projects: Project[];
   workspaces: Workspace[];
   sessions: SessionInfo[];
+  /** A full-list sidebar needs a refresh after a scoped workspace read. */
+  sessionArchivesDeferred?: boolean;
+  /** The initial scoped list will determine whether this target is archived. */
+  pendingSessionTarget?: { readonly id: string } | undefined;
   messages: ChatLine[];
   /** Selected conversation delivery/freshness, independent of runtime activity. */
   conversationSync?: "catching-up" | "checked" | "stale" | "interrupted" | undefined;
@@ -107,6 +111,8 @@ export type AuthDialogState =
 
 export type WorkspaceScopedStateReset = Pick<AppState,
   | "sessions"
+  | "sessionArchivesDeferred"
+  | "pendingSessionTarget"
   | "clientQueuedSessionMessages"
   | "startingSessionCount"
   | "selectedNotificationInbox"
@@ -117,6 +123,8 @@ export type WorkspaceScopedStateReset = Pick<AppState,
 export function resetWorkspaceScopedState(): WorkspaceScopedStateReset {
   return {
     sessions: [],
+    sessionArchivesDeferred: false,
+    pendingSessionTarget: undefined,
     clientQueuedSessionMessages: {},
     startingSessionCount: 0,
     selectedNotificationInbox: undefined,

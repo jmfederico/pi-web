@@ -1,5 +1,5 @@
 import type { ListReorderCapabilityV1, PiWebPluginV6, PluginCapability, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
-import { defineProjectTree, focusProjectTree } from "./ProjectTree.js";
+import { defineProjectTree, focusProjectTree, visibleProjectTreeSessionIds } from "./ProjectTree.js";
 import { projectTreeMessages } from "./projectTree.messages.js";
 import { treeIcon } from "./treeIcons.js";
 
@@ -50,6 +50,8 @@ export default {
           get title() { return messages.t("panelTitle"); },
           icon: treeIcon("tree"),
           focus: focusProjectTree,
+          deferArchivedSessions: true,
+          visibleSessionIds: visibleProjectTreeSessionIds,
           render(context) {
             return html`<pi-web-project-tree .context=${context} .localization=${localization} .messages=${messages} .uiStyles=${styles} .listReorder=${reorder}></pi-web-project-tree>`;
           },

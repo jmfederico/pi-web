@@ -22,6 +22,20 @@ describe("machine-bound plugin catalogs", () => {
     expect(catalog.machineId).toBe("remote/a");
   });
 
+  it("requests one archive view and filters older providers that still return both", async () => {
+    const current = { ...metadata, id: "child", cwd: "/project", archived: false, runtime: "idle",
+      parentSessionId: "parent", hasParent: true, agentSubsession: true };
+    const archived = { ...metadata, id: "old", cwd: "/project", archived: true, runtime: "not-hosted" };
+    const request = vi.fn<PluginCatalogRequester>(() => Promise.resolve([current, archived]));
+    const catalog = createPluginCatalog("local", undefined, request);
+    const target = { projectId: "p", workspaceId: "w" };
+    expect(await catalog.sessions.list(target, { archived: false })).toEqual([current]);
+    expect(await catalog.sessions.list(target, { archived: true })).toEqual([archived]);
+    expect(await catalog.sessions.list(target)).toEqual([current, archived]);
+    const path = "api/machines/local/plugin-catalog/projects/p/workspaces/w/sessions";
+    expect(request.mock.calls.map(([url]) => url)).toEqual([path + "?archived=false", path + "?archived=true", path]);
+  });
+
   it("rejects mismatched host authority and never substitutes another machine", async () => {
     const requester = vi.fn<PluginCatalogRequester>(() => Promise.resolve({ ...project, id: "other" }));
     const catalog = createPluginCatalog("remote", undefined, requester);

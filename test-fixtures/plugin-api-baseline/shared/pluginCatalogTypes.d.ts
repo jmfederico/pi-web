@@ -18,6 +18,12 @@ export interface PluginSessionSnapshot {
     readonly cwd: string;
     readonly name?: string;
     readonly metadata?: SessionUiMetadata;
+    /** Parent in this workspace list. Never a transcript path. */
+    readonly parentSessionId?: string;
+    /** Includes parents missing from the list. Older providers may omit relationship fields. */
+    readonly hasParent?: boolean;
+    /** True only for verified parent-managed children, never inferred from ancestry alone. */
+    readonly agentSubsession?: boolean;
     readonly archived: boolean;
     /** ISO timestamp for creation, or null when unknown. */
     readonly created: string | null;
@@ -39,6 +45,10 @@ export interface PluginSessionSelection extends PluginWorkspaceSelection {
 export interface PluginCatalogReadOptions {
     readonly signal?: AbortSignal;
 }
+export interface PluginCatalogSessionListOptions extends PluginCatalogReadOptions {
+    /** Omit for the complete list; false selects current sessions, true selects archived sessions. */
+    readonly archived?: boolean;
+}
 export interface PluginCatalogV1 {
     readonly version: 1;
     readonly projects: {
@@ -50,7 +60,7 @@ export interface PluginCatalogV1 {
         readonly get: (selection: PluginWorkspaceSelection, options?: PluginCatalogReadOptions) => Promise<PluginCatalogWorkspace>;
     };
     readonly sessions: {
-        readonly list: (selection: PluginWorkspaceSelection, options?: PluginCatalogReadOptions) => Promise<readonly PluginSessionSnapshot[]>;
+        readonly list: (selection: PluginWorkspaceSelection, options?: PluginCatalogSessionListOptions) => Promise<readonly PluginSessionSnapshot[]>;
         readonly get: (selection: PluginSessionSelection, options?: PluginCatalogReadOptions) => Promise<PluginSessionSnapshot>;
     };
 }

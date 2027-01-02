@@ -45,7 +45,7 @@ export class WorkspaceController {
     private readonly getState: GetState,
     private readonly setState: SetState,
     private readonly updateUrl: UpdateUrl,
-    private readonly sessions: Pick<SessionController, "clearActiveSession" | "preferredSession" | "selectSession">,
+    private readonly sessions: Pick<SessionController, "clearActiveSession" | "preferredSession" | "selectSession" | "sessionListScope">,
     private readonly workspaceSelection: WorkspaceSelectionMemory = new InMemoryWorkspaceSelectionMemory(),
     deps: WorkspaceControllerDependencies = {},
   ) {
@@ -119,18 +119,21 @@ export class WorkspaceController {
     const errorScope = workspaceBrowserErrorScope(machineId, workspace.projectId, workspace.id);
     this.workspaceSelection.rememberWorkspace({ ...workspace, projectId: machineProjectKey(machineId, workspace.projectId) });
     this.sessions.clearActiveSession();
-    this.setState({ selectedWorkspace: workspace, isLoadingWorkspaces: false, ...resetWorkspaceScopedState() });
+    const scope = this.sessions.sessionListScope(workspace.path, target?.sessionId);
+    const pendingSessionTarget = scope?.includeSessionId === undefined ? undefined : { id: scope.includeSessionId };
+    this.setState({ selectedWorkspace: workspace, isLoadingWorkspaces: false, ...resetWorkspaceScopedState(), pendingSessionTarget });
     try {
-      const loadedSessions = target?.signal === undefined
+      const options = target?.signal === undefined ? scope : { ...scope, signal: target.signal };
+      const loadedSessions = options === undefined
         ? await this.api.sessions(workspace.path, machineId)
-        : await this.api.sessions(workspace.path, machineId, { signal: target.signal });
+        : await this.api.sessions(workspace.path, machineId, options);
       const sessions = mergeCachedNewSessions(workspace.path, loadedSessions, machineId);
       if (!this.navigationIsCurrent(navigation)
         || !workspaceMutationIsCurrent(target)
         || selectedMachineId(this.getState()) !== machineId
         || this.getState().selectedWorkspace?.id !== workspace.id
         || this.getState().selectedProject?.id !== workspace.projectId) return;
-      this.setState({ sessions });
+      this.setState({ sessions, sessionArchivesDeferred: scope !== undefined, pendingSessionTarget: undefined });
       const session = this.sessions.preferredSession(workspace.path, sessions, target?.sessionId);
       if (!this.navigationIsCurrent(navigation) || !workspaceMutationIsCurrent(target)) return;
       if (session) await this.sessions.selectSession(session, { deferChatLoading: true, updateUrl: target?.updateUrl, ...(navigation === undefined ? {} : { navigation }) });
@@ -143,6 +146,11 @@ export class WorkspaceController {
     } catch (error) {
       if (target?.signal?.aborted !== true) reportProjectWorkspaceError(this.browserErrors, errorScope, error);
       return selectionError(error);
+    } finally {
+      // Don't clear a newer selection, even a second request for the same ID.
+      if (pendingSessionTarget !== undefined && this.getState().pendingSessionTarget === pendingSessionTarget) {
+        this.setState({ pendingSessionTarget: undefined });
+      }
     }
     return undefined;
   }

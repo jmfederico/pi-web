@@ -7,14 +7,14 @@ import type { PluginCatalogV1 } from "../../shared/pluginCatalogTypes.js";
 export function registerPluginCatalogRoutes(app: FastifyInstance, dependencies: CreateServerPluginCatalogCapabilityOptions): void {
   const factory = createServerPluginCatalogCapabilityFactory(dependencies);
   interface Params { projectId: string; workspaceId: string; sessionId: string }
-  function route(path: string, read: (catalog: PluginCatalogV1, params: Params) => Promise<unknown>): void {
-    app.get<{ Params: Params }>(path, async (request, reply) => {
+  function route(path: string, read: (catalog: PluginCatalogV1, params: Params, query: { archived?: unknown }) => Promise<unknown>): void {
+    app.get<{ Params: Params; Querystring: { archived?: unknown } }>(path, async (request, reply) => {
       const cancellation = requestCancellation(request, reply);
       const lifetime = new AbortController();
       const instance = factory.create({ pluginId: "pi-web.browser", packageRoot: "", lifetimeSignal: AbortSignal.any([cancellation.signal, lifetime.signal]) });
       try {
         reply.header("cache-control", "no-store");
-        return await read(instance.value, request.params);
+        return await read(instance.value, request.params, request.query);
       } catch (error) {
         if (cancellation.signal.aborted) throw error;
         const message = error instanceof Error ? error.message : String(error);
@@ -32,6 +32,10 @@ export function registerPluginCatalogRoutes(app: FastifyInstance, dependencies: 
   route(`${projects}/:projectId`, (catalog, { projectId }) => catalog.projects.get(projectId));
   route(workspaces, (catalog, { projectId }) => catalog.workspaces.list(projectId));
   route(workspace, (catalog, { projectId, workspaceId }) => catalog.workspaces.get({ projectId, workspaceId }));
-  route(`${workspace}/sessions`, (catalog, { projectId, workspaceId }) => catalog.sessions.list({ projectId, workspaceId }));
+  route(`${workspace}/sessions`, (catalog, { projectId, workspaceId }, { archived }) => {
+    if (archived === undefined) return catalog.sessions.list({ projectId, workspaceId });
+    if (archived !== "true" && archived !== "false") throw new Error("Invalid archived session filter");
+    return catalog.sessions.list({ projectId, workspaceId }, { archived: archived === "true" });
+  });
   route(`${workspace}/sessions/:sessionId`, (catalog, { projectId, workspaceId, sessionId }) => catalog.sessions.get({ projectId, workspaceId, sessionId }));
 }

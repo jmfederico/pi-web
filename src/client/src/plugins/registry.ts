@@ -99,7 +99,7 @@ type RegisteredPluginAction = Omit<PluginAction, "id"> & {
   sourcePluginId?: string;
 };
 
-type RegisteredSidebarPanel = Readonly<Pick<SidebarPanelContributionV6, "title" | "icon" | "focus" | "visibleSessionIds">> & {
+type RegisteredSidebarPanel = Readonly<Pick<SidebarPanelContributionV6, "title" | "icon" | "focus" | "visibleSessionIds" | "deferArchivedSessions">> & {
   readonly id: QualifiedContributionId;
   readonly pluginId: string;
   readonly machineId?: string;
@@ -782,6 +782,7 @@ export class PluginRegistry {
         id, title, pluginId: runtimePluginId,
         ...(panel.icon === undefined ? {} : { icon: panel.icon }),
         ...(focus === undefined ? {} : { focus: (body, target) => !lifetimeSignal.aborted && focus.call(panel, body, target) }),
+        ...(panel.deferArchivedSessions === true ? { deferArchivedSessions: true } : {}),
         ...(visibleSessionIds === undefined ? {} : { visibleSessionIds: (body, list) => lifetimeSignal.aborted ? undefined : visibleSessionIds.call(panel, body, list) }),
         ...(machineId === undefined ? {} : { machineId }),
         ...(sourcePluginId === undefined ? {} : { sourcePluginId }),

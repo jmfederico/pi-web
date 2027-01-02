@@ -326,13 +326,16 @@ export interface PluginNavigationOrder {
 /**
  * A hint to read the catalog again, not proof that it changed. Session writes made through this browser give one when
  * they settle, even if they fail. Changes made elsewhere can arrive late or not at all. `projects` covers the project list and every project's workspaces.
- * `sessions` names the affected session when it is known. Ignore kinds you don't know; later minors can add some.
+ * `sessions` can narrow the hint to a workspace, working directories, or a session ID. Ignore kinds you don't know; later minors can add some.
  */
 export type PluginCatalogChange = {
     readonly kind: "projects";
+    readonly projectId?: string;
 } | {
     readonly kind: "sessions";
     readonly sessionId?: string;
+    readonly workspace?: PluginWorkspaceSelection;
+    readonly cwds?: readonly string[];
 };
 export type PluginNavigationRowTarget = {
     readonly kind: "project";
@@ -634,6 +637,8 @@ export interface SidebarPanelContributionV6 {
     render: (context: SidebarPanelContextV6) => TemplateResult;
     /** Move focus inside the mounted body. Return false to focus the body itself. */
     focus?: (body: HTMLElement, target?: SidebarFocusTarget) => boolean | Promise<boolean>;
+    /** Load archives via the catalog on demand. The browser list may omit unselected archived sessions. @since 6.0 */
+    deferArchivedSessions?: true;
     /** Restrict automatic selection to visible rows in the proposed list. Does not affect explicit navigation. Return undefined to defer to the host. @since 6.0 */
     visibleSessionIds?: (body: HTMLElement, list: PluginBrowserSessionList) => readonly string[] | undefined;
 }
