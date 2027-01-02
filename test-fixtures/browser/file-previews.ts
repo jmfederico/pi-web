@@ -2,7 +2,7 @@ import audioPlugin from "../../pi-web-plugins/audio/pi-web-plugin";
 import filesPlugin from "../../pi-web-plugins/files/pi-web-plugin";
 import { WorkspaceFileViewer } from "../../pi-web-plugins/files/FilesViewer";
 import { createFilesContent } from "../../pi-web-plugins/files/filesLocalization";
-import type { FileContentResponse, WorkspaceFilesCapabilityV1 } from "../../src/plugin-api";
+import type { FileContentResponse, FilePreviewerContributionV6, PiWebPluginV6, WorkspaceFilesCapabilityV1 } from "../../src/plugin-api";
 import { LocalizationService } from "../../src/client/src/localization/service";
 import { FileIconService, fileIconsCapabilityToken } from "../../src/client/src/fileIconService";
 import { createPluginLocalization } from "../../src/client/src/plugins/localization";
@@ -19,7 +19,22 @@ const registry = new PluginRegistry({
 
 
 
+const additionalPreviewers = {
+  apiVersion: 6,
+  name: "Fixture image previewers",
+  activate({ html }) {
+    return { contributions: { filePreviewers: [
+      { id: "structure", title: "Inspect the structure of the SVG document" },
+      { id: "contrast", title: "Preview SVG contrast and background colors" },
+    ].map(({ id, title }): FilePreviewerContributionV6 => ({
+      id, title, renderMode: "manual",
+      supports: ({ file }) => file.path === "multiple-renderers.svg",
+      render: () => html`<p>${title}</p>`,
+    })) } };
+  },
+} satisfies PiWebPluginV6;
 await registry.register({ id: "pi-web.files", plugin: parsePluginModule({ default: filesPlugin }, "files") });
+await registry.register({ id: "fixture-image-previewers", plugin: parsePluginModule({ default: additionalPreviewers }, "fixture-image-previewers") });
 await registry.register({ id: "pi-web.audio", sourcePluginId: "pi-web.audio", backendRevision: "audio-fixture-r1", pairedResourceVersion: 1, machineSpecific: true, plugin: parsePluginModule({ default: audioPlugin }, "audio") });
 const viewer = new WorkspaceFileViewer();
 viewer.content = createFilesContent(createPluginLocalization(service, "files", "fixture-files", lifetime.signal));
@@ -48,7 +63,8 @@ const svgFile: FileContentResponse = { ...textFile, path: "diagram.svg", mediaTy
 const htmlFile: FileContentResponse = { ...textFile, path: "report.html", mediaType: "html", mimeType: "text/html", content: "<h1>Report</h1><script>parent.document.body.dataset.executed = true</script>" };
 const markdownFile: FileContentResponse = { ...textFile, path: "notes.md", mediaType: "markdown", language: "markdown", content: "# Notes\n\n[Safe](https://example.test)\n\n<script>bad()</script>" };
 const pdfFile: FileContentResponse = { ...audioFile, path: "report.pdf", mediaType: "pdf", mimeType: "application/pdf" };
-for (const [label, file] of [["Audio file", audioFile], ["Text file", textFile], ["Image file", svgFile], ["HTML file", htmlFile], ["Markdown file", markdownFile], ["PDF file", pdfFile]] as const) {
+const nestedSvgFile: FileContentResponse = { ...svgFile, path: `${"reports/monthly/production/".repeat(6)}${svgFile.path}` };
+for (const [label, file] of [["Audio file", audioFile], ["Text file", textFile], ["Image file", svgFile], ["Nested image file", nestedSvgFile], ["Image with multiple previewers", { ...svgFile, path: "multiple-renderers.svg" }], ["HTML file", htmlFile], ["Markdown file", markdownFile], ["PDF file", pdfFile]] as const) {
   const button = document.createElement("button"); button.textContent = label;
   button.addEventListener("click", () => { show(file); }); document.body.append(button);
 }

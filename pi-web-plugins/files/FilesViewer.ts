@@ -187,18 +187,20 @@ export class WorkspaceFileViewer extends LitElement {
         <strong dir="ltr" title=${file.path}>${file.path}</strong>
         <div class="viewer-actions">
           <small>${metadata}</small>
-          ${this.selectionHasRawAndPreviewModes() || this.previewerOptions.length > 0 ? this.renderModeControls(file, this.selectionToken) : null}
-          ${canOpen ? html`
-            <a
-              class="viewer-action"
-              href=${openUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              referrerpolicy="no-referrer"
-              title=${this.text.messages.t("openTitle")}
-            >${this.text.messages.t("open")}</a>
-          ` : null}
-          <a class="viewer-action" href=${downloadUrl} download=${name} title=${this.text.messages.t("downloadTitle", { name })}>${this.text.messages.t("download")}</a>
+          <div class="viewer-controls">
+            ${this.selectionHasRawAndPreviewModes() || this.previewerOptions.length > 0 ? this.renderModeControls(file, this.selectionToken) : null}
+            ${canOpen ? html`
+              <a
+                class="viewer-action"
+                href=${openUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                referrerpolicy="no-referrer"
+                title=${this.text.messages.t("openTitle")}
+              >${this.text.messages.t("open")}</a>
+            ` : null}
+            <a class="viewer-action" href=${downloadUrl} download=${name} title=${this.text.messages.t("downloadTitle", { name })}>${this.text.messages.t("download")}</a>
+          </div>
         </div>
       </div>
     `;
@@ -207,17 +209,19 @@ export class WorkspaceFileViewer extends LitElement {
   private renderModeControls(file: FileContentResponse, token: number): TemplateResult {
     return html`
       <div class="viewer-mode" role="group" aria-label=${this.text.messages.t("view", { path: file.path })}>
-        ${this.previewerOptions.map(({ id, label, title }) => html`
-          <button type="button" title=${ifDefined(title)} aria-pressed=${String(id === this.activePreviewerId)} @click=${() => {
-            if (token !== this.selectionToken) return;
-            this.previewerChoice = id;
-            if (!file.binary) { this.mode = "preview"; this.preference = "preview"; }
-            this.activePreviewerId = undefined;
-            this.previewGeneration += 1;
-            this.previewerFailed = false;
-            this.requestUpdate();
-          }}>${label}</button>
-        `)}
+        <div class="viewer-previewers">
+          ${this.previewerOptions.map(({ id, label, title }) => html`
+            <button type="button" title=${ifDefined(title)} aria-pressed=${String(id === this.activePreviewerId)} @click=${() => {
+              if (token !== this.selectionToken) return;
+              this.previewerChoice = id;
+              if (!file.binary) { this.mode = "preview"; this.preference = "preview"; }
+              this.activePreviewerId = undefined;
+              this.previewGeneration += 1;
+              this.previewerFailed = false;
+              this.requestUpdate();
+            }}>${label}</button>
+          `)}
+        </div>
         ${file.binary ? null : html`<button type="button" aria-pressed=${String(this.activePreviewerId === undefined)}
           @click=${() => { this.setMode("raw", token); }}>${this.text.messages.t("raw")}</button>`}
       </div>
@@ -286,19 +290,23 @@ export class WorkspaceFileViewer extends LitElement {
   static override styles = [
     css`
       :host { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: auto; color: var(--pi-text); font: 14px var(--pi-font, system-ui, sans-serif); }
-      .viewer-header { position: sticky; top: 0; z-index: 1; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; padding: 0; padding-inline-start: 10px; border-bottom: 1px solid var(--pi-border-muted); background: var(--pi-bg); }
-      .viewer-header strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 500; }
-      .viewer-actions { align-self: stretch; display: flex; align-items: center; gap: 0; flex: 0 1 auto; min-width: 0; max-width: 100%; }
-      .viewer-actions > small { padding-inline: 8px; }
+      .viewer-header { position: sticky; top: 0; z-index: 1; flex-shrink: 0; display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; min-height: 32px; padding-inline-start: 10px; border-bottom: 1px solid var(--pi-border-muted); background: var(--pi-bg); }
+      .viewer-header strong { flex: 1 1 12ch; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-block: 6px; font-size: 12px; font-weight: 500; }
+      .viewer-actions, .viewer-controls { display: flex; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+      /* Reserve the action group's width before sizing the path; wrap by pane width. */
+      .viewer-actions { flex: 0 0 auto; align-self: stretch; align-items: center; justify-content: flex-end; margin-inline-start: auto; }
+      .viewer-controls { align-self: stretch; justify-content: flex-end; }
+      .viewer-actions > small { box-sizing: border-box; max-width: 100%; padding-inline: 8px; overflow-wrap: anywhere; }
       small { color: var(--pi-muted); }
       .viewer-action, .download-link { flex: 0 0 auto; border: 1px solid var(--pi-border-muted); border-radius: 6px; background: var(--pi-surface); color: var(--pi-text); text-decoration: none; white-space: nowrap; }
       .viewer-action { padding: 3px 8px; font-size: 12px; }
       .viewer-action:hover, .download-link:hover { border-color: var(--pi-border); background: var(--pi-bg); }
-      .viewer-mode { align-self: stretch; flex: 0 1 auto; min-width: 0; display: flex; gap: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+      .viewer-mode { display: flex; min-width: 0; max-width: 100%; }
+      .viewer-previewers { display: flex; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
       .viewer-mode button { flex: 0 0 auto; white-space: nowrap; }
       .viewer-mode button, .preview-state button { border: 1px solid var(--pi-border); border-radius: 6px; background: var(--pi-surface); color: var(--pi-text); padding: 4px 9px; cursor: pointer; font: inherit; }
       .viewer-mode button, .viewer-actions .viewer-action { box-sizing: border-box; align-self: stretch; display: inline-flex; align-items: center; min-height: 32px; border: 0; border-radius: 0; background: transparent; color: var(--pi-muted); font: 12px/20px var(--pi-font, system-ui, sans-serif); padding: 6px 8px; }
-      .viewer-actions > :not(small) + *, .viewer-mode button + button { border-inline-start: 1px solid var(--pi-border-muted); }
+      .viewer-controls > * + *, .viewer-previewers button + button, .viewer-mode > button { border-inline-start: 1px solid var(--pi-border-muted); }
       .viewer-mode button:hover, .viewer-actions .viewer-action:hover { background: var(--pi-surface-hover); color: var(--pi-text); }
       .viewer-mode button[aria-pressed="true"] { background: var(--pi-surface-hover); color: var(--pi-text); }
       .viewer-actions button:focus-visible, .viewer-actions a:focus-visible { outline: 2px solid var(--pi-accent); outline-offset: -2px; }
@@ -310,11 +318,6 @@ export class WorkspaceFileViewer extends LitElement {
       .preview-state strong { color: var(--pi-text); }
       .preview-state p { margin: 0; }
       .download-link { display: inline-block; padding: 8px 16px; font-size: 13px; }
-      @media (max-width: 640px) {
-        .viewer-header { align-items: flex-start; flex-direction: column; gap: 0; padding-inline: 0; }
-        .viewer-header strong { box-sizing: border-box; max-width: 100%; padding: 6px 10px; }
-        .viewer-actions { width: 100%; }
-      }
     `,
   ];
 }
