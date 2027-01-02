@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ServerPluginNoticeInput } from "@jmfederico/pi-web/server-plugin-api";
-import { interactiveShellArgs, TerminalService, type TerminalActivitySink, type TerminalInfo, type TerminalScope, type TerminalWorkspaceScope } from "./terminalService";
+import { defaultShell, interactiveShellArgs, TerminalService, type TerminalActivitySink, type TerminalInfo, type TerminalScope, type TerminalWorkspaceScope } from "./terminalService";
 import { createDefaultPtyProvider } from "./ptyComposition.js";
 import type { PtyHandlers } from "./ptyProvider.js";
 
@@ -19,6 +19,19 @@ describe("interactive shell arguments", () => {
     { shell: "cmd.exe", expected: [] },
   ])("uses login mode only for a supported shell: $shell", ({ shell, expected }) => {
     expect(interactiveShellArgs(shell)).toEqual(expected);
+  });
+});
+
+describe("default shell", () => {
+  it.each([
+    { name: "uses SHELL when set", env: { SHELL: "/bin/zsh" }, platform: "linux", expected: "/bin/zsh" },
+    { name: "uses SHELL on win32", env: { SHELL: "bash.exe", ComSpec: "C:\\Windows\\System32\\cmd.exe" }, platform: "win32", expected: "bash.exe" },
+    { name: "falls back to /bin/bash on posix", env: {}, platform: "linux", expected: "/bin/bash" },
+    { name: "falls back to ComSpec on win32", env: { ComSpec: "C:\\Windows\\System32\\cmd.exe" }, platform: "win32", expected: "C:\\Windows\\System32\\cmd.exe" },
+    { name: "finds COMSPEC case-insensitively on win32", env: { COMSPEC: "C:\\Windows\\System32\\cmd.exe" }, platform: "win32", expected: "C:\\Windows\\System32\\cmd.exe" },
+    { name: "falls back to cmd.exe on win32 without ComSpec", env: {}, platform: "win32", expected: "cmd.exe" },
+  ] as const)("$name", ({ env, platform, expected }) => {
+    expect(defaultShell(env, platform)).toBe(expected);
   });
 });
 
