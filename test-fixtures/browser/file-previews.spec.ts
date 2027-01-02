@@ -49,6 +49,49 @@ test("registered document previewers preserve native views, isolation, and Raw",
 });
 
 
+test("a long file path does not clip the preview actions", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.route("**/fixture-files/preview?*", (route) => route.fulfill({
+    contentType: "image/svg+xml",
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>',
+  }));
+  await page.route("**/paired-plugin-backends/pi-web.audio/**", (route) => route.abort());
+  await page.goto("/file-previews.html");
+  await page.getByRole("button", { name: "Nested image file", exact: true }).click();
+  const viewer = page.locator("pi-web-files-viewer");
+  const preview = viewer.getByRole("button", { name: "Preview", exact: true });
+  const raw = viewer.getByRole("button", { name: "Raw", exact: true });
+  for (const width of ["450px", "320px"]) {
+    await viewer.evaluate((element, width) => { element.style.width = width; }, width);
+    // Check clipping before clicking: Playwright can scroll the control into view on click.
+    for (const action of [preview, raw, viewer.getByRole("link", { name: "Open ↗", exact: true }), viewer.getByRole("link", { name: "Download", exact: true })]) {
+      await expect(action).toBeInViewport({ ratio: 1 });
+    }
+    await preview.click();
+    await expect(viewer.locator("img")).toBeVisible();
+    await expect(raw).toBeInViewport({ ratio: 1 });
+    await raw.click();
+    await expect(viewer.locator("pi-web-files-code-viewer")).toBeVisible();
+  }
+});
+
+test("Raw remains visible while contributed preview modes scroll", async ({ page }) => {
+  await page.route("**/paired-plugin-backends/pi-web.audio/**", (route) => route.abort());
+  await page.goto("/file-previews.html");
+  await page.getByRole("button", { name: "Image with multiple previewers", exact: true }).click();
+  const viewer = page.locator("pi-web-files-viewer");
+  await viewer.evaluate((element) => { element.style.width = "320px"; });
+  const raw = viewer.getByRole("button", { name: "Raw", exact: true });
+  const contrast = viewer.getByRole("button", { name: "Preview SVG contrast and background colors", exact: true });
+  await expect(raw).toBeInViewport({ ratio: 1 });
+  await expect(contrast).not.toBeInViewport({ ratio: 1 });
+  await contrast.click();
+  await expect(contrast).toHaveAttribute("aria-pressed", "true");
+  await expect(raw).toBeInViewport({ ratio: 1 });
+  await raw.click();
+  await expect(viewer.locator("pi-web-files-code-viewer")).toBeVisible();
+});
+
 function silentWave(): Buffer {
   const sampleRate = 8_000;
   const sampleBytes = sampleRate * 4 * 2;
