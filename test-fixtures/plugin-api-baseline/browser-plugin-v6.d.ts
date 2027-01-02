@@ -258,6 +258,8 @@ export interface PluginSessionsV6 {
 export interface PluginSessionAttention {
     readonly unread: boolean;
     readonly activity: "idle" | "working" | "sending" | "needs-input";
+    /** Ongoing work independent of the primary activity, when provided by the host. */
+    readonly busy?: boolean;
     /** The host's own mark for this state, if any, for roots using the shared UI styles. */
     readonly indicator?: TemplateResult;
 }
@@ -385,6 +387,10 @@ export interface PluginBrowserNavigationRows {
 export interface PluginNavigationRows {
     /** Read during render. The host rerenders contributions as browser navigation state changes. @since 6.0 */
     readonly getSnapshot: () => PluginBrowserNavigationRows;
+    /** Read live rolled-up attention on the selected machine, even for rows not loaded in this browser. Check availability on older hosts. */
+    readonly attention?: (target: Exclude<PluginNavigationRowTarget, {
+        readonly kind: "session";
+    }>) => PluginNavigationRowAttention;
     /** Render contributed labels for a loaded workspace or a live session. Unknown or unloaded rows give no labels. @since 6.0 */
     readonly currentLabels: (target: Extract<PluginNavigationRowTarget, {
         readonly kind: "workspace" | "session";

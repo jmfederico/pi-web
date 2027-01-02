@@ -55,16 +55,16 @@ it("shows native remote-machine actions and reconciles dismissal before reopenin
 });
 
 describe("machine status indicator", () => {
-  it("retains work inside intervention until the machine goes offline", async () => {
+  it("combines attention, unread and work until the machine goes offline", async () => {
     const list = await mountMachineList([machine("remote-a", "remote")], {
       "remote-a": machineStatusSnapshot({ machine: { "core:working": true, "core:intervention-required": true, "core:unread": true } }),
     });
     const row = rowFor(list, "remote-a");
-    expect(row.querySelector(".intervention-required .activity-indicator.session")).not.toBeNull();
+    expect(row.querySelector('.navigation-cue[data-needs-input][data-unread][data-work="working"]')).not.toBeNull();
 
     list.statuses = { "remote-a": machineHealth("remote-a", "offline") };
     await list.updateComplete;
-    expect(row.querySelector(".intervention-required, .activity-indicator.session")).toBeNull();
+    expect(row.querySelector(".navigation-cue:is([data-needs-input], [data-work])")).toBeNull();
     expect(unreadDot(row)).not.toBeNull();
   });
 
@@ -88,15 +88,15 @@ describe("machine status indicator", () => {
 
   it("clears the dot once a newer snapshot reports nothing unread", async () => {
     const list = await mountMachineList([machine("local", "local")], { local: machineStatusSnapshot({ machine: { "core:unread": true } }) });
-    expect(list.shadowRoot?.querySelector(".activity-indicator.unread")).not.toBeNull();
+    expect(list.shadowRoot?.querySelector(".navigation-cue[data-unread]")).not.toBeNull();
 
     list.statusSnapshots = { local: machineStatusSnapshot({ revision: 2 }) };
     await list.updateComplete;
 
-    expect(list.shadowRoot?.querySelector(".activity-indicator.unread")).toBeNull();
+    expect(list.shadowRoot?.querySelector(".navigation-cue")).toBeNull();
   });
 
-  it("wraps the work dot in an unread ring when a machine is busy and unread", async () => {
+  it("shows one mark for work and unread on the same machine", async () => {
     const list = await mountMachineList(
       [machine("local", "local"), machine("remote-a", "remote")],
       {
@@ -105,16 +105,13 @@ describe("machine status indicator", () => {
       },
     );
 
-    const localRing = rowFor(list, "local").querySelector(".unread-ring");
-    expect(localRing?.querySelector(".activity-indicator.session")).not.toBeNull();
-    expect(localRing?.getAttribute("title")).toBe("Unread sessions on this machine · Machine active");
+    const local = rowFor(list, "local").querySelectorAll(".navigation-cue");
+    expect(local).toHaveLength(1);
+    expect(local[0]?.matches('[data-unread][data-work="working"]')).toBe(true);
+    expect(local[0]?.getAttribute("title")).toBe("Unread sessions on this machine · Machine active");
 
-    const remoteRing = rowFor(list, "remote-a").querySelector(".unread-ring");
-    expect(remoteRing?.querySelector(".activity-indicator.terminal")).not.toBeNull();
-    expect(remoteRing?.getAttribute("title")).toBe("Unread sessions on this machine · Machine terminal active");
-
-    // One mark per row: the ring replaces the standalone unread dot.
-    expect(rowFor(list, "local").querySelector(".activity-indicator.unread")).toBeNull();
+    const remote = rowFor(list, "remote-a").querySelector('.navigation-cue[data-unread][data-work="terminal"]');
+    expect(remote?.getAttribute("title")).toBe("Unread sessions on this machine · Machine terminal active");
   });
 
   it("shows no indicator at all for a machine that publishes no snapshot", async () => {
@@ -123,14 +120,14 @@ describe("machine status indicator", () => {
       { "remote-a": machineStatusSnapshot({ machine: { "core:working": true } }) },
     );
 
-    expect(rowFor(list, "local").querySelector(".activity-indicator")).toBeNull();
-    expect(rowFor(list, "remote-a").querySelector(".activity-indicator.session")).not.toBeNull();
+    expect(rowFor(list, "local").querySelector(".navigation-cue")).toBeNull();
+    expect(rowFor(list, "remote-a").querySelector('.navigation-cue[data-work="working"]')).not.toBeNull();
   });
 
   it("still lights a row from a flag id this build does not know", async () => {
     const list = await mountMachineList([machine("local", "local")], { local: machineStatusSnapshot({ machine: { "core:future": true } }) });
 
-    expect(rowFor(list, "local").querySelector(".activity-indicator.session")).not.toBeNull();
+    expect(rowFor(list, "local").querySelector('.navigation-cue[data-work="working"]')).not.toBeNull();
   });
 
   it("hides the work dot while a machine is unreachable", async () => {
@@ -140,7 +137,7 @@ describe("machine status indicator", () => {
       { "remote-a": machineHealth("remote-a", "offline") },
     );
 
-    expect(rowFor(list, "remote-a").querySelector(".activity-indicator")).toBeNull();
+    expect(rowFor(list, "remote-a").querySelector(".navigation-cue")).toBeNull();
   });
 });
 
@@ -166,7 +163,7 @@ function rowFor(list: MachineList, machineName: string): Element {
 }
 
 function unreadDot(row: Element): Element | null {
-  return row.querySelector(".activity-indicator.unread");
+  return row.querySelector(".navigation-cue[data-unread]");
 }
 
 function machine(id: string, kind: Machine["kind"]): Machine {

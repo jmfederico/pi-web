@@ -56,6 +56,25 @@ test("activity belongs to the boundary without changing transcript or composer g
   expect(await input.boundingBox()).toEqual(inputBefore);
 });
 
+test("machine selector describes both scopes and keeps compound marks visible in the menu", async ({ page }) => {
+  const switcher = page.locator(".clip machine-switcher");
+  const trigger = switcher.getByRole("button", { name: /Switch machine/ });
+  await expect(trigger).toHaveAccessibleDescription(/Needs input.*Unread sessions on this machine.*Machine active.*Unread sessions on other machines.*Terminal active on other machines/);
+  const local = trigger.getByRole("img", { name: /Needs input.*Machine active/ });
+  const elsewhere = trigger.getByRole("img", { name: /Terminal active on other machines/ });
+  await expect(local.locator(".navigation-cue-ring")).toBeVisible();
+  await expect(local.locator(".navigation-cue-center")).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(local).not.toHaveCSS("animation-name", "none");
+  await expect(elsewhere.locator(".navigation-cue-center")).toHaveCSS("border-radius", "1px");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(local).toHaveCSS("animation-name", "none");
+  await expect(elsewhere).toHaveCSS("animation-name", "none");
+  await trigger.click();
+  const remote = switcher.getByRole("button", { name: /Machine terminal active.*Remote/ });
+  await expect(remote.getByRole("img", { name: /Machine terminal active/ })).toBeInViewport();
+  await remote.click({ trial: true });
+});
+
 test("nested anchored menus escape transformed clipping and Escape closes only the child", async ({ page }) => {
   const switcher = page.locator(".clip machine-switcher");
   const trigger = switcher.getByRole("button", { name: /Switch machine/ });

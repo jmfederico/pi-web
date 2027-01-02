@@ -44,6 +44,7 @@ export interface BrowserCallbackHost {
   runBrowserSessionCommand(command: PluginBrowserSessionCommand): void | Promise<void>;
   navigationRows: {
     getSnapshot(): ReturnType<PluginNavigationRows["getSnapshot"]>;
+    attention: NonNullable<PluginNavigationRows["attention"]>;
     currentLabels(target: Parameters<PluginNavigationRows["currentLabels"]>[0]): ReturnType<PluginNavigationRows["currentLabels"]>;
     workspaceCreation(projectId: string): ReturnType<PluginNavigationRows["workspaceCreation"]>;
     createWorkspace(projectId: string, actionId: string): void | Promise<void>;
@@ -222,6 +223,9 @@ function createMachineHelpers(
     navigationRows: Object.freeze<PluginNavigationRows>({
       getSnapshot() {
         return selectedHost(signal).navigationRows.getSnapshot();
+      },
+      attention(target) {
+        return selectedHost(signal).navigationRows.attention(target);
       },
       currentLabels(target) {
         const { navigationRows } = selectedHost(signal);

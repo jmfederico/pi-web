@@ -133,7 +133,11 @@ export function revealAgentParents(rows: readonly SessionRow<Session>[], selecte
   }
 }
 
-type Attention = Pick<PluginSessionAttention, "activity" | "unread">;
+type Attention = Pick<PluginSessionAttention, "activity" | "unread" | "busy">;
+
+function hasWork(attention: Attention | undefined): boolean {
+  return attention?.busy === true || attention?.activity === "working" || attention?.activity === "sending";
+}
 
 export function managedAttention<T extends Session>(rows: readonly SessionRow<T>[], read: (session: T) => Attention): ReadonlyMap<string, Attention> {
   const rank = { idle: 0, working: 1, sending: 2, "needs-input": 3 } as const;
@@ -146,7 +150,10 @@ export function managedAttention<T extends Session>(rows: readonly SessionRow<T>
     const activity = [nested, previous].reduce((highest, row) =>
       row !== undefined && rank[row.activity] > rank[highest] ? row.activity : highest, own.activity);
     const unread = own.unread || nested?.unread === true || previous?.unread === true;
-    if (activity !== "idle" || unread) attention.set(agentParent, { activity, unread });
+    if (activity !== "idle" || unread) {
+      const concurrentWork = activity === "needs-input" && [own, nested, previous].some(hasWork);
+      attention.set(agentParent, { activity, unread, ...(concurrentWork ? { busy: true } : {}) });
+    }
   }
   return attention;
 }

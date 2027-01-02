@@ -24,8 +24,11 @@ it("promotes manual forks to the closest visible ancestor and keeps each pinned 
   expanded.add("agent");
   expect(displayed().filter(([id]) => id === "fork")).toEqual([["fork", 3]]);
   expect(fork.parentSessionId).toBe("inner");
-  const activity = managedAttention(rows, ({ id }) => ({ activity: id === "inner" ? "needs-input" : "idle", unread: id.startsWith("fork") }));
-  expect(activity.get("root")).toEqual({ activity: "needs-input", unread: false });
+  const activity = managedAttention(rows, ({ id }) => ({
+    activity: id === "inner" ? "needs-input" : id === "sibling" ? "working" : "idle",
+    unread: id.startsWith("fork"),
+  }));
+  expect(activity.get("root")).toEqual({ activity: "needs-input", unread: false, busy: true });
   expect(activity.get("fork")).toEqual({ activity: "idle", unread: true });
 });
 

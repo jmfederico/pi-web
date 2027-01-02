@@ -10,6 +10,7 @@ import { ChatView } from "../../src/client/src/components/ChatView";
 import { ContentRendererHost } from "../../src/client/src/components/ContentRendererHost";
 import { PromptEditor } from "../../src/client/src/components/PromptEditor";
 import { MachineSwitcher } from "../../src/client/src/components/MachineSwitcher";
+import { machineStatusSnapshot } from "../../src/client/src/machineStatus.testSupport";
 import { ModalSurface } from "../../src/client/src/components/ModalSurface";
 import { MessageActionsMenu } from "../../src/client/src/components/chat/MessageActionsMenu";
 import { StatusBar } from "../../src/client/src/components/StatusBar";
@@ -29,7 +30,7 @@ api.models = () => Promise.resolve({ models: [{ id: "test-model", name: "Test mo
 
 const style = document.createElement("style");
 style.textContent = `
-  :root { --pi-bg: #161616; --pi-surface: #252525; --pi-text: #eee; --pi-border: #555; --pi-muted: #aaa; --pi-success-surface: #123d23; --pi-success: #4c8; --pi-overlay: #0008; --pi-accent: #aaf; }
+  :root { --pi-bg: #161616; --pi-surface: #252525; --pi-text: #eee; --pi-border: #555; --pi-muted: #aaa; --pi-success-surface: #123d23; --pi-success: #4c8; --pi-warning: #fa3; --pi-overlay: #0008; --pi-accent: #aaf; }
   body { margin: 0; background: var(--pi-bg); color: var(--pi-text); font-family: system-ui; }
   .toolbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px; }
   .conversation { height: 65vh; }
@@ -100,6 +101,10 @@ editor.workspaceId = "fixture";
 editor.cwd = "/repo";
 layout.append(editor);
 const clippedSwitcher = switcher();
+clippedSwitcher.statusSnapshots = {
+  local: machineStatusSnapshot({ machine: { "core:intervention-required": true, "core:unread": true, "core:working": true } }),
+  Remote: machineStatusSnapshot({ machine: { "core:unread": true, "core:terminal": true } }),
+};
 const messageActions = new MessageActionsMenu();
 render(html`<button @click=${() => { messageActions.close(); }}>Copy fixture</button>`, messageActions);
 const scrollingHost = document.createElement("div");

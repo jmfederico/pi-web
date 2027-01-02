@@ -18,5 +18,22 @@ export const activityIndicatorStyles = css`
     .intervention-required.with-work > .activity-indicator { width: 5px; height: 5px; }
     .unread-ring.with-intervention-work { width: 13px; height: 13px; }
     @keyframes activity-pulse { 0%, 100% { transform: scale(.75); opacity: .55; } 50% { transform: scale(1.2); opacity: 1; } }
+
+    /* Shared compound mark: ring for attention, fill for unread, motion for work. */
+    .navigation-cue { position: relative; display: inline-grid; place-items: center; flex: none; inline-size: 9px; block-size: 9px; }
+    .navigation-cue-ring { position: absolute; inset: 0; border: 1.25px solid var(--pi-warning); border-radius: 50%; }
+    .navigation-cue-center { box-sizing: border-box; inline-size: 7px; block-size: 7px; border: 1px solid var(--navigation-cue-work-color, var(--pi-accent)); border-radius: 50%; }
+    .navigation-cue[data-needs-input] .navigation-cue-center { inline-size: 3.5px; block-size: 3.5px; }
+    .navigation-cue[data-unread] .navigation-cue-center { border: 0; background-color: var(--pi-accent); }
+    .navigation-cue[data-work="working"] { --navigation-cue-work-color: var(--pi-success); }
+    .navigation-cue[data-work="sending"] { --navigation-cue-work-color: var(--pi-warning); }
+    .navigation-cue[data-work="terminal"] .navigation-cue-center { border-radius: 1px; }
+    @media (prefers-reduced-motion: no-preference) {
+      .navigation-cue[data-work] { animation: navigation-cue-pulse 1.15s ease-in-out infinite; }
+    }
+    @keyframes navigation-cue-pulse {
+      0%, 100% { transform: scale(.88); opacity: .8; }
+      50% { transform: scale(1.12); opacity: 1; }
+    }
   }
 `;

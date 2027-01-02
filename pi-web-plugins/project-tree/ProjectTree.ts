@@ -4,8 +4,9 @@ import { styleMap } from "lit/directives/style-map.js";
 import type { ListReorderCapabilityV1, PluginBrowserSessionList, PluginNavigationOrderScope, PluginCatalogProject, PluginCatalogWorkspace, PluginLocalization, PluginNavigationDestination, PluginNavigationRowLabels, PluginNavigationRowTarget, PluginSessionAttention, PluginSessionSnapshot, SidebarPanelContextV6, StylesheetIntegrationCapabilityV1 } from "@jmfederico/pi-web/plugin-api";
 import type { ProjectTreeMessages } from "./projectTree.messages.js";
 import { managedAttention, orderedRows, pinnableRoot, visibleSessions } from "../sessionHierarchy.js";
+import { sidebarNeedsInput, sidebarWork } from "../sidebarAttention.js";
 import { ProjectTreeState, canUpdate, errorText, workspaceSessionTree, type TreeList, type WorkspaceBranch } from "./treeState.js";
-import { treeIcon } from "./treeIcons.js";
+import { branchIcon, statusGlyph, treeIcon } from "./treeIcons.js";
 import { TreeReorder, type TreeReorderRow } from "./treeReorder.js";
 
 const tag = "pi-web-project-tree";
@@ -319,7 +320,6 @@ export class ProjectTree extends LitElement {
           ${result.updated === 0 ? nothing : text.t(result.archived ? "restored" : "archived", { count: result.updated })}
           ${result.firstError === undefined ? nothing : html`<div class="error">${text.t("failed", { count: result.failed, error: result.firstError })}</div>`}
         </div>`}
-        <span id="main-workspace-description" hidden>${text.t("mainWorkspace")}</span>
         <span class="list-reorder-status" role="status">${this.reorder?.interaction.announcement}</span>
         ${this.list(tree.projects, text.t("noProjects"), (project, drag) => this.renderProject(context, tree, project, text, drag), text, "roots",
           { scope, ids: context.helpers.machine.order.ids(scope), label: (project) => project.name })}
@@ -358,10 +358,12 @@ export class ProjectTree extends LitElement {
     const branch = tree.project(project.id);
     const scope = { kind: "workspaces", projectId: project.id } as const;
     const ownsSelection = tree.selection?.workspace.target.projectId === project.id;
+    const target = { kind: "project", projectId: project.id } as const;
+    const { label, icon } = branchIcon("project", context.helpers.machine.navigationRows.attention?.(target), text);
     return html`<li>
       <div class="row-line">
         <button type="button" class=${`ui-button tree-row project ${drag?.className ?? ""}`} data-reorder-id=${drag?.id ?? nothing}
-          title=${project.path} aria-expanded=${String(branch.expanded)}
+          title=${label ? `${project.path} · ${label}` : project.path} aria-description=${label || nothing} aria-expanded=${String(branch.expanded)}
           @pointerdown=${drag?.begin} @lostpointercapture=${drag?.lostCapture}
           ?disabled=${ownsSelection && tree.selection?.saving === true} @click=${(event: MouseEvent) => {
             if (this.reorder?.consumeClick(event) === true) return;
@@ -371,8 +373,8 @@ export class ProjectTree extends LitElement {
               if (ownsSelection) tree.selection = undefined;
             }
             this.requestUpdate();
-          }}><span class="chevron" aria-hidden="true"></span>${treeIcon("project")}<span class="row-name">${project.name}</span></button>
-        ${this.rowActions(context, { kind: "project", projectId: project.id }, project.name, text)}
+          }}><span class="chevron" aria-hidden="true"></span>${icon}<span class="row-name">${project.name}</span></button>
+        ${this.rowActions(context, target, project.name, text)}
       </div>
       ${branch.expanded ? html`<div class="children">
         ${this.list(branch.workspaces, text.t("noWorkspaces"), (workspace, workspaceDrag) => this.renderWorkspace(context, tree, workspace, text, workspaceDrag), text, "branch",
@@ -386,7 +388,10 @@ export class ProjectTree extends LitElement {
     const batch = tree.selection?.workspace === branch ? tree.selection : undefined;
     const saving = batch?.saving === true;
     const active = context.state.selectedWorkspace?.id === workspace.id && context.state.selectedProject?.id === workspace.projectId;
-    const { sessions } = context.helpers.machine;
+    const { sessions, navigationRows } = context.helpers.machine;
+    const target = { kind: "workspace", ...branch.target } as const;
+    const { label, icon } = branchIcon(workspace.isMain ? "mainWorkspace" : "workspace", navigationRows.attention?.(target), text);
+    const description = workspace.isMain ? [text.t("mainWorkspace"), label].filter((part) => part !== "").join(" · ") : label;
     const disclosureLabel = text.t(branch.expanded ? "hideWorkspaceSessions" : "showWorkspaceSessions", { workspace: workspace.label });
     const startLabel = text.t("startSession", { workspace: workspace.label });
     const archiveLabel = text.t("archivedSessions");
@@ -407,19 +412,18 @@ export class ProjectTree extends LitElement {
         <button type="button" class="ui-button ui-button--icon tool" title=${disclosureLabel} aria-label=${disclosureLabel}
           aria-expanded=${String(branch.expanded)} ?disabled=${saving} @click=${toggle}><span class="chevron" aria-hidden="true"></span></button>
         <button type="button" class=${`ui-button tree-row workspace ${drag?.className ?? ""}`} data-reorder-id=${drag?.id ?? nothing}
-          title=${workspace.isMain ? `${text.t("mainWorkspace")}\n${workspace.path}` : workspace.path}
-          aria-describedby=${workspace.isMain ? "main-workspace-description" : nothing}
+          title=${description ? `${workspace.path} · ${description}` : workspace.path} aria-description=${description || nothing}
           aria-current=${active ? "true" : nothing} aria-expanded=${active ? String(branch.expanded) : nothing}
           ?disabled=${active && saving} @pointerdown=${drag?.begin} @lostpointercapture=${drag?.lostCapture}
           @click=${(event: MouseEvent) => { if (this.reorder?.consumeClick(event) !== true) activate(); }}>
-          ${treeIcon(workspace.isMain ? "mainWorkspace" : "workspace")}<span class="row-name">${workspace.label}</span>
+          ${icon}<span class="row-name">${workspace.label}</span>
         </button>
         <button type="button" class="ui-button ui-button--icon tool" title=${startLabel} aria-label=${startLabel}
           @click=${() => {
             const { machine, mountSignal = context.helpers.signal } = context.helpers;
             void this.runAction("startFailed", () => machine.navigationRows.startSession(branch.target, { signal: mountSignal }));
           }}>${treeIcon("plus")}</button>
-        ${batch === undefined ? this.rowActions(context, { kind: "workspace", ...branch.target }, workspace.label, text) : nothing}
+        ${batch === undefined ? this.rowActions(context, target, workspace.label, text) : nothing}
         ${branch.expanded ? html`<div class="workspace-actions" role="group" aria-label=${text.t("workspaceActions", { workspace: workspace.label })}>
           <button type="button" class="ui-button ui-button--icon tool archive-toggle" title=${archiveLabel} aria-label=${archiveLabel}
             aria-pressed=${String(branch.archived)} ?disabled=${batch !== undefined} @click=${() => {
@@ -507,7 +511,7 @@ export class ProjectTree extends LitElement {
     const pinLabel = text.t("pinSession", { session: name });
     const icon = this.renderSessionIcon(attention, !canPin && pinned, batch !== undefined, text);
     const open = () => { void this.open({ ...branch.target, sessionId: session.id, view: "chat" }); };
-    return html`<div class="row-line session-line" ?data-current=${current} ?data-unread=${attention.unread}
+    return html`<div class="row-line session-line" ?data-current=${current}
       @click=${(event: MouseEvent) => {
         // Only extend the hit target to row-owned surfaces. Buttons, checkboxes,
         // and contributed label content keep their own click behavior.
@@ -541,18 +545,16 @@ export class ProjectTree extends LitElement {
     </div>`;
   }
 
-  private renderSessionIcon({ unread, activity }: PluginSessionAttention, pinned: boolean, selecting: boolean, text: ProjectTreeMessages) {
-    const icon = activity === "needs-input" ? "attention" : activity === "sending" ? "sending" : activity === "working" ? "running" : pinned ? "pin" : "session";
+  private renderSessionIcon(attention: PluginSessionAttention, pinned: boolean, selecting: boolean, text: ProjectTreeMessages) {
+    const work = sidebarWork(attention);
     const labels = [];
-    if (unread) labels.push(text.t("unread"));
-    if (activity === "needs-input") labels.push(text.t("needsInput"));
-    if (activity === "sending") labels.push(text.t("sending"));
-    if (activity === "working") labels.push(text.t("running"));
+    if (attention.unread) labels.push(text.t("unread"));
+    if (sidebarNeedsInput(attention)) labels.push(text.t("needsInput"));
+    if (work === "sending") labels.push(text.t("sending"));
+    if (work === "working") labels.push(text.t("running"));
     if (pinned) labels.push(text.t("pinned"));
     if (labels.length === 0 && selecting) return nothing;
-    const label = labels.join(" · ");
-    return html`<span class="session-icon" data-activity=${activity} ?data-unread=${unread}
-      role=${label ? "img" : nothing} aria-label=${label || nothing} title=${label || nothing}>${treeIcon(icon)}</span>`;
+    return statusGlyph(pinned ? "pin" : "session", attention, labels.join(" · "));
   }
 
   static override styles = css`
@@ -570,37 +572,25 @@ export class ProjectTree extends LitElement {
     .tree-row.project:hover, .tree-row.agent-toggle:hover, .workspace-line:hover, .session-line:hover { background: var(--pi-surface-hover); }
     .workspace-line, .session-line { cursor: pointer; }
     .session-labels > * { cursor: auto; }
-    .tree-row > svg { color: var(--pi-muted); }
     .project { font-weight: 650; }
     .tree-row.workspace { font-weight: 550; padding-inline-start: 0; }
     .row-name { flex: 1; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-    .row-line[data-active-workspace] .workspace > svg { color: var(--pi-accent); }
+    :where(.row-line[data-active-workspace], .row-line[data-current]) .status-glyph:not([data-mark]) { color: var(--pi-accent); }
     .session-line { border-inline-start: 2px solid transparent; padding-inline-start: var(--session-indent); }
     .tree-row.agent-toggle { padding-inline-start: calc(var(--session-indent) + 26px); color: var(--pi-muted); font-size: .875em; white-space: normal; }
     .agent-toggle > .session-icon { order: 0; }
     .agent-toggle > .chevron { flex: none; }
     .session-line[data-current] { background: var(--pi-selection-bg); border-inline-start-color: var(--pi-accent); }
-    .row-line[data-current] .session, .row-line[data-unread] .session { font-weight: 650; }
-    .row-line[data-unread] .session { color: var(--pi-text-bright); }
-    .session-icon { color: var(--pi-muted); flex: none; order: -1; }
-    :where(.row-line[data-current]) .session-icon, .session-icon[data-unread] { color: var(--pi-accent); }
-    .session-icon[data-activity="working"] { color: var(--pi-success); }
-    .session-icon[data-activity="sending"] { color: var(--pi-accent); }
-    .session-icon[data-activity="needs-input"] { color: var(--pi-warning); }
-    .session-icon[data-unread] svg { stroke-width: 2.5; }
-    .session-icon:is([data-unread][data-activity="idle"], [data-activity="needs-input"]) > svg,
-    .pin-toggle[aria-pressed="true"] > svg {
-      fill: color-mix(in srgb, currentColor 28%, transparent);
+    .row-line[data-current] .session, .session:has(.status-glyph[data-unread-only]) { font-weight: 650; }
+    .session:has(.status-glyph[data-unread-only]) { color: var(--pi-text-bright); }
+    .status-glyph { position: relative; color: var(--pi-muted); flex: none; }
+    .session-icon { order: -1; }
+    .status-glyph[data-mark] > svg {
+      mask-image: radial-gradient(circle at var(--corner-inline, 100%) 87.5%, transparent 5px, black 5.5px);
     }
-    @media (prefers-reduced-motion: no-preference) {
-      .session-icon:is([data-activity="working"], [data-activity="sending"]) > svg {
-        animation: tree-session-work-pulse 1.15s ease-in-out infinite;
-      }
-    }
-    @keyframes tree-session-work-pulse {
-      0%, 100% { transform: scale(.9); opacity: .7; }
-      50% { transform: scale(1.12); opacity: 1; }
-    }
+    .status-glyph:dir(rtl) { --corner-inline: 0%; }
+    .corner-cue { position: absolute; display: grid; place-items: center; inline-size: 10px; block-size: 10px; inset-inline-end: -5px; inset-block-end: -3px; pointer-events: none; }
+    .pin-toggle[aria-pressed="true"] > svg { fill: color-mix(in srgb, currentColor 28%, transparent); }
     .tool.ui-button[aria-disabled="true"] { opacity: 0.6; cursor: wait; }
     .session-content { flex: 1; min-inline-size: 0; }
     .session-labels { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; padding-inline: 36px 12px; padding-block-end: 8px; color: var(--pi-muted); font-size: .875em; overflow-wrap: anywhere; }

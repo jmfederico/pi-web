@@ -44,14 +44,16 @@ describe("machine-switcher status indicator", () => {
       "remote-a": machineStatusSnapshot({ machine: { "core:intervention-required": true } }),
       "remote-b": machineStatusSnapshot({ machine: { "core:working": true } }),
     });
-    expect(switcherButton(switcher).querySelector(".other-machines-activity .intervention-required .session")).not.toBeNull();
+    const trigger = switcherButton(switcher);
+    expect(trigger.querySelector('.other-machines-activity[data-needs-input][data-work="working"]')).not.toBeNull();
+    expect(trigger.getAttribute("aria-description")).toBe("Needs input on other machines · Other machines active");
 
     switcher.selected = remoteA;
     switcher.statusSnapshots = {
       "remote-a": machineStatusSnapshot({ machine: { "core:intervention-required": true, "core:terminal": true } }),
     };
     await switcher.updateComplete;
-    expect(switcherButton(switcher).querySelector(".intervention-required .terminal")).not.toBeNull();
+    expect(trigger.querySelector('.navigation-cue[data-needs-input][data-work="terminal"]')).not.toBeNull();
     expect(switcherButton(switcher).querySelector(".other-machines-activity")).toBeNull();
   });
 
@@ -60,7 +62,7 @@ describe("machine-switcher status indicator", () => {
       local: machineStatusSnapshot({ machine: { "core:working": true, "core:unread": true } }),
     });
 
-    expect(switcherButton(switcher).querySelector(".unread-ring")).not.toBeNull();
+    expect(switcherButton(switcher).querySelector(".navigation-cue[data-unread]")).not.toBeNull();
     expect(switcherButton(switcher).querySelector(".other-machines-activity")).toBeNull();
   });
 
@@ -73,28 +75,27 @@ describe("machine-switcher status indicator", () => {
     });
     const otherIndicator = () => switcherButton(switcher).querySelector(".other-machines-activity");
 
-    expect(otherIndicator()?.querySelector(".unread-ring")?.getAttribute("title")).toBe("Unread sessions on other machines · Other machines active");
-    expect(otherIndicator()?.querySelector(".activity-indicator.session")).not.toBeNull();
+    expect(otherIndicator()?.getAttribute("title")).toBe("Unread sessions on other machines · Other machines active");
+    expect(otherIndicator()?.matches('[data-unread][data-work="working"]')).toBe(true);
 
     switcher.selected = remoteA;
     await switcher.updateComplete;
-    expect(otherIndicator()?.querySelector(".unread-ring")).toBeNull();
-    expect(otherIndicator()?.querySelector(".activity-indicator.session")).not.toBeNull();
+    expect(otherIndicator()?.matches(':not([data-unread])[data-work="working"]')).toBe(true);
 
     switcher.selected = remoteB;
     await switcher.updateComplete;
-    expect(otherIndicator()?.querySelector(".activity-indicator.terminal")).not.toBeNull();
-    expect(otherIndicator()?.querySelector(".unread-ring")?.getAttribute("title")).toBe("Unread sessions on other machines · Terminal active on other machines");
+    expect(otherIndicator()?.matches('[data-unread][data-work="terminal"]')).toBe(true);
+    expect(otherIndicator()?.getAttribute("title")).toBe("Unread sessions on other machines · Terminal active on other machines");
   });
 
-  it.each(["offline", "error"] as const)("keeps unread but ignores stale work from %s unselected machines", async (status) => {
+  it.each(["offline", "error"] as const)("keeps unread but ignores stale work and input requests from %s unselected machines", async (status) => {
     const switcher = await mountSwitcher([machine("local", "local"), machine("remote-a", "remote")], {
-      "remote-a": machineStatusSnapshot({ machine: { "core:working": true, "core:unread": true } }),
+      "remote-a": machineStatusSnapshot({ machine: { "core:working": true, "core:unread": true, "core:intervention-required": true } }),
     }, { "remote-a": { ...health(status), machineId: "remote-a" } });
     const indicator = switcherButton(switcher).querySelector(".other-machines-activity");
 
-    expect(indicator?.querySelector(".activity-indicator.session")).toBeNull();
-    expect(indicator?.querySelector(".activity-indicator.unread")?.getAttribute("title")).toBe("Unread sessions on other machines");
+    expect(indicator?.matches("[data-unread]:not([data-work], [data-needs-input])")).toBe(true);
+    expect(indicator?.getAttribute("title")).toBe("Unread sessions on other machines");
 
     switcher.statusSnapshots = { "remote-a": machineStatusSnapshot({ machine: { "core:working": true } }) };
     await switcher.updateComplete;
@@ -104,14 +105,14 @@ describe("machine-switcher status indicator", () => {
   it("shows an unread dot on the switcher button while the selected machine reports unread", async () => {
     const switcher = await mountSwitcher([machine("local", "local"), machine("remote-a", "remote")], { local: machineStatusSnapshot({ machine: { "core:unread": true } }) });
     const button = switcherButton(switcher);
-    const dot = button.querySelector(".activity-indicator.unread");
+    const dot = button.querySelector(".navigation-cue[data-unread]");
     expect(dot).not.toBeNull();
     expect(dot?.getAttribute("title")).toBe("Unread sessions on this machine");
 
     switcher.statusSnapshots = { local: machineStatusSnapshot({ revision: 2 }) };
     await switcher.updateComplete;
 
-    expect(switcherButton(switcher).querySelector(".activity-indicator.unread")).toBeNull();
+    expect(switcherButton(switcher).querySelector(".navigation-cue")).toBeNull();
   });
 
   it("marks only the unread machines among the dropdown options", async () => {
@@ -128,27 +129,26 @@ describe("machine-switcher status indicator", () => {
     expect(unreadDot(optionFor(switcher, "remote-b"))).not.toBeNull();
   });
 
-  it("wraps the work dot in an unread ring when the machine is busy and unread", async () => {
+  it("shows one mark for a machine that is busy and unread", async () => {
     const switcher = await mountSwitcher([machine("local", "local"), machine("remote-a", "remote")], { local: machineStatusSnapshot({ machine: { "core:working": true, "core:unread": true } }) });
 
     const button = switcherButton(switcher);
-    const ring = button.querySelector(".unread-ring");
-    expect(ring?.querySelector(".activity-indicator.session")).not.toBeNull();
-    expect(ring?.getAttribute("title")).toBe("Unread sessions on this machine · Machine active");
-    // One mark only: the ring replaces the standalone unread dot.
-    expect(button.querySelector(".activity-indicator.unread")).toBeNull();
+    const marks = button.querySelectorAll(".navigation-cue");
+    expect(marks).toHaveLength(1);
+    expect(marks[0]?.matches('[data-unread][data-work="working"]:not([data-needs-input])')).toBe(true);
+    expect(button.getAttribute("aria-description")).toBe("Unread sessions on this machine · Machine active");
   });
 
   it("shows no indicator for a machine that publishes no snapshot", async () => {
     const switcher = await mountSwitcher([machine("local", "local"), machine("remote-a", "remote")], {});
 
-    expect(switcherButton(switcher).querySelector(".activity-indicator")).toBeNull();
+    expect(switcherButton(switcher).querySelector(".navigation-cue")).toBeNull();
   });
 
   it("keeps the unread dot on the single-machine info bubble", async () => {
     const switcher = await mountSwitcher([machine("local", "local")], { local: machineStatusSnapshot({ machine: { "core:unread": true } }) });
 
-    const dot = switcher.shadowRoot?.querySelector(".machine-info .activity-indicator.unread");
+    const dot = switcher.shadowRoot?.querySelector(".machine-info .navigation-cue[data-unread]");
     expect(dot).not.toBeNull();
   });
 });
@@ -314,7 +314,7 @@ function optionFor(switcher: MachineSwitcher, machineName: string): Element {
 }
 
 function unreadDot(option: Element): Element | null {
-  return option.querySelector(".activity-indicator.unread");
+  return option.querySelector(".navigation-cue[data-unread]");
 }
 
 function health(status: MachineStatus): MachineHealth {

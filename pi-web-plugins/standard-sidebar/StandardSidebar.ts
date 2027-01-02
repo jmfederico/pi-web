@@ -9,6 +9,7 @@ import type { StandardSidebarMessages } from "./standardSidebar.messages.js";
 import { MIN_SECTION_HEIGHT, normalizeHeight, readSectionHeights, saveSectionHeights, type ResizableSection } from "./sectionHeights.js";
 import { defineSectionResizeHandle } from "./SectionResizeHandle.js";
 import { revealAgentParents } from "../sessionHierarchy.js";
+import { rolledUpSidebarAttention, sidebarCue, sidebarNeedsInput, sidebarWork, type SidebarAttention } from "../sidebarAttention.js";
 import { agentAttention, belongsToSessionGroup, includeHiddenAgentSelection, orderedRows, sessionBranches, visibleCandidateIds, visibleSessions, type SessionGroup as Scope } from "./sessionTree.js";
 import { panelStyles } from "./panelStyles.js";
 import { createSectionReorder, type ReorderRow } from "./sectionReorder.js";
@@ -589,20 +590,16 @@ class StandardSidebar extends LitElement {
     this.requestUpdate();
   }
 
-  private renderAttention(attention: { activity: PluginBrowserSession["attention"]["activity"] | "terminal"; unread: boolean }, text: StandardSidebarMessages, child = false, interventionWork?: "session" | "terminal") {
-    const { activity, unread } = attention;
-    const activityClass = activity === "needs-input" ? "intervention-required" : activity === "working" ? "session" : activity;
-    const hint = activity === "idle" ? undefined : text.t(activity === "needs-input" ? "needsInput"
-      : child ? activity === "sending" ? "sendingSubsession" : "activeSubsessions" : activity);
-    const unreadLabel = unread ? text.t(child ? "unreadSubsession" : "unread") : undefined;
-    if (hint === undefined) return unreadLabel === undefined ? nothing
-      : html`<span class="activity-indicator unread" role="img" aria-label=${unreadLabel} title=${unreadLabel}></span>`;
-    const mark = `activity-indicator ${activityClass}${interventionWork === undefined ? "" : " with-work"}`;
-    const work = interventionWork === undefined ? nothing : html`<span class=${`activity-indicator ${interventionWork}`} aria-hidden="true"></span>`;
-    if (unreadLabel === undefined) return html`<span class=${mark} role="img" aria-label=${hint} title=${hint}>${work}</span>`;
-    const label = `${unreadLabel} · ${hint}`;
-    return html`<span class=${interventionWork === undefined ? "unread-ring" : "unread-ring with-intervention-work"} role="img" aria-label=${label} title=${label}>
-      <span class=${mark} aria-hidden="true">${work}</span></span>`;
+  private renderAttention(attention: SidebarAttention, text: StandardSidebarMessages, child = false) {
+    const mark = sidebarCue(attention);
+    if (mark === nothing) return nothing;
+    const labels = [];
+    if (sidebarNeedsInput(attention)) labels.push(text.t("needsInput"));
+    if (attention.unread) labels.push(text.t(child ? "unreadSubsession" : "unread"));
+    const work = sidebarWork(attention);
+    if (work !== undefined) labels.push(text.t(child ? work === "sending" ? "sendingSubsession" : "activeSubsessions" : work));
+    const label = labels.join(" · ");
+    return html`<span role="img" aria-label=${label} title=${label}>${mark}</span>`;
   }
 
   private renderRow(section: SidebarFocusTarget, context: SidebarPanelContextV6, text: StandardSidebarMessages,
@@ -614,14 +611,13 @@ class StandardSidebar extends LitElement {
     const reorderId = options?.reorderId;
     const reorderRow: ReorderRow | undefined = reorderId === undefined ? undefined : reorder?.row(reorderId);
     const rollup = options?.attention;
-    const activity = options?.session?.attention.activity ?? (rollup?.needsInput === true ? "needs-input" : rollup?.work === "session" ? "working" : rollup?.work ?? "idle");
-    const unread = options?.session?.attention.unread ?? rollup?.unread ?? false;
-    const labels = target.kind === "project" ? [] : context.helpers.machine.navigationRows.currentLabels(target);
     const session = options?.session;
+    const attention = session === undefined ? rolledUpSidebarAttention(rollup) : { ...session.attention, busy: session.busy };
+    const { activity, unread } = attention;
+    const labels = target.kind === "project" ? [] : context.helpers.machine.navigationRows.currentLabels(target);
     const busy = session?.busy === true || rollup?.busy === true || options?.removalStatus === "removing";
-    const work = activity === "needs-input" && rollup?.work !== undefined && rollup.work !== "idle" ? rollup.work : undefined;
-    const indicator = this.renderAttention({ activity, unread }, text, false, work);
-    const needsInput = activity === "needs-input";
+    const indicator = this.renderAttention(attention, text);
+    const needsInput = sidebarNeedsInput(attention);
     const selecting = options?.checked === true;
     const selected = selecting && session !== undefined && this.selected.has(session.id);
     const name = text.t("actions", { label });

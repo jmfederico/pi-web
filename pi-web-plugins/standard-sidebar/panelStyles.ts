@@ -38,7 +38,7 @@ export const panelStyles = css`
   .action-main { position: relative; display: flex; gap: 6px; align-items: center; min-width: 0; padding: 10px; padding-inline-start: calc(19px + var(--depth, 0) * 16px + var(--agent-offset, 0px)); }
   .action-row[data-expanded] { border-bottom: 0; }
   .action-row[data-expanded] .action-main { padding-bottom: 6px; }
-  [data-ui-context="sessions"] [data-unread="true"] .ui-nav-row-label { color: var(--pi-text-bright); font-weight: 650; }
+  [data-ui-context="sessions"] [data-unread="true"]:not(.intervention-required) .ui-nav-row-label { color: var(--pi-text-bright); font-weight: 650; }
   .row-text { display: grid; min-width: 0; gap: 3px; }
   .pending-session { display: grid; gap: 3px; border-bottom: 1px dashed var(--pi-border); }
   .row-title, .ui-nav-row-meta, .row-labels { display: flex; align-items: baseline; gap: 5px; min-inline-size: 0; }

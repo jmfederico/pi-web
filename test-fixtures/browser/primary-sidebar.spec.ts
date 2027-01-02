@@ -555,26 +555,27 @@ test("Project Tree updates a background workspace and preserves keyboard focus w
   send({ type: "machine.status", status: { ...baseStatus, revision: 1, sessions: { [second.id]: { "core:intervention-required": true } } } });
   const needsInput = renamed.getByRole("img", { name: "Needs input", exact: true });
   await expect(needsInput).toBeVisible();
-  const attentionSvg = needsInput.locator("svg");
-  await expect(attentionSvg).not.toHaveCSS("fill", "none");
-  const attentionFill = await attentionSvg.evaluate((icon) => getComputedStyle(icon).fill);
-  const strokeWidth = (icon: Element) => Number.parseFloat(getComputedStyle(icon).strokeWidth);
-  const readStrokeWidth = await needsInput.locator("svg").evaluate(strokeWidth);
+  await expect(needsInput.locator(".navigation-cue-ring")).toBeVisible();
+  await expect(needsInput.locator(".navigation-cue-center")).toHaveCount(0);
   const unreadEvent = { type: "sessions.unread", catalogId: "fixture", sessionId: second.id, cwd: second.cwd };
   send({ ...unreadEvent, catalogRevision: 1, unread: { sessionId: second.id, cwd: second.cwd, completionOrder: 1, completedAt: new Date(timestamp).toISOString() } });
   const combined = renamed.getByRole("img", { name: /Unread session activity.*Needs input/ });
   await expect(combined).toBeVisible();
   expect(await combined.evaluate(animationEndTimes)).toEqual([]);
-  await expect(combined).toHaveCSS("outline-style", "none");
-  const combinedSvg = combined.locator("svg");
-  await expect(combinedSvg).toHaveCSS("fill", attentionFill);
-  expect(await combinedSvg.evaluate(strokeWidth)).toBeGreaterThan(readStrokeWidth);
+  const combinedMark = combined.locator(".navigation-cue");
+  await expect(combinedMark).toHaveCount(1);
+  await expect(combinedMark.locator(".navigation-cue-ring")).toBeVisible();
+  await expect(combinedMark.locator(".navigation-cue-center")).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(combined).toBeInViewport({ ratio: 1 });
   await expect(tree.getByRole("img", { name: /Unread session activity/ })).toHaveCount(1);
-  send({ type: "machine.status", status: { ...baseStatus, revision: 2, sessions: {} } });
+  send({ type: "machine.status", status: { ...baseStatus, revision: 2,
+    sessions: { [second.id]: { "core:intervention-required": true, "core:working": true } } } });
+  await expect(renamed.getByRole("img", { name: /Unread session activity.*Needs input.*Session active/ }).locator(".navigation-cue"))
+    .not.toHaveCSS("animation-name", "none");
+  send({ type: "machine.status", status: { ...baseStatus, revision: 3, sessions: {} } });
   const unreadIcon = renamed.getByRole("img", { name: "Unread session activity", exact: true });
   await expect(unreadIcon).toBeVisible();
-  await expect(unreadIcon.locator("svg")).not.toHaveCSS("fill", "none");
+  await expect(unreadIcon.locator(".navigation-cue-center")).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   expect(await unreadIcon.evaluate(animationEndTimes)).toEqual([]);
   send({ ...unreadEvent, catalogRevision: 2, unread: null });
   await expect(renamed.getByRole("img")).toHaveCount(0);
