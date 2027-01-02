@@ -73,6 +73,12 @@ test("Project Tree identifies the main workspace without changing the row name",
   await expect(main).toHaveAttribute("aria-current", "true");
   await expect(linked).not.toHaveAccessibleDescription(/Main workspace/);
 
+  const mainOutline = main.locator("svg path");
+  const linkedOutline = linked.locator("svg path");
+  await expect(mainOutline).toBeVisible();
+  await expect(linkedOutline).toBeVisible();
+  expect(await mainOutline.getAttribute("d")).not.toBe(await linkedOutline.getAttribute("d"));
+
   await linked.click();
   await expect(linked).toHaveAttribute("aria-current", "true");
   await expect(main).not.toHaveAttribute("aria-current");
