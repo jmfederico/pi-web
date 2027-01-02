@@ -16,6 +16,7 @@ const definitions = {
   noWorkspaces: text("No workspaces in this project.", "Empty workspace list"),
   noSessions: text("No current sessions.", "Empty current session list"),
   noArchivedSessions: text("No archived sessions.", "Empty archived session list"),
+  mainWorkspace: text("Main workspace", "Description of the house icon on the project's primary workspace"),
   showWorkspaceSessions: text<{ workspace: string }>("Show sessions for {workspace}", "Expand a workspace branch"),
   hideWorkspaceSessions: text<{ workspace: string }>("Hide sessions for {workspace}", "Collapse a workspace branch"),
   startSession: text<{ workspace: string }>("Start a session in {workspace}", "Start a new session from the workspace row"),

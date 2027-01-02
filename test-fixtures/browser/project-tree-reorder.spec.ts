@@ -65,6 +65,26 @@ async function openTree(page: Page, { extraProjects = 0, longWorktree = false } 
   };
 }
 
+test("Project Tree identifies the main workspace without changing the row name", async ({ page }) => {
+  const { row } = await openTree(page, { longWorktree: true });
+  const main = row("alpha workspace");
+  const linked = row("Extra workspace");
+  await expect(main).toHaveAccessibleDescription("Main workspace");
+  await expect(main).toHaveAttribute("aria-current", "true");
+  await expect(linked).not.toHaveAccessibleDescription(/Main workspace/);
+
+  const house = main.locator('svg[data-icon="mainWorkspace"] path');
+  const folder = linked.locator('svg[data-icon="workspace"] path');
+  await expect(house).toBeVisible();
+  await expect(folder).toBeVisible();
+  expect(await house.getAttribute("d")).not.toBe(await folder.getAttribute("d"));
+
+  await linked.click();
+  await expect(linked).toHaveAttribute("aria-current", "true");
+  await expect(main).not.toHaveAttribute("aria-current");
+  await expect(main).toHaveAccessibleDescription("Main workspace");
+});
+
 async function point(row: Locator, edge: "middle" | "top" | "bottom" = "middle") {
   await expect(row).toBeVisible();
   const box = await row.boundingBox();
