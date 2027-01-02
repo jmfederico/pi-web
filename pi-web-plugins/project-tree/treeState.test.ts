@@ -105,16 +105,44 @@ it("limits changes to their workspace even for a new or restored ID, and defers 
   sessions.mockClear();
   second.expanded = false;
   state.invalidateSessions({ kind: "sessions", workspace: background });
+  expect(sessions).not.toHaveBeenCalled();
   await state.refreshTopology(project.id);
   expect(projects).not.toHaveBeenCalled();
   expect(workspaces).toHaveBeenCalledTimes(2);
-  expect(sessions).not.toHaveBeenCalled();
+  expect(requests()).toEqual([[main.id, false]]);
+  sessions.mockClear();
   await state.showSessions(second, false);
   expect(requests()).toEqual([[other.id, false]]);
   sessions.mockClear();
   state.invalidateSessions({ kind: "sessions", sessionId: "unknown" });
   await Promise.all([workspace.sessions.pending, second.sessions.pending]);
   expect(requests()).toEqual([[main.id, false], [other.id, false]]);
+});
+
+it("refreshes open aliases after local and remote restores without reading unrelated workspaces", async () => {
+  const { state, sessions, workspaces, requests } = treeFixture();
+  const alias = { ...other, id: "alias", projectId: "linked" };
+  const unrelated = { ...alias, id: "unrelated", path: "/unrelated" };
+  workspaces.mockImplementation((id) => Promise.resolve(id === project.id ? [main, other] : [alias, unrelated]));
+  await state.openProject(state.project(project.id));
+  await state.openProject(state.project(alias.projectId));
+  const source = state.workspace(background);
+  const linked = state.workspace({ projectId: alias.projectId, workspaceId: alias.id });
+  await state.showSessions(source, true);
+  await state.showSessions(linked, false);
+  await state.showSessions(state.workspace({ projectId: alias.projectId, workspaceId: unrelated.id }), false);
+  sessions.mockClear();
+  const restored = { ...archived, cwd: other.path, archived: false };
+  sessions.mockImplementation((_target, options) => Promise.resolve(options?.archived === true ? [] : [restored]));
+  await state.refreshTopology(project.id);
+  await Promise.all([source.archive.pending, linked.current.pending]);
+  expect(source.archive.rows).toEqual([]);
+  expect(linked.current.rows).toEqual([restored]);
+  expect(requests()).toEqual([[other.id, true], [alias.id, false]]);
+  sessions.mockClear();
+  state.invalidateSessions({ kind: "sessions", workspace: background, sessionId: "new" });
+  await Promise.all([source.archive.pending, linked.current.pending]);
+  expect(requests()).toEqual([[other.id, true], [alias.id, false]]);
 });
 
 it("keeps the last accepted rows on a failed refresh and prunes checks only after a successful retry", async () => {

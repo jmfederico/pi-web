@@ -119,7 +119,13 @@ it.each(["together", "parent first"])("retains only verified relationships throu
     expect(await service.list(LISTING_CWD, { archived: false, includeSessionId: "child" })).toEqual([
       expect.objectContaining({ id: "child", archived: true, agentSubsession: true }),
     ]);
-    for (const id of ids) await service.restore(sessionRef(id, LISTING_CWD));
+    await service.restore(sessionRef("child", LISTING_CWD));
+    await service.restore(sessionRef("fork", LISTING_CWD));
+    const restored = await list(false);
+    expect(restored.find((row) => row.id === "child")).toMatchObject({ hasParent: true, agentSubsession: true });
+    expect(restored.find((row) => row.id === "fork")).toMatchObject({ hasParent: true, agentSubsession: false });
+    expect((await service.list(LISTING_CWD, { archived: false })).find((row) => row.id === "child")?.agentSubsession).toBe(true);
+    await service.restore(sessionRef("parent", LISTING_CWD));
     expect(await list(true)).toEqual([]);
     expect(await list(false)).toContainEqual(expect.objectContaining(relationship));
   } finally {

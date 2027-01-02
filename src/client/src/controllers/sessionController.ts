@@ -1,6 +1,6 @@
 import { api as defaultApi, type AskUserSubmission, type CommandResult, type ExtensionDialogAnswer, type ExtensionDialogCloseReason, type ExtensionDialogCloseResponse, type ExtensionDialogOutcome, type MessagePage, type PendingExtensionDialog, type PromptAttachment, type QueuedSessionMessage, type SessionActivity, type SessionBulkFailure, type SessionCleanupExecuteResponse, type SessionInfo, type SessionModelCatalogResponse, type SessionModelScopeMode, type SessionRef, type SessionStatus, type SessionStreamSnapshot, type SessionTreeForkResult, type SessionTreeNavigateResult, type SessionTreeSnapshot, type SessionTreeSummaryChoice, type Workspace } from "../api";
 import type { AppState, ClosedExtensionDialog } from "../appState";
-import { NetworkRequestError } from "../api/http";
+import { HttpRequestError, NetworkRequestError } from "../api/http";
 import { BrowserErrorReporter, sessionBrowserErrorScope, workspaceBrowserErrorScope, type SessionBrowserErrorOwner } from "../browserErrors";
 import { forgetCachedNewSession, isCachedNewSessionInfo, markCachedNewSessionInfo, mergeCachedNewSessions, rememberCachedNewSession, stripCachedNewSessionMarker } from "../cachedNewSessions";
 import { textMessage } from "../chatMessages";
@@ -1160,6 +1160,8 @@ export class SessionController {
       if (options?.recoverNetwork === true && !isCurrent()) return;
       if (error instanceof NetworkRequestError) {
         this.browserErrors.reportLocalized(scope, () => feedbackMessages.t("sessionListRefresh"), "workspace-sessions-refresh");
+      } else if (error instanceof HttpRequestError) {
+        this.browserErrors.report(scope, String(error), "workspace-sessions-refresh");
       } else {
         this.reportWorkspaceError(workspace, machineId, error);
       }
@@ -1273,6 +1275,7 @@ export class SessionController {
       await this.api.detachParent(session, machineId);
       const detached = { ...session };
       delete detached.parentSessionPath;
+      delete detached.archiveTreeParentPath;
       delete detached.agentSubsession;
       this.replaceSession(detached);
     } catch (error) {

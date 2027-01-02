@@ -12,7 +12,7 @@ export function unarchivedDescendantCounts(sessions: readonly SessionInfo[]): Re
   const childrenByParentPath = new Map<string, SessionInfo[]>();
   for (const session of sessions) {
     if (session.parentSessionPath === undefined) continue;
-    const parentKey = normalizeSessionPath(session.parentSessionPath);
+    const parentKey = normalizeSessionPath(session.archiveTreeParentPath ?? session.parentSessionPath);
     const children = childrenByParentPath.get(parentKey) ?? [];
     children.push(session);
     childrenByParentPath.set(parentKey, children);

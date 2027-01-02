@@ -62,7 +62,7 @@ import { SessionArchiveStore, type ArchivedSessionRecord, type ArchiveSessionInp
 import { findArchiveCandidateByExactId, planSessionArchiveTree, type SessionArchiveTreeCandidate } from "./sessionArchiveTree.js";
 import type { ActiveSession } from "./sessionRuntimeStore.js";
 import type { PluginSessionSnapshot } from "../../shared/pluginCatalogTypes.js";
-import { sessionRelationships } from "../../shared/sessionRelationships.js";
+import { normalizeSessionPath, sessionRelationships } from "../../shared/sessionRelationships.js";
 import type { PiWebHostPiSessionConnection } from "../../server-plugin-api.js";
 import { PiSessionEventConnections } from "./piSessionEventConnections.js";
 import { requireInitialSessionName } from "./sessionNameGenerator.js";
@@ -439,6 +439,7 @@ export interface PiSessionManager {
 
 export interface PiSessionManagerGateway {
   list(cwd: string): Promise<PiSessionListEntry[]>;
+  verifyArchivedParent?(child: { id: string; path: string; parentSessionPath: string }, parentId: string, archivePath: string): Promise<boolean>;
   /**
    * Locate a session file by full header id equality, without parsing message
    * bodies or building a full workspace transcript listing.
@@ -1667,6 +1668,55 @@ export class PiSessionService implements SessionRouteService {
     }
   }
 
+  /** Keep real ancestry separate from the shortcut used to count through omitted archives. */
+  private async applyArchivedParents(
+    current: ReadonlyMap<string, Partial<ClientSession> & { id: string }>,
+    archived: readonly ArchivedSessionRecord[],
+    entries: readonly PiSessionListEntry[],
+    scoped: boolean,
+  ): Promise<void> {
+    if (archived.length === 0 || current.size === 0) return;
+    const paths = new Set<string>();
+    for (const { path } of current.values()) {
+      if (path !== undefined && path !== "") paths.add(normalizeSessionPath(path));
+    }
+    const missing = [...current.values()].filter(({ parentSessionPath }) => parentSessionPath !== undefined
+      && parentSessionPath !== "" && !paths.has(normalizeSessionPath(parentSessionPath)));
+    if (missing.length === 0) return;
+    const byId = new Map(entries.map((entry) => [entry.id, entry]));
+    const parents = new Map<string, ArchivedSessionRecord | undefined>();
+    for (const record of archived) {
+      const path = record.originalPath ?? byId.get(record.sessionId)?.path;
+      if (path === undefined || path === "") continue;
+      const key = normalizeSessionPath(path);
+      parents.set(key, parents.has(key) ? undefined : record);
+    }
+    for (const row of missing) {
+      const { id, path, parentSessionPath } = row;
+      if (parentSessionPath === undefined) continue;
+      const parent = parents.get(normalizeSessionPath(parentSessionPath));
+      if (parent === undefined) continue;
+      if (row.agentSubsession !== true && path !== undefined && parent.archivePath !== undefined
+        && await this.sessionManager.verifyArchivedParent?.({ id, path, parentSessionPath }, parent.sessionId, parent.archivePath) === true) {
+        row.agentSubsession = true;
+      }
+      if (!scoped) continue;
+      let ancestor: ArchivedSessionRecord | undefined = parent;
+      const seen = new Set<string>();
+      while (ancestor !== undefined && !seen.has(ancestor.sessionId)) {
+        seen.add(ancestor.sessionId);
+        const next = ancestor.parentSessionPath ?? byId.get(ancestor.sessionId)?.parentSessionPath;
+        if (next === undefined || next === "") break;
+        const key = normalizeSessionPath(next);
+        if (paths.has(key)) {
+          if (path !== undefined && key !== normalizeSessionPath(path)) row.archiveTreeParentPath = next;
+          break;
+        }
+        ancestor = parents.get(key);
+      }
+    }
+  }
+
   async list(cwd: string, options?: { archived: false; includeSessionId?: string }): Promise<ClientSession[]> {
     const [sessions, archivedRecords] = await Promise.all([this.sessionManager.list(cwd), this.archiveStore.list()]);
     const sessionsById = new Map(sessions.map((session) => [session.id, session]));
@@ -1698,6 +1748,7 @@ export class PiSessionService implements SessionRouteService {
       if (tracked) info.agentSubsession = true;
       unarchivedById.set(session.sessionId, info);
     }
+    await this.applyArchivedParents(unarchivedById, archivedForCwd, sessions, options !== undefined);
     const unarchivedSessions = [...unarchivedById.values()].sort((a, b) => Date.parse(b.modified) - Date.parse(a.modified));
     const reconcilableSessionIds = this.reconcilableSessionIds(cwd, unarchivedSessions.map((session) => session.id), archivedById);
     this.workspaceActivity?.reconcileSessionActivity(cwd, reconcilableSessionIds);
@@ -1780,6 +1831,8 @@ export class PiSessionService implements SessionRouteService {
           ...(row?.modified === undefined ? {} : { modified: row.modified }),
         });
       }
+      await this.applyArchivedParents(rows, archived, entries, false);
+      signal?.throwIfAborted();
     }
     if (archivedFilter !== false) {
       const entriesById = new Map(entries.map((entry) => [entry.id, entry]));

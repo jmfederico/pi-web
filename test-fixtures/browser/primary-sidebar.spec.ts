@@ -328,7 +328,10 @@ test("Project Tree actions copy from a background row and return focus without n
         expect(route.request().postDataJSON()).toEqual({ cwd: session.cwd, name: "Renamed in Project Tree" });
         json = { accepted: true };
       } else if (path === "/api/machines/local/projects/beta/workspaces/main-beta/trust") json = { path: session.cwd, decision: null, trusted: false };
-      else if (path === "/api/machines/local/sessions" && new URL(route.request().url()).searchParams.get("cwd") === session.cwd) json = [session];
+      else if (path === "/api/machines/local/sessions" && new URL(route.request().url()).searchParams.get("cwd") === session.cwd) {
+        json = [{ ...session, persisted: true }, { ...session, id: "grandchild", path: "/fixture/sessions/grandchild.jsonl",
+          parentSessionPath: "/fixture/sessions/archived.jsonl", archiveTreeParentPath: session.path }];
+      }
       else return false;
       await route.fulfill({ json });
       return true;
@@ -372,6 +375,7 @@ test("Project Tree actions copy from a background row and return focus without n
   await tree.getByRole("button", { name: "Actions for Background session" }).click();
   const sessionMenu = page.getByRole("group", { name: "Actions for Background session", exact: true });
   await expect(sessionMenu).toBeVisible();
+  await expect(sessionMenu.getByRole("button", { name: "Archive with descendants (1)" })).toBeVisible();
   await sessionMenu.getByRole("button", { name: "Copy session ID" }).click();
   expect(await page.evaluate(() => sessionStorage.getItem("fixture-clipboard"))).toBe(session.id);
   await sessionMenu.getByRole("button", { name: "Rename session…" }).click();

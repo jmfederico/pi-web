@@ -182,6 +182,18 @@ export class SessionSummaryScanner {
     return sessions;
   }
 
+  /** A restored child may be listed before its parent returns to the original path. */
+  async verifyArchivedParent(child: { id: string; path: string; parentSessionPath: string }, parentId: string, archivePath: string): Promise<boolean> {
+    const fold = this.memo.get(child.path)?.fold;
+    if (fold?.header?.["id"] !== child.id || fold.header["parentSession"] !== child.parentSessionPath
+      || childMarker(fold, child.id)?.spawnedBySessionId !== parentId) return false;
+    const cwd = fold.header["cwd"];
+    if (typeof cwd !== "string" || cwd === "") return false;
+    const parent = await this.scanFileWithMemo(archivePath, () => Buffer.allocUnsafe(this.chunkBytes));
+    return parent?.id === parentId && cwdPathsEqual(parent.cwd, cwd)
+      && hasParentLink(this.memo.get(archivePath)?.fold, parentId, child.id, child.path);
+  }
+
   private pruneEntriesRemovedFrom(sessionDir: string, existingFiles: readonly string[]): void {
     const dirPrefix = sessionDir.endsWith(sep) ? sessionDir : sessionDir + sep;
     const existing = new Set(existingFiles);

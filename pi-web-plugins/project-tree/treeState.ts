@@ -256,19 +256,21 @@ export class ProjectTreeState {
   }
 
   invalidateSessions({ workspace: target, cwds, sessionId }: Extract<PluginCatalogChange, { kind: "sessions" }>): void {
+    // The same directory can be registered under multiple project/workspace IDs.
+    const targetPath = target === undefined ? undefined : this.branches.get(target.projectId)?.workspaces.rows?.find(({ id }) => id === target.workspaceId)?.path;
+    const paths = cwds ?? (targetPath === undefined ? undefined : [targetPath]);
     const candidates: WorkspaceBranch[] = [];
     for (const project of this.branches.values()) {
       for (const workspace of project.children.values()) {
-        if (target !== undefined && (workspace.target.projectId !== target.projectId || workspace.target.workspaceId !== target.workspaceId)) continue;
-        if (cwds !== undefined) {
+        if (paths !== undefined) {
           const path = project.workspaces.rows?.find(({ id }) => id === workspace.target.workspaceId)?.path;
-          if (path !== undefined && !cwds.includes(path)) continue;
+          if (path !== undefined && !paths.includes(path)) continue;
         }
         candidates.push(workspace);
       }
     }
     // An ID alone can be a rename in a known branch, or a restore into a list that lacks it.
-    const known = sessionId === undefined || cwds !== undefined || target !== undefined ? [] : candidates.filter((workspace) =>
+    const known = sessionId === undefined || paths !== undefined || target !== undefined ? [] : candidates.filter((workspace) =>
       [workspace.current, workspace.archive].some((list) => list.rows?.some(({ id }) => id === sessionId) === true));
     for (const workspace of known.length > 0 ? known : candidates) {
       workspace.current.invalidate();
@@ -283,6 +285,11 @@ export class ProjectTreeState {
     const reads = projectId === undefined ? [this.projects.load(true)] : [];
     for (const [id, project] of this.branches) {
       if (projectId !== undefined && id !== projectId) continue;
+      // workspaces.changed also announces lifecycle mutations from other clients.
+      if (projectId !== undefined) {
+        const paths = project.workspaces.rows?.map(({ path }) => path);
+        this.invalidateSessions({ kind: "sessions", ...(paths === undefined ? {} : { cwds: paths }) });
+      }
       project.workspaces.invalidate();
       if (project.expanded) reads.push(project.workspaces.load());
     }

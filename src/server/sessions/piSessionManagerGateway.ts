@@ -108,6 +108,10 @@ class SettingsAwarePiSessionManagerGateway implements PiSessionManagerGateway {
     return filterSessionsForCwd(sessions, cwd);
   }
 
+  verifyArchivedParent(child: { id: string; path: string; parentSessionPath: string }, parentId: string, archivePath: string): Promise<boolean> {
+    return this.summaryScanner.verifyArchivedParent(child, parentId, archivePath);
+  }
+
   resolveSessionFile(cwd: string, sessionId: string): Promise<ResolvedSessionFile | undefined> {
     const resolution = this.resolver.resolve(cwd);
     return resolveSessionFileInDir(resolution.sessionDir, cwd, sessionId, readSessionHeaderSummary);
