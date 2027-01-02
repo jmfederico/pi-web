@@ -28,7 +28,8 @@ async function orderableRows(catalog: PluginCatalog, scope: NavigationOrderScope
   switch (scope.kind) {
     case "projects": return catalog.projects.list({ signal });
     case "workspaces": return catalog.workspaces.list(scope.projectId, { signal });
-    case "sessionPins": return (await catalog.sessions.list({ projectId: scope.projectId, workspaceId: scope.workspaceId }, { signal })).filter((row) => !row.archived);
+    case "sessionPins": return (await catalog.sessions.list({ projectId: scope.projectId, workspaceId: scope.workspaceId }, { signal, archived: false }))
+      .filter((row) => !row.archived && row.hasParent !== true && row.parentSessionId === undefined);
   }
 }
 

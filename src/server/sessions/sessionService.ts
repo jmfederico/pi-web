@@ -50,7 +50,7 @@ export type SessionRouteRef = ClientSessionRef;
  * handling and daemon shutdown stay on the concrete service.
  */
 export interface SessionRouteService {
-  list(cwd: string): Promise<ClientSession[]>;
+  list(cwd: string, options?: { archived: false; includeSessionId?: string }): Promise<ClientSession[]>;
   /**
    * Create a session. `startupToken` is an opaque label the caller supplies so
    * it can recognise this construction's startup progress reports; the service

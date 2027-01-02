@@ -728,6 +728,8 @@ export interface SessionInfo extends SessionRef {
   messageCount: number;
   firstMessage: string;
   parentSessionPath?: string;
+  /** For archive-tree counts only: nearest current ancestor across omitted archive rows. */
+  archiveTreeParentPath?: string;
   archived?: boolean;
   archivedAt?: string;
 }

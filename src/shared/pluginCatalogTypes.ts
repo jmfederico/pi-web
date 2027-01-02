@@ -19,6 +19,12 @@ export interface PluginSessionSnapshot {
   readonly cwd: string;
   readonly name?: string;
   readonly metadata?: SessionUiMetadata;
+  /** Parent in this workspace list. Never a transcript path. */
+  readonly parentSessionId?: string;
+  /** Includes parents missing from the list. Older providers may omit relationship fields. */
+  readonly hasParent?: boolean;
+  /** True only for verified parent-managed children, never inferred from ancestry alone. */
+  readonly agentSubsession?: boolean;
   readonly archived: boolean;
   /** ISO timestamp for creation, or null when unknown. */
   readonly created: string | null;
@@ -38,6 +44,10 @@ export interface PluginSessionSelection extends PluginWorkspaceSelection {
   readonly sessionId: string;
 }
 export interface PluginCatalogReadOptions { readonly signal?: AbortSignal }
+export interface PluginCatalogSessionListOptions extends PluginCatalogReadOptions {
+  /** Omit for the complete list; false selects current sessions, true selects archived sessions. */
+  readonly archived?: boolean;
+}
 export interface PluginCatalogV1 {
   readonly version: 1;
   readonly projects: {
@@ -49,7 +59,7 @@ export interface PluginCatalogV1 {
     readonly get: (selection: PluginWorkspaceSelection, options?: PluginCatalogReadOptions) => Promise<PluginCatalogWorkspace>;
   };
   readonly sessions: {
-    readonly list: (selection: PluginWorkspaceSelection, options?: PluginCatalogReadOptions) => Promise<readonly PluginSessionSnapshot[]>;
+    readonly list: (selection: PluginWorkspaceSelection, options?: PluginCatalogSessionListOptions) => Promise<readonly PluginSessionSnapshot[]>;
     readonly get: (selection: PluginSessionSelection, options?: PluginCatalogReadOptions) => Promise<PluginSessionSnapshot>;
   };
 }
@@ -91,8 +101,13 @@ function snapshotCatalog(value: unknown): PluginCatalogV1 {
       },
     }),
     sessions: Object.freeze({
-      list: async (selection: PluginWorkspaceSelection, options?: PluginCatalogReadOptions) =>
-        array(await sessions.list(snapshotSelection(selection), options), snapshotSession),
+      list: async (selection: PluginWorkspaceSelection, options?: PluginCatalogSessionListOptions) => {
+        const archived = options?.archived;
+        if (archived !== undefined && typeof archived !== "boolean") throw invalid();
+        const rows = array(await sessions.list(snapshotSelection(selection), options), snapshotSession);
+        // Older providers may ignore the new filter.
+        return archived === undefined ? rows : Object.freeze(rows.filter((row) => row.archived === archived));
+      },
       get: async (selection: PluginSessionSelection, options?: PluginCatalogReadOptions) => {
         const requested = snapshotSelection(selection, true);
         const result = snapshotSession(await sessions.get(requested, options));
@@ -148,6 +163,10 @@ function snapshotSession(value: unknown): PluginSessionSnapshot {
   }
   if (row["name"] !== undefined && typeof row["name"] !== "string") throw invalid();
   if (typeof row["pinned"] !== "boolean") throw invalid();
+  const hasParent = row["hasParent"];
+  const agentSubsession = row["agentSubsession"];
+  if (hasParent !== undefined && typeof hasParent !== "boolean") throw invalid();
+  if (agentSubsession !== undefined && typeof agentSubsession !== "boolean") throw invalid();
   const created = nullableTimestamp(row["created"]);
   const modified = nullableTimestamp(row["modified"]);
   const archivedAt = nullableTimestamp(row["archivedAt"]);
@@ -155,6 +174,9 @@ function snapshotSession(value: unknown): PluginSessionSnapshot {
   return Object.freeze({
     id: text(row["id"]), cwd: text(row["cwd"]), archived: row["archived"], runtime,
     created, modified, archivedAt, pinned: row["pinned"],
+    ...(row["parentSessionId"] === undefined ? {} : { parentSessionId: text(row["parentSessionId"]) }),
+    ...(hasParent === undefined ? {} : { hasParent }),
+    ...(agentSubsession === undefined ? {} : { agentSubsession }),
     ...(row["name"] === undefined ? {} : { name: row["name"] }),
     ...(metadata === undefined ? {} : { metadata }),
   });

@@ -2,6 +2,7 @@ import { isAbsolute, resolve } from "node:path";
 import {
   PI_WEB_HOST_CATALOG_CAPABILITY,
   type PluginCatalogReadOptions,
+  type PluginCatalogSessionListOptions,
   type PluginCatalogV1,
   type PluginCatalogWorkspace,
   type PluginSessionSelection,
@@ -20,7 +21,7 @@ export interface CreateServerPluginCatalogCapabilityOptions {
   };
   readonly sessions: {
     /** Read disk/archive records and already-hosted runtimes only; never reconcile or open a runtime. */
-    readonly listCatalogSessions: (cwd: string, signal?: AbortSignal) => Promise<readonly Omit<PluginSessionSnapshot, "pinned">[]>;
+    readonly listCatalogSessions: (cwd: string, signal?: AbortSignal, archived?: boolean) => Promise<readonly Omit<PluginSessionSnapshot, "pinned">[]>;
   };
 }
 
@@ -82,10 +83,10 @@ export function createServerPluginCatalogCapabilityFactory(
         if (result === undefined) throw new Error("Catalog selected workspace is stale or unavailable");
         return result;
       }
-      async function sessions(selection: PluginWorkspaceSelection, signal: AbortSignal): Promise<readonly PluginSessionSnapshot[]> {
+      async function sessions(selection: PluginWorkspaceSelection, signal: AbortSignal, archived?: boolean): Promise<readonly PluginSessionSnapshot[]> {
         const selected = await workspace(selection, signal);
         const [rows, pinnedSessionIds] = await Promise.all([
-          options.sessions.listCatalogSessions(selected.path, signal),
+          options.sessions.listCatalogSessions(selected.path, signal, archived),
           options.pins.pinnedSessionIds(),
         ]);
         assertActive(signal);
@@ -110,7 +111,7 @@ export function createServerPluginCatalogCapabilityFactory(
           get: (selection: PluginWorkspaceSelection, requested?: PluginCatalogReadOptions) => read(requested, (signal) => workspace(selection, signal)),
         },
         sessions: {
-          list: (selection: PluginWorkspaceSelection, requested?: PluginCatalogReadOptions) => read(requested, (signal) => sessions(selection, signal)),
+          list: (selection: PluginWorkspaceSelection, requested?: PluginCatalogSessionListOptions) => read(requested, (signal) => sessions(selection, signal, requested?.archived)),
           get: (selection: PluginSessionSelection, requested?: PluginCatalogReadOptions) => read(requested, async (signal) => {
             const result = (await sessions({ projectId: selection.projectId, workspaceId: selection.workspaceId }, signal)).find(({ id }) => id === selection.sessionId);
             if (result === undefined) throw new Error("Catalog selected session is stale or unavailable");

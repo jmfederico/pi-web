@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PiSessionService } from "./piSessionService.js";
+import { SessionArchiveStore } from "./sessionArchiveStore.js";
 import { createPiSessionManagerGateway } from "./piSessionManagerGateway.js";
 import { CapturingSessionEventHub, emptyArchiveStore, fakeRuntime, fakeSessionManager, runtimeCreator, sessionRef, testModelRuntime } from "./piSessionService.testSupport.js";
 
@@ -80,6 +81,56 @@ describe("PiSessionService listing of replaced session files", () => {
     await expect(service.messages(sessionRef("original-id", LISTING_CWD))).rejects.toThrow("Session not found");
     await service.dispose();
   });
+});
+
+it.each(["together", "parent first"])("retains only verified relationships through archive and restore (%s)", async (order) => {
+  const sessionDir = join(tempDir, "sessions");
+  await mkdir(sessionDir);
+  const parent = join(sessionDir, "parent.jsonl");
+  const child = join(sessionDir, "child.jsonl");
+  const header = { type: "session", version: 3, timestamp: "2026-01-01T00:00:00.000Z", cwd: LISTING_CWD };
+  const link = { spawnedBySessionId: "parent", spawnedSessionId: "child" };
+  const save = (path: string, session: object, entry: object) => writeFile(path,
+    [session, entry, { type: "message", message: { role: "user", content: "hello" } }].map((row) => JSON.stringify(row)).join("\n") + "\n");
+  await save(parent, { ...header, id: "parent" }, { type: "custom", customType: "pi-web.subsession.link", data: { ...link, spawnedSessionFile: child } });
+  const marker = { type: "custom", customType: "pi-web.subsession.spawned", data: link };
+  await save(child, { ...header, id: "child", parentSession: parent }, marker);
+  await save(join(sessionDir, "fork.jsonl"), { ...header, id: "fork", parentSession: parent }, marker);
+  const service = new PiSessionService(new CapturingSessionEventHub(), {
+    agentDir: TEST_AGENT_DIR, modelRuntime: testModelRuntime,
+    sessionManager: createPiSessionManagerGateway({ agentDir: TEST_AGENT_DIR, env: { PI_CODING_AGENT_SESSION_DIR: sessionDir } }),
+    archiveStore: new SessionArchiveStore(join(tempDir, "index.json"), join(tempDir, "archive")),
+  });
+  const relationship = { id: "child", hasParent: true, parentSessionId: "parent", agentSubsession: true };
+  const list = (archived: boolean) => service.listCatalogSessions(LISTING_CWD, undefined, archived);
+  try {
+    expect(await list(false)).toContainEqual(expect.objectContaining(relationship));
+    const ids = ["parent", "child", "fork"];
+    for (const group of order === "together" ? [ids] : [["parent"], ["child", "fork"]]) {
+      const result = await service.archiveMany(group.map((id) => ({ id, cwd: LISTING_CWD })));
+      expect(result.failures).toEqual([]);
+    }
+    expect(await list(false)).toEqual([]);
+    const archived = await list(true);
+    expect(archived).toContainEqual(expect.objectContaining(relationship));
+    expect(archived.find((row) => row.id === "fork")).toMatchObject({ parentSessionId: "parent", agentSubsession: false });
+    expect((await service.list(LISTING_CWD)).find((row) => row.id === "child")?.agentSubsession).toBe(true);
+    expect(await service.list(LISTING_CWD, { archived: false })).toEqual([]);
+    expect(await service.list(LISTING_CWD, { archived: false, includeSessionId: "child" })).toEqual([
+      expect.objectContaining({ id: "child", archived: true, agentSubsession: true }),
+    ]);
+    await service.restore(sessionRef("child", LISTING_CWD));
+    await service.restore(sessionRef("fork", LISTING_CWD));
+    const restored = await list(false);
+    expect(restored.find((row) => row.id === "child")).toMatchObject({ hasParent: true, agentSubsession: true });
+    expect(restored.find((row) => row.id === "fork")).toMatchObject({ hasParent: true, agentSubsession: false });
+    expect((await service.list(LISTING_CWD, { archived: false })).find((row) => row.id === "child")?.agentSubsession).toBe(true);
+    await service.restore(sessionRef("parent", LISTING_CWD));
+    expect(await list(true)).toEqual([]);
+    expect(await list(false)).toContainEqual(expect.objectContaining(relationship));
+  } finally {
+    await service.dispose();
+  }
 });
 
 describe("PiSessionService.detachParent summary memo", () => {

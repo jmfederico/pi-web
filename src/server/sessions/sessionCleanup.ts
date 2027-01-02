@@ -203,6 +203,8 @@ function archiveInputFromListEntry(session: PiSessionListEntry): ArchiveSessionI
     modified: session.modified.toISOString(),
     messageCount: session.messageCount,
     firstMessage: session.firstMessage,
+    ...(session.metadata === undefined ? {} : { metadata: session.metadata }),
+    ...(session.agentSubsession === true ? { agentSubsession: true } : {}),
     ...(session.name === undefined ? {} : { name: session.name }),
     ...(session.parentSessionPath === undefined ? {} : { parentSessionPath: session.parentSessionPath }),
   };

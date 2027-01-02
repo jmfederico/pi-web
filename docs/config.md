@@ -632,7 +632,7 @@ Parents use `manage_subsession` with a direct child's `sessionId` and an `action
 
 To allow messaging across all projects on a machine, add `"crossProjectSessionMessages": true` to that machine's [writable global config](#config-files) (selected by `PI_WEB_CONFIG` when set), or set `PI_WEB_CROSS_PROJECT_SESSION_MESSAGES=1`. This setting defaults to `false` and has no project-local override or per-project allowlist. It lets agents wake idle sessions and steer busy sessions in other projects, including reopening inactive conversations. `sessionMessages: false` still blocks all messaging. Spawning, transcript-inspection tools, and subsession controls keep their existing scope; archived sessions remain read-only. Restart the session daemon to apply the change; restarting interrupts active sessions and terminals.
 
-Agent-created tracked subsessions are collapsed under their parent. Use **Agent subsessions** to expand them. User-created forks and clones, unknown-origin sessions, children without an available parent, and independent sessions remain visible.
+In Standard and Project Tree, expand **Agent subsessions** to see verified tracked children under a parent. Forks and clones stay visible even when their parent is hidden. Independent sessions, children without an available parent and sessions of uncertain origin also stay visible. Archiving and restoring a tracked session preserves its verified relationship. A parent link alone never grants management rights.
 
 New sessions inherit the parent's model and thinking level unless another model is requested, for example with a `#provider/model-id` prompt reference. Thinking levels are limited to what the chosen model supports.
 

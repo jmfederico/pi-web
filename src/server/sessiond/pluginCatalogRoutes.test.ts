@@ -33,6 +33,13 @@ describe("browser plugin catalog routes", () => {
       const missing = await app.inject({ method: "GET", url: "/plugin-catalog/projects/p1/workspaces/stale/sessions" });
       expect(missing.statusCode).toBe(404);
       expect(sessions.listCatalogSessions).toHaveBeenCalledTimes(1);
+      const url = "/plugin-catalog/projects/p1/workspaces/w1/sessions?archived=";
+      expect((await app.inject({ url: url + "invalid" })).statusCode).toBe(400);
+      const current = await app.inject({ url: url + "false" });
+      expect(current.json()).toEqual([response.json()]);
+      expect(sessions.listCatalogSessions).toHaveBeenLastCalledWith(repositoryPath, expect.any(AbortSignal), false);
+      expect((await app.inject({ url: url + "true" })).json()).toEqual([]);
+      expect(sessions.listCatalogSessions).toHaveBeenLastCalledWith(repositoryPath, expect.any(AbortSignal), true);
     } finally {
       await app.close();
     }

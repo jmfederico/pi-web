@@ -62,6 +62,7 @@ describe("plugin close with native session hosting", () => {
       expect(fake.calls.dispose).toBe(1);
       expect(await service.listCatalogSessions(cwd)).toEqual(persisted ? [{
         id: created.id, cwd, archived: false, archivedAt: null, runtime: "not-hosted",
+        hasParent: false, agentSubsession: false,
         created: record.created.toISOString(), modified: record.modified.toISOString(),
       }] : []);
       expect(open).not.toHaveBeenCalled();

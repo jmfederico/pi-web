@@ -28,9 +28,11 @@ it("persists a scoped move without discarding hidden IDs and publishes the ackno
 
 it("moves existing workspace pins without turning an unpinned session into a pin", async () => {
   const rows = ["a", "b", "c"].map((id) => ({ id, cwd: "/main", archived: false, pinned: true, runtime: "idle", created: null, modified: null, archivedAt: null }));
-  const { order, save, onError } = fixture(rows, ["a", "retained", "b"]);
+  const { order, save, onError, list } = fixture([...rows, { ...rows[0], id: "retained", hasParent: true }], ["a", "retained", "b"]);
   const pins = { kind: "session-pins", projectId: "p", workspaceId: "w" } as const;
   await expect(order.move(pins, { id: "c", neighborId: "a", placement: "before" })).rejects.toMatchObject({ code: "unavailable" });
+  await expect(order.move(pins, { id: "retained", neighborId: "b", placement: "before" })).rejects.toMatchObject({ code: "unavailable" });
+  expect(list).toHaveBeenCalledWith("api/machines/remote/plugin-catalog/projects/p/workspaces/w/sessions?archived=false", expect.anything());
   expect(save).not.toHaveBeenCalled();
   expect(onError).not.toHaveBeenCalled();
   await order.move(pins, { id: "b", neighborId: "a", placement: "before" });

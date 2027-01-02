@@ -3,7 +3,7 @@ import type { SessionInfo } from "../api";
 import type { AppState } from "../appState";
 import { isCachedNewSessionInfo } from "../cachedNewSessions";
 import { sessionLabel } from "../sessionLabels";
-import { normalizeSessionPath } from "../sessionPaths";
+import { sessionRelationships } from "../../../shared/sessionRelationships";
 import { sessionPersistenceState } from "../sessionPersistence";
 import { sessionRowActivityKind, sessionRowIsWorking, sessionRowUnread } from "../sessionRowActivity";
 import { PluginSelectionHost } from "./selection";
@@ -16,7 +16,7 @@ export function publicSessionActivity(kind: ReturnType<typeof sessionRowActivity
 export function browserSessionList(state: AppState, machineId: string, unread: ReadonlySet<string>, sessions: readonly SessionInfo[] = state.sessions, loading = false): PluginBrowserSessionList | undefined {
   const workspace = state.selectedWorkspace;
   if (workspace === undefined) return undefined;
-  const idsByPath = new Map(sessions.filter(({ path }) => path !== "").map(({ path, id }) => [normalizeSessionPath(path), id]));
+  const relationship = sessionRelationships(sessions);
   const flags = state.machineStatusSnapshots[machineId]?.sessions;
   return {
     workspace: { projectId: workspace.projectId, workspaceId: workspace.id },
@@ -24,7 +24,6 @@ export function browserSessionList(state: AppState, machineId: string, unread: R
     ...(loading ? { loading: true } : {}),
     sessions: sessions.map((session) => {
       const status = state.sessionStatuses[session.id];
-      const parent = session.parentSessionPath === undefined ? undefined : idsByPath.get(normalizeSessionPath(session.parentSessionPath));
       const sessionActivity = state.sessionActivities[session.id];
       const sending = state.sendingPrompts[session.id] === true;
       const activity = sessionRowActivityKind(session, status, sessionActivity, sending, flags);
@@ -39,8 +38,7 @@ export function browserSessionList(state: AppState, machineId: string, unread: R
         created: session.created, modified: session.modified,
         ...(session.archivedAt === undefined ? {} : { archivedAt: session.archivedAt }),
         ...(session.metadata === undefined ? {} : { metadata: structuredClone(session.metadata) }),
-        ...(parent === undefined || parent === session.id ? {} : { parentSessionId: parent }),
-        hasParent: session.parentSessionPath !== undefined, agentSubsession: session.agentSubsession === true,
+        ...relationship(session),
         busy,
         attention: { activity: publicSessionActivity(activity), unread: sessionRowUnread(session, unread) },
       };

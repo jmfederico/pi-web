@@ -100,7 +100,7 @@ describe("PiWebApp global shortcut modality boundary", () => {
     expect(confirmArchive).not.toHaveBeenCalled();
   });
 
-  it("requires a persisted session and confirmation to archive unarchived descendants with the assigned shortcut", async () => {
+  it.each([false, true])("requires confirmation to archive descendants with the assigned shortcut (archives deferred: %s)", async (deferred) => {
     const app = new PiWebApp();
     await waitForBuiltInPlugins(app);
     Reflect.set(app, "shortcutConfig", { "core:session.archive-with-descendants": "mod+shift+a" });
@@ -109,7 +109,7 @@ describe("PiWebApp global shortcut modality boundary", () => {
     const parent: SessionInfo = { ...session("parent"), persisted: true };
     const archivedChild: SessionInfo = { ...session("child"), parentSessionPath: parent.path, archived: true };
     const grandchild: SessionInfo = { ...session("grandchild"), parentSessionPath: archivedChild.path, agentSubsession: true, persisted: true };
-    const sessions = [parent, archivedChild, grandchild];
+    const sessions = deferred ? [parent, { ...grandchild, archiveTreeParentPath: parent.path }] : [parent, archivedChild, grandchild];
     const archive = vi.spyOn(SessionController.prototype, "archiveSessionWithDescendants").mockResolvedValue();
     const confirmArchive = vi.fn(() => false);
     vi.stubGlobal("confirm", confirmArchive);

@@ -9,10 +9,14 @@ export function unarchivedDescendantCounts(sessions: readonly SessionInfo[]): Re
   const cached = countsByList.get(sessions);
   if (cached !== undefined) return cached;
 
+  const currentPaths = new Set(sessions.filter((session) => session.archived !== true).map((session) => normalizeSessionPath(session.path)));
   const childrenByParentPath = new Map<string, SessionInfo[]>();
   for (const session of sessions) {
     if (session.parentSessionPath === undefined) continue;
-    const parentKey = normalizeSessionPath(session.parentSessionPath);
+    // A restored parent can be current before the next scoped list replaces the shortcut.
+    const direct = normalizeSessionPath(session.parentSessionPath);
+    const parentKey = session.archiveTreeParentPath === undefined || currentPaths.has(direct)
+      ? direct : normalizeSessionPath(session.archiveTreeParentPath);
     const children = childrenByParentPath.get(parentKey) ?? [];
     children.push(session);
     childrenByParentPath.set(parentKey, children);

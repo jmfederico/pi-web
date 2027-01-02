@@ -1,5 +1,5 @@
 import type { PluginCatalog } from "../../../plugin-api";
-import { PI_WEB_HOST_CATALOG_CAPABILITY, type PluginCatalogReadOptions, type PluginSessionSelection, type PluginWorkspaceSelection } from "../../../shared/pluginCatalogTypes";
+import { PI_WEB_HOST_CATALOG_CAPABILITY, type PluginCatalogReadOptions, type PluginCatalogSessionListOptions, type PluginSessionSelection, type PluginWorkspaceSelection } from "../../../shared/pluginCatalogTypes";
 import { request } from "../api/http";
 
 export type PluginCatalogRequester = (path: string, options?: RequestInit) => Promise<unknown>;
@@ -33,7 +33,10 @@ export function createPluginCatalog(
       get: (selection: PluginWorkspaceSelection, options?: PluginCatalogReadOptions) => read(workspacePath(selection), options),
     },
     sessions: {
-      list: (selection: PluginWorkspaceSelection, options?: PluginCatalogReadOptions) => read(`${workspacePath(selection)}/sessions`, options),
+      list: (selection: PluginWorkspaceSelection, options?: PluginCatalogSessionListOptions) => {
+        const query = options?.archived === undefined ? "" : `?archived=${String(options.archived)}`;
+        return read(`${workspacePath(selection)}/sessions${query}`, options);
+      },
       get: (selection: PluginSessionSelection, options?: PluginCatalogReadOptions) => read(`${workspacePath(selection)}/sessions/${encodeURIComponent(selection.sessionId)}`, options),
     },
   });

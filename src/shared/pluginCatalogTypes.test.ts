@@ -40,6 +40,7 @@ describe("catalog public contract", () => {
   });
 
   it.each([
+    { agentSubsession: "true" }, { hasParent: 1 }, { parentSessionId: "" },
     { created: 123 }, { modified: "not a timestamp" }, { archivedAt: "invalid" }, { pinned: "false" },
     { created: undefined }, { modified: undefined }, { archivedAt: undefined }, { pinned: undefined },
     { archived: false, archivedAt: "2026-03-01T00:00:00.000Z" },

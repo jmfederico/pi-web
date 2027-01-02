@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { PiSessionService } from "./piSessionService.js";
 import { SessionNotificationStore } from "./sessionNotificationStore.js";
-import { CapturingSessionEventHub, fakeRuntime, fakeSessionManager, resolveSessionFileFromList, runtimeCreator, sessionGateway, sessionRecord, sessionRef, testModelRuntime } from "./piSessionService.testSupport.js";
+import { CapturingSessionEventHub, emptyArchiveStore, fakeRuntime, fakeSessionManager, resolveSessionFileFromList, runtimeCreator, sessionGateway, sessionRecord, sessionRef, testModelRuntime } from "./piSessionService.testSupport.js";
 
 const TEST_AGENT_DIR = "/tmp/pi-web-test-agent";
 
@@ -41,6 +41,31 @@ describe("PiSessionService archive and cleanup", () => {
       summary: { sessionId: "archive-notification-session", retainedCount: 0 },
     });
     await service.dispose();
+  });
+
+  it("bridges omitted archive rows only for descendant actions, keeping the real parent", async () => {
+    const root = sessionRecord("root");
+    const leaf = { ...sessionRecord("leaf"), parentSessionPath: "/sessions/second.jsonl" };
+    const archived = { cwd: root.cwd, archivedAt: "2026-01-02T00:00:00.000Z" };
+    const archiveStore = emptyArchiveStore();
+    archiveStore.list = () => Promise.resolve([
+      { ...archived, sessionId: "first", originalPath: "/sessions/first.jsonl", parentSessionPath: root.path },
+      { ...archived, sessionId: "second", originalPath: leaf.parentSessionPath, parentSessionPath: "/sessions/first.jsonl" },
+    ]);
+    const service = new PiSessionService(new CapturingSessionEventHub(), {
+      agentDir: TEST_AGENT_DIR, modelRuntime: testModelRuntime, sessionManager: sessionGateway([root, leaf]), archiveStore,
+    });
+    try {
+      const scoped = await service.list(root.cwd, { archived: false });
+      expect(scoped.map(({ id }) => id).sort()).toEqual(["leaf", "root"]);
+      expect(scoped.find(({ id }) => id === leaf.id)).toMatchObject({
+        parentSessionPath: leaf.parentSessionPath, archiveTreeParentPath: root.path,
+      });
+      const current = await service.listCatalogSessions(root.cwd, undefined, false);
+      expect(current.find(({ id }) => id === leaf.id)).not.toHaveProperty("parentSessionId");
+    } finally {
+      await service.dispose();
+    }
   });
 
   it("archives a session subtree within the root workspace", async () => {

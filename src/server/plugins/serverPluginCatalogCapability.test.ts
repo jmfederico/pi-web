@@ -64,7 +64,7 @@ describe("server plugin catalog capability", () => {
     expect(Object.isFrozen(sessions[0]?.metadata?.["owner"])).toBe(true);
     expect(Object.isFrozen(workspaces[0]?.provider?.metadata)).toBe(true);
     expect(Object.keys(f.catalog.sessions)).toEqual(["list", "get"]);
-    expect(f.sessions.listCatalogSessions).toHaveBeenCalledWith(repositoryPath, expect.any(AbortSignal));
+    expect(f.sessions.listCatalogSessions).toHaveBeenCalledWith(repositoryPath, expect.any(AbortSignal), undefined);
   });
 
   it("refreshes the native cleanup pin union on every read and fails rather than guessing unpinned", async () => {

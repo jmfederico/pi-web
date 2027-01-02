@@ -165,6 +165,19 @@ describe("workspace session-list recovery", () => {
     expect(h.getState().browserErrors).toEqual({});
   });
 
+  it("offers a manual retry after an HTTP failure without repeatedly fetching the list", async () => {
+    const h = setup();
+    h.sessions.mockRejectedValueOnce(new HttpRequestError("Unavailable", 503)).mockResolvedValue([oldSession, replacementSession]);
+    await h.controller.refreshCurrentWorkspaceSessions("local", { recoverNetwork: true });
+    expect(h.sessions).toHaveBeenCalledOnce();
+    expect(Object.values(h.getState().browserErrors)).toMatchObject([{
+      scope: workspaceScope, message: "HttpRequestError: Unavailable", recovery: "workspace-sessions-refresh",
+    }]);
+    await h.controller.refreshCurrentWorkspaceSessions("local", { recoverNetwork: true });
+    expect(h.getState().sessions).toEqual([oldSession, replacementSession]);
+    expect(h.getState().browserErrors).toEqual({});
+  });
+
   it("clears only a recovered session-list error, not an unrelated workspace failure", async () => {
     const h = setup();
     h.sessions.mockRejectedValue(networkFailure());

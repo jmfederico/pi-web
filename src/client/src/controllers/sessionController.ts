@@ -1,6 +1,6 @@
 import { api as defaultApi, type AskUserSubmission, type CommandResult, type ExtensionDialogAnswer, type ExtensionDialogCloseReason, type ExtensionDialogCloseResponse, type ExtensionDialogOutcome, type MessagePage, type PendingExtensionDialog, type PromptAttachment, type QueuedSessionMessage, type SessionActivity, type SessionBulkFailure, type SessionCleanupExecuteResponse, type SessionInfo, type SessionModelCatalogResponse, type SessionModelScopeMode, type SessionRef, type SessionStatus, type SessionStreamSnapshot, type SessionTreeForkResult, type SessionTreeNavigateResult, type SessionTreeSnapshot, type SessionTreeSummaryChoice, type Workspace } from "../api";
 import type { AppState, ClosedExtensionDialog } from "../appState";
-import { NetworkRequestError } from "../api/http";
+import { HttpRequestError, NetworkRequestError } from "../api/http";
 import { BrowserErrorReporter, sessionBrowserErrorScope, workspaceBrowserErrorScope, type SessionBrowserErrorOwner } from "../browserErrors";
 import { forgetCachedNewSession, isCachedNewSessionInfo, markCachedNewSessionInfo, mergeCachedNewSessions, rememberCachedNewSession, stripCachedNewSessionMarker } from "../cachedNewSessions";
 import { textMessage } from "../chatMessages";
@@ -74,6 +74,7 @@ export interface SessionControllerDependencies {
   navigateToSession?: (session: SessionInfo | undefined, options?: NavigationDestinationOptions) => Promise<boolean>;
   /** Restrict incidental replacement navigation to rows the user can currently see. */
   automaticSessionCandidates?: (sessions: SessionInfo[]) => SessionInfo[];
+  deferArchivedSessions?: () => boolean;
   replacePromptEditorText?: (replacement: PromptEditorTextReplacement) => void | Promise<void>;
   onSelectedSessionReady?: (selection: SelectedSessionReady) => void;
   /** Capture before reading; publish only an accepted authoritative runtime snapshot. */
@@ -160,6 +161,7 @@ export class SessionController {
   private readonly notifications: SessionNotificationSessionBridge | undefined;
   private readonly navigateToSession: SessionControllerDependencies["navigateToSession"];
   private readonly automaticSessionCandidates: (sessions: SessionInfo[]) => SessionInfo[];
+  private readonly deferArchivedSessions: () => boolean;
   private readonly replacePromptEditorText: SessionControllerDependencies["replacePromptEditorText"];
   private readonly onSelectedSessionReady: SessionControllerDependencies["onSelectedSessionReady"];
   private readonly observeSessionSnapshot: SessionControllerDependencies["observeSessionSnapshot"];
@@ -218,6 +220,7 @@ export class SessionController {
     this.notifications = deps.notifications;
     this.navigateToSession = deps.navigateToSession;
     this.automaticSessionCandidates = deps.automaticSessionCandidates ?? ((sessions) => sessions);
+    this.deferArchivedSessions = deps.deferArchivedSessions ?? (() => false);
     this.replacePromptEditorText = deps.replacePromptEditorText;
     this.onSelectedSessionReady = deps.onSelectedSessionReady;
     this.observeSessionSnapshot = deps.observeSessionSnapshot;
@@ -341,6 +344,13 @@ export class SessionController {
     } catch (error) {
       this.failPendingSessionStart(tempId, error);
     }
+  }
+
+  sessionListScope(cwd: string, targetSessionId: string | undefined): { archived: false; includeSessionId?: string } | undefined {
+    if (!this.deferArchivedSessions()) return undefined;
+    const includeSessionId = targetSessionId === undefined || targetSessionId === ""
+      ? this.sessionSelection.latestSessionId(this.workspaceSelectionKey(cwd)) : targetSessionId;
+    return { archived: false, ...(includeSessionId === undefined ? {} : { includeSessionId }) };
   }
 
   preferredSession(cwd: string, sessions: SessionInfo[], targetSessionId: string | undefined): SessionInfo | undefined {
@@ -1112,7 +1122,9 @@ export class SessionController {
       await this.workspaceSessionRefreshes.request(JSON.stringify([machineId, workspace.projectId, workspace.id]), async () => {
         if (!isCurrent()) return;
         const recoveryError = this.browserErrors.captureRecovery(scope, "workspace-sessions-refresh");
-        const read = () => this.api.sessions(workspace.path, machineId);
+        const listScope = this.sessionListScope(workspace.path, this.getState().selectedSession?.id);
+        const read = () => listScope === undefined ? this.api.sessions(workspace.path, machineId)
+          : this.api.sessions(workspace.path, machineId, listScope);
         const loaded = options?.recoverNetwork === true ? await readWithNetworkRecovery(read, isCurrent) : await read();
         if (loaded === undefined || !isCurrent()) return;
         this.browserErrors.clearRecovered(recoveryError);
@@ -1120,7 +1132,12 @@ export class SessionController {
           .filter((session) => !this.isSuppressedCreatedSession(session, machineId));
         const sessions = this.mergePendingStartSessions(workspace.path, listedSessions, machineId);
         const selectedSession = this.getState().selectedSession;
-        this.setState({ sessions });
+        if (listScope !== undefined && selectedSession?.archived === true && selectedSession.id !== listScope.includeSessionId) {
+          // A newer archive navigation is outside this response's scope. Queue a trailing read.
+          void this.refreshCurrentWorkspaceSessions(machineId, options);
+          return;
+        }
+        this.setState({ sessions, sessionArchivesDeferred: listScope !== undefined });
         const expected = this.navigationSelection();
         if (selectedSession === undefined) return;
         const refreshedSelected = sessions.find((session) => session.id === selectedSession.id);
@@ -1143,6 +1160,8 @@ export class SessionController {
       if (options?.recoverNetwork === true && !isCurrent()) return;
       if (error instanceof NetworkRequestError) {
         this.browserErrors.reportLocalized(scope, () => feedbackMessages.t("sessionListRefresh"), "workspace-sessions-refresh");
+      } else if (error instanceof HttpRequestError) {
+        this.browserErrors.report(scope, String(error), "workspace-sessions-refresh");
       } else {
         this.reportWorkspaceError(workspace, machineId, error);
       }
@@ -1216,6 +1235,10 @@ export class SessionController {
       .sort((a, b) => Number(a.archived === true) - Number(b.archived === true)
         || Date.parse(b.modified) - Date.parse(a.modified));
     this.setState({ sessions, selectedSession: wasSelected ? restored : state.selectedSession });
+    if (state.sessionArchivesDeferred === true && state.selectedWorkspace?.path === restored.cwd) {
+      // Reconcile descendants across omitted archive rows without delaying the live chat subscription.
+      void this.refreshCurrentWorkspaceSessions(machineId, { recoverNetwork: true });
+    }
     if (wasSelected) {
       await this.selectSession(restored, {
         updateUrl: false,
@@ -1256,6 +1279,7 @@ export class SessionController {
       await this.api.detachParent(session, machineId);
       const detached = { ...session };
       delete detached.parentSessionPath;
+      delete detached.archiveTreeParentPath;
       delete detached.agentSubsession;
       this.replaceSession(detached);
     } catch (error) {

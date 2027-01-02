@@ -32,7 +32,7 @@ import { MachineController } from "../controllers/machineController";
 import { MachineStatusController } from "../controllers/machineStatusController";
 import { NavigationOrderController, type NavigationOrderScope } from "../controllers/navigationOrderController";
 import { navigationOrderPort } from "../api/navigationOrder";
-import { observeSessionCatalogWrites } from "../api/sessionCatalogWrites";
+import { observeSessionCatalogWrites, type SessionCatalogHint } from "../api/sessionCatalogWrites";
 import { moveOrderedId, orderItems } from "../navigationOrder";
 import { ProjectController, type ProjectTrustChoice } from "../controllers/projectController";
 import { PiWebStatusController } from "../controllers/piWebStatusController";
@@ -229,7 +229,7 @@ export class PiWebApp extends LitElement {
     let stopObserving: (() => void) | undefined;
     this.addController({
       hostConnected: () => {
-        stopObserving = observeSessionCatalogWrites((machineId, sessionId) => { this.notifySessionCatalogChange(machineId, sessionId); });
+        stopObserving = observeSessionCatalogWrites((machineId, hint) => { this.notifySessionCatalogChange(machineId, hint); });
       },
       hostDisconnected: () => { stopObserving?.(); },
     });
@@ -298,7 +298,8 @@ export class PiWebApp extends LitElement {
   private browserSessionLabelRevision = 0;
   private readonly pluginBrowserSessions = new PluginBrowserSessionsHost(() => {
     const machineId = selectedMachineId(this.state);
-    const loading = this.pendingProjectNavigation?.seq === this.navigationSelectionSeq && this.state.sessions.length === 0;
+    const loading = this.state.pendingSessionTarget !== undefined
+      || (this.pendingProjectNavigation?.seq === this.navigationSelectionSeq && this.state.sessions.length === 0);
     return { state: this.state, machineId, unread: this.unreadSessionIds, loading, labelRevision: this.browserSessionLabelRevision };
   });
   private unreadConnected = false;
@@ -358,6 +359,7 @@ export class PiWebApp extends LitElement {
         };
       },
       automaticSessionCandidates: (sessions) => this.sidebarSessionCandidates(sessions),
+      deferArchivedSessions: () => this.deferArchivedSessions(),
       navigateToSession: (session, options) => this.navigateToSessionFromController(session, options),
       captureNavigation: () => navigationSelectionFromState(this.state),
       beginNavigationOperation: (scope) => this.beginNavigationOperation(scope),
@@ -748,6 +750,12 @@ export class PiWebApp extends LitElement {
   }
 
   protected override updated(): void {
+    if (this.state.sessionArchivesDeferred === true && !this.deferArchivedSessions()) {
+      // A fallback or a newly selected panel needs the complete browser list.
+      // Consume once; a failed refresh is retried through the normal recovery UI.
+      this.setState({ sessionArchivesDeferred: false });
+      void this.sessions.refreshCurrentWorkspaceSessions(selectedMachineId(this.state), { recoverNetwork: true });
+    }
     if (this.sessions.isChatLoadDeferred) this.readyChatIdentity = undefined;
     // Lit has now committed the selected chat and app-shell visibility state.
     // Recheck after every rendered transition; the unread controller
@@ -2436,7 +2444,7 @@ export class PiWebApp extends LitElement {
     else if (event.type === "notices.updated") this.serverNotices.applyEvent(machineId, event);
     else if (event.type === "machine.status") this.machineStatus.apply(machineId, event.status);
     else if (event.type === "workspaces.changed") {
-      this.notifyCatalogChange(machineId, { kind: "projects" });
+      this.notifyCatalogChange(machineId, { kind: "projects", projectId: event.projectId });
       if (selectedMachineId(this.state) === machineId && this.state.selectedProject?.id === event.projectId) {
         void this.workspaces.refreshSelectedProjectTopology();
         void this.sessions.refreshCurrentWorkspaceSessions(machineId, { recoverNetwork: true });
@@ -2447,16 +2455,16 @@ export class PiWebApp extends LitElement {
         const previous = this.sessionWorkTransitions.isActive(machineId, sessionId);
         const idleSessionId = this.sessionWorkTransitions.observe(machineId, event);
         if (idleSessionId !== undefined) this.invalidateFilesForSessionActivity(machineId, idleSessionId);
-        if (previous !== this.sessionWorkTransitions.isActive(machineId, sessionId)) this.notifySessionCatalogChange(machineId, sessionId);
-      } else if (event.type === "session.created") this.notifySessionCatalogChange(machineId);
-      else if (event.type === "session.name" || event.type === "session.metadata") this.notifySessionCatalogChange(machineId, event.sessionId);
+        if (previous !== this.sessionWorkTransitions.isActive(machineId, sessionId)) this.notifySessionCatalogChange(machineId, { sessionId });
+      } else if (event.type === "session.created") this.notifySessionCatalogChange(machineId, { sessionId: event.session.id, cwds: [event.session.cwd] });
+      else if (event.type === "session.name" || event.type === "session.metadata") this.notifySessionCatalogChange(machineId, { sessionId: event.sessionId });
       this.sessions.applyGlobalEvent(event);
     }
   }
 
-  private notifySessionCatalogChange(machineId: string, sessionId?: string): void {
+  private notifySessionCatalogChange(machineId: string, hint: SessionCatalogHint = {}): void {
     this.sessionAttentionRevision += 1;
-    this.notifyCatalogChange(machineId, { kind: "sessions", ...(sessionId === undefined ? {} : { sessionId }) });
+    this.notifyCatalogChange(machineId, { kind: "sessions", ...hint });
   }
 
   private notifyCatalogChange(machineId: string, change: PluginCatalogChange): void {
@@ -2912,7 +2920,7 @@ export class PiWebApp extends LitElement {
       state.mainView, state.workspaceTool, state.piWebStatus,
       state.projects, state.workspaces, state.workspaceResolution, state.workspaceDeletionRuns,
       state.isLoadingProjects, state.isLoadingWorkspaces,
-      state.sessions, state.sessionActivities, state.sendingPrompts, this.sessionAttentionRevision,
+      state.sessions, state.pendingSessionTarget, this.pendingProjectNavigation, state.sessionActivities, state.sendingPrompts, this.sessionAttentionRevision,
       isSessionActive(state.status, state.activity), status?.model?.provider, status?.model?.id,
       this.navigationOrderVersion, this.workspaceSurfaceRevision, currentBrowserUrl(),
     ], () => this.renderSidebarContents(machine, panels, mobile, expanded));
@@ -3238,6 +3246,17 @@ export class PiWebApp extends LitElement {
     await this.updateComplete;
     await nextFrame();
     await this.focusMountedSidebarPanel(isCurrent);
+  }
+
+  private deferArchivedSessions(): boolean {
+    const machineId = selectedMachineId(this.state);
+    const panel = this.sidebarMount?.machineId === machineId ? this.sidebarMount.panel : undefined;
+    // Route restoration deliberately runs in parallel with plugin loading.
+    // Don't fetch archives for a temporary fallback before the preference resolves.
+    const loading = (this.gatewayPluginLoadPromise !== undefined && !this.gatewayPluginLoadAttemptComplete)
+      || this.machinePluginLoadPromises.has(machineId);
+    if (loading && (panel === undefined || (this.preferredSidebarPanel !== undefined && panel.id !== this.preferredSidebarPanel))) return true;
+    return panel?.deferArchivedSessions === true;
   }
 
   private sidebarSessionCandidates(sessions: SessionInfo[]): SessionInfo[] {
@@ -4010,6 +4029,7 @@ export class PiWebApp extends LitElement {
     this.gatewayPluginLoadAttemptComplete = false;
     const load = Promise.all([this.builtInPluginsReady, this.declarativeThemesReady]).then(() => this.loadExternalPlugins()).then((complete) => {
       this.gatewayPluginLoadAttemptComplete = true;
+      if (this.state.sessionArchivesDeferred === true) this.requestUpdate();
       this.applyPreferredTheme(false);
       if (!complete && this.gatewayPluginLoadPromise === load) this.gatewayPluginLoadPromise = undefined;
     });
@@ -4055,7 +4075,10 @@ export class PiWebApp extends LitElement {
           || !this.plugins.hasPlugin(machineScopedManifestPluginId(machine.id, entry.id))),
     }), machine.id)
       .then((loaded) => { if (loaded) this.loadedMachinePluginIds.add(machine.id); })
-      .finally(() => { this.machinePluginLoadPromises.delete(machine.id); });
+      .finally(() => {
+        this.machinePluginLoadPromises.delete(machine.id);
+        if (this.state.sessionArchivesDeferred === true) this.requestUpdate();
+      });
     this.machinePluginLoadPromises.set(machine.id, load);
     await load;
   }

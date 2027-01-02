@@ -22,7 +22,7 @@ export async function loadSidebarRowActionData(
   const workspace = workspaces.find(({ id }) => id === target.workspaceId);
   if (workspace === undefined) return undefined;
   if (target.kind === "workspace") return { kind: "workspace", workspaces };
-  const sessions = await sessionsApi.sessions(workspace.path, machineId, { signal });
+  const sessions = await sessionsApi.sessions(workspace.path, machineId, { signal, archived: false, includeSessionId: target.sessionId });
   return sessions.some(({ id, cwd }) => id === target.sessionId && cwd === workspace.path)
     ? { kind: "session", sessions: sessions.filter(({ cwd }) => cwd === workspace.path) }
     : undefined;

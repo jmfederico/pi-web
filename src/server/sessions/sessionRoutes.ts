@@ -39,10 +39,16 @@ const MAX_NOTIFICATION_DAEMON_ID_LENGTH = 512;
 const MAX_NOTIFICATION_ID_LENGTH = 1024;
 
 export function registerSessionRoutes(app: FastifyInstance, sessions: SessionRouteService, eventHub: SessionEventHub, prefix = ""): void {
-  app.get<{ Querystring: SessionQuery }>(`${prefix}/sessions`, async (request, reply) => {
+  app.get<{ Querystring: SessionQuery & { archived?: string; includeSessionId?: string } }>(`${prefix}/sessions`, async (request, reply) => {
     if (request.query.cwd === undefined || request.query.cwd === "") return reply.code(400).send({ error: "cwd query parameter is required" });
     try {
-      return await sessions.list(normalizeRequestCwd(request.query.cwd));
+      const cwd = normalizeRequestCwd(request.query.cwd);
+      const { archived, includeSessionId } = request.query;
+      if (archived === undefined && includeSessionId === undefined) return await sessions.list(cwd);
+      if (archived !== "false" || (includeSessionId !== undefined && typeof includeSessionId !== "string")) {
+        throw new Error("Expected archived=false with an optional includeSessionId");
+      }
+      return await sessions.list(cwd, { archived: false, ...(includeSessionId === undefined ? {} : { includeSessionId }) });
     } catch (error) {
       return reply.code(400).send({ error: errorMessage(error) });
     }

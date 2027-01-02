@@ -21,6 +21,7 @@ const definitions = {
   startSession: text<{ workspace: string }>("Start a session in {workspace}", "Start a new session from the workspace row"),
   rowActions: text<{ name: string }>("Actions for {name}", "Open the actions dropdown for a project, workspace, or session"),
   workspaceActions: text<{ workspace: string }>("Session controls for {workspace}", "Controls on an expanded workspace row"),
+  agentSubsessions: text<{ count: number }>("Agent subsessions ({count, number})", "Toggle directly managed child sessions below this session"),
   archivedSessions: text("Archived sessions", "Toggle and heading for the workspace archive"),
   selectSessions: text("Select sessions", "Toggle workspace selection mode"),
   selectSession: text<{ session: string }>("Select {session}", "Checkbox label; session is the session name"),

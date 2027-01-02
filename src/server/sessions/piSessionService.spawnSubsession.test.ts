@@ -65,6 +65,8 @@ describe("PiSessionService", () => {
       expect(created[0]?.session).not.toHaveProperty("agentSubsession");
       expect(created[1]?.session).toMatchObject({ id: "child-1", agentSubsession: true });
       expect((await service.list("/workspace")).find((session) => session.id === "child-1")?.agentSubsession).toBe(true);
+      expect((await service.listCatalogSessions("/workspace")).find((row) => row.id === "child-1"))
+        .toMatchObject({ parentSessionId: "parent-1", hasParent: true, agentSubsession: true });
       expect(child.calls.prompt).toEqual([{ text: "do the slice", options: undefined }]);
       await expect(service.listSubsessions("parent-1")).resolves.toEqual([
         { sessionId: "child-1", cwd: "/workspace", status: "idle" },
