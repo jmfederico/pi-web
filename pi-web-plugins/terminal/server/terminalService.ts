@@ -93,6 +93,8 @@ type TerminalRecord = TerminalInfo & {
   pty?: PtyHandle;
   generation: number;
   buffer: string;
+  /** Length of the running shell's output at the buffer's end; undefined once a view has attached. */
+  startupLength: number | undefined;
   events: EventEmitter;
   commandRunId?: string;
   failureNotice?: TerminalCommandFailureNotice;
@@ -307,7 +309,15 @@ export class TerminalService {
     handlers: { output(data: string, replay: boolean): void; exit(exitCode: number | undefined): void; closed?(): void },
   ): () => void {
     const terminal = this.requireScoped(scope, id);
-    if (terminal.buffer !== "") handlers.output(terminal.buffer, true);
+    // Views drop terminal query replies during replay, so the first view gets a
+    // shell's startup output as live: the shell may be waiting for a reply.
+    // Later views only get replays, because an old query may have timed out.
+    const liveLength = terminal.exited ? 0 : terminal.startupLength ?? 0;
+    const replayed = terminal.buffer.slice(0, terminal.buffer.length - liveLength);
+    const startup = terminal.buffer.slice(terminal.buffer.length - liveLength);
+    terminal.startupLength = undefined;
+    if (replayed !== "") handlers.output(replayed, true);
+    if (startup !== "") handlers.output(startup, false);
     if (terminal.exited) handlers.exit(terminal.exitCode);
     const onOutput = (data: string): void => { handlers.output(data, false); };
     const onExit = (exitCode: number | undefined): void => { handlers.exit(exitCode); };
@@ -409,6 +419,7 @@ export class TerminalService {
       exited: false,
       generation: 0,
       buffer: "",
+      startupLength: undefined,
       events: new EventEmitter(),
       ...(options.commandRunId === undefined ? {} : { commandRunId: options.commandRunId }),
       ...(options.failureNotice === undefined ? {} : { failureNotice: options.failureNotice }),
@@ -427,6 +438,8 @@ export class TerminalService {
 
   private spawnPty(record: TerminalRecord, args: string[], cols: number, rows: number, marker = ""): void {
     const generation = ++record.generation;
+    // Each interactive shell has its own first attachment; a view that is already attached counts.
+    record.startupLength = record.commandRunId === undefined && record.events.listenerCount("output") === 0 ? 0 : undefined;
     // Stage synchronous spawn callbacks until the handle and continuation marker are installed.
     const pending: (() => void)[] = [];
     let ready = false;
@@ -443,6 +456,9 @@ export class TerminalService {
       output: (data) => { deliver(() => {
         if (!current()) return;
         record.buffer = trimReplayBuffer(record.buffer + data);
+        if (record.startupLength !== undefined) {
+          record.startupLength = Math.min(record.startupLength + data.length, record.buffer.length);
+        }
         record.events.emit("output", data);
       }); },
       exit: (exitCode) => { deliver(() => {
