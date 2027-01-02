@@ -7,7 +7,7 @@ import { browserErrorScopeKey, sessionBrowserErrorScope } from "../browserErrors
 import type { NavigationFreshness } from "./types";
 import { SessionController } from "./sessionController";
 import { InMemorySessionSelectionMemory } from "./sessionSelection";
-import { defaultApi, deferred, emptyPage, FakeSocket, oldSession, sessionKey, sessionLookupId, status, workspace, type AppState, type MessagePage } from "./sessionController.testSupport";
+import { defaultApi, deferred, emptyPage, emptyTranscriptApi, FakeSocket, oldSession, sessionKey, sessionLookupId, status, workspace, type AppState, type MessagePage } from "./sessionController.testSupport";
 
 describe("SessionController reload and selection", () => {
   it.each([
@@ -40,31 +40,34 @@ describe("SessionController reload and selection", () => {
     expect(state.selectedSession).toBe(oldSession);
   });
 
-  it("counts descendants under a restored parent instead of bypassing it with a stale archive shortcut", async () => {
+  it.each([false, true])("restores without waiting for descendant counts and reconciles them later (selected: %s)", async (selected) => {
     const parent = { ...oldSession, id: "parent", path: "/tmp/parent.jsonl", parentSessionPath: oldSession.path };
     const archived = { ...parent, archived: true };
     const child = { ...oldSession, id: "child", path: "/tmp/child.jsonl", parentSessionPath: parent.path };
     const deeper = { ...oldSession, id: "deeper", path: "/tmp/deeper.jsonl", parentSessionPath: "/tmp/omitted.jsonl" };
+    const selection = selected ? archived : oldSession;
     let state: AppState = {
-      ...initialAppState(), selectedWorkspace: workspace, selectedSession: oldSession, sessionArchivesDeferred: true,
+      ...initialAppState(), selectedWorkspace: workspace, selectedSession: selection, sessionArchivesDeferred: true,
       sessions: [oldSession, archived, { ...child, archiveTreeParentPath: oldSession.path }, { ...deeper, archiveTreeParentPath: oldSession.path }],
     };
     const listing = deferred<SessionInfo[]>();
     const sessions = vi.fn(() => listing.promise);
+    const socket = new FakeSocket();
     const controller = new SessionController(() => state, (patch) => { state = { ...state, ...patch }; }, () => undefined, undefined, {
-      api: { ...defaultApi, sessions, restore: () => Promise.resolve({ restored: true }) }, socket: new FakeSocket(), deferArchivedSessions: () => true,
+      api: { ...emptyTranscriptApi, sessions, restore: () => Promise.resolve({ restored: true }), thinkingLevels: () => Promise.resolve({ levels: [] }) },
+      socket, deferArchivedSessions: () => true,
     });
     try {
       const restoring = controller.restoreSession(archived);
-      await vi.waitFor(() => { expect(state.sessions.find(({ id }) => id === parent.id)?.archived).toBeUndefined(); });
+      await vi.waitFor(() => { expect(sessions).toHaveBeenCalledExactlyOnceWith(workspace.path, "local", { archived: false, includeSessionId: selection.id }); });
+      expect(socket.connectedSessionIds).toEqual(selected ? [parent.id] : []);
+      expect(await restoring).toEqual(parent);
       expect(unarchivedDescendantCounts(state.sessions).get(parent.id)).toBe(1);
       listing.resolve([oldSession, parent, child, { ...deeper, archiveTreeParentPath: parent.path }]);
-      await restoring;
-      expect(sessions).toHaveBeenCalledExactlyOnceWith(workspace.path, "local", { archived: false, includeSessionId: oldSession.id });
-      const counts = unarchivedDescendantCounts(state.sessions);
-      expect(counts.get(parent.id)).toBe(2);
-      expect(counts.get(oldSession.id)).toBe(3);
-      expect(state.selectedSession?.id).toBe(oldSession.id);
+      await vi.waitFor(() => { expect(unarchivedDescendantCounts(state.sessions).get(parent.id)).toBe(2); });
+      expect(unarchivedDescendantCounts(state.sessions).get(oldSession.id)).toBe(3);
+      expect(state.selectedSession?.id).toBe(selection.id);
+      expect(socket.connectedSessionIds).toEqual(selected ? [parent.id] : []);
     } finally {
       controller.dispose();
     }

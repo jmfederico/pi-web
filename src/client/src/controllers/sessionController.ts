@@ -1224,7 +1224,7 @@ export class SessionController {
     // change must therefore not strand the selected session merely because a
     // route-navigation callback would reject its older surface expectation.
     if (!this.isCurrentRestoreOperation(machineId, selectionSeq, navigation)) return;
-    let restored = { ...session };
+    const restored = { ...session };
     delete restored.archived;
     delete restored.archivedAt;
     const state = this.getState();
@@ -1236,12 +1236,8 @@ export class SessionController {
         || Date.parse(b.modified) - Date.parse(a.modified));
     this.setState({ sessions, selectedSession: wasSelected ? restored : state.selectedSession });
     if (state.sessionArchivesDeferred === true && state.selectedWorkspace?.path === restored.cwd) {
-      // Only the server can reconnect descendants across other omitted archive rows.
-      await this.refreshCurrentWorkspaceSessions(machineId, { recoverNetwork: true });
-      if (!this.isCurrentRestoreOperation(machineId, selectionSeq, navigation)) return;
-      const refreshed = this.getState().sessions.find(({ id }) => id === restored.id);
-      if (refreshed === undefined || refreshed.archived === true) return;
-      restored = refreshed;
+      // Reconcile descendants across omitted archive rows without delaying the live chat subscription.
+      void this.refreshCurrentWorkspaceSessions(machineId, { recoverNetwork: true });
     }
     if (wasSelected) {
       await this.selectSession(restored, {
