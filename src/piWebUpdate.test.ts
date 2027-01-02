@@ -331,8 +331,12 @@ describe("runPiWebUpdate", () => {
     expect(deps.run).not.toHaveBeenCalled();
   });
 
-  it("pins global npm to the detected installation and restarts that CLI only afterwards", async () => {
+  it.each(['"1.202610.3"', '["1.202610.3"]'])("pins global npm to the detected installation and restarts that CLI only afterwards (%s)", async (viewResponse) => {
     const deps = fixture(globalInstall);
+    deps.capture.mockImplementation((command) => {
+      if (command.executable === "npm") return Promise.resolve(command.args.includes("view") ? viewResponse : "/opt/node/lib/node_modules");
+      return Promise.resolve(command.executable === "systemctl" ? "loaded" : "");
+    });
     await runPiWebUpdate(["--yes"], deps);
     const npmPrefix = basename(dirname(globalInstall.npmRoot ?? "")) === "lib" ? dirname(dirname(globalInstall.npmRoot ?? "")) : dirname(globalInstall.npmRoot ?? "");
     expect(deps.capture).toHaveBeenCalledWith({ executable: "npm", args: ["root", "--global", "--prefix", npmPrefix], env: deps.env });
@@ -387,7 +391,7 @@ describe("runPiWebUpdate", () => {
     expect(deps.run.mock.calls[0]?.[0].executable).toBe("launchctl");
   });
 
-  it.each(["", "null", "{}", '"not-a-version"', '["1.202610.3"]'])("fails closed on an invalid registry version %j", async (response) => {
+  it.each(["", "null", "{}", '"not-a-version"', "[]", '["not-a-version"]', '["1.202610.3","1.202610.4"]', '[["1.202610.3"]]'])("fails closed on an invalid registry version %j", async (response) => {
     const deps = fixture(globalInstall);
     deps.capture.mockImplementation((command) => Promise.resolve(command.args.includes("view") ? response : "/opt/node/lib/node_modules"));
 
