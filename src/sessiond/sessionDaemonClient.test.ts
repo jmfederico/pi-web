@@ -1,10 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import fastifyWebsocket from "@fastify/websocket";
+import Fastify from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WebSocketServer } from "ws";
+import { listenSessiondSocket } from "../server/sessiond/listenSessiondSocket.js";
+import { sessiondSocketPath } from "./config.js";
 import { withGatewayRequestId } from "./gatewayRequestContext.js";
 import { SessionDaemonClient } from "./sessionDaemonClient.js";
 
@@ -75,6 +80,35 @@ describe("SessionDaemonClient transport configuration", () => {
       ws.close();
       server.closeAllConnections();
       await new Promise<void>((resolve, reject) => { server.close((error) => { if (error === undefined) resolve(); else reject(error); }); });
+    }
+  });
+
+  it("connects HTTP and WebSockets to the default native daemon socket", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "pi-ipc-"));
+    const app = Fastify();
+    try {
+      vi.stubEnv("PI_WEB_DATA_DIR", dataDir);
+      vi.stubEnv("PI_WEB_SESSIOND_SOCKET", undefined);
+      vi.stubEnv("PI_WEB_SESSIOND_URL", undefined);
+      const path = sessiondSocketPath({ PI_WEB_DATA_DIR: dataDir });
+      if (process.platform === "win32") expect(path.startsWith("\\\\.\\pipe\\")).toBe(true);
+      else expect(path).toBe(join(dataDir, "sessiond.sock"));
+
+      await app.register(fastifyWebsocket);
+      app.get("/health", () => "ready");
+      let upgradeUrl: string | undefined;
+      app.get("/events", { websocket: true }, (socket, request) => {
+        upgradeUrl = request.url;
+        socket.close();
+      });
+      await listenSessiondSocket(app, path);
+      const client = new SessionDaemonClient();
+      await expect(client.request("GET", "/health")).resolves.toMatchObject({ statusCode: 200, body: "ready" });
+      await once(client.connectWebSocket("/events?project=a%2Fb"), "close");
+      expect(upgradeUrl).toBe("/events?project=a%2Fb");
+    } finally {
+      await app.close();
+      await rm(dataDir, { recursive: true, force: true });
     }
   });
 

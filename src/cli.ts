@@ -148,6 +148,9 @@ function requireServiceBackend(command: string): ServiceBackend {
 }
 
 function manualRunAdvice(): string {
+  if (process.platform === "win32") {
+    return "Run pi-web-sessiond.cmd first, then pi-web-server.cmd in another PowerShell window. See https://pi-web.dev/install#windows";
+  }
   return [
     "Run PI WEB manually from a checkout:",
     "  npm run start:sessiond",

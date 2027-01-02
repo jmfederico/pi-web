@@ -127,9 +127,9 @@
                 a supported per-user service manager when one is available.
               </p>
               <ul>
-                <li><strong>User-service install:</strong> follow the <a href="install#user-services">locked install and service setup</a>.</li>
+                <li><strong>Linux and macOS:</strong> follow the <a href="install#user-services">locked install and service setup</a>.</li>
                 <li><strong>WSL:</strong> if your distro has systemd enabled, the installer may work; otherwise use the manual run path.</li>
-                <li><strong>Native Windows:</strong> outside WSL is not the recommended path today.</li>
+                <li><strong>Native Windows:</strong> <a href="install#windows">run the daemon and web server in separate PowerShell windows</a>.</li>
               </ul>
             </article>
 
@@ -144,7 +144,10 @@
             <article id="tools-are-not-found" class="faq-item">
               <h2>Tools are failing, node is not found, or Pi cannot find commands</h2>
               <p>
-                The shell environment needs to be set up so login shells have the required PATH entries for PI WEB, Pi,
+                On Windows, make sure <code>PATH</code> includes the <code>bin</code> directory from Git for Windows. Open new PowerShell windows after changing <code>PATH</code> and follow the <a href="install#windows">Windows setup</a>.
+              </p>
+              <p>
+                On Linux and macOS, login shells need the required PATH entries for PI WEB, Pi,
                 and any tools your agents need. PI WEB services run commands through a non-interactive login shell owned
                 by systemd or launchd, so an interactive terminal—or even a caller-invoked login shell—can work while the
                 native service fails.

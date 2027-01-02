@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { sessiondSocketPath } from "../../sessiond/config.js";
 import {
   claimSessiondStateOwnership,
   isOwnershipRecordAlive,
@@ -35,7 +36,7 @@ function env(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
 async function writeMarker(record: Partial<SessiondStateOwnershipRecord> & Pick<SessiondStateOwnershipRecord, "pid">): Promise<SessiondStateOwnershipRecord> {
   const full: SessiondStateOwnershipRecord = {
     startedAt: "2026-01-01T00:00:00.000Z",
-    endpoint: join(dataDir, "sessiond.sock"),
+    endpoint: sessiondSocketPath(env()),
     ...record,
   };
   await writeFile(markerPath, `${JSON.stringify(full)}\n`, "utf8");
@@ -64,7 +65,7 @@ describe("claimSessiondStateOwnership", () => {
     expect(ownership.markerPath).toBe(markerPath);
     const record = await readMarker();
     expect(record.pid).toBe(process.pid);
-    expect(record.endpoint).toBe(join(dataDir, "sessiond.sock"));
+    expect(record.endpoint).toBe(sessiondSocketPath(env()));
     expect(Date.parse(record.startedAt)).not.toBeNaN();
     if (process.platform === "darwin") expect(record.processStartTime).toMatch(/^darwin:/);
 

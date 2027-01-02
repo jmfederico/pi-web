@@ -2,7 +2,6 @@ import { defineConfig } from "vitest/config";
 import sharedConfig from "./vitest.config.js";
 
 // Repeat real native boundaries on Windows, not the platform-independent suite.
-// Linux still runs every file below through the ordinary configuration.
 export default defineConfig({
   ...sharedConfig,
   test: {
@@ -12,6 +11,7 @@ export default defineConfig({
       "src/piRuntime.test.ts",
       "src/pluginRecoveryCli.test.ts",
       "scripts/dev-startup.test.mjs",
+      "scripts/launchers.test.mjs",
       "scripts/build-plugins.test.mjs",
       // Atomic replacement and host-native path normalization.
       "src/config.test.ts",

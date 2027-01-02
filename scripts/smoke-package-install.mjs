@@ -139,7 +139,8 @@ async function smokeGlobalAndPiPackage(tarballPath, npm12ExecPath, globalPrefix,
   await smokePiPackageExtension(packageRoot, host);
   await smokeInstalledPluginApi({ packageRoot, fixtureRoot: root, repoRoot });
   await smokeInstalledTerminalService(packageRoot);
-  await smokeInstalledSessionDaemon(packageRoot, host, "global");
+  // Keep the supervisor pipe open through SIGTERM; shutdown must not wait for EOF.
+  await smokeInstalledSessionDaemon(packageRoot, host, "global", { shutdownOnStdin: true });
 
   // Match Pi's npm install policy without using its live settings or package store.
   const managedRoot = join(root, "managed");
@@ -386,7 +387,9 @@ async function smokeInstalledSessionDaemon(packageRoot, host, layout, options = 
     }
   }
   const entrypoint = options.entrypoint ?? join(packageRoot, "dist", "server", "sessiond.js");
-  const child = spawn(options.launcher ?? process.execPath, options.launcher ? [] : [...(options.nodeOptions ?? []), entrypoint], {
+  const args = options.launcher ? [] : [...(options.nodeOptions ?? []), entrypoint];
+  if (options.shutdownOnStdin) args.push("--shutdown-on-stdin");
+  const child = spawn(options.launcher ?? process.execPath, args, {
     cwd: packageRoot,
     env: {
       ...process.env,
@@ -397,7 +400,7 @@ async function smokeInstalledSessionDaemon(packageRoot, host, layout, options = 
       PI_WEB_DATA_DIR: stateDir, PI_WEB_SESSIOND_SOCKET: socketPath, PI_WEB_CONFIG: configPath,
       PI_CODING_AGENT_DIR: join(stateDir, "agent"),
     },
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: [options.shutdownOnStdin ? "pipe" : "ignore", "pipe", "pipe"],
   });
   let output = "";
   for (const stream of [child.stdout, child.stderr]) {

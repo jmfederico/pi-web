@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { chmod, lstat, mkdir, mkdtemp, realpath, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import { buildLaunchers, launcherTargets, minimumSupportedNodeVersion } from "./build-launchers.mjs";
 
@@ -10,6 +11,50 @@ const roots = [];
 const minimum = "22.19.0";
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+// Let npm choose the launch mechanism: symlinks on POSIX, .cmd and .ps1
+// shims on Windows. The fixture has no dependencies or lifecycle scripts.
+it.skipIf(!process.env.npm_execpath)("runs each npm bin through the installed command", { timeout: 30_000 }, async () => {
+  const exec = promisify(execFile);
+  const root = await mkdtemp(join(tmpdir(), "pi-web npm bins-"));
+  roots.push(root);
+  const source = join(root, "package");
+  const dist = join(source, "dist");
+  const { name, version, bin } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  await buildLaunchers({ outDir: join(dist, "bin"), minimumNodeVersion: minimum });
+  await writeFile(join(source, "package.json"), JSON.stringify({ name, version, bin }));
+  await mkdir(join(dist, "server"));
+  for (const entry of ["cli.js", "server/index.js", "server/sessiond.js"]) {
+    await writeFile(join(dist, entry), 'console.log(JSON.stringify([require("node:path").basename(process.argv[1]), ...process.argv.slice(2)]));');
+  }
+  await writeFile(join(root, "package.json"), '{"private":true}');
+  await exec(process.execPath, [
+    process.env.npm_execpath, "install", "./package", "--install-links", "--offline",
+    "--ignore-scripts", "--no-audit", "--no-fund", "--cache", join(root, "cache"),
+  ], { cwd: root });
+
+  const env = { ...process.env, PI_WEB_RUNTIME: "node" };
+  if (process.platform === "win32") {
+    env.PATH = `${join(process.env.ProgramFiles, "Git", "bin")};${process.env.PATH}`;
+    // Run the stock npm shim with Windows PowerShell's own modules, not pwsh's.
+    for (const key of Object.keys(env)) if (key.toLowerCase() === "psmodulepath") delete env[key];
+  }
+  const cwd = join(root, "node_modules", ".bin");
+  for (const [command, entry] of [["pi-web", "cli.js"], ["pi-web-server", "index.js"], ["pi-web-sessiond", "sessiond.js"]]) {
+    const invocations = process.platform === "win32" ? [
+      ["cmd.exe", "/d", "/c", `.\\${command}.cmd`],
+      ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", `.\\${command}.ps1`],
+    ] : [[`./${command}`]];
+    for (const [file, ...args] of invocations) {
+      // npm's PowerShell shim forwards pipeline input. Do not leave an open pipe
+      // when this fixture has nothing to send.
+      const run = exec(file, [...args, "one & two"], { cwd, env, timeout: 10_000 });
+      run.child.stdin.end();
+      const { stdout } = await run;
+      expect(JSON.parse(stdout)).toEqual([entry, "one & two"]);
+    }
+  }
 });
 
 // Real shell processes own the symlink, quoting and exec contract. Discovery is
@@ -151,6 +196,7 @@ async function createInstallation(shell, options = {}) {
   const candidates = join(root, "candidates");
   await Promise.all([dist, bin, path, candidates, join(dist, "server")].map((directory) => mkdir(directory, { recursive: true })));
   // No host runtime can leak into PATH, including /usr/bin/node.
+  await symlink("/bin/sh", join(path, "sh"));
   for (const command of ["dirname", "readlink"]) {
     await symlink(`/usr/bin/${command}`, join(path, command));
   }

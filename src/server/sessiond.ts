@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-import { mkdir, rm } from "node:fs/promises";
-import { dirname } from "node:path";
 import { MAINTENANCE_TERMINAL_CAPABILITY } from "./terminals/maintenanceTerminalCapability.js";
 import { resolveMaintenanceExecutionContext } from "./terminals/maintenanceExecutionContext.js";
 import { createHttpServer } from "./httpServer.js";
@@ -46,6 +44,7 @@ import {
   WorkspaceProviderRegistry,
 } from "./workspaces/workspaceProviderRegistry.js";
 import { sessiondSocketPath } from "../sessiond/config.js";
+import { listenSessiondSocket } from "./sessiond/listenSessiondSocket.js";
 import {
   PI_WEB_HOST_PI_SESSIONS_CAPABILITY,
   PI_WEB_HOST_PI_SESSION_EVENTS_CAPABILITY,
@@ -153,6 +152,8 @@ const serverPluginCatalog = new PiWebPluginCatalog({
   warningSink: (message) => { app.log.warn({ component: "server-plugins" }, message); },
 });
 
+// Supervisors without signal delivery can opt in per process, not per environment.
+const shutdownOnStdin = process.argv.slice(2).includes("--shutdown-on-stdin");
 let runtimeShutdown: (() => Promise<void>) | undefined;
 let pendingShutdownSignal: NodeJS.Signals | undefined;
 let shutdownStarted = false;
@@ -170,10 +171,12 @@ function handleShutdownSignal(signal: "SIGINT" | "SIGTERM"): void {
   // Stay registered until dispatch finishes so a dependency's signal-exit hook
   // does not re-send this signal. The next identical signal can still force exit.
   queueMicrotask(() => { process.off(signal, handleShutdownSignal); });
+  if (shutdownOnStdin) process.stdin.destroy();
   void requestShutdown(signal);
 }
 process.on("SIGINT", handleShutdownSignal);
 process.on("SIGTERM", handleShutdownSignal);
+if (shutdownOnStdin) process.stdin.once("data", () => { handleShutdownSignal("SIGTERM"); });
 
 // Agent-executed processes (bash tool, terminals, subsessions) are spawned from
 // this process and inherit its environment. The scrub removes only the keys
@@ -584,11 +587,7 @@ async function listenSessionDaemon({ shutdown, projects, workspaceProviders }: S
   if (port !== undefined) {
     await app.listen({ port, host });
   } else {
-    const path = sessiondSocketPath(daemonEnvironment);
-    await mkdir(dirname(path), { recursive: true });
-    await rm(path, { force: true });
-    await app.listen({ path });
-    process.on("exit", () => void rm(path, { force: true }));
+    await listenSessiondSocket(app, sessiondSocketPath(daemonEnvironment));
   }
   // Maintain integrations only once the notification ingress is usable, including
   // the actual bound address of an ephemeral TCP listener. Authority reads stay

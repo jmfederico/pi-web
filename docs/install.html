@@ -6,7 +6,7 @@
     <title>Install PI WEB — web UI for Pi Coding Agent</title>
     <meta
       name="description"
-      content="Install PI WEB, the web UI for Pi Coding Agent, on Linux, macOS, or Windows WSL with persistent user services."
+      content="Install PI WEB, the web UI for Pi Coding Agent, on Linux or macOS, or run it in PowerShell on Windows."
     />
     <link rel="canonical" href="https://pi-web.dev/install" />
     <meta property="og:type" content="website" />
@@ -94,7 +94,8 @@
           <aside class="toc" aria-label="Install page contents">
             <strong>On this page</strong>
             <a href="#requirements">Requirements</a>
-            <a href="#user-services">Recommended install</a>
+            <a href="#user-services">Linux and macOS</a>
+            <a href="#windows">Windows</a>
             <a href="#npm-global">Global npm alternative</a>
             <a href="#bun">Best-effort Bun support</a>
             <a href="#pi-package">Install through Pi</a>
@@ -109,7 +110,7 @@
           </aside>
 
           <div class="doc-content">
-            <p><strong>Choose your setup:</strong> use the <a href="#user-services">recommended locked install</a> for persistent services,
+            <p><strong>Choose your setup:</strong> use the <a href="#user-services">locked install on Linux or macOS</a>, <a href="#windows">run in PowerShell on Windows</a>,
               <a href="#pi-package">install through Pi</a> to manage PI WEB inside Pi, or
               <a href="#manual-run">run manually</a> without a user service manager.</p>
             <section id="requirements">
@@ -123,11 +124,11 @@
               <p>PI WEB reuses your existing Pi SDK. Installing or updating PI WEB does not install, pin, or update Pi. Each PI WEB release supports the latest Pi minor version it was tested with. An older Pi still runs, but the Updates panel and <code>pi-web doctor</code> recommend updating it. New Pi major versions are evaluated before PI WEB adopts them.</p>
               <details class="config-details">
                 <summary>Changing or upgrading your Pi installation</summary>
-                <p>Run <code>pi update</code> to update Pi; it uses the method that installed Pi, such as the pi.dev installer or a global npm or Bun install. When Pi is older than PI WEB supports, the Updates panel offers this command as <strong>Update Pi</strong> on locked, global npm, and Pi-package installs when <code>pi</code> is on PATH. Updating Pi does not restart PI WEB. After upgrading or downgrading Pi, restart the web/API service before the session daemon to use the changed version. Restart promptly: an in-place update can leave active sessions unable to load parts of Pi until the daemon restarts. Restarting the daemon interrupts active sessions. If a Pi upgrade causes compatibility problems, you can downgrade Pi. If Pi was previously installed only as part of PI WEB, install Pi itself before updating PI WEB.</p>
+                <p>Run <code>pi update</code> to update Pi; it uses the method that installed Pi, such as the pi.dev installer or a global npm or Bun install. On Linux and macOS, when Pi is older than PI WEB supports, the Updates panel offers this command as <strong>Update Pi</strong> on locked, global npm, and Pi-package installs when <code>pi</code> is on PATH. Updating Pi does not restart PI WEB. After upgrading or downgrading Pi, restart the web/API service before the session daemon to use the changed version. Restart promptly: an in-place update can leave active sessions unable to load parts of Pi until the daemon restarts. Restarting the daemon interrupts active sessions. If a Pi upgrade causes compatibility problems, you can downgrade Pi. If Pi was previously installed only as part of PI WEB, install Pi itself before updating PI WEB.</p>
               </details>
               <div class="callout warning">
                 <strong>Important PATH detail:</strong>
-                PI WEB services run through a non-interactive login shell with <code>-lc</code>. Setup that only lives in
+                Linux and macOS services run through a non-interactive login shell with <code>-lc</code>. Setup that only lives in
                 interactive shell files or prompt hooks may not be visible to services. The <code>pi-web install</code> command checks the service
                 environment before changing config or replacing services. Run <code>pi-web doctor</code> to diagnose
                 missing tools; custom command overrides still need to be verified by you.
@@ -135,7 +136,7 @@
             </section>
 
             <section id="user-services">
-              <h2>Recommended: locked install</h2>
+              <h2>Linux and macOS: locked install</h2>
               <p>Use the exact PI WEB runtime dependency versions tested for the release. Run the installer on your agent host as your normal user, without <code>sudo</code> or changes to your npm configuration.</p>
               <div class="code-card" id="one-line">
                 <div class="copy-row">
@@ -166,9 +167,27 @@
               </details>
             </section>
 
+            <section id="windows">
+              <h2>Windows: run in PowerShell</h2>
+              <p>Run PI WEB in the foreground without WSL. The shell installer and <code>pi-web install</code> do not support native Windows.</p>
+              <p>Install Node.js 22.19.0 or newer with npm, configure Pi for your user, and add the <a href="https://gitforwindows.org/">Git for Windows</a> <code>bin</code> directory (usually <code>C:\Program Files\Git\bin</code>) to your user <code>PATH</code> so the launchers can find <code>sh.exe</code>.</p>
+              <p>Open a new PowerShell window. Install PI WEB once, then set <code>SHELL</code> to Git Bash and start the session daemon. Adjust the Bash path if needed.</p>
+              <div class="code-card">
+                <div class="copy-row">
+                  <strong>First window: install and start the daemon</strong>
+                  <button class="copy-button" data-copy="#windows-install">Copy</button>
+                </div>
+                <pre id="windows-install"><code>npm.cmd install -g @jmfederico/pi-web --allow-scripts=node-pty
+$env:SHELL = 'C:\Program Files\Git\bin\bash.exe'
+pi-web-sessiond.cmd</code></pre>
+              </div>
+              <p>In a second PowerShell window, run <code>pi-web-server.cmd</code>. Open <a href="http://127.0.0.1:8504">http://127.0.0.1:8504</a>.</p>
+              <p>Keep both windows open. Press <kbd>Ctrl+C</kbd> in a window to stop that process. Stopping the daemon interrupts active sessions and terminals.</p>
+            </section>
+
             <section id="npm-global">
               <h2>Alternative: install globally with npm</h2>
-              <p>Use this path to keep npm's normal dependency resolution. It also reuses your existing Pi.</p>
+              <p>On Linux and macOS, use this path to keep npm's normal dependency resolution. It also reuses your existing Pi.</p>
               <div class="code-card">
                 <div class="copy-row">
                   <strong>Global npm install</strong>

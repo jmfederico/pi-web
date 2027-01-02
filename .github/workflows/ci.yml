@@ -88,6 +88,15 @@ jobs:
         if: runner.os == 'Windows'
         run: npm run test:windows
 
+      - name: Build Windows npm package
+        if: runner.os == 'Windows'
+        run: npm run build
+
+      - name: Smoke test packaged Windows runtime
+        if: runner.os == 'Windows'
+        timeout-minutes: 8
+        run: ./scripts/smoke-windows-install.ps1
+
   delivery:
     name: Package and runtime contracts (Linux)
     runs-on: ubuntu-latest
